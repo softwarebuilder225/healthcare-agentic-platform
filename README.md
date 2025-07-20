@@ -1,1 +1,86 @@
-# kitsa-agentic-platform
+## 1. Initialize Environment
+
+To manually create a virtualenv on MacOS and Linux:
+
+```
+python3 -m venv .venv
+```
+
+After the init process completes and the virtualenv is created, you can use the following
+step to activate your virtualenv.
+
+```
+source .venv/bin/activate
+```
+
+Once the virtualenv is activated, you can install the required dependencies.
+
+```
+pip install -r requirements.txt
+```
+
+
+## 2. Add Common Repo Submodule
+
+```
+git submodule add https://github.com/kitsaai/kitsa-commmon-repo.git _common
+```
+```
+git submodule init
+```
+```
+git submodule update
+```
+```
+mkdir -p .git/modules/_common/info
+touch .git/modules/_common/info/sparse-checkout
+echo "common/" >> .git/modules/_common/info/sparse-checkout
+cd _common
+git config core.sparseCheckout true
+git read-tree -mu HEAD
+```
+
+- Commit the Staged Changes - .gitmodules & common
+
+
+# Clone the main repository with submodules
+git clone --recursive https://github.com/kitsaai/kitsa-main-site-backend.git
+
+# Or if already cloned
+git submodule init
+git submodule update
+
+mkdir -p .git/modules/_common/info
+touch .git/modules/_common/info/sparse-checkout
+echo "common/" >> .git/modules/_common/info/sparse-checkout
+cd _common
+git config core.sparseCheckout true
+git read-tree -mu HEAD
+
+
+
+## 3. DEPLOY STACKS
+
+DEPLOY BACKEND STACK IN DEV OR PRD
+
+```
+cdk deploy -c stage=dev --all
+```
+
+
+## 4. Locally Test Python Code
+
+RUN THIS TO ADD UTIL LAYER TO PYTHON PATH
+
+```
+source .venv/bin/activate
+PYTHONPATH="../_common:_common:../src-backend-app:src-backend-app:$PYTHONPATH"
+export PYTHONPATH
+
+For Windows
+.\.venv\Scripts\Activate.ps1
+$env:PYTHONPATH="../_common;../src-backend-app;$env:PYTHONPATH"
+```
+
+cd src-backend-app
+uvicorn main:app --reload

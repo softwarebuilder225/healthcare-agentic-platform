@@ -1,0 +1,19 @@
+version: 0.2
+
+phases:
+  install:
+    commands:
+      - n latest
+      - echo $STAGE
+      - chmod +x build-settings/aws-profile-setup.sh
+      - npm install -g aws-cdk
+      - NODE_OPTIONS="--max-old-space-size=8192"
+      - python -m pip install -r requirements.txt
+  build:
+    commands:
+      - . build-settings/aws-profile-setup.sh
+      - cdk deploy -c stage=$STAGE  --require-approval never --all
+
+artifacts:
+  discard-paths: no
+  base-directory: $CODEBUILD_SRC_DIR

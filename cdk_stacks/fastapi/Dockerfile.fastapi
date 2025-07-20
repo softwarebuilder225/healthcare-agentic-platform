@@ -1,0 +1,70 @@
+# Build stage
+FROM --platform=linux/amd64 public.ecr.aws/docker/library/python:3.11-slim AS builder
+
+# Set working directory
+WORKDIR /app
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy only requirements file for caching
+COPY cdk_stacks/fastapi/requirements.fastapi.txt .
+
+# Setup virtualenv
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Install dependencies
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.fastapi.txt
+
+# Copy application code
+COPY src-backend-app/ .
+
+# Production stage
+FROM --platform=linux/amd64 public.ecr.aws/docker/library/python:3.11-slim
+
+# Set environment variables
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PORT=8000
+
+WORKDIR /app
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    git \
+    libpq5 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy virtual environment from builder
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Copy application
+COPY --from=builder /app /app
+
+# Create a start script that will install the private repo at container startup
+RUN echo '#!/bin/bash\n\
+echo "Environment variables:"\n\
+echo "GITHUB_ACCESS_TOKEN exists: $([ -n "$GITHUB_ACCESS_TOKEN" ] && echo "yes" || echo "no")"\n\
+echo "Token first few chars: ${GITHUB_ACCESS_TOKEN:0:4}..."\n\
+\n\
+if [ -n "$GITHUB_ACCESS_TOKEN" ]; then\n\
+  echo "Installing common code from private repository..."\n\
+  pip install --no-cache-dir --upgrade git+https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git@main\n\
+  pip show commmon || echo "Package info not available"\n\
+  fi\n\
+\n\
+# Start the actual application\n\
+exec gunicorn "main:app" --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --keep-alive 5 --access-logfile -\n\
+' > /app/startup.sh && chmod +x /app/startup.sh
+
+# Expose the port
+EXPOSE 8000
+
+# Use the startup script as the entrypoint
+CMD ["/app/startup.sh"]
