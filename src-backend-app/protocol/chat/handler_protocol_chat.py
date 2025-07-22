@@ -7,7 +7,7 @@ from typing import Dict, List, Any, Optional, Union
 from uuid import UUID, uuid4
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select, update, delete
 from sqlalchemy.orm import selectinload
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
@@ -16,17 +16,18 @@ import json
 
 from common.db.dependencies import DBSession
 from common.models.protocol.chat_models import ConversationResponse
-from common.models.protocol.section_models import CompletenessAssessment, GatheredInformation
+# from common.models.protocol.section_models import CompletenessAssessment, GatheredInformation
 from common.sqlalchemy_models.protocol.enum import ConversationStatus, SectionType
 from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage
-from common.sqlalchemy_models.protocol.sections import ProtocolSection
+# from common.sqlalchemy_models.protocol.sections import ProtocolSection
 from common.sqlalchemy_models.protocol.agent import AgentRun, AgentState
-from common.sqlalchemy_models.protocol.approval import SectionApproval
+# from common.sqlalchemy_models.protocol.approval import SectionApproval
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 
 from protocol.utils.utils_section import SectionAgentFactory, SectionAgentDeps
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from protocol.utils.utils_generate import DocumentGenerationService
+from protocol.utils.utils_protocol import estimate_appr_token_count
 
 from pydantic_ai import RunContext
 
@@ -54,43 +55,71 @@ class ConversationManager:
         self.db_session = db_session
         self.knowledge_service = KnowledgeBaseService(db_session)
         self.agent_factory = SectionAgentFactory()
+
+    async def get_conversations(self):
+        pass
+    
+    async def delete_conversation(self, conversation_id: str):
+        delete_stmt = delete(Conversation).where(Conversation.id == conversation_id)
+        result = await self.db_session.execute(delete_stmt)
+
+        # Commit the transaction
+        await self.db_session.commit()
+        
+        return result.rowcount > 0
+
+    async def get_conversation_summaries(self):
+        pass
+    
     
     async def start_conversation(
         self,
         request: StartConversationRequest,
-        user_id: str
+        user_id: int
     ) -> str:
         """Start a new conversation for a protocol section"""
-        
+
         # Validate protocol exists
         protocol = await self._get_protocol(request.protocol_id)
         if not protocol:
             raise HTTPException(status_code=404, detail="Protocol not found")
+
+        # Ensure section_type is properly converted to enum object
+        if isinstance(request.section_type, str):
+            try:
+                section_type = SectionType(request.section_type)
+            except ValueError:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Invalid Section type: {request.section_type}"
+                )
+        else:
+            section_type = request.section_type
         
         # Check if conversation already exists for this section
         existing_conv = await self._get_existing_conversation(
-            request.protocol_id, request.section_type
+            request.protocol_id, section_type, user_id
         )
-        
+
         if existing_conv and existing_conv.status == ConversationStatus.ACTIVE:
             return str(existing_conv.id)
         
         # Create new conversation
         conversation = Conversation(
             protocol_id=request.protocol_id,
-            section_type=SectionType(request.section_type),
-            title=request.title or f"{request.section_type.replace('_', ' ').title()} Development",
+            section_type= section_type.value,
+            title=request.title or f"{section_type.value.replace('_', ' ').title()} Development",
             created_by=user_id
         )
         
         self.db_session.add(conversation)
         await self.db_session.commit()
-        
+
         # Initialize agent state
-        await self._initialize_agent_state(conversation.id, request.section_type)
-        
+        await self._initialize_agent_state(conversation.id, section_type)
+
         # Send initial message from agent
-        await self._send_initial_agent_message(conversation.id, request.section_type)
+        await self._send_initial_agent_message(conversation.id, section_type)
         
         return str(conversation.id)
     
@@ -221,8 +250,8 @@ class ConversationManager:
         conversation_id: str
     ) -> Dict[str, Any]:
         """Get conversation history with messages and context"""
-        
         conversation = await self._get_conversation_with_messages(conversation_id)
+
         if not conversation:
             raise HTTPException(status_code=404, detail="Conversation not found")
         
@@ -300,12 +329,12 @@ class ConversationManager:
     
     # Helper methods
     async def _get_protocol(self, protocol_id: str) -> Optional[MyProtocol]:
-        stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
+        stmt = select(MyProtocol).where(MyProtocol.protocol_uq_id == protocol_id)
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def _get_protocol_with_sections(self, protocol_id: str) -> Optional[MyProtocol]:
-        stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
+        stmt = select(MyProtocol).where(MyProtocol.protocol_uq_id == protocol_id)
         # Only add relationships if they exist in the model
         try:
             stmt = stmt.options(
@@ -325,27 +354,39 @@ class ConversationManager:
         return result.scalar_one_or_none()
     
     async def _get_conversation_with_messages(self, conversation_id: str) -> Optional[Conversation]:
-        stmt = select(Conversation).where(Conversation.id == conversation_id)
-        try:
-            stmt = stmt.options(selectinload(Conversation.messages))
-        except:
-            # If messages relationship doesn't exist, just get the conversation
-            pass
+
+        # fetch the conversation
+        conversation_stmt = select(Conversation).where(Conversation.id == conversation_id)
+        conversation_result = await self.db_session.execute(conversation_stmt)
+        conversation = conversation_result.scalar_one_or_none()
         
-        result = await self.db_session.execute(stmt)
-        return result.scalar_one_or_none()
+        if conversation is None:
+            return None
+        
+        # fetch all messages in the conversation
+        messages_stmt = select(ConversationMessage).where(
+            ConversationMessage.conversation_id == conversation_id
+        ).order_by(ConversationMessage.created_at)
+        
+        messages_result = await self.db_session.execute(messages_stmt)
+        messages = messages_result.scalars().all()
+        conversation.messages = messages
+        
+        return conversation
     
     async def _get_existing_conversation(
         self,
         protocol_id: str,
-        section_type: str
+        section_type: SectionType,
+        user_id: int
     ) -> Optional[Conversation]:
         stmt = select(Conversation).where(
             Conversation.protocol_id == protocol_id,
-            Conversation.section_type == SectionType(section_type)
+            Conversation.section_type == section_type,
+            Conversation.created_by == user_id
         ).order_by(Conversation.created_at.desc())
         result = await self.db_session.execute(stmt)
-        return result.first()
+        return result.scalars().first()
     
     async def _save_message(
         self,
@@ -354,10 +395,13 @@ class ConversationManager:
         content: str,
         metadata: Dict[str, Any] = None
     ):
+        message_token_count = estimate_appr_token_count(content)
+
         message = ConversationMessage(
             conversation_id=conversation_id,
             role=role,
             content=content,
+            token_count=message_token_count,
             metadata=metadata or {}
         )
         self.db_session.add(message)
@@ -382,10 +426,10 @@ class ConversationManager:
         self.db_session.add(agent_run)
         await self.db_session.commit()
     
-    async def _initialize_agent_state(self, conversation_id: str, section_type: str):
+    async def _initialize_agent_state(self, conversation_id: str, section_type: SectionType):
         state = AgentState(
             conversation_id=conversation_id,
-            section_type=SectionType(section_type),
+            section_type=section_type.value,
             gathered_information={},
             completeness_score=0,
             missing_elements=[],
@@ -447,7 +491,7 @@ class ConversationManager:
             "section_type": conversation.section_type.value
         }
     
-    async def _send_initial_agent_message(self, conversation_id: str, section_type: str):
+    async def _send_initial_agent_message(self, conversation_id: str, section_type: SectionType):
         """Send initial greeting message from agent"""
         
         initial_messages = {
@@ -459,8 +503,8 @@ class ConversationManager:
             "statistical_considerations": "Hi! I'll assist with the statistical aspects of your protocol. Let's start with your primary endpoint - how do you plan to analyze it?"
         }
         
-        message = initial_messages.get(section_type, "Hello! I'm here to help you develop this protocol section. How can we get started?")
-        
+        message = initial_messages.get(section_type.value, "Hello! I'm here to help you develop this protocol section. How can we get started?")
+
         await self._save_message(conversation_id, "agent", message)
     
     async def _create_section_draft(
@@ -527,3 +571,35 @@ async def get_document_service(db: DBSession):
         template_directory="/app/templates",
         output_directory="/app/outputs"
     )
+
+
+if __name__=="__main__":
+
+    from common.db.session import get_async_db
+    print("Starting execution")
+
+    async def main():
+        async for session in get_async_db():
+            user_id = 8
+            request = StartConversationRequest(
+                protocol_id='KP-1234B123',
+                section_type='eligibility_criteria'
+            )
+            manager = ConversationManager(db_session=session)
+
+            # testing - starting a conversation
+            # conversation_id = await manager.start_conversation(request, user_id)
+            # print("Execution completed")
+            # print(f"conversation_id: {conversation_id}")
+            
+
+            # testing - fetch all conversation history
+            # convs = await manager.get_conversation_history('baca1532-6590-4af5-82aa-9e72ed92e45e')
+            # print(convs)
+
+            # testing - deleting the conversation
+            convs = await manager.delete_conversation('baca1532-6590-4af5-82aa-9e72ed92e45e')
+            print(convs)
+
+ # Run the test
+asyncio.run(main())

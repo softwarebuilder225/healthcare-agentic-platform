@@ -26,3 +26,5 @@ pydantic-ai
 aiohttp
 python-docx
 pgvector
+transformers
+tiktoken
