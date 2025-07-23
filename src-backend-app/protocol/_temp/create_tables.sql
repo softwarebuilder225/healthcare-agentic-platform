@@ -138,3 +138,12 @@ FOREIGN KEY (last_summary_message_id) REFERENCES protocol.conversation_summaries
 ALTER TABLE protocol.conversation_messages 
 ADD CONSTRAINT fk_conversation_messages_parent_message_id 
 FOREIGN KEY (parent_message_id) REFERENCES protocol.conversation_messages(id);
+
+
+CREATE TABLE IF NOT EXISTS  protocol.agent_model_list (
+    id BIGSERIAL PRIMARY KEY,
+    model_name VARCHAR(255) NOT NULL,
+    model_provider VARCHAR(255) NOT NULL,
+    model_path VARCHAR(512) NOT NULL,
+    additional_metadata JSONB
+);
