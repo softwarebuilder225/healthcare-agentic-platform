@@ -1,15 +1,16 @@
-from fastapi import APIRouter, Path, Query, Depends
-from pydantic import BaseModel
-from typing import Dict, Any, List, Optional, Annotated
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from typing import Annotated, Optional, AsyncGenerator, List
 import json
 
+from common.db.dependencies import DBSession
+from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
+from common.models.protocol.chat_models import StartConversationRequest, SendMessageRequest, GetConversationsRequest
 
-from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
-from common.models.api_models   import StandardResponse, ResponseStatus
-from common.cache.redis_dependencies import RedisSession
+# Import from utils for chat functionality
+from protocol.utils.utils_chat import get_conversation_manager, ConversationManager
 
-# Import handlers
+# Import protocol CRUD handlers
 from protocol.my_protocols.handler_my_protocols_add import handler as add_protocol_handler, CreateProtocolForm
 from protocol.my_protocols.handler_my_protocols_get import handler as get_protocols_handler, ProtocolListForm
 from protocol.my_protocols.handler_my_protocols_delete import handler as delete_protocol_handler, DeleteProtocolForm
@@ -17,19 +18,12 @@ from protocol.my_protocols.handler_my_protocols_update import handler as update_
 from protocol.my_protocols.handler_my_protocols_detail import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit import handler as edit_protocol_handler, EditProtocolForm
 
-from protocol.chat.handler_protocol_chat import ConversationManager, get_conversation_manager, StartConversationRequest, SendMessageRequest, ApproveSectionRequest, BackgroundTasks, get_document_service
-
-from protocol.utils.utils_generate import DocumentGenerationService
-
-# Create router with prefix and tag
 protocol_router = APIRouter()
 
-UserID          = Annotated[int, Depends(get_current_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
+UserID = Annotated[int, Depends(get_current_user_id)]
+ActiveOrgId = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
-# -----------------------------------------
-# Protocol Management
-# -----------------------------------------
+# ===== PROTOCOL CRUD ROUTES =====
 @protocol_router.post("/add")
 async def add_protocol(
     protocol_data: CreateProtocolForm,
@@ -40,34 +34,20 @@ async def add_protocol(
     protocol_data.org_id = active_org_id
     return await add_protocol_handler(protocol_data, db)
 
-
 @protocol_router.get("/list")
 async def get_protocols(
-    org_id  : ActiveOrgId,
-    user_id : UserID,
-    db      : DBSession,
-    status  : Optional[List[str]] = Query(None, description="Filter by protocol statuses", alias="status[]"),
-    tags    : Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
-    notes   : Optional[str] = Query(None, description="Search in notes"),
-    page    : int = Query(0, description="Page number (0-based)"),
-    limit   : int = Query(20, description="Max number of results"),
-    sort_by : str = Query("updated_at", description="Sort field"),
+    org_id: ActiveOrgId,
+    user_id: UserID,
+    db: DBSession,
+    status: Optional[List[str]] = Query(None, description="Filter by protocol statuses", alias="status[]"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    notes: Optional[str] = Query(None, description="Search in notes"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(20, description="Max number of results"),
+    sort_by: str = Query("updated_at", description="Sort field"),
     sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
 ):
-    """
-    Get protocols for an organization with optional filtering
-    
-    - **org_id**: Organization ID to get protocols for
-    - **status**: Filter by protocol statuses (e.g., ["draft", "in_progress"])
-    - **tags**: Filter by tags (e.g., ["oncology", "phase-3"])
-    - **notes**: Search text in notes field
-    - **page**: Page number (0-based)
-    - **limit**: Max number of results to return
-    - **sort_by**: Field to sort by (updated_at, created_at, status)
-    - **sort_dir**: Sort direction (asc/desc)
-    """
-    
-    # Create the form object with the request parameters
+    """Get protocols for an organization with optional filtering"""
     form = ProtocolListForm(
         user_id=user_id,
         org_id=org_id,
@@ -81,7 +61,6 @@ async def get_protocols(
             "sort_dir": sort_dir
         }
     )
-    
     return await get_protocols_handler(form, db)
 
 
@@ -193,14 +172,7 @@ async def delete_protocol(
 
 
 
-@protocol_router.get("/api/protocols/{protocol_id}")
-async def get_protocol_overview(
-    protocol_id: str,
-    manager: ConversationManager = Depends(get_conversation_manager)
-):
-    """Get protocol overview with sections status"""
-    return await manager.get_protocol_overview(protocol_id)
-
+# ===== CHAT ROUTES =====
 @protocol_router.post("/api/protocols/{protocol_id}/conversations")
 async def start_conversation(
     user_id: UserID,
@@ -211,20 +183,46 @@ async def start_conversation(
 ):
     """Start a new conversation for a protocol section"""
     request.protocol_id = protocol_id
-    conversation_id = await manager.start_conversation(request, user_id)
+    request.user_id = user_id
+    conversation_id = await manager.start_conversation(request)
     return {"conversation_id": conversation_id}
 
 @protocol_router.post("/api/conversations/{conversation_id}/messages")
 async def send_message(
-    user_id : UserID,
+    user_id: UserID,
     active_org_id: ActiveOrgId,
     conversation_id: str,
     request: SendMessageRequest,
     manager: ConversationManager = Depends(get_conversation_manager),
 ):
     """Send a message in a conversation"""
-    response = await manager.send_message(conversation_id, request, user_id)
+    request.conversation_id = conversation_id
+    response = await manager.send_message(request)
     return response
+
+@protocol_router.post("/api/conversations/{conversation_id}/messages/stream")
+async def send_message_stream(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    conversation_id: str,
+    request: SendMessageRequest,
+    manager: ConversationManager = Depends(get_conversation_manager),
+):
+    """Send a message with streaming response"""
+    request.conversation_id = conversation_id
+    
+    async def generate_response() -> AsyncGenerator[str, None]:
+        async for chunk in manager.send_message_streaming(request):
+            yield f"data: {json.dumps(chunk)}\n\n"
+    
+    return StreamingResponse(
+        generate_response(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+        }
+    )
 
 @protocol_router.get("/api/conversations/{conversation_id}/history")
 async def get_conversation_history(
@@ -234,153 +232,74 @@ async def get_conversation_history(
     """Get conversation history and current state"""
     return await manager.get_conversation_history(conversation_id)
 
-@protocol_router.post("/api/sections/{section_id}/approve")
-async def approve_section(
-    user_id : UserID,
-    active_org_id: ActiveOrgId,
-    section_id: str,
-    request: ApproveSectionRequest,
-    manager: ConversationManager = Depends(get_conversation_manager),
-):
-    """Approve a protocol section"""
-    return await manager.approve_section(section_id, request, user_id)
-
-@protocol_router.get("/api/protocols/{protocol_id}/sections")
-async def get_protocol_sections(
-    db: DBSession,
+@protocol_router.get("/api/conversations")
+async def get_conversations(
     protocol_id: str,
-    status: Optional[str] = None,
+    section_type: str,
+    user_id: UserID,
+    manager: ConversationManager = Depends(get_conversation_manager)
 ):
-    """Get all sections for a protocol"""
-    
-    stmt = select(ProtocolSection).where(
-        ProtocolSection.protocol_id == protocol_id,
-        ProtocolSection.is_current == True
+    """Get all conversations for a protocol and section type"""
+    request = GetConversationsRequest(
+        protocol_id=protocol_id,
+        section_type=section_type,
+        user_id=user_id
     )
-    
-    if status:
-        stmt = stmt.where(ProtocolSection.status == ConversationStatus(status))
-    
-    result = await db.execute(stmt)
-    sections = result.scalars().all()
-    
-    return {
-        "sections": [
-            {
-                "id": str(section.id),
-                "section_type": section.section_type.value,
-                "status": section.status.value,
-                "created_at": section.created_at.isoformat(),
-                "approved_at": section.approved_at.isoformat() if section.approved_at else None,
-                "content": section.content
-            }
-            for section in sections
-        ]
-    }
+    return await manager.get_conversations(request)
 
-@protocol_router.post("/api/protocols/{protocol_id}/generate-document")
-async def generate_protocol_document(
-    user_id : UserID,
-    active_org_id: ActiveOrgId,
-    protocol_id: str,
-    template_id: str,
-    background_tasks: BackgroundTasks,
-    doc_service: DocumentGenerationService = Depends(get_document_service),
-):
-    """Generate Word document for protocol"""
-    
-    # Start document generation in background
-    background_tasks.add_task(
-        doc_service.generate_protocol_document,
-        protocol_id,
-        template_id
-    )
-    
-    return {"message": "Document generation started", "status": "processing"}
+# ===== Development Routes (conditional) =====
+from common.utils.config_settings import get_settings
 
-@protocol_router.get("/api/protocols/{protocol_id}/documents")
-async def get_protocol_documents(
-    protocol_id: str,
-    db: DBSession
-):
-    """Get list of generated documents for protocol"""
-    
-    stmt = select(GeneratedDocument).where(
-        GeneratedDocument.protocol_id == protocol_id
-    ).order_by(GeneratedDocument.generated_at.desc())
-    
-    result = await db.execute(stmt)
-    documents = result.scalars().all()
-    
-    return {
-        "documents": [
-            {
-                "id": str(doc.id),
-                "file_name": doc.file_name,
-                "generated_at": doc.generated_at.isoformat(),
-                "sections_included": doc.sections_included
-            }
-            for doc in documents
-        ]
-    }
+settings = get_settings()
 
-@protocol_router.get("/api/documents/{document_id}/download")
-async def download_document(
-    document_id: str,
-    db: DBSession
-):
-    """Download a generated document"""
-    
-    stmt = select(GeneratedDocument).where(GeneratedDocument.id == document_id)
-    result = await db.execute(stmt)
-    document = result.scalar_one_or_none()
-    
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    
-    return FileResponse(
-        path=document.file_path,
-        filename=document.file_name,
-        media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    )
+if settings.RUN_LOCAL:
+    @protocol_router.post("/dev/start-conversation")
+    async def dev_start_conversation(
+        protocol_id: str,
+        section_type: str,
+        title: Optional[str] = None,
+        user_id: int = 8,
+        manager: ConversationManager = Depends(get_conversation_manager),
+    ):
+        """Development endpoint to start conversation without auth"""
+        request = StartConversationRequest(
+            protocol_id=protocol_id,
+            section_type=section_type,
+            title=title,
+            user_id=user_id
+        )
+        
+        conversation_id = await manager.start_conversation(request)
+        return {
+            "conversation_id": conversation_id,
+            "protocol_id": protocol_id,
+            "section_type": section_type,
+            "user_id": user_id
+        }
 
-@protocol_router.get("/api/protocols/{protocol_id}/knowledge-base")
-async def get_knowledge_base_summary(
-    protocol_id: str,
-    db: DBSession
-):
-    """Get knowledge base summary for protocol"""
-    
-    stmt = select(KnowledgeBase).options(
-        selectinload(KnowledgeBase.research_items)
-    ).where(KnowledgeBase.protocol_id == protocol_id)
-    
-    result = await db.execute(stmt)
-    kb = result.scalar_one_or_none()
-    
-    if not kb:
-        return {"status": "not_found"}
-    
-    return {
-        "status": kb.research_status,
-        "summary": kb.summary,
-        "research_items_count": len(kb.research_items),
-        "last_updated": kb.updated_at.isoformat(),
-        "research_items": [
-            {
-                "id": str(item.id),
-                "title": item.title,
-                "source_type": item.source_type.value,
-                "relevance_score": item.relevance_score,
-                "summary": item.summary
-            }
-            for item in kb.research_items[:10]  # Return top 10 items
-        ]
-    }
+    @protocol_router.post("/dev/send-message")
+    async def dev_send_message(
+        conversation_id: str,
+        protocol_id: str,
+        message: str,
+        model: str = "gpt-4",
+        manager: ConversationManager = Depends(get_conversation_manager),
+    ):
+        """Development endpoint to send message without auth"""
+        request = SendMessageRequest(
+            protocol_id=protocol_id,
+            conversation_id=conversation_id,
+            message=message,
+            model=model
+        )
+        
+        response = await manager.send_message(request)
+        return response
 
-@protocol_router.get("/api/templates")
-async def get_document_templates(
-    doc_service: DocumentGenerationService = Depends(get_document_service)
-):
-    """Get available document templates"""
-    return await doc_service.get_available_templates()
+    @protocol_router.get("/dev/conversation/{conversation_id}/history")
+    async def dev_get_conversation_history(
+        conversation_id: str,
+        manager: ConversationManager = Depends(get_conversation_manager)
+    ):
+        """Get conversation history for development testing"""
+        return await manager.get_conversation_history(conversation_id)

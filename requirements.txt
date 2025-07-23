@@ -28,3 +28,4 @@ python-docx
 pgvector
 transformers
 tiktoken
+streamlit
