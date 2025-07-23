@@ -471,3 +471,10 @@ class DocumentGenerationService:
                 "description": "Standard clinical trial protocol template"
             }
         ]
+    
+async def get_document_service(db: AsyncSession):
+    return DocumentGenerationService(
+        db_session=db,
+        template_directory="/app/templates",
+        output_directory="/app/outputs"
+    )

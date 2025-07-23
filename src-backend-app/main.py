@@ -1,18 +1,17 @@
 import logging
-from contextlib                 import asynccontextmanager
-from fastapi                    import FastAPI
-from fastapi.middleware.cors    import CORSMiddleware
-from fastapi.middleware.gzip    import GZipMiddleware
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 # Import routers
-from protocol.protocol_routes           import protocol_router
+from protocol.protocol_routes import protocol_router
 
-
-from common.db.lifecycle                import lifespan as db_lifespan
-from common.models.api_models           import StandardResponse, ErrorResponse
-from common.llm.config                  import initialize_llm_config
-from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
-from common.utils.config_settings       import get_settings
+from common.db.lifecycle import lifespan as db_lifespan
+from common.models.api_models import StandardResponse, ErrorResponse
+from common.llm.config import initialize_llm_config
+from common.utils.utils_sentry import initialize_fastapi_backend_sentry
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +20,7 @@ logger = logging.getLogger(__name__)
 # Get application settings
 settings = get_settings()
 
-# Initialize Sentry with environment from settings only if not running locally
+# Initialize Sentry
 if not settings.RUN_LOCAL:
     logger.info(f"Initializing Sentry in {settings.STAGE} environment")
     initialize_fastapi_backend_sentry(
@@ -31,22 +30,18 @@ if not settings.RUN_LOCAL:
 else:
     logger.info("Skipping Sentry initialization in local development mode")
 
-# Combined lifespan manager
+# Lifespan manager
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Initialize LLM configuration
+    # Startup
     try:
         logger.info("Initializing LLM configuration")
         initialize_llm_config()
         logger.info("LLM configuration initialized successfully")
     except Exception as e:
         logger.error(f"Error initializing LLM configuration: {e}")
-        # Don't raise - allow app to start even if LLM config fails
     
-    # Use the existing database lifespan manager
-    # This properly handles DB init and cleanup without duplication
     async with db_lifespan(app):
-        # Store Redis availability in the app state
         try:
             from common.cache.redis_config import get_redis_client
             redis = await get_redis_client()
@@ -55,16 +50,14 @@ async def lifespan(app: FastAPI):
             logger.info("Redis is available")
         except Exception as e:
             app.state.redis_available = False
-            logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
+            logger.warning(f"Redis is not available: {str(e)}")
             
         logger.info("Application startup complete")
-        yield  # This yields control to FastAPI
+        yield
     
-    # This runs after FastAPI is shutting down and after db_lifespan has cleaned up
     logger.info("Application shutdown complete")
 
-
-# Create FastAPI application with combined lifespan
+# Create FastAPI application
 app = FastAPI(
     title="Kitsa Agentic Platform API",
     description="Backend API for Kitsa Agentic Platform",
@@ -79,35 +72,32 @@ app = FastAPI(
     }
 )
 
-# Add GZIP middleware - should be added before other middleware
-app.add_middleware(
-    GZipMiddleware,
-    minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
-)
-
-# Add CORS middleware
+# Add middleware
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
-# ------------------------------------
-# INCLUDE ALL ROUTERS HERE
-# ------------------------------------
-app.include_router(protocol_router          , prefix="/protocol"            , tags=["protocol"])
+# Include production routes
+app.include_router(protocol_router, prefix="/protocol", tags=["protocol"])
 
-# Root endpoint
+# Include local routes only in local environment
+if settings.RUN_LOCAL:
+    from protocol.protocol_routes_local import local_router
+    app.include_router(local_router, prefix="/protocol", tags=["local"])
+    logger.info("🧪 Local routes enabled at /protocol/local/*")
+
 @app.get("/")
 async def root():
     return {"message": "Welcome to Kitsa.com Agentic Platform Backend API"}
 
-# Health check endpoint
 @app.get("/health")
 async def health_check():
-    return {"status": "ok"}
+    return {"status": "ok", "environment": settings.STAGE}
 
 if __name__ == "__main__":
     import uvicorn
@@ -116,7 +106,7 @@ if __name__ == "__main__":
         host="0.0.0.0", 
         port=8000, 
         reload=True,
-        timeout_keep_alive=30,  # Increased from default 5s to allow longer queries
-        limit_concurrency=150,  # Limit concurrent connections to prevent overloading DB
-        backlog=200             # Connection queue size
+        timeout_keep_alive=30,
+        limit_concurrency=150,
+        backlog=200
     )

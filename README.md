@@ -83,5 +83,10 @@ For Windows
 $env:PYTHONPATH="../_common;../src-backend-app;$env:PYTHONPATH"
 ```
 
+# start Steamlit
+cd src-backend-app
+streamlit run streamlit/handler_protocol_chat_test.py
+
+# Start Main App
 cd src-backend-app
 uvicorn main:app --reload

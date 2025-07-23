@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.protocol import (
+from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTrialInfo, ProtocolStatus
 )
 

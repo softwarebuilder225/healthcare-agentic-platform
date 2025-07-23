@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.protocol import MyProtocol, ProtocolTrialInfo
+from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
