@@ -106,7 +106,7 @@ class ConversationManager:
         await self._initialize_agent_state(conversation.id, section_type)
 
         # Send initial message from agent
-        await self._send_initial_agent_message(conversation.id, section_type)
+        await self._send_initial_agent_message(conversation.id, section_type, request.model_id)
         
         return str(conversation.id)
 
@@ -153,7 +153,7 @@ class ConversationManager:
     
     async def get_conversation_history(
         self,
-        conversation_id: str
+        conversation_id: int
     ) -> Dict[str, Any]:
         """Get conversation history with messages and context"""
         conversation = await self._get_conversation_with_messages(conversation_id)
@@ -213,7 +213,7 @@ class ConversationManager:
         await self._update_last_accessed(request.conversation_id)
         print("updated last access for conversation")
         # Save user message
-        await self._save_message(request.conversation_id, "user", request.message)
+        await self._save_message(request.conversation_id, "user", request.message, request.model_id)
         print("saved user message")
         # Get or create agent
         agent = self.agent_factory.create_agent(conversation.section_type.value)
@@ -251,7 +251,7 @@ class ConversationManager:
             execution_time = int((time.time() - start_time) * 1000)
             
             # Save agent response
-            await self._save_message(request.conversation_id, "agent", response.data.message)
+            await self._save_message(request.conversation_id, "agent", response.data.message, request.model_id)
             
             print("llm response saved")
             # Save agent run details
@@ -266,7 +266,7 @@ class ConversationManager:
             print("updated agent run")
             
             # Check if summarization is needed
-            await self._check_and_create_summary(request.conversation_id, request.model)
+            await self._check_and_create_summary(request.conversation_id, request.model_id)
             
             # Update agent state
             await self._update_agent_state(request.conversation_id, response.data)
@@ -283,7 +283,7 @@ class ConversationManager:
             
         except Exception as e:
             # Save error and return user-friendly message
-            await self._save_message(request.conversation_id, "agent", f"I encountered an error: {str(e)}")
+            await self._save_message(request.conversation_id, "agent", f"I encountered an error: {str(e)}", request.model_id)
             return ConversationResponse(
                 message="I'm sorry, I encountered an error processing your request. Please try again.",
                 finalization_triggered=False
@@ -401,12 +401,12 @@ class ConversationManager:
     ############# Helper methods ###############
     ############################################
     async def _get_protocol(self, protocol_id: str) -> Optional[MyProtocol]:
-        stmt = select(MyProtocol).where(MyProtocol.protocol_uq_id == protocol_id)
+        stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def _get_protocol_with_sections(self, protocol_id: str) -> Optional[MyProtocol]:
-        stmt = select(MyProtocol).where(MyProtocol.protocol_uq_id == protocol_id)
+        stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
         # Only add relationships if they exist in the model
         try:
             stmt = stmt.options(
@@ -435,7 +435,7 @@ class ConversationManager:
         result = await self.db_session.execute(stmt)
         return result.scalars().all()
     
-    async def _get_conversation_with_messages(self, conversation_id: str) -> Optional[Conversation]:
+    async def _get_conversation_with_messages(self, conversation_id: int) -> Optional[Conversation]:
         # fetch the conversation
         conversation_stmt = select(Conversation).where(Conversation.id == conversation_id)
         conversation_result = await self.db_session.execute(conversation_stmt)
@@ -483,6 +483,7 @@ class ConversationManager:
         conversation_id: str,
         role: str,
         content: str,
+        model_id: int,
         metadata: Dict[str, Any] = None
     ):
         message_token_count = estimate_appr_token_count(content)
@@ -492,6 +493,7 @@ class ConversationManager:
             conversation_id=conversation_id,
             role=role,
             content=content,
+            model_id=model_id,
             token_count=message_token_count,
             metadata=metadata or {}
         )
@@ -563,7 +565,7 @@ class ConversationManager:
             state.last_updated = datetime.now()
             await self.db_session.commit()
 
-    async def _check_and_create_summary(self, conversation_id: str, model: str):
+    async def _check_and_create_summary(self, conversation_id: str, model_id: int):
         """Check if summarization is needed and create summary if so"""
 
         print("calling check for summary")
@@ -584,11 +586,11 @@ class ConversationManager:
         
         if should_summarize:
             print('creating summary')
-            await self._create_summary(conversation_id, model)
+            await self._create_summary(conversation_id, model_id)
 
         print("summary part done")
 
-    async def _create_summary(self, conversation_id: str, model: str):
+    async def _create_summary(self, conversation_id: str, model_id: int):
         """Create summary of older messages"""
         # Get latest summary to determine version and last summarized message
         latest_summary = await self._get_latest_summary(conversation_id)
@@ -622,29 +624,53 @@ class ConversationManager:
         # Take messages except the last 4 for summarization
         messages_to_summarize = messages[:-4]
         
-        # Build conversation text
-        conversation_text = "\n".join([
-            f"{msg.role}: {msg.content}" for msg in messages_to_summarize
-        ])
-        
-        # Create summary using a simple approach (you might want to use LLM here)
-        summary_text = f"Conversation covered {len(messages_to_summarize)} messages about protocol development."
-        
+        # Format messages for the agent
+        formatted_messages = [
+            {
+                "role": msg.role,
+                "content": msg.content
+            }
+            for msg in messages_to_summarize
+        ]
+
         try:
-            # Store summary
-            summary_id = uuid4()
-            summary = ConversationSummary(
-                id=summary_id,
+            # Get conversation to determine section type
+            conversation = await self._get_conversation(conversation_id)
+            section_type = conversation.section_type.value
+            
+            # Create summarization agent
+            summary_agent = SectionAgentFactory.create_summary_agent()
+            
+            # Prepare dependencies
+            deps = SectionAgentDeps(
+                db_session=self.db_session,
+                knowledge_service=self.knowledge_service,
                 conversation_id=conversation_id,
-                summary_type="conversation",
-                content=summary_text,
-                key_topics=[],
-                important_facts=[],
-                user_preferences={},
+                protocol_id=str(conversation.protocol_id)
+            )
+            
+            # Generate summary using AI
+            ctx = RunContext(deps=deps)
+            ai_summary = await summary_agent.generate_conversation_summary(
+                ctx=ctx,
+                conversation_messages=formatted_messages,
+                section_type=section_type
+            )
+
+            summary_content_token_count = estimate_appr_token_count(ai_summary.content)
+    
+            # Store summary
+            summary = ConversationSummary(
+                conversation_id=conversation_id,
+                summary_type=ai_summary.summary_type,
+                content=ai_summary.content,
+                key_topics=ai_summary.key_topics,
+                important_facts=ai_summary.important_facts,
+                user_preferences=ai_summary.user_preferences,
                 start_message_id=messages_to_summarize[0].id,
                 end_message_id=messages_to_summarize[-1].id,
                 message_count=len(messages_to_summarize),
-                token_count=estimate_appr_token_count(summary_text),
+                token_count=summary_content_token_count,
                 version=version
             )
             
@@ -655,7 +681,7 @@ class ConversationManager:
             update_query = update(Conversation).where(
                 Conversation.id == conversation_id
             ).values(
-                total_tokens=estimate_appr_token_count(summary_text),
+                total_tokens=summary_content_token_count,
                 last_summary_message_id=messages_to_summarize[-1].id,
                 summary_version=version
             )
@@ -720,7 +746,7 @@ class ConversationManager:
             "section_type": conversation.section_type.value
         }
     
-    async def _send_initial_agent_message(self, conversation_id: str, section_type: SectionType):
+    async def _send_initial_agent_message(self, conversation_id: str, section_type: SectionType, model_id: int):
         """Send initial greeting message from agent"""
         
         initial_messages = {
@@ -734,7 +760,7 @@ class ConversationManager:
         
         message = initial_messages.get(section_type.value, "Hello! I'm here to help you develop this protocol section. How can we get started?")
 
-        await self._save_message(conversation_id, "agent", message)
+        await self._save_message(conversation_id, "agent", message, model_id)
     
     async def _create_section_draft(
         self,
@@ -811,9 +837,10 @@ if __name__=="__main__":
         async for session in get_async_db():
             
             start_conv_request = StartConversationRequest(
-                protocol_id='KP-1234B123',
+                protocol_id=9,
                 section_type='eligibility_criteria',
-                user_id = 8
+                user_id = 8,
+                model_id=1
             )
             manager = ConversationManager(db_session=session)
 
@@ -824,7 +851,7 @@ if __name__=="__main__":
 
             # testing - fetch all conversations
             # get_conv_request = GetConversationsRequest(
-            #     protocol_id='KP-1234B123',
+            #     protocol_id=9,
             #     section_type='eligibility_criteria',
             #     user_id = 8
             # )
@@ -832,19 +859,20 @@ if __name__=="__main__":
             # print(convs)
             
             # testing - fetch all conversation history (messages)
-            # convs = await manager.get_conversation_history('b0c26dd3-8bb2-4819-828a-31f88996d07c')
+            # convs = await manager.get_conversation_history(3)
             # print(convs)
 
             # testing - deleting the conversation
-            # convs = await manager.delete_conversation('b0c26dd3-8bb2-4819-828a-31f88996d07c')
+            # convs = await manager.delete_conversation(3)
             # print(convs)
 
             # testing - sending message request for LLM response
             send_msg_request = SendMessageRequest(
-                protocol_id='KP-1234B123',
+                protocol_id=9,
                 user_id=8,
-                conversation_id='e5b13f1f-8ba5-420e-aa24-e16c8b17641e',
-                message='Can you please elaborate in detail?'
+                conversation_id=3,
+                model_id=1,
+                message='what does eligibility criteria section specifically cover?'
             )
             response = await manager.send_message(send_msg_request)
             print("Execution completed")
