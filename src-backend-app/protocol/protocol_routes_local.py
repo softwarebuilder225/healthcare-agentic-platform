@@ -1,10 +1,15 @@
 from fastapi import APIRouter, Path, Query, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
-from typing import Dict, Any, List, Optional, Annotated
+from typing import Dict, Any, List, Optional, Annotated, AsyncGenerator
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 import json
+from datetime import datetime
+import os
+
+# Set default TYPE for protocol routes
+os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
@@ -235,7 +240,8 @@ async def local_start_conversation(
         protocol_id=protocol_id,
         section_type=section_type,
         title=title or f"Test {section_type.replace('_', ' ').title()}",
-        user_id=user_id
+        user_id=user_id,
+        model_id=2  # Default model ID for testing, can be adjusted
     )
     
     conversation_id = await manager.start_conversation(request)
@@ -284,6 +290,61 @@ async def local_send_message(
             "model_used": model
         }
     }
+
+@local_router.post("/local/send-message-stream")
+async def local_send_message_stream(
+    conversation_id: str,
+    protocol_id: str,
+    message: str,
+    model: str = "gpt-4",
+    manager: ConversationManager = Depends(get_conversation_manager),
+):
+    """
+    🧪 LOCAL: Send message with streaming response (no authentication)
+    
+    **Example usage:**
+    ```
+    POST /protocol/local/send-message-stream
+    {
+        "conversation_id": "uuid-here",
+        "protocol_id": "KP-1234B123", 
+        "message": "I want to design a Phase 2 oncology trial"
+    }
+    ```
+    """
+    request = SendMessageRequest(
+        protocol_id=protocol_id,
+        conversation_id=conversation_id,
+        message=message,
+        model=model
+    )
+    
+    async def generate_stream() -> AsyncGenerator[str, None]:
+        try:
+            async for chunk in manager.send_message_streaming(request):
+                # Format as Server-Sent Events
+                yield f"data: {json.dumps(chunk)}\n\n"
+        except Exception as e:
+            error_chunk = {
+                "type": "error", 
+                "content": f"Streaming error: {str(e)}",
+                "timestamp": datetime.now().isoformat()
+            }
+            yield f"data: {json.dumps(error_chunk)}\n\n"
+        
+        # Send end marker
+        yield f"data: {json.dumps({'type': 'stream_end'})}\n\n"
+    
+    return StreamingResponse(
+        generate_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "*",
+        }
+    )
 
 @local_router.get("/local/conversation/{conversation_id}/history")
 async def local_get_conversation_history(

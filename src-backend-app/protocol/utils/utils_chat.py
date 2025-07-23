@@ -3,7 +3,8 @@ Conversation Manager and API Layer for Protocol Development System
 """
 import asyncio
 import time
-from typing import Dict, List, Any, Optional, Union
+import json
+from typing import Dict, List, Any, Optional, Union, AsyncGenerator
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +13,6 @@ from sqlalchemy.orm import selectinload
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-import json
 
 from common.db.dependencies import DBSession
 from common.models.protocol.chat_models import StartConversationRequest, GetConversationsRequest, SendMessageRequest, ConversationResponse
@@ -400,12 +400,12 @@ class ConversationManager:
     ############################################
     ############# Helper methods ###############
     ############################################
-    async def _get_protocol(self, protocol_id: str) -> Optional[MyProtocol]:
+    async def _get_protocol(self, protocol_id: int) -> Optional[MyProtocol]:
         stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def _get_protocol_with_sections(self, protocol_id: str) -> Optional[MyProtocol]:
+    async def _get_protocol_with_sections(self, protocol_id: int) -> Optional[MyProtocol]:
         stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
         # Only add relationships if they exist in the model
         try:
@@ -815,6 +815,163 @@ class ConversationManager:
         await self.db_session.commit()
         
         return str(section.id)
+
+    async def send_message_streaming(
+        self,
+        request: SendMessageRequest
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """Send a message with streaming response for real-time chat"""
+        
+        # Initial validation and setup (same as regular send_message)
+        protocol = await self._get_protocol(request.protocol_id)
+        if not protocol:
+            yield {"type": "error", "content": "Protocol not found"}
+            return
+        
+        conversation = await self._get_conversation(request.conversation_id)
+        if not conversation:
+            yield {"type": "error", "content": "Conversation not found"}
+            return
+
+        # Update last accessed time
+        await self._update_last_accessed(request.conversation_id)
+        
+        # Save user message first
+        await self._save_message(request.conversation_id, "user", request.message, request.model_id)
+        
+        # Yield user message confirmation
+        yield {
+            "type": "user_message_saved",
+            "content": request.message,
+            "timestamp": datetime.now().isoformat()
+        }
+        
+        # Get agent and prepare dependencies
+        agent = self.agent_factory.create_agent(conversation.section_type.value)
+        deps = SectionAgentDeps(
+            db_session=self.db_session,
+            knowledge_service=self.knowledge_service,
+            conversation_id=request.conversation_id,
+            protocol_id=request.protocol_id
+        )
+        
+        # Get conversation context
+        context = await self._build_conversation_context_with_summary(request.conversation_id)
+        
+        # Yield status update
+        yield {
+            "type": "agent_thinking",
+            "content": "Agent is processing your message...",
+        }
+        
+        start_time = time.time()
+        full_response = ""
+        
+        try:
+            # Construct input for agent
+            agent_input = f"""
+            User message: {request.message}
+            
+            Conversation context: {context['messages']}
+            
+            Current gathered information: {context['gathered_info']}
+            
+            Knowledge base context: {context['knowledge_context']}
+            
+            Please respond appropriately and determine if we're ready to finalize this section.
+            """
+            
+            # Check if the agent supports streaming
+            if hasattr(agent.section_agent, 'run_stream'):
+                # Use streaming if available
+                async for chunk in agent.section_agent.run_stream(agent_input, deps=deps):
+                    if hasattr(chunk, 'data'):
+                        chunk_text = chunk.data
+                    elif isinstance(chunk, str):
+                        chunk_text = chunk
+                    else:
+                        chunk_text = str(chunk)
+                    
+                    full_response += chunk_text
+                    
+                    yield {
+                        "type": "agent_chunk",
+                        "content": chunk_text,
+                        "timestamp": datetime.now().isoformat()
+                    }
+            else:
+                # Fallback to regular run method with simulated streaming
+                response = await agent.section_agent.run(agent_input, deps=deps)
+                
+                # Simulate streaming by sending the response in chunks
+                if hasattr(response, 'data') and hasattr(response.data, 'message'):
+                    full_response = response.data.message
+                else:
+                    full_response = str(response)
+                
+                # Split into words and stream them
+                words = full_response.split()
+                current_chunk = ""
+                
+                for i, word in enumerate(words):
+                    current_chunk += word + " "
+                    
+                    # Send chunk every 3-5 words or at the end
+                    if (i + 1) % 4 == 0 or i == len(words) - 1:
+                        yield {
+                            "type": "agent_chunk", 
+                            "content": current_chunk,
+                            "timestamp": datetime.now().isoformat()
+                        }
+                        current_chunk = ""
+                        
+                        # Small delay to simulate typing
+                        await asyncio.sleep(0.1)
+            
+            execution_time = int((time.time() - start_time) * 1000)
+            
+            # Save the complete agent response
+            await self._save_message(request.conversation_id, "agent", full_response, request.model_id)
+            
+            # Create a ConversationResponse object for consistency with existing code
+            conversation_response = ConversationResponse(
+                message=full_response,
+                finalization_triggered=False  # You can enhance this based on your logic
+            )
+            
+            # Save agent run details
+            await self._save_agent_run(
+                request.conversation_id,
+                conversation.section_type.value,
+                request.message,
+                conversation_response,
+                execution_time
+            )
+            
+            # Check if summarization is needed
+            await self._check_and_create_summary(request.conversation_id, request.model_id)
+            
+            # Update agent state
+            await self._update_agent_state(request.conversation_id, conversation_response)
+            
+            # Yield completion status
+            yield {
+                "type": "agent_complete",
+                "content": full_response,
+                "timestamp": datetime.now().isoformat(),
+                "execution_time_ms": execution_time,
+                "finalization_triggered": conversation_response.finalization_triggered
+            }
+            
+        except Exception as e:
+            error_message = f"I encountered an error: {str(e)}"
+            await self._save_message(request.conversation_id, "agent", error_message, request.model_id)
+            
+            yield {
+                "type": "error",
+                "content": error_message,
+                "timestamp": datetime.now().isoformat()
+            }
 
 # Initialize services
 async def get_conversation_manager(db: DBSession):
