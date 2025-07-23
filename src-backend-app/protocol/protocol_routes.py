@@ -1,7 +1,11 @@
+import os
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from typing import Annotated, Optional, AsyncGenerator, List
 import json
+
+# Set default TYPE for protocol routes
+os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
@@ -266,7 +270,8 @@ if settings.RUN_LOCAL:
             protocol_id=protocol_id,
             section_type=section_type,
             title=title,
-            user_id=user_id
+            user_id=user_id,
+            model_id=2
         )
         
         conversation_id = await manager.start_conversation(request)
