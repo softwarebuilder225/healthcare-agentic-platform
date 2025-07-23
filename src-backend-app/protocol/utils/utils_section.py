@@ -96,7 +96,7 @@ def get_eligibility_criteria_agent() -> Agent:
     
     if _eligibility_criteria_agent is None:
         _eligibility_criteria_agent = Agent(
-            model="gpt-4",
+            model="anthropic:claude-3-haiku-20240307",
             output_type=ConversationResponse,
             system_prompt="""
             You are an expert in clinical trial eligibility criteria development.
@@ -195,8 +195,7 @@ def get_conversation_summary_agent() -> Agent:
     
     if _conversation_summary_agent is None:
         _conversation_summary_agent = Agent(
-            model='gpt-4',
-            # model="anthropic:claude-3-haiku-20240307",
+            model="anthropic:claude-3-haiku-20240307",
             output_type=ConversationSummaryResponse,
             system_prompt="""
             You are an expert conversation summarization agent for clinical trial protocol development conversations.
@@ -806,7 +805,7 @@ class ConversationSummaryAgent(BaseSectionAgent):
     
     async def generate_conversation_summary(
         self,
-        ctx: RunContext[SectionAgentDeps],
+        deps: SectionAgentDeps,
         conversation_messages: List[Dict[str, str]],
         section_type: str
     ) -> ConversationSummaryResponse:
@@ -836,7 +835,7 @@ class ConversationSummaryAgent(BaseSectionAgent):
         """
         
         # Call the LLM for inference - it will return structured ConversationSummaryResponse
-        result = await self.section_agent.run(prompt, deps=ctx.deps)
+        result = await self.section_agent.run(prompt, deps=deps)
         
         # Return the structured response
         return result.data if hasattr(result, 'data') else result

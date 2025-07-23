@@ -211,10 +211,10 @@ class ConversationManager:
         
         # Update last accessed time
         await self._update_last_accessed(request.conversation_id)
-        print("updated last access for conversation")
+        
         # Save user message
         await self._save_message(request.conversation_id, "user", request.message, request.model_id)
-        print("saved user message")
+        
         # Get or create agent
         agent = self.agent_factory.create_agent(conversation.section_type.value)
         
@@ -253,7 +253,6 @@ class ConversationManager:
             # Save agent response
             await self._save_message(request.conversation_id, "agent", response.data.message, request.model_id)
             
-            print("llm response saved")
             # Save agent run details
             await self._save_agent_run(
                 request.conversation_id,
@@ -263,15 +262,11 @@ class ConversationManager:
                 execution_time
             )
 
-            print("updated agent run")
-            
             # Check if summarization is needed
             await self._check_and_create_summary(request.conversation_id, request.model_id)
             
             # Update agent state
             await self._update_agent_state(request.conversation_id, response.data)
-            
-            print("updated agent state")
 
             # Check if finalization was triggered
             # if hasattr(response.data, 'finalization_triggered') and response.data.finalization_triggered:
@@ -567,8 +562,6 @@ class ConversationManager:
 
     async def _check_and_create_summary(self, conversation_id: str, model_id: int):
         """Check if summarization is needed and create summary if so"""
-
-        print("calling check for summary")
         # Get conversation stats
         query = select(Conversation.message_count, Conversation.total_tokens, Conversation.max_context_length).where(
             Conversation.id == conversation_id
@@ -585,7 +578,7 @@ class ConversationManager:
         )
         
         if should_summarize:
-            print('creating summary')
+            print('message token length exceeds content window. therefore summary creation is required')
             await self._create_summary(conversation_id, model_id)
 
         print("summary part done")
@@ -606,12 +599,13 @@ class ConversationManager:
             # Get messages after last summary
             messages_query = select(ConversationMessage).where(
                 ConversationMessage.conversation_id == conversation_id,
-                ConversationMessage.id > last_message_timestamp
+                ConversationMessage.created_at > last_message_timestamp
             ).order_by(asc(ConversationMessage.created_at))
             
             version = latest_summary.version + 1
         else:
             # Get all messages
+            print(f"No previous summaries for this conversation - id: {conversation_id}")
             messages_query = select(ConversationMessage).where(
                 ConversationMessage.conversation_id == conversation_id
             ).order_by(asc(ConversationMessage.created_at))
@@ -646,19 +640,18 @@ class ConversationManager:
                 db_session=self.db_session,
                 knowledge_service=self.knowledge_service,
                 conversation_id=conversation_id,
-                protocol_id=str(conversation.protocol_id)
+                protocol_id=conversation.protocol_id
             )
             
             # Generate summary using AI
-            ctx = RunContext(deps=deps)
             ai_summary = await summary_agent.generate_conversation_summary(
-                ctx=ctx,
+                deps=deps,
                 conversation_messages=formatted_messages,
                 section_type=section_type
             )
 
             summary_content_token_count = estimate_appr_token_count(ai_summary.content)
-    
+            
             # Store summary
             summary = ConversationSummary(
                 conversation_id=conversation_id,
@@ -677,13 +670,12 @@ class ConversationManager:
             self.db_session.add(summary)
             await self.db_session.commit()
             
-            # Update conversation
+            # Update conversation with summary token length
             update_query = update(Conversation).where(
                 Conversation.id == conversation_id
             ).values(
                 total_tokens=summary_content_token_count,
-                last_summary_message_id=messages_to_summarize[-1].id,
-                summary_version=version
+                last_summary_message_id=messages_to_summarize[-1].id
             )
             
             await self.db_session.execute(update_query)
@@ -784,7 +776,7 @@ class ConversationManager:
             db_session=self.db_session,
             knowledge_service=self.knowledge_service,
             conversation_id=conversation_id,
-            protocol_id=str(conversation.protocol_id)
+            protocol_id=conversation.protocol_id
         )
         
         # This would call the specific agent's generate_final_section method
@@ -859,7 +851,7 @@ if __name__=="__main__":
             # print(convs)
             
             # testing - fetch all conversation history (messages)
-            # convs = await manager.get_conversation_history(3)
+            # convs = await manager.get_conversation_history(4)
             # print(convs)
 
             # testing - deleting the conversation
@@ -870,9 +862,9 @@ if __name__=="__main__":
             send_msg_request = SendMessageRequest(
                 protocol_id=9,
                 user_id=8,
-                conversation_id=3,
+                conversation_id=4,
                 model_id=1,
-                message='what does eligibility criteria section specifically cover?'
+                message='okay, i do not have the required information right now.. can you explain in general about all the sections in clinical trial protocol?'
             )
             response = await manager.send_message(send_msg_request)
             print("Execution completed")
