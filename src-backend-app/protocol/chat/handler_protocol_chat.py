@@ -5,9 +5,9 @@ import asyncio
 import time
 from typing import Dict, List, Any, Optional, Union
 from uuid import UUID, uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, update, delete, desc, asc, func
 from sqlalchemy.orm import selectinload
 from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
@@ -15,10 +15,10 @@ from pydantic import BaseModel
 import json
 
 from common.db.dependencies import DBSession
-from common.models.protocol.chat_models import ConversationResponse
+from common.models.protocol.chat_models import StartConversationRequest, GetConversationsRequest, SendMessageRequest, ConversationResponse
 # from common.models.protocol.section_models import CompletenessAssessment, GatheredInformation
 from common.sqlalchemy_models.protocol.enum import ConversationStatus, SectionType
-from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage
+from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
 # from common.sqlalchemy_models.protocol.sections import ProtocolSection
 from common.sqlalchemy_models.protocol.agent import AgentRun, AgentState
 # from common.sqlalchemy_models.protocol.approval import SectionApproval
@@ -31,51 +31,46 @@ from protocol.utils.utils_protocol import estimate_appr_token_count
 
 from pydantic_ai import RunContext
 
-class StartConversationRequest(BaseModel):
-    model_config = {"arbitrary_types_allowed": True}
-    
-    protocol_id: str
-    section_type: str
-    title: Optional[str] = None
 
-class SendMessageRequest(BaseModel):
+class UpdateConversationRequest(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
     
-    message: str
-    metadata: Dict[str, Any] = {}
+    title: Optional[str] = None
+    status: Optional[str] = None
+    max_context_length: Optional[int] = None
+    temperature: Optional[float] = None
 
 class ApproveSectionRequest(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
     
     reviewer_notes: Optional[str] = None
 
-# Main Conversation Manager
+class ConversationSummaryResponse(BaseModel):
+    id: str
+    conversation_id: str
+    summary_type: str
+    content: str
+    key_topics: List[str]
+    important_facts: List[str]
+    message_count: int
+    token_count: int
+    created_at: datetime
+    version: int
+
+
+
+##############################################################################
+###################### Main Conversation Manager #############################
+##############################################################################
 class ConversationManager:
     def __init__(self, db_session: AsyncSession):
         self.db_session = db_session
         self.knowledge_service = KnowledgeBaseService(db_session)
         self.agent_factory = SectionAgentFactory()
 
-    async def get_conversations(self):
-        pass
-    
-    async def delete_conversation(self, conversation_id: str):
-        delete_stmt = delete(Conversation).where(Conversation.id == conversation_id)
-        result = await self.db_session.execute(delete_stmt)
-
-        # Commit the transaction
-        await self.db_session.commit()
-        
-        return result.rowcount > 0
-
-    async def get_conversation_summaries(self):
-        pass
-    
-    
     async def start_conversation(
         self,
-        request: StartConversationRequest,
-        user_id: int
+        request: StartConversationRequest
     ) -> str:
         """Start a new conversation for a protocol section"""
 
@@ -96,20 +91,12 @@ class ConversationManager:
         else:
             section_type = request.section_type
         
-        # Check if conversation already exists for this section
-        existing_conv = await self._get_existing_conversation(
-            request.protocol_id, section_type, user_id
-        )
-
-        if existing_conv and existing_conv.status == ConversationStatus.ACTIVE:
-            return str(existing_conv.id)
-        
         # Create new conversation
         conversation = Conversation(
             protocol_id=request.protocol_id,
             section_type= section_type.value,
             title=request.title or f"{section_type.value.replace('_', ' ').title()} Development",
-            created_by=user_id
+            created_by=request.user_id
         )
         
         self.db_session.add(conversation)
@@ -122,23 +109,112 @@ class ConversationManager:
         await self._send_initial_agent_message(conversation.id, section_type)
         
         return str(conversation.id)
-    
-    async def send_message(
+
+
+    async def get_conversations(
         self,
-        conversation_id: str,
-        request: SendMessageRequest,
-        user_id: str
-    ) -> ConversationResponse:
-        """Send a message in a conversation"""
+        request: GetConversationsRequest) -> List[Dict[str, Any]]:
+        """Get all conversations for a protocol_id and section_type"""
+
+        # Validate protocol exists
+        protocol = await self._get_protocol(request.protocol_id)
+        if not protocol:
+            raise HTTPException(status_code=404, detail="Protocol not found")
+
+        # Ensure section_type is properly converted to enum object
+        if isinstance(request.section_type, str):
+            try:
+                section_type = SectionType(request.section_type)
+            except ValueError:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid Section type: {request.section_type}"
+                )
+        else:
+            section_type = request.section_type
         
-        # Get conversation
-        conversation = await self._get_conversation(conversation_id)
+        conversations = await self._get_all_conversations(request.protocol_id, request.user_id, section_type)
+        
+        conversation_list = []
+        for conv in conversations:
+            conversation_list.append({
+                "id": str(conv.id),
+                "protocol_id": conv.protocol_id,
+                "section_type": conv.section_type.value,
+                "title": conv.title,
+                "status": conv.status.value,
+                "created_at": conv.created_at,
+                "updated_at": conv.updated_at,
+                "message_count": conv.message_count,
+                "total_tokens": conv.total_tokens
+            })
+        
+        return conversation_list
+    
+    async def get_conversation_history(
+        self,
+        conversation_id: str
+    ) -> Dict[str, Any]:
+        """Get conversation history with messages and context"""
+        conversation = await self._get_conversation_with_messages(conversation_id)
+
         if not conversation:
             raise HTTPException(status_code=404, detail="Conversation not found")
         
-        # Save user message
-        await self._save_message(conversation_id, "user", request.message)
+        # Get agent state
+        agent_state = await self._get_agent_state(conversation_id)
         
+        return {
+            "conversation_id": conversation_id,
+            "section_type": conversation.section_type.value,
+            "status": conversation.status.value,
+            "messages": [
+                {
+                    "id": str(msg.id),
+                    "role": msg.role,
+                    "content": msg.content,
+                    "timestamp": msg.created_at.isoformat(),
+                    "metadata": msg.metadata
+                }
+                for msg in conversation.messages
+            ],
+            "gathered_information": agent_state.gathered_information if agent_state else {},
+            "completeness_score": agent_state.completeness_score if agent_state else 0,
+            "ready_for_finalization": agent_state.ready_for_finalization if agent_state else False
+        }
+    
+    async def delete_conversation(self, conversation_id: str):
+        delete_stmt = delete(Conversation).where(Conversation.id == conversation_id)
+        result = await self.db_session.execute(delete_stmt)
+
+        # Commit the transaction
+        await self.db_session.commit()
+        
+        return result.rowcount > 0
+        
+    
+    async def send_message(
+        self,
+        request: SendMessageRequest
+    ) -> ConversationResponse:
+        """Send a message in a conversation"""
+        
+        # Validate protocol exists
+        protocol = await self._get_protocol(request.protocol_id)
+        if not protocol:
+            raise HTTPException(status_code=404, detail="Protocol not found")
+        
+        # Get conversation
+        conversation = await self._get_conversation(request.conversation_id)
+        if not conversation:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        
+        # Update last accessed time
+        await self._update_last_accessed(request.conversation_id)
+        print("updated last access for conversation")
+        # Save user message
+        await self._save_message(request.conversation_id, "user", request.message)
+        print("saved user message")
         # Get or create agent
         agent = self.agent_factory.create_agent(conversation.section_type.value)
         
@@ -146,12 +222,12 @@ class ConversationManager:
         deps = SectionAgentDeps(
             db_session=self.db_session,
             knowledge_service=self.knowledge_service,
-            conversation_id=conversation_id,
-            protocol_id=str(conversation.protocol_id)
+            conversation_id=request.conversation_id,
+            protocol_id=request.protocol_id
         )
         
         # Get conversation context
-        context = await self._build_conversation_context(conversation_id)
+        context = await self._build_conversation_context_with_summary(request.conversation_id)
         
         # Run agent
         start_time = time.time()
@@ -175,36 +251,62 @@ class ConversationManager:
             execution_time = int((time.time() - start_time) * 1000)
             
             # Save agent response
-            await self._save_message(conversation_id, "agent", response.data.message)
+            await self._save_message(request.conversation_id, "agent", response.data.message)
             
+            print("llm response saved")
             # Save agent run details
             await self._save_agent_run(
-                conversation_id,
+                request.conversation_id,
                 conversation.section_type.value,
                 request.message,
                 response.data,
                 execution_time
             )
+
+            print("updated agent run")
+            
+            # Check if summarization is needed
+            await self._check_and_create_summary(request.conversation_id, request.model)
             
             # Update agent state
-            await self._update_agent_state(conversation_id, response.data)
+            await self._update_agent_state(request.conversation_id, response.data)
             
+            print("updated agent state")
+
             # Check if finalization was triggered
-            if hasattr(response.data, 'finalization_triggered') and response.data.finalization_triggered:
-                draft_id = await self._create_section_draft(conversation_id, context['gathered_info'])
-                response.data.finalization_triggered = True
-                response.data.draft_id = draft_id
+            # if hasattr(response.data, 'finalization_triggered') and response.data.finalization_triggered:
+            #     draft_id = await self._create_section_draft(request.conversation_id, context['gathered_info'])
+            #     response.data.finalization_triggered = True
+            #     response.data.draft_id = draft_id
             
             return response.data
             
         except Exception as e:
             # Save error and return user-friendly message
-            await self._save_message(conversation_id, "agent", f"I encountered an error: {str(e)}")
+            await self._save_message(request.conversation_id, "agent", f"I encountered an error: {str(e)}")
             return ConversationResponse(
                 message="I'm sorry, I encountered an error processing your request. Please try again.",
                 finalization_triggered=False
             )
     
+    async def get_conversation_summaries(self, conversation_id: str) -> List[Dict[str, Any]]:
+        """Get all summaries for a conversation"""
+        conversation = await self._get_conversation(conversation_id)
+        if not conversation:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        
+        summaries_query = select(ConversationSummary).where(
+            ConversationSummary.conversation_id == conversation_id
+        ).order_by(desc(ConversationSummary.version))
+        
+        result = await self.db_session.execute(summaries_query)
+        summaries = result.scalars().all()
+
+        return summaries
+
+
+## to be tested
+
     async def approve_section(
         self,
         section_id: str,
@@ -243,38 +345,6 @@ class ConversationManager:
             "status": "approved",
             "approved_at": section.approved_at.isoformat(),
             "approved_by": approver_id
-        }
-    
-    async def get_conversation_history(
-        self,
-        conversation_id: str
-    ) -> Dict[str, Any]:
-        """Get conversation history with messages and context"""
-        conversation = await self._get_conversation_with_messages(conversation_id)
-
-        if not conversation:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        
-        # Get agent state
-        agent_state = await self._get_agent_state(conversation_id)
-        
-        return {
-            "conversation_id": conversation_id,
-            "section_type": conversation.section_type.value,
-            "status": conversation.status.value,
-            "messages": [
-                {
-                    "id": str(msg.id),
-                    "role": msg.role,
-                    "content": msg.content,
-                    "timestamp": msg.created_at.isoformat(),
-                    "metadata": msg.metadata
-                }
-                for msg in conversation.messages
-            ],
-            "gathered_information": agent_state.gathered_information if agent_state else {},
-            "completeness_score": agent_state.completeness_score if agent_state else 0,
-            "ready_for_finalization": agent_state.ready_for_finalization if agent_state else False
         }
     
     async def get_protocol_overview(
@@ -327,7 +397,9 @@ class ConversationManager:
             "overall_progress": sum(1 for s in sections_status.values() if s["approved"]) / len(sections_status) if sections_status else 0
         }
     
-    # Helper methods
+    ############################################
+    ############# Helper methods ###############
+    ############################################
     async def _get_protocol(self, protocol_id: str) -> Optional[MyProtocol]:
         stmt = select(MyProtocol).where(MyProtocol.protocol_uq_id == protocol_id)
         result = await self.db_session.execute(stmt)
@@ -353,8 +425,17 @@ class ConversationManager:
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
     
+    async def _get_all_conversations(self, protocol_id: str, user_id: int, section_type: SectionType) -> List[Conversation]:
+        stmt = select(Conversation).where(
+            Conversation.protocol_id == protocol_id,
+            Conversation.created_by == user_id,
+            Conversation.section_type == section_type
+        ).order_by(desc(Conversation.updated_at))
+        
+        result = await self.db_session.execute(stmt)
+        return result.scalars().all()
+    
     async def _get_conversation_with_messages(self, conversation_id: str) -> Optional[Conversation]:
-
         # fetch the conversation
         conversation_stmt = select(Conversation).where(Conversation.id == conversation_id)
         conversation_result = await self.db_session.execute(conversation_stmt)
@@ -373,6 +454,15 @@ class ConversationManager:
         conversation.messages = messages
         
         return conversation
+    
+    async def _update_last_accessed(self, conversation_id: str):
+        """Update last accessed timestamp"""
+        update_query = update(Conversation).where(
+            Conversation.id == conversation_id
+        ).values(updated_at=datetime.now(timezone.utc))
+        
+        await self.db_session.execute(update_query)
+        await self.db_session.commit()
     
     async def _get_existing_conversation(
         self,
@@ -397,6 +487,7 @@ class ConversationManager:
     ):
         message_token_count = estimate_appr_token_count(content)
 
+        # Add message entry
         message = ConversationMessage(
             conversation_id=conversation_id,
             role=role,
@@ -405,6 +496,15 @@ class ConversationManager:
             metadata=metadata or {}
         )
         self.db_session.add(message)
+
+        # Update conversation stats
+        update_query = update(Conversation).where(
+            Conversation.id == conversation_id
+        ).values(
+            total_tokens=Conversation.total_tokens + message_token_count,
+            message_count=Conversation.message_count + 1
+        )
+        await self.db_session.execute(update_query)
         await self.db_session.commit()
     
     async def _save_agent_run(
@@ -462,9 +562,123 @@ class ConversationManager:
             
             state.last_updated = datetime.now()
             await self.db_session.commit()
+
+    async def _check_and_create_summary(self, conversation_id: str, model: str):
+        """Check if summarization is needed and create summary if so"""
+
+        print("calling check for summary")
+        # Get conversation stats
+        query = select(Conversation.message_count, Conversation.total_tokens, Conversation.max_context_length).where(
+            Conversation.id == conversation_id
+        )
+        result = await self.db_session.execute(query)
+        stats = result.first()
+        
+        if not stats:
+            return
+        
+        # Check if summarization is needed
+        should_summarize = (
+            stats.total_tokens > stats.max_context_length * 0.8
+        )
+        
+        if should_summarize:
+            print('creating summary')
+            await self._create_summary(conversation_id, model)
+
+        print("summary part done")
+
+    async def _create_summary(self, conversation_id: str, model: str):
+        """Create summary of older messages"""
+        # Get latest summary to determine version and last summarized message
+        latest_summary = await self._get_latest_summary(conversation_id)
+        
+        if latest_summary:
+            # Get the timestamp of the last summarized message
+            last_message_query = select(ConversationMessage.created_at).where(
+                ConversationMessage.id == latest_summary.end_message_id
+            )
+            last_message_result = await self.db_session.execute(last_message_query)
+            last_message_timestamp = last_message_result.scalar()
+
+            # Get messages after last summary
+            messages_query = select(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation_id,
+                ConversationMessage.id > last_message_timestamp
+            ).order_by(asc(ConversationMessage.created_at))
+            
+            version = latest_summary.version + 1
+        else:
+            # Get all messages
+            messages_query = select(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation_id
+            ).order_by(asc(ConversationMessage.created_at))
+            
+            version = 1
+        
+        messages_result = await self.db_session.execute(messages_query)
+        messages = messages_result.scalars().all()
+        
+        # Take messages except the last 4 for summarization
+        messages_to_summarize = messages[:-4]
+        
+        # Build conversation text
+        conversation_text = "\n".join([
+            f"{msg.role}: {msg.content}" for msg in messages_to_summarize
+        ])
+        
+        # Create summary using a simple approach (you might want to use LLM here)
+        summary_text = f"Conversation covered {len(messages_to_summarize)} messages about protocol development."
+        
+        try:
+            # Store summary
+            summary_id = uuid4()
+            summary = ConversationSummary(
+                id=summary_id,
+                conversation_id=conversation_id,
+                summary_type="conversation",
+                content=summary_text,
+                key_topics=[],
+                important_facts=[],
+                user_preferences={},
+                start_message_id=messages_to_summarize[0].id,
+                end_message_id=messages_to_summarize[-1].id,
+                message_count=len(messages_to_summarize),
+                token_count=estimate_appr_token_count(summary_text),
+                version=version
+            )
+            
+            self.db_session.add(summary)
+            await self.db_session.commit()
+            
+            # Update conversation
+            update_query = update(Conversation).where(
+                Conversation.id == conversation_id
+            ).values(
+                total_tokens=estimate_appr_token_count(summary_text),
+                last_summary_message_id=messages_to_summarize[-1].id,
+                summary_version=version
+            )
+            
+            await self.db_session.execute(update_query)
+            await self.db_session.commit()
+            
+            print(f"Created summary for conversation {conversation_id}, version {version}")
+            
+        except Exception as e:
+            raise (f"Error creating summary: {e}")
+
+    async def _get_latest_summary(self, conversation_id: str) -> Optional[ConversationSummary]:
+        """Get the latest summary for a conversation"""
+        query = select(ConversationSummary).where(
+            ConversationSummary.conversation_id == conversation_id
+        ).order_by(desc(ConversationSummary.version)).limit(1)
+        
+        result = await self.db_session.execute(query)
+        return result.scalar_one_or_none()
     
-    async def _build_conversation_context(self, conversation_id: str) -> Dict[str, Any]:
-        """Build comprehensive context for agent"""
+    async def _build_conversation_context_with_summary(self, conversation_id: str) -> Dict[str, Any]:
+        """Build comprehensive context for agent with summary support"""
         
         # Get conversation with messages
         conversation = await self._get_conversation_with_messages(conversation_id)
@@ -478,14 +692,29 @@ class ConversationManager:
             conversation.section_type.value
         )
         
-        # Format recent messages
-        recent_messages = []
-        if hasattr(conversation, 'messages') and conversation.messages:
-            for msg in conversation.messages[-10:]:  # Last 10 messages
-                recent_messages.append(f"{msg.role}: {msg.content}")
+        # Get latest summary
+        latest_summary = await self._get_latest_summary(conversation_id)
+        
+        # Determine which messages to include
+        messages_to_include = conversation.messages
+        context_parts = []
+        
+        if latest_summary:
+            context_parts.append(f"Previous conversation summary: {latest_summary.content}")
+            
+            # Only include messages after the summarized ones
+            end_message_index = next(
+                (i for i, msg in enumerate(conversation.messages) if msg.id == latest_summary.end_message_id), 
+                -1
+            )
+            if end_message_index >= 0:
+                messages_to_include = conversation.messages[end_message_index + 1:]
+        
+        for message in messages_to_include:  # Last 20 messages
+            context_parts.append(f"{message.role}: {message.content}")
         
         return {
-            "messages": "\n".join(recent_messages),
+            "messages": "\n".join(context_parts),
             "gathered_info": agent_state.gathered_information if agent_state else {},
             "knowledge_context": knowledge_context,
             "section_type": conversation.section_type.value
@@ -580,26 +809,47 @@ if __name__=="__main__":
 
     async def main():
         async for session in get_async_db():
-            user_id = 8
-            request = StartConversationRequest(
+            
+            start_conv_request = StartConversationRequest(
                 protocol_id='KP-1234B123',
-                section_type='eligibility_criteria'
+                section_type='eligibility_criteria',
+                user_id = 8
             )
             manager = ConversationManager(db_session=session)
 
             # testing - starting a conversation
-            # conversation_id = await manager.start_conversation(request, user_id)
+            # conversation_id = await manager.start_conversation(start_conv_request)
             # print("Execution completed")
             # print(f"conversation_id: {conversation_id}")
-            
 
-            # testing - fetch all conversation history
-            # convs = await manager.get_conversation_history('baca1532-6590-4af5-82aa-9e72ed92e45e')
+            # testing - fetch all conversations
+            # get_conv_request = GetConversationsRequest(
+            #     protocol_id='KP-1234B123',
+            #     section_type='eligibility_criteria',
+            #     user_id = 8
+            # )
+            # convs = await manager.get_conversations(get_conv_request)
+            # print(convs)
+            
+            # testing - fetch all conversation history (messages)
+            # convs = await manager.get_conversation_history('b0c26dd3-8bb2-4819-828a-31f88996d07c')
             # print(convs)
 
             # testing - deleting the conversation
-            convs = await manager.delete_conversation('baca1532-6590-4af5-82aa-9e72ed92e45e')
-            print(convs)
+            # convs = await manager.delete_conversation('b0c26dd3-8bb2-4819-828a-31f88996d07c')
+            # print(convs)
+
+            # testing - sending message request for LLM response
+            send_msg_request = SendMessageRequest(
+                protocol_id='KP-1234B123',
+                user_id=8,
+                conversation_id='e5b13f1f-8ba5-420e-aa24-e16c8b17641e',
+                message='Can you please elaborate in detail?'
+            )
+            response = await manager.send_message(send_msg_request)
+            print("Execution completed")
+            print(f"LLM response: {response}")
+
 
  # Run the test
 asyncio.run(main())
