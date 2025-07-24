@@ -5,10 +5,13 @@ DROP TABLE IF EXISTS protocol.conversation_summaries CASCADE;
 DROP TABLE IF EXISTS protocol.conversation_messages CASCADE;
 DROP TABLE IF EXISTS protocol.conversations CASCADE;
 DROP TABLE IF EXISTS protocol.agent_model_list CASCADE;
+DROP TABLE IF EXISTS protocol.protocol_sections_info CASCADE;
+DROP TABLE IF EXISTS protocol.protocol_sections CASCADE;
 
 -- Drop existing enums
 DROP TYPE IF EXISTS protocol.sectiontype CASCADE;
 DROP TYPE IF EXISTS protocol.conversationstatus CASCADE;
+DROP TYPE IF EXISTS protocol.sectionstatus CASCADE;
 
 -- Create schema if it doesn't exist
 CREATE SCHEMA IF NOT EXISTS protocol;
@@ -29,6 +32,15 @@ CREATE TYPE protocol.sectiontype AS ENUM (
     'study_intervention',
     'schedule_activities',
     'statistical_considerations'
+);
+
+CREATE TYPE protocol.sectionstatus AS ENUM (
+    'not_started',
+    'draft',
+    'in_review',
+    'revision_requested',
+    'approved',
+    'locked'
 );
 
 -- Create conversations table
@@ -130,6 +142,51 @@ CREATE TABLE IF NOT EXISTS protocol.agent_states (
     updated_by BIGINT
 );
 
+-- Create protocol_sections table
+CREATE TABLE IF NOT EXISTS protocol.protocol_sections (
+    id BIGSERIAL PRIMARY KEY,
+    protocol_id BIGINT NOT NULL,
+    section_type protocol.sectiontype NOT NULL,
+    section_number VARCHAR(50) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    status protocol.sectionstatus NOT NULL DEFAULT 'not_started',
+    tags TEXT[] DEFAULT '{}',
+    notes TEXT,
+
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    created_by BIGINT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    updated_by BIGINT,
+
+    -- Add unique constraint
+    CONSTRAINT uq_protocol_section UNIQUE (protocol_id, section_type, section_number)
+    
+    -- Foreign key constraint (uncomment when my_protocols table exists)
+    -- CONSTRAINT fk_protocol_sections_protocol_id 
+    --     FOREIGN KEY (protocol_id) REFERENCES protocol.my_protocols(id) ON DELETE CASCADE
+);
+
+-- Create protocol_sections_info table
+CREATE TABLE IF NOT EXISTS protocol.protocol_sections_info (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    protocol_id UUID NOT NULL,
+    section_id UUID,
+    info_type VARCHAR(50) NOT NULL,
+    info_content TEXT,
+    info_metadata JSONB,
+
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    created_by BIGINT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    updated_by BIGINT
+
+    -- Foreign key constraints (uncomment when referenced tables exist)
+    -- CONSTRAINT fk_protocol_sections_info_protocol_id 
+    --     FOREIGN KEY (protocol_id) REFERENCES protocol.my_protocols(id),
+    -- CONSTRAINT fk_protocol_sections_info_section_id 
+    --     FOREIGN KEY (section_id) REFERENCES protocol.protocol_sections(id)
+);
+
 -- Add foreign key constraint for last_summary_message_id after conversation_summaries table is created
 ALTER TABLE protocol.conversations 
 ADD CONSTRAINT fk_conversations_last_summary_message_id 
@@ -139,12 +196,3 @@ FOREIGN KEY (last_summary_message_id) REFERENCES protocol.conversation_summaries
 ALTER TABLE protocol.conversation_messages 
 ADD CONSTRAINT fk_conversation_messages_parent_message_id 
 FOREIGN KEY (parent_message_id) REFERENCES protocol.conversation_messages(id);
-
-
-CREATE TABLE IF NOT EXISTS  protocol.agent_model_list (
-    id BIGSERIAL PRIMARY KEY,
-    model_name VARCHAR(255) NOT NULL,
-    model_provider VARCHAR(255) NOT NULL,
-    model_path VARCHAR(512) NOT NULL,
-    additional_metadata JSONB
-);
