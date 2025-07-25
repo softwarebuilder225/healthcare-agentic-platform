@@ -9,12 +9,8 @@ os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
-from common.models.protocol.chat_models import StartConversationRequest, SendMessageRequest, GetConversationsRequest
 
-# Import from utils for chat functionality
-from protocol.utils.utils_chat import get_conversation_manager, ConversationManager
-
-# Import protocol CRUD handlers
+# Import handlers
 from protocol.my_protocols.handler_my_protocols_add import handler as add_protocol_handler, CreateProtocolForm
 from protocol.my_protocols.handler_my_protocols_get import handler as get_protocols_handler, ProtocolListForm
 from protocol.my_protocols.handler_my_protocols_delete import handler as delete_protocol_handler, DeleteProtocolForm
@@ -22,12 +18,22 @@ from protocol.my_protocols.handler_my_protocols_update import handler as update_
 from protocol.my_protocols.handler_my_protocols_detail import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit import handler as edit_protocol_handler, EditProtocolForm
 
+from protocol.chat.handler_protocol_chat import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
+                                                  handler_start_conversation, handler_send_message, handler_send_message_stream)
+
+# Import models
+from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
+                                                StartConversationForm, SendMessageForm, SendMessageStreamForm)
+
+
 protocol_router = APIRouter()
 
 UserID = Annotated[int, Depends(get_current_user_id)]
 ActiveOrgId = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
-# ===== PROTOCOL CRUD ROUTES =====
+# ------------------------------------------------
+# My Protocol APIs
+# ------------------------------------------------
 @protocol_router.post("/add")
 async def add_protocol(
     protocol_data: CreateProtocolForm,
@@ -175,49 +181,145 @@ async def delete_protocol(
     return await delete_protocol_handler(form, db)
 
 
+# ------------------------------------------------
+# Agent Chat APIs
+# ------------------------------------------------
 
-# ===== CHAT ROUTES =====
-@protocol_router.post("/api/protocols/{protocol_id}/conversations")
+@protocol_router.get("/chat/enter/{protocol_id}/{section_id}")
+async def enter_section_chat(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: str,
+    section_id: int,
+    db: DBSession
+):
+    """
+    Enter chat for a protocol section. Returns the latest conversation if it exists,
+    otherwise starts a new conversation.
+    
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID  
+    - **user_id**: User ID (from auth)
+    """
+    form = EnterSectionChatForm(
+        user_id=user_id,
+        active_org_id=active_org_id,
+        protocol_id=int(protocol_id),
+        section_id=section_id
+    )
+    return await handler_enter_section_chat(form, db)
+
+
+@protocol_router.get("/chat/history/{protocol_id}/{section_id}")
+async def get_conversations(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: str,
+    section_id: int,
+    db: DBSession
+):
+    """
+    Get all conversations for a protocol and section
+    
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID
+    - **user_id**: User ID (from auth)
+    """
+    form = GetConversationsForSectionForm(
+        user_id=user_id,
+        protocol_id=int(protocol_id),
+        section_id=section_id
+    )
+    return await handler_get_conversations_for_section(form, db)
+
+
+@protocol_router.get("/chat/detail/{conversation_id}")
+async def get_conversation_history(
+    conversation_id: str,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Get conversation history and current state
+    
+    - **conversation_id**: Conversation ID
+    """
+    form = GetConversationHistoryForm(
+        conversation_id=conversation_id
+    )
+    return await handler_get_conversation_history(form, db)
+
+
+@protocol_router.post("/chat/start/{protocol_id}/{section_id}")
 async def start_conversation(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     protocol_id: str,
-    request: StartConversationRequest,
-    manager: ConversationManager = Depends(get_conversation_manager),
+    section_id: int,
+    request_data: StartConversationForm,
+    db: DBSession
 ):
-    """Start a new conversation for a protocol section"""
-    request.protocol_id = protocol_id
-    request.user_id = user_id
-    conversation_id = await manager.start_conversation(request)
-    return {"conversation_id": conversation_id}
+    """
+    Start a new conversation for a protocol section
+    
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID
+    - **title**: Optional conversation title
+    - **model_id**: Model ID to use (default: 1)
+    """
+    request_data.user_id = user_id
+    request_data.protocol_id = int(protocol_id)
+    request_data.section_id = section_id
+    
+    return await handler_start_conversation(request_data, db)
 
-@protocol_router.post("/api/conversations/{conversation_id}/messages")
+
+@protocol_router.post("/chat/send/{conversation_id}")
 async def send_message(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     conversation_id: str,
-    request: SendMessageRequest,
-    manager: ConversationManager = Depends(get_conversation_manager),
+    request_data: SendMessageForm,
+    db: DBSession
 ):
-    """Send a message in a conversation"""
-    request.conversation_id = conversation_id
-    response = await manager.send_message(request)
-    return response
+    """
+    Send a message in a conversation
+    
+    - **conversation_id**: Conversation ID
+    - **message**: Message content
+    - **model_id**: Model ID to use (default: 1)
+    - **metadata**: Optional metadata
+    """
+    request_data.user_id = user_id
+    request_data.active_org_id = active_org_id
+    request_data.conversation_id = conversation_id
+    
+    return await handler_send_message(request_data, db)
 
-@protocol_router.post("/api/conversations/{conversation_id}/messages/stream")
+
+@protocol_router.post("/chat/stream/{conversation_id}")
 async def send_message_stream(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     conversation_id: str,
-    request: SendMessageRequest,
-    manager: ConversationManager = Depends(get_conversation_manager),
+    request_data: SendMessageStreamForm,
+    db: DBSession
 ):
-    """Send a message with streaming response"""
-    request.conversation_id = conversation_id
+    """
+    Send a message with streaming response
+    
+    - **conversation_id**: Conversation ID
+    - **message**: Message content
+    - **model_id**: Model ID to use (default: 1)
+    - **metadata**: Optional metadata
+    """
+    request_data.user_id = user_id
+    request_data.active_org_id = active_org_id
+    request_data.conversation_id = conversation_id
     
     async def generate_response() -> AsyncGenerator[str, None]:
-        async for chunk in manager.send_message_streaming(request):
-            yield f"data: {json.dumps(chunk)}\n\n"
+        async for chunk in handler_send_message_stream(request_data, db):
+            yield chunk
     
     return StreamingResponse(
         generate_response(),
@@ -227,84 +329,3 @@ async def send_message_stream(
             "Connection": "keep-alive",
         }
     )
-
-@protocol_router.get("/api/conversations/{conversation_id}/history")
-async def get_conversation_history(
-    conversation_id: str,
-    manager: ConversationManager = Depends(get_conversation_manager)
-):
-    """Get conversation history and current state"""
-    return await manager.get_conversation_history(conversation_id)
-
-@protocol_router.get("/api/conversations")
-async def get_conversations(
-    protocol_id: str,
-    section_type: str,
-    user_id: UserID,
-    manager: ConversationManager = Depends(get_conversation_manager)
-):
-    """Get all conversations for a protocol and section type"""
-    request = GetConversationsRequest(
-        protocol_id=protocol_id,
-        section_type=section_type,
-        user_id=user_id
-    )
-    return await manager.get_conversations(request)
-
-# ===== Development Routes (conditional) =====
-from common.utils.config_settings import get_settings
-
-settings = get_settings()
-
-if settings.RUN_LOCAL:
-    @protocol_router.post("/dev/start-conversation")
-    async def dev_start_conversation(
-        protocol_id: str,
-        section_type: str,
-        title: Optional[str] = None,
-        user_id: int = 8,
-        manager: ConversationManager = Depends(get_conversation_manager),
-    ):
-        """Development endpoint to start conversation without auth"""
-        request = StartConversationRequest(
-            protocol_id=protocol_id,
-            section_type=section_type,
-            title=title,
-            user_id=user_id,
-            model_id=2
-        )
-        
-        conversation_id = await manager.start_conversation(request)
-        return {
-            "conversation_id": conversation_id,
-            "protocol_id": protocol_id,
-            "section_type": section_type,
-            "user_id": user_id
-        }
-
-    @protocol_router.post("/dev/send-message")
-    async def dev_send_message(
-        conversation_id: str,
-        protocol_id: str,
-        message: str,
-        model: str = "gpt-4",
-        manager: ConversationManager = Depends(get_conversation_manager),
-    ):
-        """Development endpoint to send message without auth"""
-        request = SendMessageRequest(
-            protocol_id=protocol_id,
-            conversation_id=conversation_id,
-            message=message,
-            model=model
-        )
-        
-        response = await manager.send_message(request)
-        return response
-
-    @protocol_router.get("/dev/conversation/{conversation_id}/history")
-    async def dev_get_conversation_history(
-        conversation_id: str,
-        manager: ConversationManager = Depends(get_conversation_manager)
-    ):
-        """Get conversation history for development testing"""
-        return await manager.get_conversation_history(conversation_id)

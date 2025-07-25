@@ -19,22 +19,22 @@ from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 
 # Dependencies for section agents
 class SectionAgentDeps(BaseModel):
-    db_session: AsyncSession
-    knowledge_service: KnowledgeBaseService
-    conversation_id: int
-    protocol_id: int
-    
+    db_session           : AsyncSession
+    knowledge_service    : KnowledgeBaseService
+    conversation_id      : int
+    protocol_id          : int
+
     class Config:
         arbitrary_types_allowed = True
 
 # Global variables to hold agents (lazy initialization)
-_objectives_endpoints_agent: Optional[Agent] = None
-_study_design_agent: Optional[Agent] = None
-_eligibility_criteria_agent: Optional[Agent] = None
-_study_intervention_agent: Optional[Agent] = None
-_schedule_activities_agent: Optional[Agent] = None
-_statistical_considerations_agent: Optional[Agent] = None
-_conversation_summary_agent: Optional[Agent] = None
+_objectives_endpoints_agent         : Optional[Agent] = None
+_study_design_agent                 : Optional[Agent] = None
+_eligibility_criteria_agent         : Optional[Agent] = None
+_study_intervention_agent           : Optional[Agent] = None
+_schedule_activities_agent          : Optional[Agent] = None
+_statistical_considerations_agent   : Optional[Agent] = None
+_conversation_summary_agent         : Optional[Agent] = None
 
 def get_objectives_endpoints_agent() -> Agent:
     """Get or create the objectives and endpoints agent"""
