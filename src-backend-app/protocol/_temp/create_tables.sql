@@ -46,8 +46,9 @@ CREATE TYPE protocol.sectionstatus AS ENUM (
 -- Create conversations table
 CREATE TABLE IF NOT EXISTS protocol.conversations (
     id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
     protocol_id BIGINT NOT NULL,
-    section_type protocol.sectiontype NOT NULL,
+    section_id BIGINT NOT NULL,
     title VARCHAR(255),
     status protocol.conversationstatus DEFAULT 'active',
     max_context_length INTEGER DEFAULT 100000,
@@ -130,7 +131,7 @@ CREATE TABLE IF NOT EXISTS protocol.agent_runs (
 CREATE TABLE IF NOT EXISTS protocol.agent_states (
     id BIGSERIAL PRIMARY KEY,
     conversation_id BIGINT NOT NULL REFERENCES protocol.conversations(id) ON DELETE CASCADE,
-    section_type protocol.sectiontype NOT NULL,
+    section_id BIGINT NOT NULL,
     gathered_information JSONB,
     completeness_score INTEGER,
     missing_elements JSONB,
@@ -168,9 +169,9 @@ CREATE TABLE IF NOT EXISTS protocol.protocol_sections (
 
 -- Create protocol_sections_info table
 CREATE TABLE IF NOT EXISTS protocol.protocol_sections_info (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    protocol_id UUID NOT NULL,
-    section_id UUID,
+    id BIGSERIAL PRIMARY KEY,
+    protocol_id BIGINT NOT NULL,
+    section_id BIGINT NOT NULL,
     info_type VARCHAR(50) NOT NULL,
     info_content TEXT,
     info_metadata JSONB,
