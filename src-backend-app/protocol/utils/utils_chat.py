@@ -14,7 +14,7 @@ import time
 import asyncio
 
 from common.db.dependencies import DBSession
-from common.models.protocol.chat_models import StartConversationRequest, SendMessageRequest, ConversationResponse
+from common.models.protocol.chat_models import SendMessageForm, ConversationResponse
 from common.sqlalchemy_models.protocol.enum import ConversationStatus, SectionType
 from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
 from common.sqlalchemy_models.protocol.sections import ProtocolSections
@@ -23,12 +23,11 @@ from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 
 from protocol.utils.utils_section import SectionAgentFactory, SectionAgentDeps
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-from protocol.utils.utils_generate import DocumentGenerationService
 from protocol.utils.utils_protocol import estimate_appr_token_count
 
 
 from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                StartConversationForm, SendMessageForm, SendMessageStreamForm)
+                                                StartConversationForm, SendMessageForm)
 
 
 class UpdateConversationRequest(BaseModel):
@@ -85,12 +84,12 @@ class ConversationManager:
             # Get section_type from section_id
             section_type = await self.get_section_type_from_section_id(section_id)
 
-            request = StartConversationRequest(
-                protocol_id   = protocol_id,
+            request = StartConversationForm(
                 user_id       = user_id,
+                protocol_id   = protocol_id,
                 section_id    = section_id,
                 section_type  = section_type,
-                model_id      = 1,  # Default model_id, you might want to make this configurable
+                model_id      = 1,
                 title         = f"{section_type.value.replace('_', ' ').title()} Development"
             )
             
@@ -112,7 +111,7 @@ class ConversationManager:
             conversation_list.append({
                 "id"            : conv.id,
                 "protocol_id"   : conv.protocol_id,
-                "section_type"  : conv.section_type.value,
+                "section_id"    : conv.section_id,
                 "title"         : conv.title,
                 "status"        : conv.status.value,
                 "created_at"    : conv.created_at,
@@ -141,7 +140,7 @@ class ConversationManager:
 
     async def start_conversation(
         self,
-        request: StartConversationRequest
+        request: StartConversationForm
     ) -> str:
         """Start a new conversation for a protocol section"""
 
@@ -152,10 +151,10 @@ class ConversationManager:
        
         # Create new conversation
         conversation = Conversation(
+            user_id       = request.user_id,
             protocol_id   = request.protocol_id,
             section_id    = request.section_id,
-            user_id       = request.user_id,
-            title         = request.title,
+            title         = f"{request.section_type.replace('_', ' ').title()} Development"
         )
         
         self.db_session.add(conversation)
@@ -171,7 +170,12 @@ class ConversationManager:
                                                request.section_type,
                                                request.model_id)
 
-        return conversation.id
+        conversation_history    = await self.get_conversation_history(conversation.id)
+        return {
+            "conversation_id"   : conversation.id,
+            "conversation"      : conversation_history,
+            "is_new"            : True,
+        }
 
 
     async def get_conversations(
@@ -183,31 +187,19 @@ class ConversationManager:
         protocol = await self._get_protocol(request.protocol_id)
         if not protocol:
             raise HTTPException(status_code=404, detail="Protocol not found")
-
-        # Ensure section_type is properly converted to enum object
-        if isinstance(request.section_type, str):
-            try:
-                section_type = SectionType(request.section_type)
-            except ValueError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid Section type: {request.section_type}"
-                )
-        else:
-            section_type = request.section_type
         
-        conversations = await self._get_all_conversations(request.protocol_id, request.user_id, section_type)
+        conversations = await self._get_all_conversations(request.protocol_id, request.user_id, request.section_id)
         
         conversation_list = []
         for conv in conversations:
             conversation_list.append({
                 "id": conv.id,
                 "protocol_id": conv.protocol_id,
-                "section_type": conv.section_type.value,
+                "section_id": conv.section_id,
                 "title": conv.title,
                 "status": conv.status.value,
-                "created_at": conv.created_at,
-                "updated_at": conv.updated_at,
+                "created_at": conv.created_at.isoformat(),
+                "updated_at": conv.updated_at.isoformat(),
                 "message_count": conv.message_count,
                 "total_tokens": conv.total_tokens
             })
@@ -230,7 +222,7 @@ class ConversationManager:
         return {
             "conversation_id"   : conversation_id,
             "section_id"        : conversation.section_id,
-            "status"            : conversation.status.value,
+            "status"            : conversation.status,
             "title"             : conversation.title,
             "messages"          : [
                 {
@@ -259,14 +251,10 @@ class ConversationManager:
     
     async def send_message(
         self,
-        request: SendMessageRequest
+        request: SendMessageForm
     ) -> ConversationResponse:
         """Send a message in a conversation"""
         
-        # Validate protocol exists
-        protocol = await self._get_protocol(request.protocol_id)
-        if not protocol:
-            raise HTTPException(status_code=404, detail="Protocol not found")
         
         # Get conversation
         conversation = await self._get_conversation(request.conversation_id)
@@ -280,7 +268,7 @@ class ConversationManager:
         await self._save_message(request.conversation_id, "user", request.message, request.model_id)
         
         # Get or create agent
-        agent = self.agent_factory.create_agent(conversation.section_type.value)
+        agent = self.agent_factory.get_agent_class(request.section_type)
         
         # Prepare agent dependencies
         deps = SectionAgentDeps(
@@ -611,10 +599,10 @@ class ConversationManager:
         agent_state = await self._get_agent_state(conversation_id)
         
         # Get knowledge base context
-        knowledge_context = await self.knowledge_service.get_relevant_knowledge(
-            conversation.protocol_id,
-            conversation.section_type.value
-        )
+        # knowledge_context = await self.knowledge_service.get_relevant_knowledge(
+        #     conversation.protocol_id,
+        #     conversation.section_type.value
+        # )
         
         # Get latest summary if available
         latest_summary = await self._get_latest_summary(conversation_id)
@@ -622,7 +610,7 @@ class ConversationManager:
         context = {
             "conversation": conversation,
             "agent_state": agent_state,
-            "knowledge_context": knowledge_context,
+            # "knowledge_context": knowledge_context,
             "latest_summary": latest_summary
         }
         
@@ -654,7 +642,7 @@ class ConversationManager:
     
     async def send_message_streaming(
         self,
-        request: SendMessageRequest
+        request: SendMessageForm
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """Send a message with streaming response for real-time chat"""
         
@@ -669,7 +657,7 @@ class ConversationManager:
         await self._save_message(request.conversation_id, "user", request.message, request.model_id)
         
         # Stream agent response (this would depend on your agent implementation)
-        agent = self.agent_factory.create_agent(conversation.section_type.value)
+        agent = self.agent_factory.get_agent_class(conversation.section_type.value)
         
         # For now, just yield a simple response
         # In a real implementation, you'd stream from the agent

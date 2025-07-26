@@ -858,7 +858,7 @@ class ConversationSummaryAgent(BaseSectionAgent):
 # Agent Factory
 class SectionAgentFactory:
     @staticmethod
-    def create_agent(section_type: str) -> BaseSectionAgent:
+    def get_agent_class(section_type: str) -> BaseSectionAgent:
         agents = {
             "objectives_endpoints": ObjectivesEndpointsAgent,
             "study_design": StudyDesignAgent,
