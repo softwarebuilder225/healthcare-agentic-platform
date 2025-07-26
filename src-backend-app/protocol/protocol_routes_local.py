@@ -18,13 +18,8 @@ from protocol.chat.handler_protocol_chat import (
     handler_send_message, 
     handler_send_message_stream
 )
-from common.models.protocol.chat_models import (
-    GetConversationsForSectionForm,  
-    GetConversationHistoryForm, 
-    StartConversationForm, 
-    SendMessageForm, 
-    SendMessageStreamForm
-)
+from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
+                                                StartConversationForm, SendMessageForm)
 
 # Create router with prefix and tag  
 local_router = APIRouter()
@@ -123,7 +118,7 @@ async def local_send_message_stream(
     }
     ```
     """
-    form = SendMessageStreamForm(
+    form = SendMessageForm(
         user_id=8,  # Default test user
         active_org_id=None,
         conversation_id=conversation_id,

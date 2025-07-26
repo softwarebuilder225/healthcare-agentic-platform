@@ -9,8 +9,8 @@ import time
 
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.models.protocol.chat_models     import (StartConversationRequest, SendMessageRequest, EnterSectionChatForm,    GetConversationsForSectionForm,    
-                                                    GetConversationHistoryForm, StartConversationForm,    SendMessageForm,    SendMessageStreamForm)
+from common.models.protocol.chat_models     import (SendMessageForm, EnterSectionChatForm,    GetConversationsForSectionForm,    
+                                                    GetConversationHistoryForm, StartConversationForm,    SendMessageForm)
 
 from protocol.utils.utils_chat              import ConversationManager
 
@@ -59,7 +59,7 @@ async def handler_get_conversations_for_section(
     db: DBSession
 ) -> Dict[str, Any]:
     """
-    Handler for getting all conversations for a section
+    Handler for getting all conversations for a section - for the sidebar
     """
     try:
         manager = ConversationManager(db)
@@ -70,13 +70,12 @@ async def handler_get_conversations_for_section(
             user_id=form.user_id
         )
         
-        return {
-            "success": True,
-            "data": {
-                "conversations": conversations,
-                "total_count": len(conversations)
-            }
-        }
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Conversations retrieved successfully",
+            data=  conversations
+        )
+
         
     except Exception as e:
         logger.error(f"Failed to get conversations: {str(e)}")
@@ -91,18 +90,21 @@ async def handler_get_conversation_history(
     db: DBSession
 ) -> Dict[str, Any]:
     """
-    Handler for getting conversation history
+    Handler for getting conversation history - This is used to fetch all the messages of an existing conversation from sidebar
     """
     try:
         manager = ConversationManager(db)
         
         conversation_history = await manager.get_conversation_history(form.conversation_id)
         
-        return {
-            "success": True,
-            "data": conversation_history
-        }
-        
+
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Conversation history retrieved successfully",
+            data=  conversation_history
+        )
+
+
     except Exception as e:
         logger.error(f"Failed to get conversation history: {str(e)}")
         raise HTTPException(
@@ -116,32 +118,30 @@ async def handler_start_conversation(
     db: DBSession
 ) -> Dict[str, Any]:
     """
-    Handler for starting a new conversation
+    Handler for starting a new conversation - This is to create a new conversation for a section when a user requests
     """
     try:
         manager = ConversationManager(db)
-        
-        # Get section_type from section_id
-        section_type = await manager.get_section_type_from_section_id(form.section_id)
-        
-        # Create the StartConversationRequest for the manager
-        request = StartConversationRequest(
-            protocol_id=form.protocol_id,
+
+
+        # Create the StartConversationForm for the manager
+        request = StartConversationForm(
             user_id=form.user_id,
-            section_type=section_type,
-            model_id=form.model_id,
-            title=form.title
+            protocol_id=form.protocol_id,
+            section_id=form.section_id,
+            section_type=form.section_type,
+            title=form.title,
+            model_id=form.model_id
         )
         
-        conversation_id = await manager.start_conversation(request)
+        conversation = await manager.start_conversation(request)
         
-        return {
-            "success": True,
-            "data": {
-                "conversation_id": conversation_id
-            }
-        }
-        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Conversation started successfully",
+            data=  conversation
+        )
+
     except Exception as e:
         logger.error(f"Failed to start conversation: {str(e)}")
         raise HTTPException(
@@ -159,31 +159,25 @@ async def handler_send_message(
     """
     try:
         manager = ConversationManager(db)
-        
-        # Get protocol_id from conversation if not provided
-        if not form.protocol_id:
-            conversation = await manager._get_conversation(form.conversation_id)
-            if not conversation:
-                raise HTTPException(status_code=404, detail="Conversation not found")
-            form.protocol_id = conversation.protocol_id
-        
-        # Create the SendMessageRequest for the manager
-        request = SendMessageRequest(
+
+        # Create the SendMessageForm for the manager
+        request = SendMessageForm(
             protocol_id=form.protocol_id,
-            user_id=form.user_id,
             conversation_id=form.conversation_id,
             message=form.message,
             model_id=form.model_id,
-            metadata=form.metadata
+            section_type=form.section_type,
+            additional_metadata=form.additional_metadata
         )
         
         response = await manager.send_message(request)
         
-        return {
-            "success": True,
-            "data": response.model_dump() if hasattr(response, 'model_dump') else response
-        }
-        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Message sent successfully",
+            data=  response.model_dump() if hasattr(response, 'model_dump') else response
+        )
+
     except Exception as e:
         logger.error(f"Failed to send message: {str(e)}")
         raise HTTPException(
@@ -193,7 +187,7 @@ async def handler_send_message(
 
 
 async def handler_send_message_stream(
-    form: SendMessageStreamForm, 
+    form: SendMessageForm, 
     db: DBSession
 ) -> AsyncGenerator[str, None]:
     """
@@ -202,22 +196,14 @@ async def handler_send_message_stream(
     try:
         manager = ConversationManager(db)
         
-        # Get protocol_id from conversation if not provided
-        if not form.protocol_id:
-            conversation = await manager._get_conversation(form.conversation_id)
-            if not conversation:
-                yield f"data: {json.dumps({'error': 'Conversation not found'})}\n\n"
-                return
-            form.protocol_id = conversation.protocol_id
-        
-        # Create the SendMessageRequest for the manager
-        request = SendMessageRequest(
+        # Create the SendMessageForm for the manager
+        request = SendMessageForm(
             protocol_id=form.protocol_id,
-            user_id=form.user_id,
             conversation_id=form.conversation_id,
             message=form.message,
             model_id=form.model_id,
-            metadata=form.metadata
+            section_type=form.section_type,
+            additional_metadata=form.additional_metadata
         )
         
         async for chunk in manager.send_message_streaming(request):
@@ -240,5 +226,45 @@ if __name__ == "__main__":
         protocol_id=4,
         section_id=1
     )
-    result = test_handler(handler_enter_section_chat, request, stage='dev')
-    print(result)
+    # result = test_handler(handler_enter_section_chat, request, stage='dev')
+    # print(result)
+
+
+    request = GetConversationsForSectionForm(
+        user_id=1,
+        protocol_id=4,
+        section_id=1
+    )
+    # result = test_handler(handler_get_conversations_for_section, request, stage='dev')
+    # print(result)
+
+
+    request = GetConversationHistoryForm(
+        conversation_id=3,
+    )
+    # result = test_handler(handler_get_conversation_history, request, stage='dev')
+    # print(result)
+
+
+    request = StartConversationForm(
+        user_id=1,
+        protocol_id=4,
+        section_id=2,
+        section_type="study_design",
+        model_id=1,
+    )
+    # result = test_handler(handler_start_conversation, request, stage='dev')
+    # print(result)    
+
+
+    request = SendMessageForm(
+        protocol_id=4,
+        conversation_id=6,
+        message="Can you write primary objectives for the trial?",
+        model_id=1,
+        section_type="study_design",
+        additional_metadata={}
+    )
+    result = test_handler(handler_send_message, request, stage='dev')
+    print(result)    
+

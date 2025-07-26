@@ -23,7 +23,7 @@ from protocol.chat.handler_protocol_chat import ( handler_enter_section_chat, ha
 
 # Import models
 from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                StartConversationForm, SendMessageForm, SendMessageStreamForm)
+                                                StartConversationForm, SendMessageForm)
 
 
 protocol_router = APIRouter()
@@ -302,7 +302,7 @@ async def send_message_stream(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     conversation_id: str,
-    request_data: SendMessageStreamForm,
+    request_data: SendMessageForm,
     db: DBSession
 ):
     """
