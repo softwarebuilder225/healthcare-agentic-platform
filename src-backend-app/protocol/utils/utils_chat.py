@@ -12,23 +12,29 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import time
 import asyncio
-
-from common.db.dependencies import DBSession
-from common.models.protocol.chat_models import SendMessageForm, ConversationResponse
-from common.sqlalchemy_models.protocol.enum import ConversationStatus, SectionType
-from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
-from common.sqlalchemy_models.protocol.sections import ProtocolSections
-from common.sqlalchemy_models.protocol.agent import AgentRun, AgentState
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-
-from protocol.utils.utils_section import SectionAgentFactory, SectionAgentDeps
-from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-from protocol.utils.utils_protocol import estimate_appr_token_count
+import logging
+import json
+from enum import Enum
 
 
-from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                StartConversationForm, SendMessageForm)
+from common.db.dependencies                         import DBSession
+from common.models.protocol.chat_models             import SendMessageForm, ConversationResponse, GetConversationsForSectionForm, StartConversationForm
+from common.sqlalchemy_models.protocol.chat         import Conversation, ConversationMessage, ConversationSummary
+from common.sqlalchemy_models.protocol.sections     import ProtocolSections
+from common.sqlalchemy_models.protocol.agent        import AgentRun, AgentState
+from common.sqlalchemy_models.protocol.my_protocol  import MyProtocol
 
+from protocol._agents._main                         import SectionAgentFactory
+from protocol._agents._base                         import SectionAgentDeps
+from protocol.utils.utils_knowledge_base            import KnowledgeBaseService
+from protocol.utils.utils_protocol                  import estimate_appr_token_count
+
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
 
 class UpdateConversationRequest(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
@@ -249,69 +255,6 @@ class ConversationManager:
         return result.rowcount > 0
         
     
-    async def send_message(
-        self,
-        request: SendMessageForm
-    ) -> ConversationResponse:
-        """Send a message in a conversation"""
-        
-        
-        # Get conversation
-        conversation = await self._get_conversation(request.conversation_id)
-        if not conversation:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        
-        # Update last accessed time
-        await self._update_last_accessed(request.conversation_id)
-        
-        # Save user message
-        await self._save_message(request.conversation_id, "user", request.message, request.model_id)
-        
-        # Get or create agent
-        agent = self.agent_factory.get_agent_class(request.section_type)
-        
-        # Prepare agent dependencies
-        deps = SectionAgentDeps(
-            db_session=self.db_session,
-            knowledge_service=self.knowledge_service,
-            conversation_id=request.conversation_id,
-            protocol_id=request.protocol_id
-        )
-        
-        # Get conversation context
-        context = await self._build_conversation_context_with_summary(request.conversation_id)
-        
-        # Run agent
-        start_time = time.time()
-        
-        try:
-            response = await agent.run(request.message, deps=deps)
-            execution_time = int((time.time() - start_time) * 1000)
-            
-            # Save agent response
-            await self._save_message(request.conversation_id, "agent", response.data.message, request.model_id)
-            
-            # Save agent run details
-            await self._save_agent_run(
-                request.conversation_id,
-                conversation.section_type.value,
-                request.message,
-                response.data,
-                execution_time
-            )
-
-            # Check if summarization is needed
-            await self._check_and_create_summary(request.conversation_id, request.model_id)
-            
-            # Update agent state
-            await self._update_agent_state(request.conversation_id, response.data)
-
-            
-            return response.data
-            
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Agent processing failed: {str(e)}")
-
     async def get_conversation_summaries(self, conversation_id: int) -> List[Dict[str, Any]]:
         """Get all summaries for a conversation"""
         conversation = await self._get_conversation(conversation_id)
@@ -424,25 +367,70 @@ class ConversationManager:
         await self.db_session.execute(update_query)
         await self.db_session.commit()
     
+    def _serialize_agent_response(self, response: Any) -> Dict[str, Any]:
+        """Serialize agent response for database storage"""
+        def json_serializer(obj):
+            """Custom JSON serializer for non-serializable objects"""
+            if isinstance(obj, Enum):
+                return obj.value
+            elif hasattr(obj, 'model_dump'):
+                return obj.model_dump(mode='json')
+            elif hasattr(obj, '__dict__'):
+                return obj.__dict__
+            else:
+                return str(obj)
+        
+        try:
+            if hasattr(response, 'model_dump'):
+                # For direct Pydantic models
+                return json.loads(json.dumps(response.model_dump(), default=json_serializer))
+            elif hasattr(response, 'output'):
+                # Handle AgentRunResult
+                output = response.output
+                if hasattr(output, 'model_dump'):
+                    serialized_output = json.loads(json.dumps(output.model_dump(), default=json_serializer))
+                    return {
+                        'output': serialized_output,
+                        'type': type(output).__name__
+                    }
+                else:
+                    return {
+                        'output': str(output),
+                        'type': type(output).__name__
+                    }
+            else:
+                return {'content': str(response)}
+        except Exception as e:
+            logger.warning(f"Failed to serialize response, using string: {e}")
+            return {'content': str(response)}
+
     async def _save_agent_run(
         self,
-        conversation_id: id,
+        conversation_id: int,
         agent_type: str,
         user_input: str,
-        agent_response: ConversationResponse,
+        agent_response: Any,
         execution_time: int
     ):
-        agent_run = AgentRun(
-            conversation_id=conversation_id,
-            agent_type=agent_type,
-            user_input=user_input,
-            agent_response=agent_response.model_dump(),
-            execution_time_ms=execution_time,
-            knowledge_items_used=getattr(agent_response, 'knowledge_items_referenced', [])
-        )
-        self.db_session.add(agent_run)
-        await self.db_session.commit()
-    
+        try:
+            serialized_response = self._serialize_agent_response(agent_response)
+            
+            agent_run = AgentRun(
+                conversation_id=conversation_id,
+                agent_type=agent_type,
+                user_input=user_input,
+                agent_response=serialized_response,
+                execution_time_ms=execution_time,
+                knowledge_items_used=getattr(agent_response, 'knowledge_items_referenced', [])
+            )
+            self.db_session.add(agent_run)
+            await self.db_session.commit()
+        
+        except Exception as e:
+            logger.error(f"Failed to save agent run: {str(e)}")
+            # Rollback the session if there was an error
+            await self.db_session.rollback()
+
     async def _initialize_agent_state(self, conversation_id: int, section_id: int):
 
         state = AgentState(
@@ -639,7 +627,80 @@ class ConversationManager:
 
         await self._save_message(conversation_id, "agent", message, model_id)
     
-    
+    async def send_message(
+        self,
+        request: SendMessageForm
+    ) -> ConversationResponse:
+        """Send a message and get agent response"""
+
+        try:
+            # Get the appropriate agent
+            agent_wrapper = self.agent_factory.get_agent_class(request.section_type)
+
+            # Create dependencies
+            deps = SectionAgentDeps(
+                db_session=self.db_session,
+                knowledge_service=self.knowledge_service,
+                conversation_id=request.conversation_id,
+                protocol_id=request.protocol_id,
+                section_id=request.section_id
+            )
+            
+            # Save user message
+            await self._save_message(
+                conversation_id=request.conversation_id,
+                role="user",
+                content=request.message,
+                model_id=request.model_id,
+                additional_metadata=request.additional_metadata
+            )
+            
+            start_time = time.time()
+            
+            response = await agent_wrapper.section_agent.run(request.message, deps=deps)
+            
+            execution_time = int((time.time() - start_time) * 1000)
+            
+            # Extract content properly from the response
+            if hasattr(response, 'output'):
+                # AgentRunResult case
+                content = str(response.output)
+            elif hasattr(response, 'content'):
+                content = response.content
+            else:
+                content = str(response)
+
+            # Save agent response
+            await self._save_message(
+                conversation_id=request.conversation_id,
+                role="assistant", 
+                content=content,
+                model_id=request.model_id
+            )
+            
+            # Save agent run record (non-blocking)
+            try:
+                await self._save_agent_run(
+                    conversation_id=request.conversation_id,
+                    agent_type=request.section_type,
+                    user_input=request.message,
+                    agent_response=response,
+                    execution_time=execution_time
+                )
+            except Exception as run_error:
+                logger.warning(f"Agent run logging failed, continuing: {run_error}")
+            
+            # Update agent state if needed
+            await self._update_agent_state(request.conversation_id, response)
+            
+            return response
+            
+        except Exception as e:
+            logger.error(f"Error in send_message: {str(e)}")
+            await self.db_session.rollback()
+            raise HTTPException(status_code=500, detail=f"Agent processing failed: {str(e)}")
+
+
     async def send_message_streaming(
         self,
         request: SendMessageForm

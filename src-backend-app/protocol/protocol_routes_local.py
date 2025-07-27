@@ -64,7 +64,8 @@ async def local_send_message(
     conversation_id: str,
     protocol_id: str,
     message: str,
-    model_id: int = 1,
+    model_id: int,
+    section_id:int
 ):
     """
     🧪 LOCAL: Send message without authentication
@@ -84,7 +85,8 @@ async def local_send_message(
         active_org_id=None,
         conversation_id=conversation_id,
         message=message,
-        model_id=model_id
+        model_id=model_id,
+        section_id= section_id,
     )
     
     response = await handler_send_message(form, db)
@@ -103,7 +105,8 @@ async def local_send_message_stream(
     conversation_id: str,
     protocol_id: str,
     message: str,
-    model_id: int = 1,
+    model_id: int,
+    section_id: int
 ):
     """
     🧪 LOCAL: Send message with streaming response (no authentication)
@@ -123,7 +126,8 @@ async def local_send_message_stream(
         active_org_id=None,
         conversation_id=conversation_id,
         message=message,
-        model_id=model_id
+        model_id=model_id,
+        setion_id=section_id
     )
     
     async def generate_stream() -> AsyncGenerator[str, None]:

@@ -166,6 +166,7 @@ async def handler_send_message(
             conversation_id=form.conversation_id,
             message=form.message,
             model_id=form.model_id,
+            section_id=form.section_id,
             section_type=form.section_type,
             additional_metadata=form.additional_metadata
         )
@@ -202,6 +203,7 @@ async def handler_send_message_stream(
             conversation_id=form.conversation_id,
             message=form.message,
             model_id=form.model_id,
+            section_id=form.section_id,
             section_type=form.section_type,
             additional_metadata=form.additional_metadata
         )
@@ -262,6 +264,7 @@ if __name__ == "__main__":
         conversation_id=6,
         message="Can you write primary objectives for the trial?",
         model_id=1,
+        section_id=2,
         section_type="study_design",
         additional_metadata={}
     )
