@@ -279,6 +279,7 @@ async def send_message(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     conversation_id: str,
+    section_id: int,
     request_data: SendMessageForm,
     db: DBSession
 ):
@@ -293,6 +294,7 @@ async def send_message(
     request_data.user_id = user_id
     request_data.active_org_id = active_org_id
     request_data.conversation_id = conversation_id
+    request_data.section_id = section_id
     
     return await handler_send_message(request_data, db)
 
@@ -301,7 +303,8 @@ async def send_message(
 async def send_message_stream(
     user_id: UserID,
     active_org_id: ActiveOrgId,
-    conversation_id: str,
+    conversation_id: int,
+    section_id: int,
     request_data: SendMessageForm,
     db: DBSession
 ):
@@ -316,6 +319,7 @@ async def send_message_stream(
     request_data.user_id = user_id
     request_data.active_org_id = active_org_id
     request_data.conversation_id = conversation_id
+    request_data.section_id = section_id
     
     async def generate_response() -> AsyncGenerator[str, None]:
         async for chunk in handler_send_message_stream(request_data, db):
