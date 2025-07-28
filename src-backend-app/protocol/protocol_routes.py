@@ -18,7 +18,7 @@ from protocol.my_protocols.handler_my_protocols_update import handler as update_
 from protocol.my_protocols.handler_my_protocols_detail import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit import handler as edit_protocol_handler, EditProtocolForm
 
-from protocol.sections.handler_protocol_sections_create import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
+from protocol.sections.create.handler_protocol_sections_create import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
                                                                  handler_start_conversation, handler_send_message, handler_send_message_stream)
 
 # Import models
