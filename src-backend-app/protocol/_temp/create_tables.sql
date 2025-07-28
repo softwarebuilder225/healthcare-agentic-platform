@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS protocol.agent_states (
 -- Create protocol_sections table
 CREATE TABLE IF NOT EXISTS protocol.protocol_sections (
     id BIGSERIAL PRIMARY KEY,
-    protocol_id BIGINT NOT NULL,
+    protocol_id BIGINT NOT NULL REFERENCES protocol.my_protocols(id) ON DELETE CASCADE,
     section_type protocol.sectiontype NOT NULL,
     section_number VARCHAR(50) NOT NULL,
     title VARCHAR(255) NOT NULL,
@@ -170,8 +170,8 @@ CREATE TABLE IF NOT EXISTS protocol.protocol_sections (
 -- Create protocol_sections_info table
 CREATE TABLE IF NOT EXISTS protocol.protocol_sections_info (
     id BIGSERIAL PRIMARY KEY,
-    protocol_id BIGINT NOT NULL,
-    section_id BIGINT NOT NULL,
+    protocol_id BIGINT NOT NULL REFERENCES protocol.my_protocols(id) ON DELETE CASCADE,
+    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id) ON DELETE CASCADE,
     info_type VARCHAR(50) NOT NULL,
     info_content TEXT,
     info_metadata JSONB,
