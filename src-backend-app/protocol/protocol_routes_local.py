@@ -11,7 +11,7 @@ os.environ.setdefault("TYPE", "portal")
 from common.db.dependencies import DBSession
 
 # Import handlers and form models
-from protocol.sections.handler_protocol_sections_create import (
+from protocol.sections.create.handler_protocol_sections_create import (
     handler_get_conversations_for_section, 
     handler_get_conversation_history,
     handler_start_conversation, 
