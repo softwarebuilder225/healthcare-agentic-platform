@@ -1,14 +1,14 @@
 from ast import stmt
 import asyncio
+from datetime import  datetime, timezone
 import os
 import traceback
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
 from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries
-from sqlalchemy import select
+from sqlalchemy import select,text
 from sqlalchemy.dialects.postgresql import insert
-
 
 
 class KnowledgeBaseService:
@@ -20,7 +20,9 @@ class KnowledgeBaseService:
             knowledge_base_deps.perplexity_api_key = get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/perplexity/api_key')
         if not getattr(knowledge_base_deps, "openai_api_key", None):
             knowledge_base_deps.openai_api_key = get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/openai/api_key')
+
         self.knowledge_base_deps = knowledge_base_deps
+
     async def fetch_knowledge_base(self,query: str, deps: KnowledgeBaseDeps) -> KnowledgeSearchResult:
         """Get knowledge from a query using the knowledge agent"""
         response = await self.agent.run(query, deps=deps)
@@ -28,34 +30,36 @@ class KnowledgeBaseService:
             raise ValueError("No results found for the query")
         
         # Save the search results to the database
-        self._save_search_results(deps.protocol_id, response.output)
+        await self._save_search_results(response.output)
 
         return response
 
-    async def _save_search_results(self,protocol_id:str, search_results: KnowledgeSearchResult):
+    async def _save_search_results(self, search_results: KnowledgeSearchResult):
 
         """Save search results to the database"""
         results = [result for result in search_results.perplexity_results]
+        summary_stmt = insert(KnowledgeBaseAgentSummaries).values(
+            protocol_id=self.knowledge_base_deps.protocol_id,
+            summary=search_results.summary,
+        )
+        summary_stmt = summary_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'summary'])
+        summary_stmt = summary_stmt.returning(KnowledgeBaseAgentSummaries)
+        row = await self.db_session.execute(summary_stmt)
+        summary_id = row.scalar_one().id
         for result in results:
-            summary_stmt = insert(KnowledgeBaseAgentSummaries).values(
-                protocol_id=protocol_id,
-                summary=result.summary,
-            )
-            summary_stmt = summary_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'summary'])
-            summary_stmt = summary_stmt.returning(KnowledgeBaseAgentSummaries)
-            row = await self.db_session.execute(summary_stmt)
-            summary_id = row.scalar_one().id
-            # Save each result
-            result_stmt = insert(KnowledgeBaseAgentResults).values(
-                protocol_id=protocol_id,
-                title=result.title,
-                url=result.url,
-                date=result.date,
-                summary_id=summary_id
-            )
-            result_stmt = result_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'url', 'summary_id'])
-            await self.db_session.execute(result_stmt)
-        self.db_session.commit()
+            for item in result.results:
+                # Save each result
+                result_stmt = insert(KnowledgeBaseAgentResults).values(
+                    protocol_id=self.knowledge_base_deps.protocol_id,
+                    title=item.title,
+                    url=item.url,
+                    date=datetime.strptime(item.date, "%Y-%m-%d").replace(tzinfo=timezone.utc),
+                    summary_id=summary_id
+                )
+                result_stmt = result_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'url', 'summary_id'])
+                await self.db_session.execute(result_stmt)
+        await self.db_session.commit()
+
 
 
 # Only run test when file is executed directly
@@ -98,4 +102,3 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     os.environ['STAGE'] = 'dev'
     asyncio.run(test_knowledge_agent())
-
