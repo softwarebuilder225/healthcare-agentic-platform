@@ -3,23 +3,39 @@ import asyncio
 from datetime import  datetime, timezone
 import os
 import traceback
+from sqlalchemy import select,text
+from sqlalchemy.dialects.postgresql import insert
+from typing import List
+import cloudscraper
+import html2text
+from fastapi import HTTPException
+from pydantic_ai import Agent
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
 from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries
-from sqlalchemy import select,text
-from sqlalchemy.dialects.postgresql import insert
+
+
 
 
 class KnowledgeBaseService:
-    def __init__(self, db_session: DBSession, knowledge_base_deps: KnowledgeBaseDeps):
+    def __init__(self, db_session: DBSession, knowledge_base_deps: KnowledgeBaseDeps=None):
         self.db_session = db_session
         self.agent = KnowledgeBaseAgent().agent
         # Update the existing knowledge_base_deps with values from SSM if not already set
-        if not getattr(knowledge_base_deps, "perplexity_api_key", None):
-            knowledge_base_deps.perplexity_api_key = get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/perplexity/api_key')
-        if not getattr(knowledge_base_deps, "openai_api_key", None):
-            knowledge_base_deps.openai_api_key = get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/openai/api_key')
+        if knowledge_base_deps is None:
+            knowledge_base_deps = KnowledgeBaseDeps()
+        try:
+            stage = os.environ.get("STAGE")
+            if not stage:
+                raise EnvironmentError("Missing required environment variable: STAGE")
+            if not getattr(knowledge_base_deps, "perplexity_api_key", None):
+                knowledge_base_deps.perplexity_api_key = get_ssm_parameter_value(f'/kitsa/{stage}/perplexity/api_key')
+            if not getattr(knowledge_base_deps, "openai_api_key", None):
+                knowledge_base_deps.openai_api_key = get_ssm_parameter_value(f'/kitsa/{stage}/openai/api_key')
+                os.environ['OPENAI_API_KEY'] = knowledge_base_deps.openai_api_key
+        except Exception as e:
+            raise RuntimeError(f"Failed to initialize KnowledgeBaseDeps: {e}")
 
         self.knowledge_base_deps = knowledge_base_deps
 
@@ -33,32 +49,84 @@ class KnowledgeBaseService:
         await self._save_search_results(response.output)
 
         return response
+    def url_to_markdown(self,url: str) -> str:
+        try:
+            scraper = cloudscraper.create_scraper(browser={'browser': 'chrome', 'platform': 'windows', 'mobile': False})
+            response = scraper.get(url, timeout=20)
+            response.raise_for_status()
+            html_content = response.text
+
+            converter = html2text.HTML2Text()
+            converter.ignore_links = False
+            converter.ignore_images = False
+            converter.body_width = 0
+
+            return converter.handle(html_content).strip()
+
+        except Exception as e:
+            return f"Error fetching URL: {e}"
+
+
+
 
     async def _save_search_results(self, search_results: KnowledgeSearchResult):
 
         """Save search results to the database"""
-        results = [result for result in search_results.perplexity_results]
-        summary_stmt = insert(KnowledgeBaseAgentSummaries).values(
-            protocol_id=self.knowledge_base_deps.protocol_id,
-            summary=search_results.summary,
+        try:
+            results = [result for result in search_results.perplexity_results]
+            summary_stmt = insert(KnowledgeBaseAgentSummaries).values(
+                protocol_id=self.knowledge_base_deps.protocol_id,
+                summary=search_results.summary,
+            )
+            summary_stmt = summary_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'summary'])
+            summary_stmt = summary_stmt.returning(KnowledgeBaseAgentSummaries)
+            row = await self.db_session.execute(summary_stmt)
+            summary_id = row.scalar_one().id
+            values = []
+            for result in results:
+                for item in result.results:
+                    values.append({
+                        "protocol_id": self.knowledge_base_deps.protocol_id,
+                        "title": item.title,
+                        "url": item.url,
+                        "date": datetime.strptime(item.date, "%Y-%m-%d").replace(tzinfo=timezone.utc),
+                        "content": self.url_to_markdown(item.url),
+                        "summary_id": summary_id
+                    })
+            if values:
+                # Use bulk save to insert all results at once
+                stmt = insert(KnowledgeBaseAgentResults).values(values)
+                stmt = stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'url', 'summary_id'])
+                await self.db_session.execute(stmt)
+                await self.db_session.commit()
+            await self.db_session.commit()
+        except Exception as e:
+            await self.db_session.rollback()
+            print(f"Error saving search results: {e}")
+            raise HTTPException(status_code=500, detail="Internal Server Error while saving search results")
+    async def _generate_knowledge_summary(self,
+        research_results: List[str]
+    ):
+        """Generate AI summary of all research"""
+        
+        summary_agent = Agent(
+            model="gpt-4o",
+            output_type=str,
+            system_prompt="""
+            Analyze the research results and create a comprehensive summary
+            that will be useful for protocol development. Focus on:
+            - Key clinical findings
+            - Safety considerations
+            - Regulatory requirements
+            - Gaps in current knowledge
+            - Recommendations for protocol design
+            """
         )
-        summary_stmt = summary_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'summary'])
-        summary_stmt = summary_stmt.returning(KnowledgeBaseAgentSummaries)
-        row = await self.db_session.execute(summary_stmt)
-        summary_id = row.scalar_one().id
-        for result in results:
-            for item in result.results:
-                # Save each result
-                result_stmt = insert(KnowledgeBaseAgentResults).values(
-                    protocol_id=self.knowledge_base_deps.protocol_id,
-                    title=item.title,
-                    url=item.url,
-                    date=datetime.strptime(item.date, "%Y-%m-%d").replace(tzinfo=timezone.utc),
-                    summary_id=summary_id
-                )
-                result_stmt = result_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'url', 'summary_id'])
-                await self.db_session.execute(result_stmt)
-        await self.db_session.commit()
+        
+        summary = await summary_agent.run(
+            f"Summarize these research findings: {research_results}"
+        )
+        return summary
 
 
 
