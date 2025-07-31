@@ -46,7 +46,7 @@ def register_knowledge_agent_tools(knowledge_agent: Agent):
     """Register tools with the knowledge agent"""
     
     
-    @knowledge_agent.tool(retries=0)
+    @knowledge_agent.tool(retries=2)
     async def perplexity_search(
         ctx: RunContext[KnowledgeBaseDeps],
         query: str,

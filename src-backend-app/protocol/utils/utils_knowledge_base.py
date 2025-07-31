@@ -3,13 +3,18 @@ import asyncio
 from datetime import  datetime, timezone
 import os
 import traceback
+import concurrent
 from sqlalchemy import select,text
 from sqlalchemy.dialects.postgresql import insert
-from typing import List
+from typing import Dict, List
 import cloudscraper
 import html2text
 from fastapi import HTTPException
 from pydantic_ai import Agent
+from markdownify import markdownify as md
+import requests
+from tqdm import tqdm
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
@@ -44,27 +49,35 @@ class KnowledgeBaseService:
         response = await self.agent.run(query, deps=deps)
         if not response:
             raise ValueError("No results found for the query")
-        
         # Save the search results to the database
         await self._save_search_results(response.output)
 
         return response
+    
     def url_to_markdown(self,url: str) -> str:
-        try:
-            scraper = cloudscraper.create_scraper(browser={'browser': 'chrome', 'platform': 'windows', 'mobile': False})
-            response = scraper.get(url, timeout=20)
-            response.raise_for_status()
-            html_content = response.text
-
-            converter = html2text.HTML2Text()
-            converter.ignore_links = False
-            converter.ignore_images = False
-            converter.body_width = 0
-
-            return converter.handle(html_content).strip()
-
-        except Exception as e:
-            return f"Error fetching URL: {e}"
+        """Fetch HTML content from a URL and convert it to Markdown."""
+        response = requests.get("https://api.scrapingdog.com/scrape", params={
+        'api_key': 'your_api_key_here from https://api.scrapingdog.com/',
+        'url': url,
+        'dynamic': 'true'
+        })
+        if response.ok:
+            html = response.content
+            return {url:md(html, heading_style="ATX")}
+        else:
+            raise RuntimeError(f"Failed: {response.status_code}")
+        
+    def batch_urls_to_markdown(self, urls: List[str]) -> Dict[str, str]:
+        """Convert a list of URLs to Markdown format."""
+        markdown_dict = {}
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            future_to_url = {executor.submit(self.url_to_markdown, url): url for url in urls}
+            for future in tqdm(as_completed(future_to_url), total=len(urls)):
+                try:
+                    markdown_dict.update(future.result())
+                except Exception as e:
+                    markdown_dict[future_to_url[future]] = f"Error fetching {future_to_url[future]}: {str(e)}"
+        return markdown_dict
 
 
 
@@ -73,44 +86,70 @@ class KnowledgeBaseService:
 
         """Save search results to the database"""
         try:
-            results = [result for result in search_results.perplexity_results]
+            # Flatten all result items and deduplicate by URL
+            results = [item for result in search_results.perplexity_results for item in result.results]
+            # unique_urls = {item.url for item in results}
+            # markdown_dict = self.batch_urls_to_markdown(list(unique_urls))
+
+            # Insert summary and get its ID
             summary_stmt = insert(KnowledgeBaseAgentSummaries).values(
-                protocol_id=self.knowledge_base_deps.protocol_id,
-                summary=search_results.summary,
-            )
-            summary_stmt = summary_stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'summary'])
-            summary_stmt = summary_stmt.returning(KnowledgeBaseAgentSummaries)
+                                    protocol_id=self.knowledge_base_deps.protocol_id,
+                                    summary=search_results.summary,
+                                    agent_output=search_results.model_dump_json()
+                                    ).on_conflict_do_nothing(
+                                    index_elements=['protocol_id', 'summary']
+                                    ).returning(KnowledgeBaseAgentSummaries.id)
             row = await self.db_session.execute(summary_stmt)
-            summary_id = row.scalar_one().id
+            row_obj = row.scalar_one_or_none()
+            summary_id = row_obj if row_obj else None
+            if summary_id is None:
+                print('Summary already exists, skipping insert')
+                return
+
+            # Prepare values for bulk insert/update
             values = []
-            for result in results:
-                for item in result.results:
-                    values.append({
-                        "protocol_id": self.knowledge_base_deps.protocol_id,
-                        "title": item.title,
-                        "url": item.url,
-                        "date": datetime.strptime(item.date, "%Y-%m-%d").replace(tzinfo=timezone.utc),
-                        "content": self.url_to_markdown(item.url),
-                        "summary_id": summary_id
-                    })
+            processed_urls = set()
+            for item in results:
+                if item.url in processed_urls:
+                    continue
+                processed_urls.add(item.url)
+                try:
+                    date_obj = datetime.strptime(item.date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                except Exception:
+                    date_obj = None
+                values.append({
+                    "protocol_id": self.knowledge_base_deps.protocol_id,
+                    "title": item.title,
+                    "url": item.url,
+                    "date": date_obj,
+                    # "content": markdown_dict.get(item.url, ""),
+                    "summary_id": summary_id
+                })
+
             if values:
-                # Use bulk save to insert all results at once
                 stmt = insert(KnowledgeBaseAgentResults).values(values)
-                stmt = stmt.on_conflict_do_nothing(index_elements=['protocol_id', 'url', 'summary_id'])
-                await self.db_session.execute(stmt)
-                await self.db_session.commit()
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=['protocol_id', 'url', 'summary_id'],
+                    set_={
+                        "title": stmt.excluded.title,
+                        "date": stmt.excluded.date,
+                        "summary_id": stmt.excluded.summary_id
+                    }
+                )
+            await self.db_session.execute(stmt)
             await self.db_session.commit()
         except Exception as e:
             await self.db_session.rollback()
             print(f"Error saving search results: {e}")
             raise HTTPException(status_code=500, detail="Internal Server Error while saving search results")
+
     async def _generate_knowledge_summary(self,
         research_results: List[str]
     ):
         """Generate AI summary of all research"""
         
         summary_agent = Agent(
-            model="gpt-4o",
+            model="gemini-2.5-pro",
             output_type=str,
             system_prompt="""
             Analyze the research results and create a comprehensive summary
