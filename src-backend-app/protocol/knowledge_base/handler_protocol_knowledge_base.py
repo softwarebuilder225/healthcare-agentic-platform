@@ -7,12 +7,14 @@ import hashlib
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService, KnowledgeSearchResult
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from fastapi import HTTPException
+from tqdm import tqdm
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.knowledge_base import (
     KnowledgeBaseAgentResults,
     KnowledgeBaseContext
 )
+import time 
 from sqlalchemy.dialects.postgresql import insert
 from pydantic_ai import Agent
 
@@ -35,6 +37,7 @@ class CreateContextForm(BaseModel):
 
 async def handler_create_context(form:CreateContextForm, db: DBSession):
     try:
+        knowledge_base_service = KnowledgeBaseService(db, KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id))
         stmt = select(KnowledgeBaseAgentResults).where(
             KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
             KnowledgeBaseAgentResults.id.in_(form.source_ids)
@@ -44,7 +47,17 @@ async def handler_create_context(form:CreateContextForm, db: DBSession):
         if not records:
             raise HTTPException(status_code=404, detail="No records found")
         urls = [record.url for record in records]
-        context = [record.content for record in records if record.content]
+        results = knowledge_base_service.batch_urls_to_markdown(urls)
+        for records in tqdm(records, desc="Processing records"):
+            if records.url not in results:
+                logger.warning(f"No markdown content found for URL: {records.url}")
+                continue
+            
+            # Update the record with the markdown content
+            records.content = results[records.url]
+        await db.commit()
+
+        context = list(results.values())
         
         hash_key = hashlib.sha256(''.join(urls).encode()).hexdigest()
 
@@ -56,7 +69,7 @@ async def handler_create_context(form:CreateContextForm, db: DBSession):
         if existing_context:
             return StandardResponse(status=ResponseStatus.SUCCESS, data=None, message="Context already exists")
         # Create new context
-        knowledge_base_service = KnowledgeBaseService(db, KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id))
+
         summary_context = await knowledge_base_service._generate_knowledge_summary(context)
         new_context = KnowledgeBaseContext(
             protocol_id=form.protocol_id,
@@ -83,15 +96,14 @@ if __name__ == "__main__":
     # request = CreateKnowledgeBaseForm(
     #     protocol_id=5,
     #     user_id=1,
-    #     query="I need to understand the landscape of GLP-1 receptor agonists in neurodegenerative diseases, especially any existing data on liraglutide in cognitive impairment or Alzheimer's. Also find similar 505(b)(2) successful applications.",
+    #     query="I need to understand the landscape of SGLT2 inhibitors in cardiovascular diseases, especially any existing data on empagliflozin in heart failure or atherosclerosis. Also find similar 505(b)(2) successful applications.",
     # )
     # result = test_handler(handler,request, stage='dev')
-    # print(result)
 
     request = CreateContextForm(
         protocol_id=5,
         user_id=1,
-        source_ids=[12,14,13]
+        source_ids=[1,2,3]
     )
     result = test_handler(handler_create_context, request, stage='dev')
     print(result)
