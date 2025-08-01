@@ -366,20 +366,6 @@ CREATE TABLE protocol.section_audit_history (
     updated_by BIGINT
 );
 
--- Current Approval Status Tracking
-CREATE TABLE protocol.section_approval_status (
-    id BIGSERIAL PRIMARY KEY,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id),
-    approver_id BIGINT NOT NULL,
-    status VARCHAR(20) NOT NULL CHECK (status IN ('approved', 'rejected', 'pending')),
-    comments TEXT,
-    
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-    created_by BIGINT,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-    updated_by BIGINT
-);
-
 -- add workflow definition and stage data entries
 -- Insert the workflow definition for section approval
 INSERT INTO protocol.workflow_definitions (
@@ -506,6 +492,24 @@ INSERT INTO protocol.workflow_stage_instances (
      AND workflow_definition_id = (SELECT id FROM protocol.workflow_definitions WHERE workflow_type = 'section_approval' AND is_default = true)),
     8,
     9,
+    'not_started',
+    '{"stage_description": "Content review and feedback", "review_type": "technical", "estimated_days": 3}'::jsonb
+);
+
+INSERT INTO protocol.workflow_stage_instances (
+    section_id,
+    workflow_stage_id,
+    assigner_id,
+    assignee_id,
+    status,
+    additional_metadata
+) VALUES (
+    1,
+    (SELECT id FROM protocol.workflow_stages 
+     WHERE stage_type = 'review' 
+     AND workflow_definition_id = (SELECT id FROM protocol.workflow_definitions WHERE workflow_type = 'section_approval' AND is_default = true)),
+    8,
+    11,
     'not_started',
     '{"stage_description": "Content review and feedback", "review_type": "technical", "estimated_days": 3}'::jsonb
 );

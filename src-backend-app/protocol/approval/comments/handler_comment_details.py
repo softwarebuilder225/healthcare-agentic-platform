@@ -49,7 +49,6 @@ class ContentCommentEntry(BaseModel):
     commenter_email: Optional[str] = None
     comment_text: str
     comment_type: str
-    comment_type_display: str
     content_reference: Optional[Dict[str, Any]] = None
     is_resolved: bool
     resolution_note: Optional[str] = None

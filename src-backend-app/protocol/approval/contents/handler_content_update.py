@@ -193,8 +193,8 @@ if __name__ == "__main__":
         protocol_id=4,
         section_id=1,
         version_number=1,
-        content="This is the updated section with latest content with new requirements and additional details for the clinical trial protocol. The content has been enhanced with more specific criteria and methodological improvements.",
-        version_name="Updated Draft v4",
+        content="This is the updated section with latest content with new requirements and additional details for the clinical trial protocol. The content has been enhanced with more specific criteria and methodological improvements as per the comments by the reviewers",
+        version_name="Updated Draft v5",
         status="draft",
         set_as_current=True
     )
