@@ -12,7 +12,6 @@ from common.sqlalchemy_models.protocol.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
     SectionAuditHistory,
-    SectionApprovalStatus,
     WorkflowDefinition,
     WorkflowStage
 )
@@ -22,7 +21,8 @@ from common.sqlalchemy_models.protocol.enum import (
     WorkflowAction, 
     ContentLockStatus,
     WorkflowStageType,
-    WorkflowType
+    WorkflowType,
+    SectionStatus
 )
 
 logger = logging.getLogger(__name__)
@@ -206,6 +206,46 @@ async def _update_workflow_stage_instances(
     
     return updated_instances
 
+async def _check_all_approvers_approved(db: DBSession, section_id: int):
+    """Check if all reviewers have approved the content
+    Args:
+        db: Database session
+        section_id: Section ID to check
+    Returns:
+        bool: True if all reviewers with REVIEW stage type have APPROVED status, False otherwise
+    """
+    try:
+        # Get all workflow stage instances for REVIEW stage type only
+        query = select(WorkflowStageInstance).join(
+            WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
+        ).where(
+            and_(
+                WorkflowStageInstance.section_id == section_id,
+                WorkflowStage.stage_type == WorkflowStageType.APPROVE
+            )
+        )
+        
+        result = await db.execute(query)
+        approve_instances = result.scalars().all()
+        
+        # If no reviewers are assigned, return False
+        if not approve_instances:
+            logger.warning(f"No approvers found for section {section_id}")
+            return False
+        
+        # Count how many reviewers have approved
+        approved_count = sum(1 for inst in approve_instances if inst.status == WorkflowStatus.APPROVED)
+        total_reviewers = len(approve_instances)
+        
+        logger.info(f"Section {section_id}: {approved_count}/{total_reviewers} approvers have approved")
+        
+        # All reviewers must have approved status
+        return approved_count == total_reviewers
+        
+    except Exception as e:
+        logger.error(f"Error checking approvers approval status for section {section_id}: {str(e)}")
+        return False
+
 
 async def _check_all_reviewers_approved(db: DBSession, section_id: int):
     """Check if all reviewers have approved the content
@@ -269,15 +309,14 @@ async def _get_user_action_permissions(db: DBSession, user_id: int, section_id: 
                 'submit_for_review'
             ],
             'review': [
-                'approve_and_forward',
-                'reject_and_return', 
-                'request_changes'
+                'submit_for_approval',
+                'request_changes',
+                'reject'
             ],
             'approve': [
-                'approve_and_forward',
-                'reject_and_return',
-                'request_changes', 
-                'finalize'
+                'approve',
+                'reject', 
+                'request_changes'
             ]
         }
 
@@ -315,7 +354,7 @@ async def _get_user_action_permissions(db: DBSession, user_id: int, section_id: 
 ######################################################################
 ####################### Main Handler Function ########################
 ######################################################################
-async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBSession):
+async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
     """Single handler for all workflow status updates"""
     try:
         # Validate Protocol and Section
@@ -358,11 +397,6 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 raise Exception(f"Invalid status action: {form.action}")
         else:
             user_action = form.action
-        
-
-        # Store original status for history
-        original_content_status = content_version.status
-        original_workflow_status = None
 
         # Check if the user is assigned to this section's workflow
         user_workflow_query = select(WorkflowStageInstance).where(
@@ -408,6 +442,18 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
             # Update content version
             content_version.status = ContentVersionStatus.SUBMITTED
             content_version.lock_status = ContentLockStatus.LOCKED
+
+            # update section status to in review
+            section.status = SectionStatus.IN_REVIEW
+
+            # Update submitter instance to complete
+            await _update_workflow_stage_instances(
+                db=db,
+                section_id=form.section_id,
+                stage_type=WorkflowStageType.INITIAL_SUBMIT,
+                new_status=WorkflowStatus.COMPLETED,
+                assignee_id=form.user_id
+            )
             
             # Update all reviewer workflow instances to pending review
             await _update_workflow_stage_instances(
@@ -464,6 +510,14 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 content_version.status = ContentVersionStatus.IN_REVIEW
                 workflow_status = WorkflowStatus.PENDING_APPROVAL
                 message = "All reviewers approved, ready for final approval"
+
+                # Update all final approval workflow instances to pending approval
+                await _update_workflow_stage_instances(
+                    db=db,
+                    section_id=form.section_id,
+                    stage_type=WorkflowStageType.APPROVE,
+                    new_status=WorkflowStatus.PENDING_APPROVAL
+                )
             else:
                 workflow_status = WorkflowStatus.UNDER_REVIEW
                 message = "Review approved, waiting for other reviewers"
@@ -494,7 +548,7 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
         
         elif user_action == WorkflowAction.REQUEST_CHANGES:
             # changes in content requested
-            if content_version.status not in [ContentVersionStatus.SUBMITTED, ContentVersionStatus.IN_REVIEW]:
+            if content_version.status not in [ContentVersionStatus.DRAFT, ContentVersionStatus.SUBMITTED, ContentVersionStatus.IN_REVIEW]:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
                     message=f"Content cannot be requested for change from status: {content_version.status.value}",
@@ -511,6 +565,15 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 stage_type=WorkflowStageType.INITIAL_SUBMIT,
                 new_status=WorkflowStatus.IN_PROGRESS
             )
+
+            # Update submitter instance to complete
+            await _update_workflow_stage_instances(
+                db=db,
+                section_id=form.section_id,
+                stage_type=WorkflowStageType.REVIEW,
+                new_status=WorkflowStatus.COMPLETED,
+                assignee_id=form.user_id
+            )
             
             # Create history
             await _create_audit_history(
@@ -523,8 +586,7 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 to_stage_type=WorkflowStageType.INITIAL_SUBMIT,
                 from_status=WorkflowStatus.PENDING_REVIEW,
                 to_status=WorkflowStatus.IN_PROGRESS,
-                comments=form.comments,
-                action_metadata={"all_reviewers_approved": all_approved}
+                comments=form.comments
             )
             
             response_data = {
@@ -543,10 +605,6 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                     data=None
                 )
             
-            # Update content version
-            content_version.status = ContentVersionStatus.APPROVED
-            # content_version.lock_status = ContentLockStatus.SYSTEM_LOCKED # to check if this is required
-            
             # Update workflow instances
             await _update_workflow_stage_instances(
                 db=db,
@@ -555,6 +613,21 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 new_status=WorkflowStatus.APPROVED,
                 assignee_id=form.user_id
             )
+
+            # Check if all reviewers have approved
+            all_approved = await _check_all_approvers_approved(db, form.section_id)
+
+            if all_approved:
+                # Move to pending final approval
+                content_version.status = ContentVersionStatus.APPROVED
+                message = "All approvers approved, Content finally approved"
+
+                # update the section status to approved
+                section.status = SectionStatus.APPROVED
+
+            else:
+                workflow_status = WorkflowStatus.UNDER_REVIEW
+                message = "Approved, waiting for other approvers"
             
             # Create history
             await _create_audit_history(
@@ -569,15 +642,13 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 to_status=WorkflowStatus.APPROVED,
                 comments=form.comments
             )
-
-            # update the section status to approved - to do
-
             
             response_data = {
                 "action": form.action,
                 "content_status": content_version.status.value,
                 "workflow_status": WorkflowStatus.APPROVED.value,
-                "message": "Content finally approved"
+                "all_approvers_approved": all_approved,
+                "message": message
             }
             
         elif user_action ==  WorkflowAction.REJECT:
@@ -595,7 +666,7 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
             await _update_workflow_stage_instances(
                 db=db,
                 section_id=form.section_id,
-                stage_type=WorkflowStageType.APPROVE,
+                stage_type=WorkflowStageType.REVIEW,
                 new_status=WorkflowStatus.REJECTED,
                 assignee_id=form.user_id
             )
@@ -613,8 +684,6 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
                 to_status=WorkflowStatus.REJECTED,
                 comments=form.comments
             )
-
-             # update the section status to approved - to do
             
             response_data = {
                 "action": form.action,
@@ -641,9 +710,6 @@ async def workflow_status_update_handler(form: WorkflowStatusUpdateForm, db: DBS
             data=None
         )
 
-# ========================================
-# Test Examples
-# ========================================
 
 if __name__ == "__main__":
     import os
@@ -651,18 +717,18 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test 1: Submit for review
-    print("=== Test 1: Submit for Review ===")
-    submit_request = WorkflowStatusUpdateForm(
-        org_id=1,
-        protocol_id=4,
-        section_id=1,
-        content_version_id=1,
-        user_id=8,
-        action="submit_for_review",
-        comments="Initial submission for review"
-    )
-    result = test_handler(workflow_status_update_handler, submit_request, stage='dev')
-    print("Submit result:", result)
+    # print("=== Test 1: Submit for Review ===")
+    # submit_request = WorkflowStatusUpdateForm(
+    #     org_id=1,
+    #     protocol_id=4,
+    #     section_id=1,
+    #     content_version_id=1,
+    #     user_id=8,
+    #     action="submit_for_review",
+    #     comments="Initial submission for review"
+    # )
+    # result = test_handler(handler, submit_request, stage='dev')
+    # print("Submit result:", result)
     
     # # Test 2: Reviewer approves
     # print("\n=== Test 2: Reviewer Approves ===")
@@ -671,11 +737,11 @@ if __name__ == "__main__":
     #     protocol_id=4,
     #     section_id=1,
     #     content_version_id=1,
-    #     user_id=456,
-    #     action="approve_and_forward",
+    #     user_id=11,
+    #     action="submit_for_approval",
     #     comments="Content looks good"
     # )
-    # result = test_handler(workflow_status_update_handler, approve_request, stage='dev')
+    # result = test_handler(handler, approve_request, stage='dev')
     # print("Approve result:", result)
     
     # # Test 3: Request changes
@@ -685,23 +751,23 @@ if __name__ == "__main__":
     #     protocol_id=4,
     #     section_id=1,
     #     content_version_id=1,
-    #     user_id=789,
+    #     user_id=11,
     #     action="request_changes",
     #     comments="Please add more details in section 2"
     # )
-    # result = test_handler(workflow_status_update_handler, changes_request, stage='dev')
+    # result = test_handler(handler, changes_request, stage='dev')
     # print("Request changes result:", result)
     
     # # Test 4: Final approval  
-    # print("\n=== Test 4: Final Approval ===")
-    # final_request = WorkflowStatusUpdateForm(
-    #     org_id=1,
-    #     protocol_id=4,
-    #     section_id=1,
-    #     content_version_id=1,
-    #     user_id=999,
-    #     action="final_approve",
-    #     comments="Final approval granted"
-    # )
-    # result = test_handler(workflow_status_update_handler, final_request, stage='dev')
-    # print("Final approval result:", result)
+    print("\n=== Test 4: Final Approval ===")
+    final_request = WorkflowStatusUpdateForm(
+        org_id=1,
+        protocol_id=4,
+        section_id=1,
+        content_version_id=1,
+        user_id=10,
+        action="approve",
+        comments="Final approval granted"
+    )
+    result = test_handler(handler, final_request, stage='dev')
+    print("Final approval result:", result)
