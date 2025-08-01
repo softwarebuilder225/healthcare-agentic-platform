@@ -9,7 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus, Paginatio
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSection, ProtocolSectionInfo
+    ProtocolSections, ProtocolSectionInfo
 )
 from common.sqlalchemy_models.protocol.enum import SectionType, SectionStatus
 
@@ -83,8 +83,8 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
             )
         
         # Build base query for sections
-        query = select(ProtocolSection).where(
-            ProtocolSection.protocol_id == form.protocol_id
+        query = select(ProtocolSections).where(
+            ProtocolSections.protocol_id == form.protocol_id
         )
         
         # Apply additional filters
@@ -94,7 +94,7 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
         if form.section_type:
             try:
                 section_type_enums = [SectionType(st) for st in form.section_type]
-                filters.append(ProtocolSection.section_type.in_(section_type_enums))
+                filters.append(ProtocolSections.section_type.in_(section_type_enums))
             except ValueError as e:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
@@ -106,7 +106,7 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
         if form.status:
             try:
                 status_enums = [SectionStatus(status) for status in form.status]
-                filters.append(ProtocolSection.status.in_(status_enums))
+                filters.append(ProtocolSections.status.in_(status_enums))
             except ValueError as e:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
@@ -120,7 +120,7 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
             for tag in form.tags:
                 # Use array_to_string and ILIKE for case-insensitive matching
                 tag_conditions.append(
-                    func.array_to_string(ProtocolSection.tags, ',').ilike(f'%{tag.lower()}%')
+                    func.array_to_string(ProtocolSections.tags, ',').ilike(f'%{tag.lower()}%')
                 )
             if tag_conditions:
                 filters.append(or_(*tag_conditions))
@@ -128,8 +128,8 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
         # Search query filter (search in notes and title)
         if form.notes:
             search_conditions = [
-                ProtocolSection.notes.ilike(f"%{form.notes}%"),
-                ProtocolSection.title.ilike(f"%{form.notes}%")
+                ProtocolSections.notes.ilike(f"%{form.notes}%"),
+                ProtocolSections.title.ilike(f"%{form.notes}%")
             ]
             filters.append(or_(*search_conditions))
         
@@ -138,8 +138,8 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
             query = query.where(and_(*filters))
         
         # Get total count for pagination
-        count_query = select(func.count(ProtocolSection.id)).where(
-            ProtocolSection.protocol_id == form.protocol_id
+        count_query = select(func.count(ProtocolSections.id)).where(
+            ProtocolSections.protocol_id == form.protocol_id
         )
         if filters:
             count_query = count_query.where(and_(*filters))
@@ -152,19 +152,19 @@ async def handler(form: ProtocolSectionListForm, db: DBSession):
         sort_dir = form.pagination.sort_dir
         
         if sort_by == "section_number":
-            sort_column = ProtocolSection.section_number
+            sort_column = ProtocolSections.section_number
         elif sort_by == "title":
-            sort_column = ProtocolSection.title
+            sort_column = ProtocolSections.title
         elif sort_by == "section_type":
-            sort_column = ProtocolSection.section_type
+            sort_column = ProtocolSections.section_type
         elif sort_by == "status":
-            sort_column = ProtocolSection.status
+            sort_column = ProtocolSections.status
         elif sort_by == "created_at":
-            sort_column = ProtocolSection.created_at
+            sort_column = ProtocolSections.created_at
         elif sort_by == "updated_at":
-            sort_column = ProtocolSection.updated_at
+            sort_column = ProtocolSections.updated_at
         else:
-            sort_column = ProtocolSection.section_number  # Default sort by section number
+            sort_column = ProtocolSections.section_number  # Default sort by section number
         
         if sort_dir.lower() == "desc":
             sort_column = desc(sort_column)
