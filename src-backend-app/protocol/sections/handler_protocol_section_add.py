@@ -10,7 +10,7 @@ from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTrialInfo
 )
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSection, ProtocolSectionInfo, ProtocolSectionDocument
+    ProtocolSections, ProtocolSectionInfo, ProtocolSectionDocument
 )
 from common.sqlalchemy_models.protocol.enum import SectionType, SectionStatus
 
@@ -61,11 +61,11 @@ async def get_protocol(db_session: DBSession, protocol_id: int) -> Optional[MyPr
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
 
-async def check_existing_section(db_session: DBSession, protocol_id: int, section_type: SectionType) -> Optional[ProtocolSection]:
+async def check_existing_section(db_session: DBSession, protocol_id: int, section_type: SectionType) -> Optional[ProtocolSections]:
     """Check if a section of this type already exists for the protocol"""
-    stmt = select(ProtocolSection).where(
-        ProtocolSection.protocol_id == protocol_id,
-        ProtocolSection.section_type == section_type
+    stmt = select(ProtocolSections).where(
+        ProtocolSections.protocol_id == protocol_id,
+        ProtocolSections.section_type == section_type
     )
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
@@ -124,7 +124,7 @@ async def handler(form: CreateProtocolSection, db: DBSession):
         section_title = generate_section_title(section_type)
 
         # Create the protocol section
-        new_protocol_section = ProtocolSection(
+        new_protocol_section = ProtocolSections(
             protocol_id             = form.protocol_id,
             section_type            = section_type,
             section_number          = section_number,

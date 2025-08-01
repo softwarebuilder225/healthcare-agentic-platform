@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSection, ProtocolSectionInfo
+    ProtocolSections, ProtocolSectionInfo
 )
 from common.sqlalchemy_models.protocol.enum import SectionType, SectionStatus
 
@@ -81,9 +81,9 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
         
         print("protocol found")
         # Find the existing protocol section
-        section_query = select(ProtocolSection).where(
-            ProtocolSection.id == form.section_id,
-            ProtocolSection.protocol_id == form.protocol_id
+        section_query = select(ProtocolSections).where(
+            ProtocolSections.id == form.section_id,
+            ProtocolSections.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -106,10 +106,10 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
             else:
                 section_type = form.section_type
 
-            duplicate_check_query = select(ProtocolSection).where(
-                ProtocolSection.protocol_id == form.protocol_id,
-                ProtocolSection.section_type == section_type,
-                ProtocolSection.id != form.section_id
+            duplicate_check_query = select(ProtocolSections).where(
+                ProtocolSections.protocol_id == form.protocol_id,
+                ProtocolSections.section_type == section_type,
+                ProtocolSections.id != form.section_id
             )
             duplicate_result = await db.execute(duplicate_check_query)
             duplicate_section = duplicate_result.scalar_one_or_none()
