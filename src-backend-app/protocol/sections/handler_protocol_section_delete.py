@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSections, ProtocolSectionInfo, ProtocolSectionDocument
+    ProtocolSections, ProtocolSectionInfo
 )
 
 logger = logging.getLogger(__name__)
@@ -110,7 +110,7 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         protocol_id=4,
-        section_id=6
+        section_id=3
     )
     
     result = test_handler(handler, request, stage='dev')
