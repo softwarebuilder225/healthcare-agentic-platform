@@ -3,17 +3,18 @@ import asyncio
 from datetime import  datetime, timezone
 import os
 import traceback
-import concurrent
+
 from sqlalchemy import select,text
 from sqlalchemy.dialects.postgresql import insert
 from typing import Dict, List
-import cloudscraper
-import html2text
+
 from fastapi import HTTPException
 from pydantic_ai import Agent
 from markdownify import markdownify as md
 import requests
 from tqdm import tqdm
+from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
+from openai.types.responses import WebSearchToolParam
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
@@ -43,6 +44,13 @@ class KnowledgeBaseService:
             raise RuntimeError(f"Failed to initialize KnowledgeBaseDeps: {e}")
 
         self.knowledge_base_deps = knowledge_base_deps
+                # Initialize OpenAI web search model
+        self.openai_model_settings = OpenAIResponsesModelSettings(
+            max_tokens=8000,
+            openai_builtin_tools=[WebSearchToolParam(type='web_search_preview')]
+        )
+        self.openai_model = OpenAIResponsesModel('gpt-4o')
+
 
     async def fetch_knowledge_base(self,query: str, deps: KnowledgeBaseDeps) -> KnowledgeSearchResult:
         """Get knowledge from a query using the knowledge agent"""
@@ -54,30 +62,20 @@ class KnowledgeBaseService:
 
         return response
     
-    def url_to_markdown(self,url: str) -> str:
-        """Fetch HTML content from a URL and convert it to Markdown."""
-        response = requests.get("https://api.scrapingdog.com/scrape", params={
-        'api_key': 'your_api_key_here from https://api.scrapingdog.com/',
-        'url': url,
-        'dynamic': 'true'
-        })
-        if response.ok:
-            html = response.content
-            return {url:md(html, heading_style="ATX")}
-        else:
-            raise RuntimeError(f"Failed: {response.status_code}")
+
         
-    def batch_urls_to_markdown(self, urls: List[str]) -> Dict[str, str]:
-        """Convert a list of URLs to Markdown format."""
-        markdown_dict = {}
+        
+    def batch_summary(self, urls: List[str]) -> Dict[str, str]:
+        """Convert a list of URLs to summaries."""
+        summary_dict = {}
         with ThreadPoolExecutor(max_workers=5) as executor:
-            future_to_url = {executor.submit(self.url_to_markdown, url): url for url in urls}
+            future_to_url = {executor.submit(self._generate_summary_from_url, url): url for url in urls}
             for future in tqdm(as_completed(future_to_url), total=len(urls)):
                 try:
-                    markdown_dict.update(future.result())
+                    summary_dict[future_to_url[future]] = future.result()
                 except Exception as e:
-                    markdown_dict[future_to_url[future]] = f"Error fetching {future_to_url[future]}: {str(e)}"
-        return markdown_dict
+                    summary_dict[future_to_url[future]] = f"Error fetching {future_to_url[future]}: {str(e)}"
+        return summary_dict
 
 
 
@@ -88,8 +86,6 @@ class KnowledgeBaseService:
         try:
             # Flatten all result items and deduplicate by URL
             results = [item for result in search_results.perplexity_results for item in result.results]
-            # unique_urls = {item.url for item in results}
-            # markdown_dict = self.batch_urls_to_markdown(list(unique_urls))
 
             # Insert summary and get its ID
             summary_stmt = insert(KnowledgeBaseAgentSummaries).values(
@@ -122,7 +118,6 @@ class KnowledgeBaseService:
                     "title": item.title,
                     "url": item.url,
                     "date": date_obj,
-                    # "content": markdown_dict.get(item.url, ""),
                     "summary_id": summary_id
                 })
 
@@ -143,16 +138,19 @@ class KnowledgeBaseService:
             print(f"Error saving search results: {e}")
             raise HTTPException(status_code=500, detail="Internal Server Error while saving search results")
 
-    async def _generate_knowledge_summary(self,
-        research_results: List[str]
-    ):
-        """Generate AI summary of all research"""
-        
+
+
+    def _generate_summary_from_url(self, url: str) -> str:
+        """
+        Generate AI summary of research from web URLs using OpenAI web search.
+        """
+
         summary_agent = Agent(
-            model="gemini-2.5-pro",
+            model=self.openai_model,
+            model_settings=self.openai_model_settings,
             output_type=str,
             system_prompt="""
-            Analyze the research results and create a comprehensive summary
+            Analyze the research findings available at the provided URL and create a comprehensive summary
             that will be useful for protocol development. Focus on:
             - Key clinical findings
             - Safety considerations
@@ -161,11 +159,12 @@ class KnowledgeBaseService:
             - Recommendations for protocol design
             """
         )
-        
-        summary = await summary_agent.run(
-            f"Summarize these research findings: {research_results}"
+
+        result = summary_agent.run_sync(
+            f"Summarize the research findings from this URL:\n{url}"
         )
-        return summary
+
+        return result.output
 
 
 
