@@ -27,10 +27,11 @@ class WorkflowAssignmentUpdate(BaseModel):
     approval_member_ids     : List[int] = Field(..., description="User IDs for final approval stage")
 
 
-class EditProtocolSectionForm(BaseModel):
+class EditSectionForm(BaseModel):
     """Request model for editing an existing protocol section"""
 
     org_id                  : int = Field(..., description="Organization ID")
+    user_id                 : int = Field(..., description="User ID")
     protocol_id             : int = Field(..., description="Protocol ID")
     section_id              : int = Field(..., description="Section ID to edit")
     
@@ -52,6 +53,7 @@ class EditProtocolSectionForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 456,
+                "user_id": 123,
                 "protocol_id": 789,
                 "section_id": 101,
                 "section_type": "objectives_endpoints",
@@ -179,7 +181,7 @@ async def update_workflow_instances(
 
 
 
-async def handler(form: EditProtocolSectionForm, db: DBSession):
+async def handler(form: EditSectionForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
@@ -378,8 +380,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test edit by section ID
-    request = EditProtocolSectionForm(
+    request = EditSectionForm(
         org_id=1,
+        user_id=1,
         protocol_id=4,
         section_id=8,
         section_type="eligibility_criteria",

@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class ProtocolSectionDetailForm(BaseModel):
+class SectionDetailForm(BaseModel):
     """Request model for retrieving protocol section details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
     org_id: int = Field(..., description="Organization ID")
@@ -79,7 +79,7 @@ class ProtocolSectionDetailResponse(BaseModel):
     section_info: List[SectionInfoDetail] = []
     workflow_instances: List[WorkflowInstanceDetail] = []
 
-async def handler(form: ProtocolSectionDetailForm, db: DBSession):
+async def handler(form: SectionDetailForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
@@ -208,7 +208,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test detail by section ID
-    request = ProtocolSectionDetailForm(
+    request = SectionDetailForm(
         user_id=1,
         org_id=1,
         protocol_id=4,

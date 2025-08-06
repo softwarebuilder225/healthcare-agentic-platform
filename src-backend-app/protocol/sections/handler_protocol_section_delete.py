@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class DeleteProtocolSectionForm(BaseModel):
+class DeleteSectionForm(BaseModel):
     """Request model for deleting a protocol section"""
     user_id: int = Field(..., description="ID of the user requesting the deletion")
     org_id: int = Field(..., description="Organization ID")
@@ -33,7 +33,7 @@ class DeleteProtocolSectionForm(BaseModel):
     }
 
 
-async def handler(form: DeleteProtocolSectionForm, db: DBSession):
+async def handler(form: DeleteSectionForm, db: DBSession):
     try:
         # First, verify the protocol exists and belongs to the organization
         protocol_query = select(MyProtocol).where(
@@ -106,7 +106,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test deletion by section ID
-    request = DeleteProtocolSectionForm(
+    request = DeleteSectionForm(
         user_id=1,
         org_id=1,
         protocol_id=4,
