@@ -11,7 +11,7 @@ from common.sqlalchemy_models.protocol.sections import ProtocolSections
 from common.sqlalchemy_models.protocol.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
-    SectionAuditHistory,
+    SectionEventLog,
     WorkflowDefinition,
     WorkflowStage
 )
@@ -150,7 +150,7 @@ async def _create_audit_history(
     if to_stage_type:
         to_stage_id = await _get_workflow_stage_by_type(db, section_id, to_stage_type)
 
-    history_entry = SectionAuditHistory(
+    history_entry = SectionEventLog(
         section_id=section_id,
         content_version_id=content_version_id,
         action=action,

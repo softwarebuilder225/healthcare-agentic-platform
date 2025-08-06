@@ -10,7 +10,7 @@ from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import ProtocolSections
 from common.sqlalchemy_models.protocol.approval import (
     SectionContentVersion, 
-    SectionAuditHistory,
+    SectionEventLog,
     WorkflowStage
 )
 
@@ -63,7 +63,7 @@ class AuditHistoryEntry(BaseModel):
     formatted_timestamp: str
 
 
-class SectionAuditHistoryResponse(BaseModel):
+class SectionEventLogResponse(BaseModel):
     """Response model for section audit history"""
     section_id: int
     content_version_id: Optional[int] = None
@@ -136,42 +136,42 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
             )
         
         query = select(
-            SectionAuditHistory.id,
-            SectionAuditHistory.section_id,
-            SectionAuditHistory.content_version_id,
-            SectionAuditHistory.action,
-            SectionAuditHistory.user_id,
-            SectionAuditHistory.from_status,
-            SectionAuditHistory.to_status,
-            SectionAuditHistory.from_stage_id,
-            SectionAuditHistory.to_stage_id,
-            SectionAuditHistory.comments,
-            SectionAuditHistory.action_metadata,
-            SectionAuditHistory.created_at,
+            SectionEventLog.id,
+            SectionEventLog.section_id,
+            SectionEventLog.content_version_id,
+            SectionEventLog.action,
+            SectionEventLog.user_id,
+            SectionEventLog.from_status,
+            SectionEventLog.to_status,
+            SectionEventLog.from_stage_id,
+            SectionEventLog.to_stage_id,
+            SectionEventLog.comments,
+            SectionEventLog.action_metadata,
+            SectionEventLog.created_at,
             # Content version details
             SectionContentVersion.version_number,
             SectionContentVersion.version_name,
             SectionContentVersion.status.label('content_status')
-        ).select_from(SectionAuditHistory).outerjoin(
+        ).select_from(SectionEventLog).outerjoin(
             SectionContentVersion, 
-            SectionAuditHistory.content_version_id == SectionContentVersion.id
+            SectionEventLog.content_version_id == SectionContentVersion.id
         ).where(
-            SectionAuditHistory.section_id == form.section_id
+            SectionEventLog.section_id == form.section_id
         )
 
         # Add content version filter if specified
         if form.content_version_id:
-            query = query.where(SectionAuditHistory.content_version_id == form.content_version_id)
+            query = query.where(SectionEventLog.content_version_id == form.content_version_id)
 
         # Order by created_at descending (most recent first)
-        query = query.order_by(desc(SectionAuditHistory.created_at))
+        query = query.order_by(desc(SectionEventLog.created_at))
 
         # Execute query
         result = await db.execute(query)
         history_rows = result.all()
 
         if not history_rows:
-            response = SectionAuditHistoryResponse(
+            response = SectionEventLogResponse(
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,
                 total_records=0,
@@ -256,7 +256,7 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
             audit_history.append(audit_entry)
 
         # Create response
-        response = SectionAuditHistoryResponse(
+        response = SectionEventLogResponse(
             section_id=form.section_id,
             content_version_id=form.content_version_id,
             total_records=len(audit_history),
