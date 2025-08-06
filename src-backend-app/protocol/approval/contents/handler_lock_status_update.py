@@ -121,7 +121,7 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
             WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
         ).where(
             WorkflowStageInstance.section_id == form.section_id,
-            WorkflowStageInstance.assignee_id == form.user_id,
+            WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
             WorkflowStage.stage_type == WorkflowStageType.INITIAL_SUBMIT
         )
         

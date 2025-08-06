@@ -325,10 +325,9 @@ if __name__ == "__main__":
     #     tags=["oncology", "phase-3"],
     #     notes="Statistical methodology and analysis plan",
     #     workflow_assignments={
-    #         "submit_assignee_id": 8,
-    #         "review_assignee_ids": [9, 10],
-    #         "approval_assignee_ids": [11],
-    #         "assigner_id": 8
+    #         "submit_member_ids": [8],
+    #         "review_member_ids": [9, 10],
+    #         "approval_member_ids": [11],
     #     }
     # )
     
@@ -345,6 +344,11 @@ if __name__ == "__main__":
 #     additional_background="This section will define the primary and secondary objectives for the clinical trial, along with corresponding endpoints to measure efficacy and safety outcomes.",
 #     tags=["oncology", "phase-3"],
 #     notes="Initial section creation for protocol feasibility review"
+#     workflow_assignments={
+#         "submit_member_ids": [8],
+#         "review_member_ids": [9, 10],
+#         "approval_member_ids": [11],
+#     }    
 # )
 
 # # STUDY_DESIGN
@@ -356,6 +360,11 @@ if __name__ == "__main__":
 #     additional_background="This section will outline the overall study design including randomization strategy, blinding procedures, study phases, and treatment allocation methodology.",
 #     tags=["oncology", "phase-3"],
 #     notes="Study design framework and methodology"
+#     workflow_assignments={
+#         "submit_member_ids": [8],
+#         "review_member_ids": [9, 10],
+#         "approval_member_ids": [11],
+#     }
 # )
 
 # ELIGIBILITY_CRITERIA
@@ -368,10 +377,9 @@ request = CreateSectionForm(
     tags=["oncology", "phase-3"],
     notes="Patient selection and enrollment criteria",
     workflow_assignments={
-            "submit_assignee_id": 8,
-            "review_assignee_ids": [9, 10],
-            "approval_assignee_ids": [11],
-            "assigner_id": 8
+            "submit_member_ids": [8],
+            "review_member_ids": [9, 10],
+            "approval_member_ids": [11]
         }
 )
 
@@ -384,6 +392,11 @@ request = CreateSectionForm(
 #     additional_background="This section will detail the investigational treatment, dosing regimens, administration procedures, and any concomitant medications or interventions.",
 #     tags=["oncology", "phase-3"],
 #     notes="Treatment protocol and intervention details"
+#     workflow_assignments={
+#         "submit_member_ids": [8],
+#         "review_member_ids": [9, 10],
+#         "approval_member_ids": [11],
+#     }
 # )
 
 # # SCHEDULE_ACTIVITIES
@@ -395,6 +408,11 @@ request = CreateSectionForm(
 #     additional_background="This section will provide a comprehensive timeline of all study visits, assessments, procedures, and data collection points throughout the trial duration.",
 #     tags=["oncology", "phase-3"],
 #     notes="Study timeline and visit schedule"
+#     workflow_assignments={
+#         "submit_member_ids": [8],
+#         "review_member_ids": [9, 10],
+#         "approval_member_ids": [11],
+#     }
 # )
 
 # # STATISTICAL_CONSIDERATIONS
@@ -406,6 +424,11 @@ request = CreateSectionForm(
 #     additional_background="This section will outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
 #     tags=["oncology", "phase-3"],
 #     notes="Statistical methodology and analysis plan"
+#     workflow_assignments={
+#         "submit_member_ids": [8],
+#         "review_member_ids": [9, 10],
+#         "approval_member_ids": [11],
+#     }
 # )
 
 result = test_handler(handler, request, stage='dev')

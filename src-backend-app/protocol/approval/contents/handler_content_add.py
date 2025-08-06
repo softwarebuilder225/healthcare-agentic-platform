@@ -17,6 +17,7 @@ logging.basicConfig(level=logging.INFO)
 
 class CopyMessageToSectionForm(BaseModel):
     """Request model for copying conversation message content to section content"""
+    user_id         : int = Field(..., description="User ID of the requester")
     org_id          : int = Field(..., description="Organization ID")
     protocol_id     : int = Field(..., description="Protocol ID")
     section_id      : int = Field(..., description="Section ID to copy content to")
@@ -30,6 +31,7 @@ class CopyMessageToSectionForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id": 1,
                 "org_id": 1,
                 "protocol_id": 789,
                 "section_id": 101,
@@ -234,6 +236,7 @@ if __name__ == "__main__":
     
     # Test copy message to section content
     request = CopyMessageToSectionForm(
+        user_id=1,
         org_id=1,
         protocol_id=4,
         section_id=1,

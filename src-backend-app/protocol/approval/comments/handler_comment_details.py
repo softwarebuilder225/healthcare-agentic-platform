@@ -12,9 +12,6 @@ from common.sqlalchemy_models.protocol.approval import (
     SectionContentVersion, 
     SectionContentComment
 )
-from common.sqlalchemy_models.protocol.enum import (
-    CommentType
-)
 
 logger = logging.getLogger(__name__)
 
