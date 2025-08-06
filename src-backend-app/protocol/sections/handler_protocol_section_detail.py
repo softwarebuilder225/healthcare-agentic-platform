@@ -53,8 +53,7 @@ class WorkflowInstanceDetail(BaseModel):
     stage_name: str
     stage_type: str
     stage_order: int
-    assigner_id: int
-    assignee_id: int
+    member_ids: List[int]
     status: str
     is_required: bool
     can_skip: bool
@@ -161,8 +160,7 @@ async def handler(form: ProtocolSectionDetailForm, db: DBSession):
                 stage_name=stage.stage_name,
                 stage_type=stage.stage_type.value,
                 stage_order=stage.stage_order,
-                assigner_id=instance.assigner_id,
-                assignee_id=instance.assignee_id,
+                member_ids=instance.member_ids or [],
                 status=instance.status.value,
                 is_required=stage.is_required,
                 can_skip=stage.can_skip,

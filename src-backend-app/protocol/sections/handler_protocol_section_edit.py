@@ -22,10 +22,10 @@ logging.basicConfig(level=logging.INFO)
 
 class WorkflowAssignmentUpdate(BaseModel):
     """Updated assignment details for workflow stages"""
-    submit_assignee_id      : int = Field(..., description="User ID for initial submit stage")
-    review_assignee_ids     : List[int] = Field(..., description="User IDs for review stage")
-    approval_assignee_ids   : List[int] = Field(..., description="User IDs for final approval stage")
-    assigner_id             : int = Field(..., description="User ID of person making assignments")
+    submit_member_ids       : List[int] = Field(..., description="User IDs for initial submit stage")
+    review_member_ids       : List[int] = Field(..., description="User IDs for review stage")
+    approval_member_ids     : List[int] = Field(..., description="User IDs for final approval stage")
+
 
 class EditProtocolSectionForm(BaseModel):
     """Request model for editing an existing protocol section"""
@@ -61,10 +61,9 @@ class EditProtocolSectionForm(BaseModel):
                 "tags": ["oncology", "phase-3", "updated"],
                 "notes": "Updated section notes",
                 "workflow_assignments": {
-                    "submit_assignee_id": 105,
-                    "review_assignee_ids": [106, 107, 108],
-                    "approval_assignee_ids": [109],
-                    "assigner_id": 100
+                    "submit_member_ids": [105],
+                    "review_member_ids": [106, 107, 108],
+                    "approval_member_ids": [109]
                 }
             }
         }
@@ -72,13 +71,13 @@ class EditProtocolSectionForm(BaseModel):
 
 class WorkflowInstanceResponse(BaseModel):
     """Response model for workflow instance"""
-    id: int
-    workflow_stage_id: int
-    stage_name: str
-    stage_type: str
-    stage_order: int
-    assignee_id: int
-    status: str
+    id                      : int
+    workflow_stage_id       : int
+    stage_name              : str
+    stage_type              : str
+    stage_order             : int
+    member_ids              : List[int]
+    status                  : str
 
 class EditProtocolSectionResponse(BaseModel):
     """Response model for protocol section editing"""
@@ -154,24 +153,24 @@ async def update_workflow_instances(
     workflow_instances = []
     
     for stage in workflow_stages:
-        assignee_ids = []
+        member_ids = []
         
         # Determine assignees based on stage type
         if stage.stage_type == WorkflowStageType.INITIAL_SUBMIT:
-            assignee_ids = [assignments.submit_assignee_id]
+            member_ids = assignments.submit_member_ids
         elif stage.stage_type == WorkflowStageType.REVIEW:
-            assignee_ids = assignments.review_assignee_ids
+            member_ids = assignments.review_member_ids
         elif stage.stage_type == WorkflowStageType.APPROVE:
-            assignee_ids = assignments.approval_assignee_ids
+            member_ids = assignments.approval_member_ids
         
-        # Create instances for each assignee
-        for assignee_id in assignee_ids:
+        # Create one instance per stage with all assigned members
+        if member_ids:  # Only create if there are members assigned
             instance = WorkflowStageInstance(
                 section_id=section_id,
                 workflow_stage_id=stage.id,
-                assigner_id=assignments.assigner_id,
-                assignee_id=assignee_id,
-                status=WorkflowStatus.NOT_STARTED
+                member_ids=member_ids,
+                status=WorkflowStatus.NOT_STARTED,
+                additional_metadata={}
             )
             db_session.add(instance)
             workflow_instances.append(instance)
@@ -334,7 +333,7 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
                             stage_name=stage.stage_name,
                             stage_type=stage.stage_type.value,
                             stage_order=stage.stage_order,
-                            assignee_id=instance.assignee_id,
+                            member_ids=instance.member_ids or [],
                             status=instance.status.value
                         ))
         
@@ -390,10 +389,9 @@ if __name__ == "__main__":
         tags=["oncology", "phase-3", "updated"],
         notes="Updated section with new requirements",
         workflow_assignments={
-            "submit_assignee_id": 8,
-            "review_assignee_ids": [9, 10, 11],
-            "approval_assignee_ids": [12],
-            "assigner_id": 8
+            "submit_member_ids": [8],
+            "review_member_ids": [9, 10, 11],
+            "approval_member_ids": [12]
         }
     )
     
