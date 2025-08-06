@@ -25,10 +25,10 @@ logging.basicConfig(level=logging.INFO)
 
 class WorkflowAssignment(BaseModel):
     """Assignment details for workflow stages"""
-    submit_assignee_id      : int = Field(..., description="User ID for initial submit stage")
-    review_assignee_ids     : List[int] = Field(..., description="User IDs for review stage")
-    approval_assignee_ids   : List[int] = Field(..., description="User IDs for final approval stage")
-    assigner_id             : int = Field(..., description="User ID of person making assignments")
+    submit_member_ids       : List[int] = Field(..., description="User IDs for initial submit stage")
+    review_member_ids       : List[int] = Field(..., description="User IDs for review stage")
+    approval_member_ids     : List[int] = Field(..., description="User IDs for final approval stage")
+
 
 class CreateProtocolSection(BaseModel):
     """Request model for creating a new protocol section"""
@@ -56,15 +56,15 @@ class CreateProtocolSection(BaseModel):
                 "tags": ["oncology", "breast-cancer", "phase-3"],
                 "notes": "Initial protocol draft",
                 "workflow_assignments": {
-                    "submit_assignee_id": 101,
-                    "review_assignee_ids": [102, 103],
-                    "approval_assignee_ids": [104],
-                    "assigner_id": 100
+                    "submit_member_ids": [101],
+                    "review_member_ids": [102, 103],
+                    "approval_member_ids": [104],
                 }
 
             }
         }
     }
+
 
 class WorkflowInstanceResponse(BaseModel):
     """Response model for workflow instance"""
@@ -72,7 +72,7 @@ class WorkflowInstanceResponse(BaseModel):
     workflow_stage_id: int
     stage_name: str
     stage_type: str
-    assignee_id: int
+    member_ids: List[int]
     status: str
 
 class ProtocolSectionResponse(BaseModel):
@@ -138,7 +138,6 @@ async def get_default_workflow_definition(db_session: DBSession, workflow_type: 
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
 
-
 async def get_workflow_stages(db_session: DBSession, workflow_definition_id: int) -> List[WorkflowStage]:
     """Get workflow stages for a workflow definition, ordered by stage_order"""
     stmt = select(WorkflowStage).where(
@@ -158,24 +157,24 @@ async def create_workflow_instances(
     workflow_instances = []
     
     for stage in workflow_stages:
-        assignee_ids = []
+        member_ids = []
         
         # Determine assignees based on stage type
         if stage.stage_type == WorkflowStageType.INITIAL_SUBMIT:
-            assignee_ids = [assignments.submit_assignee_id]
+            member_ids = assignments.submit_member_ids
         elif stage.stage_type == WorkflowStageType.REVIEW:
-            assignee_ids = assignments.review_assignee_ids
+            member_ids = assignments.review_member_ids
         elif stage.stage_type == WorkflowStageType.APPROVE:
-            assignee_ids = assignments.approval_assignee_ids
+            member_ids = assignments.approval_member_ids
         
-        # Create instances for each assignee
-        for assignee_id in assignee_ids:
+        # Create one instance per stage with all assigned members
+        if member_ids:
             instance = WorkflowStageInstance(
                 section_id=section_id,
                 workflow_stage_id=stage.id,
-                assigner_id=assignments.assigner_id,
-                assignee_id=assignee_id,
-                status=WorkflowStatus.NOT_STARTED
+                member_ids=member_ids,
+                status=WorkflowStatus.NOT_STARTED,
+                additional_metadata={}
             )
             db_session.add(instance)
             workflow_instances.append(instance)
@@ -281,7 +280,7 @@ async def handler(form: CreateProtocolSection, db: DBSession):
                     workflow_stage_id=instance.workflow_stage_id,
                     stage_name=stage.stage_name,
                     stage_type=stage.stage_type.value,
-                    assignee_id=instance.assignee_id,
+                    member_ids=instance.member_ids,
                     status=instance.status.value
                 ))
 
