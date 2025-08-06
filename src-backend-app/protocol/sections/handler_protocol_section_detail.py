@@ -8,7 +8,10 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSection, ProtocolSectionInfo, ProtocolSectionDocument
+    ProtocolSections, ProtocolSectionInfo
+)
+from common.sqlalchemy_models.protocol.approval import (
+    WorkflowStageInstance, WorkflowStage, WorkflowDefinition
 )
 
 logger = logging.getLogger(__name__)
@@ -43,6 +46,20 @@ class SectionInfoDetail(BaseModel):
     created_at: str
     updated_at: str
 
+class WorkflowInstanceDetail(BaseModel):
+    """Model for workflow instance details"""
+    id: int
+    workflow_stage_id: int
+    stage_name: str
+    stage_type: str
+    stage_order: int
+    member_ids: List[int]
+    status: str
+    is_required: bool
+    can_skip: bool
+    additional_metadata: Optional[Dict[str, Any]] = None
+    created_at: str
+    updated_at: str
 
 class ProtocolSectionDetailResponse(BaseModel):
     """Response model for protocol section details"""
@@ -60,7 +77,7 @@ class ProtocolSectionDetailResponse(BaseModel):
     # Related information (flattened)
     additional_background: Optional[str] = None
     section_info: List[SectionInfoDetail] = []
-
+    workflow_instances: List[WorkflowInstanceDetail] = []
 
 async def handler(form: ProtocolSectionDetailForm, db: DBSession):
     try:
@@ -80,9 +97,9 @@ async def handler(form: ProtocolSectionDetailForm, db: DBSession):
             )
         
         # Find the protocol section with related info loaded
-        section_query = select(ProtocolSection).where(
-            ProtocolSection.id == form.section_id,
-            ProtocolSection.protocol_id == form.protocol_id
+        section_query = select(ProtocolSections).where(
+            ProtocolSections.id == form.section_id,
+            ProtocolSections.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -103,6 +120,16 @@ async def handler(form: ProtocolSectionDetailForm, db: DBSession):
         
         info_result = await db.execute(info_query)
         section_infos = info_result.scalars().all()
+
+        # Get workflow instances with stage details
+        workflow_query = select(WorkflowStageInstance, WorkflowStage).join(
+            WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
+        ).where(
+            WorkflowStageInstance.section_id == form.section_id
+        ).order_by(WorkflowStage.stage_order, WorkflowStageInstance.created_at)
+        
+        workflow_result = await db.execute(workflow_query)
+        workflow_data = workflow_result.all()
         
         # Extract additional background (flattened)
         additional_background = None
@@ -123,6 +150,25 @@ async def handler(form: ProtocolSectionDetailForm, db: DBSession):
                 updated_at=info.updated_at.isoformat()
             )
             section_info_details.append(info_detail)
+
+        # Prepare workflow instance details
+        workflow_instance_details = []
+        for instance, stage in workflow_data:
+            workflow_detail = WorkflowInstanceDetail(
+                id=instance.id,
+                workflow_stage_id=instance.workflow_stage_id,
+                stage_name=stage.stage_name,
+                stage_type=stage.stage_type.value,
+                stage_order=stage.stage_order,
+                member_ids=instance.member_ids or [],
+                status=instance.status.value,
+                is_required=stage.is_required,
+                can_skip=stage.can_skip,
+                additional_metadata=instance.additional_metadata,
+                created_at=instance.created_at.isoformat(),
+                updated_at=instance.updated_at.isoformat()
+            )
+            workflow_instance_details.append(workflow_detail)
         
         # Prepare response
         response = ProtocolSectionDetailResponse(
@@ -137,7 +183,8 @@ async def handler(form: ProtocolSectionDetailForm, db: DBSession):
             created_at=section.created_at.isoformat(),
             updated_at=section.updated_at.isoformat(),
             additional_background=additional_background,
-            section_info=section_info_details
+            section_info=section_info_details,
+            workflow_instances=workflow_instance_details
         )
         
         return StandardResponse(
@@ -165,7 +212,7 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         protocol_id=4,
-        section_id=5
+        section_id=8
     )
     
     result = test_handler(handler, request, stage='dev')

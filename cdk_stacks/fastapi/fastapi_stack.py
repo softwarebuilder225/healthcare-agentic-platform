@@ -25,7 +25,8 @@ class fastapi_stack(Stack):
 
         env_account = Stack.of(self).account
         env_region = Stack.of(self).region
-        type = 'website'
+        type = 'agent'
+        db_type = 'portal'
         github_token_secret = _secretsmanager.Secret.from_secret_name_v2(self, f"{project_name}-github-access-token-{type}-{stage}", "GITHUB_ACCESS_TOKEN")
 
         # -------------------------------------------------------------
@@ -34,13 +35,13 @@ class fastapi_stack(Stack):
 
         kitsa_pre_cicd_infra_vpc = _ec2.Vpc.from_lookup(
             self,
-            f"{project_name}-pab-fastapi-stack-vpc-{stage}",
+            f"{project_name}-apb-fastapi-stack-vpc-{stage}",
             vpc_id = _ssm.StringParameter.value_from_lookup(self, f'/{project_name}/{stage}/cdk/kitsa_pre_cicd_infra/vpc_id'))
 
         # Create security group for FastAPI service
         nextjs_fargate_fastapi_fargate_security_group = _ec2.SecurityGroup.from_security_group_id(
             self,
-            f"{project_name}-pab-nextjs-ssm-nextjs-fargate-fastapi-fargate-sg-id-{stage}",
+            f"{project_name}-apb-nextjs-ssm-nextjs-fargate-fastapi-fargate-sg-id-{stage}",
             security_group_id=_ssm.StringParameter.value_for_string_parameter(
                 self, 
                 f"/{project_name}/{stage}/{type}/sg/fastapi/nextjs_fargate_fastapi_fargate/sg_id")
@@ -49,7 +50,7 @@ class fastapi_stack(Stack):
         # Create Security Group for FastAPI to connect to Valkey
         fastapi_fargate_valkey_security_group = _ec2.SecurityGroup.from_security_group_id(
             self,
-            f"{project_name}-pab-fastapi-fargate-valkey-sg-id-{stage}",
+            f"{project_name}-apb-fastapi-fargate-valkey-sg-id-{stage}",
             security_group_id=_ssm.StringParameter.value_for_string_parameter(
                 self, 
                  f"/{project_name}/{stage}/{type}/sg/fastapi/fastapi_to_valkey/sg_id")
@@ -62,7 +63,7 @@ class fastapi_stack(Stack):
         # Create the Cloud Map private DNS namespace in this stack
         namespace = _servicediscovery.PrivateDnsNamespace(
             self,
-            f"{project_name}-pab-service-discovery-namespace-{type}-{stage}",
+            f"{project_name}-apb-service-discovery-namespace-{type}-{stage}",
             name = f"{project_name}-{type}-{stage}.local",
             vpc = kitsa_pre_cicd_infra_vpc,
             description = f"Private DNS namespace for {project_name} {stage} environment"
@@ -71,7 +72,7 @@ class fastapi_stack(Stack):
         # Store the service discovery details in SSM for other stacks to use if needed
         _ssm.StringParameter(
             self,
-            f'{project_name}-pab-service-discovery-namespace-id-{type}-{stage}',
+            f'{project_name}-apb-service-discovery-namespace-id-{type}-{stage}',
             description = f'Service Discovery Namespace ID for Project: {project_name}, Type: {type}, Stage: {stage}',
             parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/namespace_id',
             string_value = namespace.namespace_id,
@@ -80,7 +81,7 @@ class fastapi_stack(Stack):
         
         _ssm.StringParameter(
             self,
-            f'{project_name}-pab-service-discovery-namespace-name-{type}-{stage}',
+            f'{project_name}-apb-service-discovery-namespace-name-{type}-{stage}',
             description = f'Service Discovery Namespace Name for Project: {project_name}, Type: {type}, Stage: {stage}',
             parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/namespace_name',
             string_value = namespace.namespace_name,
@@ -94,16 +95,16 @@ class fastapi_stack(Stack):
         # Create new ECS cluster
         fastapi_ecs_cluster = _ecs.Cluster(
             self,
-            f"{project_name}-pab-fastapi-ecs-cluster-{stage}",
-            cluster_name = f"{project_name}-pab-fastapi-ecs-cluster-{stage}",
+            f"{project_name}-apb-fastapi-ecs-cluster-{stage}",
+            cluster_name = f"{project_name}-apb-fastapi-ecs-cluster-{stage}",
             vpc = kitsa_pre_cicd_infra_vpc
         )
 
         # Create new task definition
         fastapi_fargate_task = _ecs.FargateTaskDefinition(
             self,
-            f"{project_name}-pab-fastapi-task-definition-{stage}",
-            family = f"{project_name}-pab-fastapi-task-definition-{stage}",
+            f"{project_name}-apb-fastapi-task-definition-{stage}",
+            family = f"{project_name}-apb-fastapi-task-definition-{stage}",
             memory_limit_mib = 4096,  # 4GB - typically enough for FastAPI
             cpu = 1024,  # 1 vCPU - adjust based on your workload
             runtime_platform={
@@ -142,24 +143,52 @@ class fastapi_stack(Stack):
             resources = ["*"]
         )
 
+        policy_ecs_access = _iam.PolicyStatement(
+            actions=[
+                "ecs:RunTask",
+                "ecs:DescribeTasks",
+                "ecs:ListTasks",
+                "ecs:DescribeTaskDefinition",
+                "ecr:GetAuthorizationToken",
+                "ecr:BatchGetImage",
+                "ecr:GetRepositoryPolicy"
+            ],
+            effect=_iam.Effect.ALLOW,
+            resources=[
+                f'arn:aws:ecs:{env_region}:{env_account}:task-definition/*',  # ECS task definition
+                f'arn:aws:ecr:{env_region}:{env_account}:repository/*'  # ECR repository
+            ]
+        )
+        policy_iam_pass_role_access = _iam.PolicyStatement(
+            actions=[
+                "iam:PassRole"
+            ],
+            effect=_iam.Effect.ALLOW,
+            resources=[
+                f'arn:aws:iam::{env_account}:role/kitsa-*'
+            ]
+        )
+
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ses_email_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_iam_pass_role_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
             self,
-            f"{project_name}-pab-fastapi-log-group-{stage}",
-            log_group_name = f"{project_name}-pab-fastapi-log-group-{stage}",
+            f"{project_name}-apb-fastapi-log-group-{stage}",
+            log_group_name = f"{project_name}-apb-fastapi-log-group-{stage}",
             retention = _logs.RetentionDays.ONE_WEEK,
             removal_policy = RemovalPolicy.DESTROY 
         )
 
         # Add container to the fargate task - FastAPI specific configuration
         container = fastapi_fargate_task.add_container(
-            f"{project_name}-pab-fastapi-container-{stage}",
-            container_name = f"{project_name}-pab-fastapi-container-{stage}",
+            f"{project_name}-apb-fastapi-container-{stage}",
+            container_name = f"{project_name}-apb-fastapi-container-{stage}",
             image = _ecs.ContainerImage.from_asset(
                 directory = './',
                 file = 'cdk_stacks/fastapi/Dockerfile.fastapi',
@@ -168,7 +197,7 @@ class fastapi_stack(Stack):
                 "ENV_REGION"    : env_region,
                 "PROJECT_NAME"  : project_name,
                 "STAGE"         : stage,
-                "TYPE"          : type,
+                "TYPE"          : db_type,
                 "ENVIRONMENT"   : 'server',
                 "PYTHONPATH"    : "/app",
                 "RUN_LOCAL"     : "False",
@@ -238,7 +267,7 @@ class fastapi_stack(Stack):
         )
         
         scaling.scale_on_cpu_utilization(
-            f"{project_name}-{type}-pab-fastapi-cpu-scaling-{stage}",
+            f"{project_name}-{type}-apb-fastapi-cpu-scaling-{stage}",
             target_utilization_percent=70,
             scale_in_cooldown=Duration.seconds(300),
             scale_out_cooldown=Duration.seconds(60)

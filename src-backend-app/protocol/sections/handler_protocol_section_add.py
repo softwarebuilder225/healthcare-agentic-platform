@@ -10,13 +10,24 @@ from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTrialInfo
 )
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSection, ProtocolSectionInfo, ProtocolSectionDocument
+    ProtocolSections, ProtocolSectionInfo
 )
-from common.sqlalchemy_models.protocol.enum import SectionType, SectionStatus
-
+from common.sqlalchemy_models.protocol.enum import (
+    SectionType, SectionStatus, WorkflowType, WorkflowStageType, WorkflowStatus
+)
+from common.sqlalchemy_models.protocol.approval import (
+    WorkflowDefinition, WorkflowStage, WorkflowStageInstance
+)
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+
+
+class WorkflowAssignment(BaseModel):
+    """Assignment details for workflow stages"""
+    submit_member_ids       : List[int] = Field(..., description="User IDs for initial submit stage")
+    review_member_ids       : List[int] = Field(..., description="User IDs for review stage")
+    approval_member_ids     : List[int] = Field(..., description="User IDs for final approval stage")
 
 
 class CreateProtocolSection(BaseModel):
@@ -31,6 +42,10 @@ class CreateProtocolSection(BaseModel):
     # Addition section information
     additional_background   : Optional[str] = Field(None, description="Additional background information")
 
+    # Workflow assignments
+    workflow_assignments    : WorkflowAssignment = Field(..., description="Workflow stage assignments")
+
+
 
     model_config = {
         "json_schema_extra": {
@@ -39,11 +54,26 @@ class CreateProtocolSection(BaseModel):
                 "section_type": "eligibility_criteria",
                 "addition_background": "Previous studies have shown...",
                 "tags": ["oncology", "breast-cancer", "phase-3"],
-                "notes": "Initial protocol draft"
+                "notes": "Initial protocol draft",
+                "workflow_assignments": {
+                    "submit_member_ids": [101],
+                    "review_member_ids": [102, 103],
+                    "approval_member_ids": [104],
+                }
+
             }
         }
     }
 
+
+class WorkflowInstanceResponse(BaseModel):
+    """Response model for workflow instance"""
+    id: int
+    workflow_stage_id: int
+    stage_name: str
+    stage_type: str
+    member_ids: List[int]
+    status: str
 
 class ProtocolSectionResponse(BaseModel):
     """Response model for a protocol section"""
@@ -55,17 +85,20 @@ class ProtocolSectionResponse(BaseModel):
     # protocol section info
     section_info              : Optional[Dict[str, Any]] = None
 
+    # workflow instances assigned
+    workflow_instances      : List[WorkflowInstanceResponse] = Field(default_factory=list)
+
 async def get_protocol(db_session: DBSession, protocol_id: int) -> Optional[MyProtocol]:
     """Get protocol by ID"""
     stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
 
-async def check_existing_section(db_session: DBSession, protocol_id: int, section_type: SectionType) -> Optional[ProtocolSection]:
+async def check_existing_section(db_session: DBSession, protocol_id: int, section_type: SectionType) -> Optional[ProtocolSections]:
     """Check if a section of this type already exists for the protocol"""
-    stmt = select(ProtocolSection).where(
-        ProtocolSection.protocol_id == protocol_id,
-        ProtocolSection.section_type == section_type
+    stmt = select(ProtocolSections).where(
+        ProtocolSections.protocol_id == protocol_id,
+        ProtocolSections.section_type == section_type
     )
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
@@ -95,6 +128,60 @@ def generate_section_title(section_type: SectionType) -> str:
     }
     return title_mapping.get(section_type, "Protocol Section")
 
+async def get_default_workflow_definition(db_session: DBSession, workflow_type: WorkflowType = WorkflowType.SECTION_APPROVAL) -> Optional[WorkflowDefinition]:
+    """Get the default workflow definition for section approval"""
+    stmt = select(WorkflowDefinition).where(
+        WorkflowDefinition.workflow_type == workflow_type,
+        WorkflowDefinition.is_default == True,
+        WorkflowDefinition.is_active == True
+    )
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
+
+async def get_workflow_stages(db_session: DBSession, workflow_definition_id: int) -> List[WorkflowStage]:
+    """Get workflow stages for a workflow definition, ordered by stage_order"""
+    stmt = select(WorkflowStage).where(
+        WorkflowStage.workflow_definition_id == workflow_definition_id
+    ).order_by(WorkflowStage.stage_order)
+    result = await db_session.execute(stmt)
+    return result.scalars().all()
+
+async def create_workflow_instances(
+    db_session: DBSession,
+    section_id: int,
+    workflow_stages: List[WorkflowStage],
+    assignments: WorkflowAssignment
+) -> List[WorkflowStageInstance]:
+    """Create workflow stage instances for the section"""
+    
+    workflow_instances = []
+    
+    for stage in workflow_stages:
+        member_ids = []
+        
+        # Determine assignees based on stage type
+        if stage.stage_type == WorkflowStageType.INITIAL_SUBMIT:
+            member_ids = assignments.submit_member_ids
+        elif stage.stage_type == WorkflowStageType.REVIEW:
+            member_ids = assignments.review_member_ids
+        elif stage.stage_type == WorkflowStageType.APPROVE:
+            member_ids = assignments.approval_member_ids
+        
+        # Create one instance per stage with all assigned members
+        if member_ids:
+            instance = WorkflowStageInstance(
+                section_id=section_id,
+                workflow_stage_id=stage.id,
+                member_ids=member_ids,
+                status=WorkflowStatus.NOT_STARTED,
+                additional_metadata={}
+            )
+            db_session.add(instance)
+            workflow_instances.append(instance)
+    
+    return workflow_instances
+
+
 async def handler(form: CreateProtocolSection, db: DBSession):
     try:
 
@@ -103,7 +190,6 @@ async def handler(form: CreateProtocolSection, db: DBSession):
         if not protocol:
             raise Exception("Protocol not found")
         
-        print("protocol exist")
         # Ensure section_type is properly converted to enum object
         if isinstance(form.section_type, str):
             try:
@@ -113,18 +199,29 @@ async def handler(form: CreateProtocolSection, db: DBSession):
         else:
             section_type = form.section_type
         
-        print("section type conversion")
         # Check if the section type already exists for this protocol
         existing_section = await check_existing_section(db, form.protocol_id, section_type)
         if existing_section:
             raise Exception(f"Section of type '{section_type.value}' already exists for this protocol")
+        
+        # Get default workflow definition
+        workflow_definition = await get_default_workflow_definition(db)
+        if not workflow_definition:
+            raise Exception("No default workflow definition found")
+        
+        # Get workflow stages
+        workflow_stages = await get_workflow_stages(db, workflow_definition.id)
+        if not workflow_stages:
+            raise Exception("No workflow stages found for the workflow definition")
+        
+        print(f"found {len(workflow_stages)} workflow stages")
         
         # Generate section number and title
         section_number = generate_section_number(section_type)
         section_title = generate_section_title(section_type)
 
         # Create the protocol section
-        new_protocol_section = ProtocolSection(
+        new_protocol_section = ProtocolSections(
             protocol_id             = form.protocol_id,
             section_type            = section_type,
             section_number          = section_number,
@@ -136,7 +233,9 @@ async def handler(form: CreateProtocolSection, db: DBSession):
         
         db.add(new_protocol_section)
         await db.flush()  # Flush to get the ID
-        
+
+        print(f"created section with id: {new_protocol_section.id}")
+
         # Create section info if additional background is provided
         section_info_dict = None
         if form.additional_background:
@@ -152,22 +251,52 @@ async def handler(form: CreateProtocolSection, db: DBSession):
                 "info_type": section_info.info_type,
                 "info_content": section_info.info_content
             }
+
+        # Create workflow instances
+        workflow_instances = await create_workflow_instances(
+            db, new_protocol_section.id, workflow_stages, form.workflow_assignments
+        )
+        
+        await db.flush()  # Flush to get workflow instance IDs
+        
+        print(f"created {len(workflow_instances)} workflow instances")
         
         # Commit all changes
         await db.commit()
+
+        # Refresh to get all data
+        await db.refresh(new_protocol_section)
+        for instance in workflow_instances:
+            await db.refresh(instance)
         
+        # Prepare workflow instance responses
+        workflow_responses = []
+        for instance in workflow_instances:
+            # Get stage info
+            stage = next((s for s in workflow_stages if s.id == instance.workflow_stage_id), None)
+            if stage:
+                workflow_responses.append(WorkflowInstanceResponse(
+                    id=instance.id,
+                    workflow_stage_id=instance.workflow_stage_id,
+                    stage_name=stage.stage_name,
+                    stage_type=stage.stage_type.value,
+                    member_ids=instance.member_ids,
+                    status=instance.status.value
+                ))
+
         # Prepare response
         response = ProtocolSectionResponse(
             id=new_protocol_section.id,
             protocol_id=new_protocol_section.protocol_id,
             status=new_protocol_section.status.value,
             created_at=new_protocol_section.created_at.isoformat(),
-            section_info=section_info_dict
+            section_info=section_info_dict,
+            workflow_instances=workflow_responses
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Protocol section created successfully",
+            message=f"Protocol section created successfully with {len(workflow_instances)} workflow assignments",
             data=response.model_dump()
         )
         
@@ -186,16 +315,22 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    request = CreateProtocolSection(
-        protocol_id=4,
-        section_type="statistical_considerations",
-        additional_background="This section will outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
-        tags=["oncology", "phase-3"],
-        notes="Statistical methodology and analysis plan"
-    )
+    # request = CreateProtocolSection(
+    #     protocol_id=4,
+    #     section_type="statistical_considerations",
+    #     additional_background="This section will outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
+    #     tags=["oncology", "phase-3"],
+    #     notes="Statistical methodology and analysis plan",
+    #     workflow_assignments={
+    #         "submit_assignee_id": 8,
+    #         "review_assignee_ids": [9, 10],
+    #         "approval_assignee_ids": [11],
+    #         "assigner_id": 8
+    #     }
+    # )
     
-    result = test_handler(handler, request, stage='dev')
-    print(result)
+    # result = test_handler(handler, request, stage='dev')
+    # print(result)
 
 
 # # OBJECTIVES_ENDPOINTS
@@ -216,14 +351,20 @@ if __name__ == "__main__":
 #     notes="Study design framework and methodology"
 # )
 
-# # ELIGIBILITY_CRITERIA
-# request_eligibility = CreateProtocolSection(
-#     protocol_id=4,
-#     section_type="eligibility_criteria",
-#     additional_background="This section will establish inclusion and exclusion criteria for patient enrollment, defining the target population and screening requirements for study participation.",
-#     tags=["oncology", "phase-3"],
-#     notes="Patient selection and enrollment criteria"
-# )
+# ELIGIBILITY_CRITERIA
+request = CreateProtocolSection(
+    protocol_id=4,
+    section_type="eligibility_criteria",
+    additional_background="This section will establish inclusion and exclusion criteria for patient enrollment, defining the target population and screening requirements for study participation.",
+    tags=["oncology", "phase-3"],
+    notes="Patient selection and enrollment criteria",
+    workflow_assignments={
+            "submit_assignee_id": 8,
+            "review_assignee_ids": [9, 10],
+            "approval_assignee_ids": [11],
+            "assigner_id": 8
+        }
+)
 
 # # STUDY_INTERVENTION
 # request_intervention = CreateProtocolSection(
@@ -251,3 +392,6 @@ if __name__ == "__main__":
 #     tags=["oncology", "phase-3"],
 #     notes="Statistical methodology and analysis plan"
 # )
+
+result = test_handler(handler, request, stage='dev')
+print(result)

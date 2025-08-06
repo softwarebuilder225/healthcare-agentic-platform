@@ -1,18 +1,30 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, delete
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSection, ProtocolSectionInfo
+    ProtocolSections, ProtocolSectionInfo
 )
-from common.sqlalchemy_models.protocol.enum import SectionType, SectionStatus
+from common.sqlalchemy_models.protocol.approval import (
+    WorkflowDefinition, WorkflowStage, WorkflowStageInstance
+)
+from common.sqlalchemy_models.protocol.enum import (
+    SectionType, SectionStatus, WorkflowType, WorkflowStageType, WorkflowStatus
+)
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+
+
+class WorkflowAssignmentUpdate(BaseModel):
+    """Updated assignment details for workflow stages"""
+    submit_member_ids       : List[int] = Field(..., description="User IDs for initial submit stage")
+    review_member_ids       : List[int] = Field(..., description="User IDs for review stage")
+    approval_member_ids     : List[int] = Field(..., description="User IDs for final approval stage")
 
 
 class EditProtocolSectionForm(BaseModel):
@@ -32,6 +44,10 @@ class EditProtocolSectionForm(BaseModel):
     # Section information
     additional_background   : Optional[str] = Field(None, description="Additional background information")
 
+    # Workflow assignments (optional)
+    workflow_assignments    : Optional[WorkflowAssignmentUpdate] = Field(None, description="Updated workflow stage assignments")
+
+
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -43,11 +59,25 @@ class EditProtocolSectionForm(BaseModel):
                 "status": "in_progress",
                 "additional_background": "Updated background information for this section...",
                 "tags": ["oncology", "phase-3", "updated"],
-                "notes": "Updated section notes"
+                "notes": "Updated section notes",
+                "workflow_assignments": {
+                    "submit_member_ids": [105],
+                    "review_member_ids": [106, 107, 108],
+                    "approval_member_ids": [109]
+                }
             }
         }
     }
 
+class WorkflowInstanceResponse(BaseModel):
+    """Response model for workflow instance"""
+    id                      : int
+    workflow_stage_id       : int
+    stage_name              : str
+    stage_type              : str
+    stage_order             : int
+    member_ids              : List[int]
+    status                  : str
 
 class EditProtocolSectionResponse(BaseModel):
     """Response model for protocol section editing"""
@@ -60,6 +90,93 @@ class EditProtocolSectionResponse(BaseModel):
 
     # Section info
     section_info            : Optional[Dict[str, Any]] = None
+
+    # workflow instances assigned
+    workflow_instances      : List[WorkflowInstanceResponse] = Field(default_factory=list)
+
+
+async def get_workflow_stages_for_section(db_session: DBSession, section_id: int) -> List[WorkflowStage]:
+    """Get workflow stages for existing workflow instances"""
+    stages_query = select(WorkflowStage).join(
+        WorkflowStageInstance, WorkflowStage.id == WorkflowStageInstance.workflow_stage_id
+    ).where(
+        WorkflowStageInstance.section_id == section_id
+    ).order_by(WorkflowStage.stage_order).distinct()
+    
+    result = await db_session.execute(stages_query)
+    return result.scalars().all()
+
+
+async def get_default_workflow_definition(db_session: DBSession, workflow_type: WorkflowType = WorkflowType.SECTION_APPROVAL) -> Optional[WorkflowDefinition]:
+    """Get the default workflow definition for section approval"""
+    stmt = select(WorkflowDefinition).where(
+        WorkflowDefinition.workflow_type == workflow_type,
+        WorkflowDefinition.is_default == True,
+        WorkflowDefinition.is_active == True
+    )
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_workflow_stages(db_session: DBSession, workflow_definition_id: int) -> List[WorkflowStage]:
+    """Get workflow stages for a workflow definition, ordered by stage_order"""
+    stmt = select(WorkflowStage).where(
+        WorkflowStage.workflow_definition_id == workflow_definition_id
+    ).order_by(WorkflowStage.stage_order)
+    result = await db_session.execute(stmt)
+    return result.scalars().all()
+
+
+async def update_workflow_instances(
+    db_session: DBSession,
+    section_id: int,
+    assignments: WorkflowAssignmentUpdate
+) -> List[WorkflowStageInstance]:
+    """Update workflow stage instances for the section"""
+    
+    # First, delete all existing workflow instances for this section
+    delete_stmt = delete(WorkflowStageInstance).where(
+        WorkflowStageInstance.section_id == section_id
+    )
+    await db_session.execute(delete_stmt)
+    
+    # Get default workflow definition and stages
+    workflow_definition = await get_default_workflow_definition(db_session)
+    if not workflow_definition:
+        raise Exception("No default workflow definition found")
+    
+    workflow_stages = await get_workflow_stages(db_session, workflow_definition.id)
+    if not workflow_stages:
+        raise Exception("No workflow stages found for the workflow definition")
+    
+    # Create new workflow instances
+    workflow_instances = []
+    
+    for stage in workflow_stages:
+        member_ids = []
+        
+        # Determine assignees based on stage type
+        if stage.stage_type == WorkflowStageType.INITIAL_SUBMIT:
+            member_ids = assignments.submit_member_ids
+        elif stage.stage_type == WorkflowStageType.REVIEW:
+            member_ids = assignments.review_member_ids
+        elif stage.stage_type == WorkflowStageType.APPROVE:
+            member_ids = assignments.approval_member_ids
+        
+        # Create one instance per stage with all assigned members
+        if member_ids:  # Only create if there are members assigned
+            instance = WorkflowStageInstance(
+                section_id=section_id,
+                workflow_stage_id=stage.id,
+                member_ids=member_ids,
+                status=WorkflowStatus.NOT_STARTED,
+                additional_metadata={}
+            )
+            db_session.add(instance)
+            workflow_instances.append(instance)
+    
+    return workflow_instances
+
 
 
 async def handler(form: EditProtocolSectionForm, db: DBSession):
@@ -81,9 +198,9 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
         
         print("protocol found")
         # Find the existing protocol section
-        section_query = select(ProtocolSection).where(
-            ProtocolSection.id == form.section_id,
-            ProtocolSection.protocol_id == form.protocol_id
+        section_query = select(ProtocolSections).where(
+            ProtocolSections.id == form.section_id,
+            ProtocolSections.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -106,10 +223,10 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
             else:
                 section_type = form.section_type
 
-            duplicate_check_query = select(ProtocolSection).where(
-                ProtocolSection.protocol_id == form.protocol_id,
-                ProtocolSection.section_type == section_type,
-                ProtocolSection.id != form.section_id
+            duplicate_check_query = select(ProtocolSections).where(
+                ProtocolSections.protocol_id == form.protocol_id,
+                ProtocolSections.section_type == section_type,
+                ProtocolSections.id != form.section_id
             )
             duplicate_result = await db.execute(duplicate_check_query)
             duplicate_section = duplicate_result.scalar_one_or_none()
@@ -154,6 +271,16 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
             section.tags = form.tags
         if form.notes is not None:
             section.notes = form.notes
+
+        # Handle workflow assignments update
+        workflow_instances = []
+        if form.workflow_assignments is not None:
+            print("updating workflow assignments")
+            workflow_instances = await update_workflow_instances(
+                db, form.section_id, form.workflow_assignments
+            )
+            await db.flush()  # Flush to get workflow instance IDs
+            print(f"updated {len(workflow_instances)} workflow instances")
         
         print("all done")
         # Handle additional background information
@@ -182,6 +309,33 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
         
         # Commit all changes
         await db.commit()
+
+        # Refresh to get updated data
+        await db.refresh(section)
+        for instance in workflow_instances:
+            await db.refresh(instance)
+
+        # Get workflow stages if instances were updated
+        workflow_responses = []
+        if form.workflow_assignments is not None:
+            # Get stages for response
+            workflow_definition = await get_default_workflow_definition(db)
+            if workflow_definition:
+                workflow_stages = await get_workflow_stages(db, workflow_definition.id)
+                stage_dict = {stage.id: stage for stage in workflow_stages}
+                
+                for instance in workflow_instances:
+                    stage = stage_dict.get(instance.workflow_stage_id)
+                    if stage:
+                        workflow_responses.append(WorkflowInstanceResponse(
+                            id=instance.id,
+                            workflow_stage_id=instance.workflow_stage_id,
+                            stage_name=stage.stage_name,
+                            stage_type=stage.stage_type.value,
+                            stage_order=stage.stage_order,
+                            member_ids=instance.member_ids or [],
+                            status=instance.status.value
+                        ))
         
         # Prepare response with updated section info
         section_info_dict = None
@@ -198,7 +352,8 @@ async def handler(form: EditProtocolSectionForm, db: DBSession):
             title=section.title,
             status=section.status.value,
             updated_at=section.updated_at.isoformat(),
-            section_info=section_info_dict
+            section_info=section_info_dict,
+            workflow_instances=workflow_responses
         )
         
         return StandardResponse(
@@ -226,13 +381,18 @@ if __name__ == "__main__":
     request = EditProtocolSectionForm(
         org_id=1,
         protocol_id=4,
-        section_id=5,
-        section_type="statistical_considerations",
-        title="Updated Statistical Considerations",
+        section_id=8,
+        section_type="eligibility_criteria",
+        title="Updated Eligibility Criteria",
         status="not_started",
-        additional_background="Updated background information for statistical considerations.",
+        additional_background="Updated background information for eligibility criteria.",
         tags=["oncology", "phase-3", "updated"],
-        notes="Updated section with new requirements"
+        notes="Updated section with new requirements",
+        workflow_assignments={
+            "submit_member_ids": [8],
+            "review_member_ids": [9, 10, 11],
+            "approval_member_ids": [12]
+        }
     )
     
     result = test_handler(handler, request, stage='dev')
