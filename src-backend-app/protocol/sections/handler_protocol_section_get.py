@@ -17,8 +17,9 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class ProtocolSectionListForm(BaseModel):
+class SectionListForm(BaseModel):
     """Request model for retrieving a list of protocol sections"""
+    user_id         : int                           = Field(..., description="User ID")
     org_id          : int                           = Field(..., description="Organization ID")
     protocol_id     : int                           = Field(..., description="Protocol ID")
     section_type    : Optional[List[str]]           = Field(None, description="List of section types to filter by")
@@ -30,6 +31,7 @@ class ProtocolSectionListForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id": 123,
                 "org_id": 456,
                 "protocol_id": 789,
                 "section_type": ["objectives_endpoints", "study_design"],
@@ -65,7 +67,7 @@ class ProtocolSectionListItemResponse(BaseModel):
     info_count: int = 0
 
 
-async def handler(form: ProtocolSectionListForm, db: DBSession):
+async def handler(form: SectionListForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
@@ -251,7 +253,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test full featured handler
-    request = ProtocolSectionListForm(
+    request = SectionListForm(
+        user_id=1,
         org_id=1,
         protocol_id=4,
         section_type=["objectives_endpoints", "study_design"], # objectives_endpoints, study_design, eligibility_criteria,study_intervention, schedule_activities, statistical_considerations

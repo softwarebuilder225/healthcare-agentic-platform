@@ -29,10 +29,11 @@ class WorkflowAssignment(BaseModel):
     review_member_ids       : List[int] = Field(..., description="User IDs for review stage")
     approval_member_ids     : List[int] = Field(..., description="User IDs for final approval stage")
 
-
-class CreateProtocolSection(BaseModel):
+class CreateSectionForm(BaseModel):
     """Request model for creating a new protocol section"""
-
+    
+    user_id                 : int = Field(..., description="User ID of the person creating the section")
+    org_id                  : int = Field(..., description="Organization ID")
     protocol_id             : int = Field(..., description="Protocol ID")
     section_type            : SectionType = Field(..., description="Section Type")
 
@@ -45,11 +46,11 @@ class CreateProtocolSection(BaseModel):
     # Workflow assignments
     workflow_assignments    : WorkflowAssignment = Field(..., description="Workflow stage assignments")
 
-
-
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id": 123,
+                "org_id": 456,
                 "protocol_id": 1,
                 "section_type": "eligibility_criteria",
                 "addition_background": "Previous studies have shown...",
@@ -182,7 +183,7 @@ async def create_workflow_instances(
     return workflow_instances
 
 
-async def handler(form: CreateProtocolSection, db: DBSession):
+async def handler(form: CreateSectionForm, db: DBSession):
     try:
 
         # Validate protocol exists
@@ -315,7 +316,9 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # request = CreateProtocolSection(
+    # request = CreateSectionForm(
+    #     user_id=1,
+    #     org_id=1,
     #     protocol_id=4,
     #     section_type="statistical_considerations",
     #     additional_background="This section will outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
@@ -334,7 +337,9 @@ if __name__ == "__main__":
 
 
 # # OBJECTIVES_ENDPOINTS
-# request_objectives = CreateProtocolSection(
+# request_objectives = CreateSectionForm(
+#     user_id=1,
+#     org_id=1,
 #     protocol_id=4,
 #     section_type="objectives_endpoints",
 #     additional_background="This section will define the primary and secondary objectives for the clinical trial, along with corresponding endpoints to measure efficacy and safety outcomes.",
@@ -343,7 +348,9 @@ if __name__ == "__main__":
 # )
 
 # # STUDY_DESIGN
-# request_study_design = CreateProtocolSection(
+# request_study_design = CreateSectionForm(
+#     user_id=1,
+#     org_id=1,
 #     protocol_id=4,
 #     section_type="study_design",
 #     additional_background="This section will outline the overall study design including randomization strategy, blinding procedures, study phases, and treatment allocation methodology.",
@@ -352,7 +359,9 @@ if __name__ == "__main__":
 # )
 
 # ELIGIBILITY_CRITERIA
-request = CreateProtocolSection(
+request = CreateSectionForm(
+    user_id=1,
+    org_id=1,
     protocol_id=4,
     section_type="eligibility_criteria",
     additional_background="This section will establish inclusion and exclusion criteria for patient enrollment, defining the target population and screening requirements for study participation.",
@@ -367,7 +376,9 @@ request = CreateProtocolSection(
 )
 
 # # STUDY_INTERVENTION
-# request_intervention = CreateProtocolSection(
+# request_intervention = CreateSectionForm(
+#     user_id=1,
+#     org_id=1,
 #     protocol_id=4,
 #     section_type="study_intervention",
 #     additional_background="This section will detail the investigational treatment, dosing regimens, administration procedures, and any concomitant medications or interventions.",
@@ -376,7 +387,9 @@ request = CreateProtocolSection(
 # )
 
 # # SCHEDULE_ACTIVITIES
-# request_schedule = CreateProtocolSection(
+# request_schedule = CreateSectionForm(
+#     user_id=1,
+#     org_id=1,
 #     protocol_id=4,
 #     section_type="schedule_activities",
 #     additional_background="This section will provide a comprehensive timeline of all study visits, assessments, procedures, and data collection points throughout the trial duration.",
@@ -385,7 +398,9 @@ request = CreateProtocolSection(
 # )
 
 # # STATISTICAL_CONSIDERATIONS
-# request_statistical = CreateProtocolSection(
+# request_statistical = CreateSectionForm(
+#     user_id=1,
+#     org_id=1,
 #     protocol_id=4,
 #     section_type="statistical_considerations",
 #     additional_background="This section will outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
