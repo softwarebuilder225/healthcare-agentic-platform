@@ -59,28 +59,29 @@ class ProtocolDetailResponse(BaseModel):
 
 async def handler(form: ProtocolDetailForm, db: DBSession):
     try:
-        # Find the protocol by unique ID and org_id with trial info loaded
-        query = select(MyProtocol).options(
-            selectinload(MyProtocol.trial_info)
+        # Single query with LEFT JOIN to get protocol and trial info
+        query = select(MyProtocol, ProtocolTrialInfo).outerjoin(
+            ProtocolTrialInfo, MyProtocol.id == ProtocolTrialInfo.protocol_id
         ).where(
             MyProtocol.protocol_uq_id == form.protocol_uq_id,
             MyProtocol.org_id == form.org_id
         )
         
         result = await db.execute(query)
-        protocol = result.scalar_one_or_none()
+        row = result.first()
         
-        if not protocol:
+        if not row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Protocol not found or access denied",
                 data=None
             )
         
-        # Get trial info if it exists
+        protocol, trial_info = row
+        
+        # Get trial info fields if they exist
         trial_fields = {}
-        if protocol.trial_info:
-            trial_info = protocol.trial_info
+        if trial_info:
             trial_fields = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
