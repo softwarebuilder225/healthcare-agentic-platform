@@ -1,7 +1,7 @@
 import logging
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
-from sqlalchemy import select, and_, desc
+from sqlalchemy import select, and_, desc, asc
 from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
@@ -23,6 +23,7 @@ class GetContentCommentsForm(BaseModel):
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID")
+    include_deleted     : bool = Field(default=False, description="Whether to include soft-deleted comments")
 
     model_config = {
         "json_schema_extra": {
@@ -30,7 +31,8 @@ class GetContentCommentsForm(BaseModel):
                 "org_id": 1,
                 "protocol_id": 4,
                 "section_id": 1,
-                "content_version_id": 1
+                "content_version_id": 1,
+                "include_deleted": False
             }
         }
     }
@@ -41,19 +43,44 @@ class ContentCommentEntry(BaseModel):
     """Single content comment entry model"""
     id: int
     content_version_id: int
+    parent_comment_id: Optional[int] = None
+    root_comment_id: Optional[int] = None
+    depth_level: int
+    thread_position: int
+    
     commenter_id: int
     commenter_name: str
     commenter_email: Optional[str] = None
+    
     comment_text: str
-    comment_type: str
     content_reference: Optional[Dict[str, Any]] = None
+    
+    reply_count: int
     is_resolved: bool
     resolution_note: Optional[str] = None
     resolved_by: Optional[int] = None
     resolved_by_name: Optional[str] = None
     resolved_by_email: Optional[str] = None
-    timestamp: str
-    formatted_timestamp: str
+    resolved_at: Optional[str] = None
+    
+    is_edited: bool
+    edited_by: Optional[int] = None
+    edited_by_name: Optional[str] = None
+    edited_at: Optional[str] = None
+    
+    is_deleted: bool
+    deleted_by: Optional[int] = None
+    deleted_by_name: Optional[str] = None
+    deleted_at: Optional[str] = None
+    
+    additional_metadata: Optional[Dict[str, Any]] = None
+    
+    created_at: str
+    updated_at: Optional[str] = None
+    formatted_created_at: str
+    
+    # Nested replies for threaded display
+    replies: Optional[List["ContentCommentEntry"]] = None
 
 
 class ContentCommentsResponse(BaseModel):
@@ -61,9 +88,17 @@ class ContentCommentsResponse(BaseModel):
     content_version_id: int
     section_id: int
     total_comments: int
+    active_comments: int
+    deleted_comments: int
     resolved_comments: int
     pending_comments: int
-    comments: List[ContentCommentEntry]
+    root_comments_count: int
+    max_depth: int
+    comments: List[ContentCommentEntry]  # Root comments with nested replies
+
+
+# Update the model to allow forward references
+ContentCommentEntry.model_rebuild()
 
 
 async def _validate_protocol_section_content(db: DBSession, org_id: int, protocol_id: int, section_id: int, content_version_id: int):
@@ -125,9 +160,131 @@ def _format_timestamp(timestamp: datetime) -> str:
     # Format as "10 Jun, 2025"
     return timestamp.strftime("%d %b, %Y")
 
+
+def _build_comment_tree(comments: List[Dict], user_details: Dict) -> List[ContentCommentEntry]:
+    """Build threaded comment structure from flat list"""
+    comments_by_id = {comment['id']: comment for comment in comments}
+    root_comments = []
+    
+    # First pass: build comment entries and identify root comments
+    comment_entries = {}
+    for comment in comments:
+        comment_entry = _build_comment_entry(comment, user_details)
+        comment_entries[comment['id']] = comment_entry
+        
+        if comment['depth_level'] == 0:  # Root comment
+            root_comments.append(comment_entry)
+    
+    # Second pass: build reply relationships
+    for comment in comments:
+        if comment['parent_comment_id']:
+            parent_entry = comment_entries.get(comment['parent_comment_id'])
+            child_entry = comment_entries.get(comment['id'])
+            
+            if parent_entry and child_entry:
+                if parent_entry.replies is None:
+                    parent_entry.replies = []
+                parent_entry.replies.append(child_entry)
+    
+    # Sort root comments by thread_position or created_at
+    root_comments.sort(key=lambda x: x.thread_position)
+    
+    # Sort replies within each thread
+    def sort_replies(comment_entry):
+        if comment_entry.replies:
+            comment_entry.replies.sort(key=lambda x: x.thread_position)
+            for reply in comment_entry.replies:
+                sort_replies(reply)
+    
+    for root_comment in root_comments:
+        sort_replies(root_comment)
+    
+    return root_comments
+
+
+def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEntry:
+    """Build a single comment entry with user details"""
+    # Get commenter info
+    commenter_info = user_details.get(comment['commenter_id'], {
+        "name": f"Unknown User ({comment['commenter_id']})",
+        "email": None
+    })
+
+    # Get resolver info if comment is resolved
+    resolved_by_name = None
+    resolved_by_email = None
+    if comment['resolved_by']:
+        resolver_info = user_details.get(comment['resolved_by'], {
+            "name": f"Unknown User ({comment['resolved_by']})",
+            "email": None
+        })
+        resolved_by_name = resolver_info["name"]
+        resolved_by_email = resolver_info["email"]
+
+    # Get editor info if comment is edited
+    edited_by_name = None
+    if comment['edited_by']:
+        editor_info = user_details.get(comment['edited_by'], {
+            "name": f"Unknown User ({comment['edited_by']})",
+            "email": None
+        })
+        edited_by_name = editor_info["name"]
+
+    # Get deleter info if comment is deleted
+    deleted_by_name = None
+    if comment['deleted_by']:
+        deleter_info = user_details.get(comment['deleted_by'], {
+            "name": f"Unknown User ({comment['deleted_by']})",
+            "email": None
+        })
+        deleted_by_name = deleter_info["name"]
+
+    return ContentCommentEntry(
+        id=comment['id'],
+        content_version_id=comment['content_version_id'],
+        parent_comment_id=comment['parent_comment_id'],
+        root_comment_id=comment['root_comment_id'],
+        depth_level=comment['depth_level'],
+        thread_position=comment['thread_position'],
+        
+        commenter_id=comment['commenter_id'],
+        commenter_name=commenter_info["name"],
+        commenter_email=commenter_info["email"],
+        
+        comment_text=comment['comment_text'],
+        content_reference=comment['content_reference'],
+        
+        reply_count=comment['reply_count'],
+        is_resolved=comment['is_resolved'],
+        resolution_note=comment['resolution_note'],
+        resolved_by=comment['resolved_by'],
+        resolved_by_name=resolved_by_name,
+        resolved_by_email=resolved_by_email,
+        resolved_at=comment['resolved_at'].isoformat() if comment['resolved_at'] else None,
+        
+        is_edited=comment['is_edited'],
+        edited_by=comment['edited_by'],
+        edited_by_name=edited_by_name,
+        edited_at=comment['edited_at'].isoformat() if comment['edited_at'] else None,
+        
+        is_deleted=comment['is_deleted'],
+        deleted_by=comment['deleted_by'],
+        deleted_by_name=deleted_by_name,
+        deleted_at=comment['deleted_at'].isoformat() if comment['deleted_at'] else None,
+        
+        additional_metadata=comment['additional_metadata'],
+        
+        created_at=comment['created_at'].isoformat() if comment['created_at'] else None,
+        updated_at=comment['updated_at'].isoformat() if comment['updated_at'] else None,
+        formatted_created_at=_format_timestamp(comment['created_at']) if comment['created_at'] else None,
+        
+        replies=[]  # Will be populated in _build_comment_tree
+    )
+
+
 # Main handler function
 async def handler(form: GetContentCommentsForm, db: DBSession):
-    """Get all comments for a content version"""
+    """Get all comments for a content version with threaded structure"""
     try:
         # Validate protocol, section, and content version
         protocol, section, content_version, error = await _validate_protocol_section_content(
@@ -140,33 +297,37 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 data=None
             )
 
-        # Query all comments for the content version
-        query = select(
-            SectionContentComment.id,
-            SectionContentComment.content_version_id,
-            SectionContentComment.commenter_id,
-            SectionContentComment.comment_text,
-            SectionContentComment.comment_type,
-            SectionContentComment.content_reference,
-            SectionContentComment.is_resolved,
-            SectionContentComment.resolution_note,
-            SectionContentComment.resolved_by,
-            SectionContentComment.created_at
-        ).where(
+        # Build query for all comments on the content version
+        query = select(SectionContentComment).where(
             SectionContentComment.content_version_id == form.content_version_id
-        ).order_by(desc(SectionContentComment.created_at))
+        )
+        
+        # Filter deleted comments unless explicitly requested
+        if not form.include_deleted:
+            query = query.where(SectionContentComment.is_deleted == False)
+        
+        # Order by root comment first, then by thread position
+        query = query.order_by(
+            SectionContentComment.root_comment_id.nulls_first(),
+            SectionContentComment.thread_position,
+            SectionContentComment.created_at
+        )
 
         # Execute query
         result = await db.execute(query)
-        comment_rows = result.all()
+        comment_rows = result.scalars().all()
 
         if not comment_rows:
             response = ContentCommentsResponse(
                 content_version_id=form.content_version_id,
                 section_id=form.section_id,
                 total_comments=0,
+                active_comments=0,
+                deleted_comments=0,
                 resolved_comments=0,
                 pending_comments=0,
+                root_comments_count=0,
+                max_depth=0,
                 comments=[]
             )
             return StandardResponse(
@@ -175,75 +336,78 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 data=response.model_dump()
             )
 
-        # Get unique user IDs (commenters and resolvers)
-        commenter_ids = list(set([row.commenter_id for row in comment_rows if row.commenter_id]))
-        resolver_ids = list(set([row.resolved_by for row in comment_rows if row.resolved_by]))
-        all_user_ids = list(set(commenter_ids + resolver_ids))
-        
-        user_details = await _get_user_details(db, all_user_ids)
-
-        # Build comment entries
-        comments = []
-        resolved_count = 0
-        pending_count = 0
-        
+        # Convert SQLAlchemy objects to dictionaries for easier processing
+        comments_data = []
         for row in comment_rows:
-            # Get commenter info
-            commenter_info = user_details.get(row.commenter_id, {
-                "name": f"Unknown User ({row.commenter_id})",
-                "email": None
+            comments_data.append({
+                'id': row.id,
+                'content_version_id': row.content_version_id,
+                'parent_comment_id': row.parent_comment_id,
+                'root_comment_id': row.root_comment_id,
+                'depth_level': row.depth_level,
+                'thread_position': row.thread_position,
+                'commenter_id': row.commenter_id,
+                'comment_text': row.comment_text,
+                'content_reference': row.content_reference,
+                'reply_count': row.reply_count,
+                'is_resolved': row.is_resolved,
+                'resolution_note': row.resolution_note,
+                'resolved_by': row.resolved_by,
+                'resolved_at': row.resolved_at,
+                'is_edited': row.is_edited,
+                'edited_by': row.edited_by,
+                'edited_at': row.edited_at,
+                'is_deleted': row.is_deleted,
+                'deleted_by': row.deleted_by,
+                'deleted_at': row.deleted_at,
+                'additional_metadata': row.additional_metadata,
+                'created_at': row.created_at,
+                'updated_at': row.updated_at
             })
 
-            # Get resolver info if comment is resolved
-            resolved_by_name = None
-            resolved_by_email = None
-            if row.resolved_by:
-                resolver_info = user_details.get(row.resolved_by, {
-                    "name": f"Unknown User ({row.resolved_by})",
-                    "email": None
-                })
-                resolved_by_name = resolver_info["name"]
-                resolved_by_email = resolver_info["email"]
+        # Get unique user IDs (commenters, resolvers, editors, deleters)
+        all_user_ids = set()
+        for comment in comments_data:
+            if comment['commenter_id']:
+                all_user_ids.add(comment['commenter_id'])
+            if comment['resolved_by']:
+                all_user_ids.add(comment['resolved_by'])
+            if comment['edited_by']:
+                all_user_ids.add(comment['edited_by'])
+            if comment['deleted_by']:
+                all_user_ids.add(comment['deleted_by'])
+        
+        user_details = await _get_user_details(db, list(all_user_ids))
 
-            # Count resolved vs pending
-            if row.is_resolved:
-                resolved_count += 1
-            else:
-                pending_count += 1
+        # Build threaded comment structure
+        threaded_comments = _build_comment_tree(comments_data, user_details)
 
-            comment_entry = ContentCommentEntry(
-                id=row.id,
-                content_version_id=row.content_version_id,
-                commenter_id=row.commenter_id,
-                commenter_name=commenter_info["name"],
-                commenter_email=commenter_info["email"],
-                comment_text=row.comment_text,
-                comment_type=row.comment_type.value,
-                content_reference=row.content_reference,
-                is_resolved=row.is_resolved,
-                resolution_note=row.resolution_note,
-                resolved_by=row.resolved_by,
-                resolved_by_name=resolved_by_name,
-                resolved_by_email=resolved_by_email,
-                timestamp=row.created_at.isoformat() if row.created_at else None,
-                formatted_timestamp=_format_timestamp(row.created_at) if row.created_at else None
-            )
-            
-            comments.append(comment_entry)
+        # Calculate statistics
+        total_comments = len(comments_data)
+        active_comments = len([c for c in comments_data if not c['is_deleted']])
+        deleted_comments = len([c for c in comments_data if c['is_deleted']])
+        resolved_comments = len([c for c in comments_data if c['is_resolved'] and not c['is_deleted']])
+        pending_comments = len([c for c in comments_data if not c['is_resolved'] and not c['is_deleted']])
+        root_comments_count = len([c for c in comments_data if c['depth_level'] == 0])
+        max_depth = max([c['depth_level'] for c in comments_data]) if comments_data else 0
 
         # Create response
         response = ContentCommentsResponse(
             content_version_id=form.content_version_id,
             section_id=form.section_id,
-            total_comments=len(comments),
-            resolved_comments=resolved_count,
-            pending_comments=pending_count,
-            comments=comments
+            total_comments=total_comments,
+            active_comments=active_comments,
+            deleted_comments=deleted_comments,
+            resolved_comments=resolved_comments,
+            pending_comments=pending_comments,
+            root_comments_count=root_comments_count,
+            max_depth=max_depth,
+            comments=threaded_comments
         )
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {len(comments)} comments for content version",
+            message=f"Retrieved {total_comments} comments ({active_comments} active, {deleted_comments} deleted) for content version",
             data=response.model_dump()
         )
 
@@ -261,13 +425,26 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # Test: Get all comments for a content version
-    print("=== Test: Get All Comments for Content Version ===")
+    # Test 1: Get all active comments for a content version
+    print("=== Test 1: Get Active Comments for Content Version ===")
     comments_request = GetContentCommentsForm(
         org_id=1,
         protocol_id=4,
         section_id=1,
-        content_version_id=1
+        content_version_id=1,
+        include_deleted=False
     )
     result = test_handler(handler, comments_request, stage='dev')
-    print("Comments result:", result)
+    print("Active comments result:", result)
+    
+    # Test 2: Get all comments including deleted ones
+    # print("\n=== Test 2: Get All Comments Including Deleted ===")
+    # all_comments_request = GetContentCommentsForm(
+    #     org_id=1,
+    #     protocol_id=4,
+    #     section_id=1,
+    #     content_version_id=1,
+    #     include_deleted=True
+    # )
+    # result = test_handler(handler, all_comments_request, stage='dev')
+    # print("All comments result:", result)
