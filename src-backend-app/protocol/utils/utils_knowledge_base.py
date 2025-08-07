@@ -7,11 +7,9 @@ import traceback
 from sqlalchemy import select,text
 from sqlalchemy.dialects.postgresql import insert
 from typing import Dict, List
-
+import traceback
 from fastapi import HTTPException
 from pydantic_ai import Agent
-from markdownify import markdownify as md
-import requests
 from tqdm import tqdm
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
 from openai.types.responses import WebSearchToolParam
@@ -19,7 +17,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries
+from protocol.utils.util_embed import StellaTextEmbedder
+from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries,KnowledgeBaseEmbeddings
 
 
 
@@ -50,11 +49,13 @@ class KnowledgeBaseService:
             openai_builtin_tools=[WebSearchToolParam(type='web_search_preview')]
         )
         self.openai_model = OpenAIResponsesModel('gpt-4o')
+        self.embedder = StellaTextEmbedder()
 
 
-    async def fetch_knowledge_base(self,query: str, deps: KnowledgeBaseDeps) -> KnowledgeSearchResult:
+
+    async def fetch_knowledge_base(self,query: str) -> KnowledgeSearchResult:
         """Get knowledge from a query using the knowledge agent"""
-        response = await self.agent.run(query, deps=deps)
+        response = await self.agent.run(query, deps=self.knowledge_base_deps)
         if not response:
             raise ValueError("No results found for the query")
         # Save the search results to the database
@@ -165,46 +166,44 @@ class KnowledgeBaseService:
         )
 
         return result.output
-
-
-
-# Only run test when file is executed directly
-if __name__ == "__main__":
-    # Test function for local development
-    async def test_knowledge_agent():
-        """Test the knowledge agent locally"""
-        print("Testing Knowledge Base Agent...")
-        
-        # Create mock dependencies
-        class MockSession:
-            def add(self, item): pass
-            async def commit(self): pass
-            async def execute(self, stmt): 
-                class MockResult:
-                    def scalar_one_or_none(self): return None
-                    def scalars(self): 
-                        class MockScalars:
-                            def all(self): return []
-                        return MockScalars()
-                return MockResult()
-        
-        deps = KnowledgeBaseDeps(perplexity_api_key=get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/perplexity/api_key'),
-                                                     openai_api_key=get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/openai/api_key'))
-        
-        # Test the agent
-        agent_service = KnowledgeBaseAgent()
+    async def fetch_similar_results(self, query: str,k:int = 3) -> List[KnowledgeBaseAgentResults]:
+        """
+        Fetch similar results from the knowledge base using a query.
+        """
         try:
-            # Test getting the agent
-            agent = agent_service.agent
-            print("Agent created successfully!")
-            agent_run= await agent.run("I need to understand the landscape of GLP-1 receptor agonists in neurodegenerative diseases, especially any existing data on liraglutide in cognitive impairment or Alzheimer's. Also find similar 505(b)(2) successful applications.",deps=deps)
-            print("Agent run completed successfully!")
-            print(f"usage: {agent_run.usage().__dict__}")
-            print("Test completed successfully!")
-        except Exception as e:
-            traceback.print_exc()
 
-            print(f"Test failed: {e}")
-    os.environ['TYPE'] = 'portal'
-    os.environ['STAGE'] = 'dev'
-    asyncio.run(test_knowledge_agent())
+            embedding = self.embedder.get_text_embeddings([query])[query]["embedding"].tolist()
+
+
+            stmt = (
+                select(
+                    KnowledgeBaseAgentResults.summary,
+                    text(f"embeddings <#> '{embedding}' AS similarity")
+                ).select_from(
+                    KnowledgeBaseAgentResults
+                )
+                .join(
+                    KnowledgeBaseEmbeddings,
+                    KnowledgeBaseEmbeddings.id == KnowledgeBaseAgentResults.embedding_id
+                )
+                .where(
+                    KnowledgeBaseAgentResults.in_kb.is_(True),
+                    KnowledgeBaseAgentResults.protocol_id == self.knowledge_base_deps.protocol_id
+                )
+                .order_by(text("similarity"))
+                .limit(k)
+            )
+            result = await self.db_session.execute(stmt)
+            rows = result.fetchall()
+
+            print(f"Found {len(rows)} similar results for query: {query}")
+            print(rows)
+            similar_results = [{"summary": row[0], "similarity": row[1]} for row in rows]
+            return similar_results
+        except Exception as e:
+            print(f"Error fetching similar results: {e} in function {self.fetch_similar_results.__name__}")
+            traceback.print_exc()
+            raise HTTPException(status_code=500, detail="Internal Server Error while fetching similar results")
+
+
+
