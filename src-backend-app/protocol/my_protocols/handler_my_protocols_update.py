@@ -14,7 +14,7 @@ logging.basicConfig(level=logging.INFO)
 class UpdateProtocolForm(BaseModel):
     """Request model for updating a protocol"""
     org_id          : int = Field(..., description="Organization ID")
-    protocol_uq_id  : str = Field(..., description="Unique protocol ID to update")
+    protocol_id     : int = Field(..., description="Protocol ID to update")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
     status          : Optional[str] = Field(None, description="Protocol status to update")
     notes           : Optional[str] = Field(None, description="Notes to update")
@@ -23,7 +23,7 @@ class UpdateProtocolForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_uq_id": "KP-A1B2C3D4",
+                "protocol_id": 1,
                 "tags": ["oncology", "phase-3", "updated"],
                 "status": "in_progress",
                 "notes": "Updated protocol with new requirements"
@@ -34,9 +34,9 @@ class UpdateProtocolForm(BaseModel):
 
 async def handler(form: UpdateProtocolForm, db: DBSession):
     try:
-        # Find the protocol by unique ID and org_id
+        # Find the protocol by ID and org_id
         query = select(MyProtocol).where(
-            MyProtocol.protocol_uq_id == form.protocol_uq_id,
+            MyProtocol.id == form.protocol_id,
             MyProtocol.org_id == form.org_id
         )
         
@@ -52,7 +52,8 @@ async def handler(form: UpdateProtocolForm, db: DBSession):
         
         # Update tags if provided
         if form.tags is not None:
-            protocol.tags = form.tags
+            # Convert tags to set to remove duplicates, then back to list
+            protocol.tags = list(set(form.tags))
         
         # Update status if provided
         if form.status is not None:
@@ -88,7 +89,7 @@ if __name__ == "__main__":
     
     request = UpdateProtocolForm(
         org_id=1,
-        protocol_uq_id="KP-F822B8DA",
+        protocol_id=3,
         tags=["oncology", "phase-3"],
         status="in_progress",
         notes="Updated protocol with additional requirements"
