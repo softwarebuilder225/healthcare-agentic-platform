@@ -8,7 +8,6 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import ProtocolSections
 from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
-from common.sqlalchemy_models.protocol.enum import CommentType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -22,7 +21,6 @@ class AddSectionCommentForm(BaseModel):
     content_version_id  : int = Field(..., description="Content version ID to comment on")
     user_id             : int = Field(..., description="ID of user making the comment")
     comment_text        : str = Field(..., description="Comment text content")
-    comment_type        : Optional[str] = Field("general", description="Type of comment")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Reference to specific content position")
 
     model_config = {
@@ -34,7 +32,6 @@ class AddSectionCommentForm(BaseModel):
                 "content_version_id": 15,
                 "user_id": 42,
                 "comment_text": "This section needs more detail on the primary endpoint measurement.",
-                "comment_type": "suggestion",
                 "content_reference": {
                     "start_pos": 150,
                     "end_pos": 200,
@@ -93,22 +90,12 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 message="Content version not found or access denied",
                 data=None
             )
-        
-        # Ensure comment_type is properly converted to enum object
-        if isinstance(form.comment_type, str):
-            try:
-                comment_type_enum = CommentType(form.comment_type)
-            except ValueError:
-                raise Exception(f"Invalid comment type: {form.comment_type}")
-        else:
-            comment_type_enum = form.comment_type
 
         # Create new comment
         new_comment = SectionContentComment(
             content_version_id=form.content_version_id,
             commenter_id=form.user_id,
             comment_text=form.comment_text,
-            comment_type=comment_type_enum,
             content_reference=form.content_reference,
             is_resolved=False,  # New comments start as unresolved
             resolution_note=None,
@@ -131,7 +118,6 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 "content_version_id": new_comment.content_version_id,
                 "commenter_id": new_comment.commenter_id,
                 "comment_text": new_comment.comment_text,
-                "comment_type": new_comment.comment_type.value,
                 "content_reference": new_comment.content_reference,
                 "is_resolved": new_comment.is_resolved,
                 "created_at": new_comment.created_at.isoformat() if hasattr(new_comment, 'created_at') else None
@@ -161,7 +147,6 @@ if __name__ == "__main__":
         content_version_id=1,
         user_id=9,
         comment_text="This section needs more detail on the primary endpoint measurement methodology.",
-        comment_type="suggestion",
         # content_reference={
         #     "start_pos": 150,
         #     "end_pos": 200,

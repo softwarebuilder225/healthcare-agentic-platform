@@ -18,8 +18,9 @@ logger = logging.getLogger(__name__)
 
 
 # Request Model
-class GetAuditHistoryForm(BaseModel):
+class GetSectionEventLogs(BaseModel):
     """Get audit history for a section"""
+    user_id             : int = Field(..., description="User ID making the request")
     org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
@@ -28,6 +29,7 @@ class GetAuditHistoryForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id": 1,
                 "org_id": 1,
                 "protocol_id": 4,
                 "section_id": 1,
@@ -37,38 +39,38 @@ class GetAuditHistoryForm(BaseModel):
     }
 
 # Response Models
-class AuditHistoryEntry(BaseModel):
-    """Single audit history entry model"""
-    id: int
-    section_id: int
-    content_version_id: Optional[int] = None
-    version_number: Optional[int] = None
-    version_name: Optional[str] = None
-    content_status: Optional[str] = None
-    action: str
-    user_id: int
-    user_name: str
-    user_email: Optional[str] = None
-    from_status: Optional[str] = None
-    to_status: Optional[str] = None
-    from_stage_id: Optional[int] = None
-    from_stage_name: Optional[str] = None
-    from_stage_type: Optional[str] = None
-    to_stage_id: Optional[int] = None
-    to_stage_name: Optional[str] = None
-    to_stage_type: Optional[str] = None
-    comments: Optional[str] = None
-    action_metadata: Optional[Dict[str, Any]] = None
-    timestamp: str
-    formatted_timestamp: str
+class EventLogEntry(BaseModel):
+    """Single event log entry model"""
+    id                  : int
+    section_id          : int
+    content_version_id  : Optional[int] = None
+    version_number      : Optional[int] = None
+    version_name        : Optional[str] = None
+    content_status      : Optional[str] = None
+    action              : str
+    user_id             : int
+    user_name           : str
+    user_email          : Optional[str] = None
+    from_status         : Optional[str] = None
+    to_status           : Optional[str] = None
+    from_stage_id       : Optional[int] = None
+    from_stage_name     : Optional[str] = None
+    from_stage_type     : Optional[str] = None
+    to_stage_id         : Optional[int] = None
+    to_stage_name       : Optional[str] = None
+    to_stage_type       : Optional[str] = None
+    comments            : Optional[str] = None
+    action_metadata     : Optional[Dict[str, Any]] = None
+    timestamp           : str
+    formatted_timestamp : str
 
 
 class SectionEventLogResponse(BaseModel):
     """Response model for section audit history"""
     section_id: int
     content_version_id: Optional[int] = None
-    total_records: int
-    audit_history: List[AuditHistoryEntry]
+    total_events: int
+    events: List[EventLogEntry]
 
 async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
     """Validate that protocol and section exist and belong to organization"""
@@ -121,7 +123,7 @@ def _format_timestamp(timestamp: datetime) -> str:
 
 
 # Main handler function
-async def handler(form: GetAuditHistoryForm, db: DBSession):
+async def handler(form: GetSectionEventLogs, db: DBSession):
     """Get comprehensive audit history for a section"""
     try:
         # Validate protocol and section
@@ -168,14 +170,14 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
 
         # Execute query
         result = await db.execute(query)
-        history_rows = result.all()
+        event_log_rows = result.all()
 
-        if not history_rows:
+        if not event_log_rows:
             response = SectionEventLogResponse(
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,
-                total_records=0,
-                audit_history=[]
+                total_events=0,
+                events=[]
             )
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -184,12 +186,12 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
             )
 
         # Get user details (still need this for names)
-        user_ids = list(set([row.user_id for row in history_rows if row.user_id]))
+        user_ids = list(set([row.user_id for row in event_log_rows if row.user_id]))
         user_details = await _get_user_details(db, user_ids)
 
         # Get stage details for from_stage_id and to_stage_id
         stage_ids = []
-        for row in history_rows:
+        for row in event_log_rows:
             if row.from_stage_id:
                 stage_ids.append(row.from_stage_id)
             if row.to_stage_id:
@@ -215,9 +217,9 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
                 for stage in stages
             }
 
-        # Build audit history entries directly from query results
-        audit_history = []
-        for row in history_rows:
+        # Build event log entries directly from query results
+        event_logs = []
+        for row in event_log_rows:
             # Get user info
             user_info = user_details.get(row.user_id, {
                 "name": f"Unknown User ({row.user_id})",
@@ -228,7 +230,7 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
             from_stage_info = stage_details.get(row.from_stage_id, {})
             to_stage_info = stage_details.get(row.to_stage_id, {})
 
-            audit_entry = AuditHistoryEntry(
+            event_entry = EventLogEntry(
                 id=row.id,
                 section_id=row.section_id,
                 content_version_id=row.content_version_id,
@@ -252,28 +254,28 @@ async def handler(form: GetAuditHistoryForm, db: DBSession):
                 timestamp=row.created_at.isoformat() if row.created_at else None,
                 formatted_timestamp=_format_timestamp(row.created_at) if row.created_at else None
             )
-            
-            audit_history.append(audit_entry)
+
+            event_logs.append(event_entry)
 
         # Create response
         response = SectionEventLogResponse(
             section_id=form.section_id,
             content_version_id=form.content_version_id,
-            total_records=len(audit_history),
-            audit_history=audit_history
+            total_events=len(event_logs),
+            events=event_logs
         )
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {len(audit_history)} audit history records",
+            message=f"Retrieved {len(event_logs)} event log records",
             data=response.model_dump()
         )
 
     except Exception as e:
-        logger.error(f"Error retrieving audit history: {str(e)}")
+        logger.error(f"Error retrieving event logs: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving audit history: {str(e)}",
+            message=f"Error retrieving event logs: {str(e)}",
             data=None
         )
 
@@ -282,24 +284,25 @@ if __name__ == "__main__":
     import os
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
-    
-    # Test 1: Get all audit history for a section
-    # print("=== Test 1: Get All Audit History for Section ===")
-    # audit_request = GetAuditHistoryForm(
+
+    # Test 1: Get all event logs for a section
+    # print("=== Test 1: Get All Event Logs for Section ===")
+    # event_logs_request = GetSectionEventLogs(
     #     org_id=1,
     #     protocol_id=4,
     #     section_id=1
     # )
-    # result = test_handler(handler, audit_request, stage='dev')
-    # print("All audit history result:", result)
-    
-    # Test 2: Get audit history for specific content version
-    print("\n=== Test 2: Get Audit History for Specific Content Version ===")
-    version_audit_request = GetAuditHistoryForm(
+    # result = test_handler(handler, event_logs_request, stage='dev')
+    # print("All event logs result:", result)
+
+    # Test 2: Get event logs for specific content version
+    print("\n=== Test 2: Get Event Logs for Specific Content Version ===")
+    version_event_logs_request = GetSectionEventLogs(
+        user_id=1,
         org_id=1,
         protocol_id=4,
         section_id=1,
         content_version_id=1
     )
-    result = test_handler(handler, version_audit_request, stage='dev')
-    print("Version-specific audit history result:", result)
+    result = test_handler(handler, version_event_logs_request, stage='dev')
+    print("Version-specific event logs result:", result)

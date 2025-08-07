@@ -13,9 +13,10 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class UpdateProtocolSectionForm(BaseModel):
+class UpdateSectionForm(BaseModel):
     """Request model for updating a protocol section"""
     org_id          : int = Field(..., description="Organization ID")
+    user_id         : int = Field(..., description="User ID of the requester")
     protocol_id     : int = Field(..., description="Protocol ID")
     section_id      : int = Field(..., description="Section ID to update")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
@@ -26,6 +27,7 @@ class UpdateProtocolSectionForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
+                "user_id": 1,
                 "protocol_id": 789,
                 "section_id": 101,
                 "tags": ["oncology", "phase-3", "updated"],
@@ -36,7 +38,7 @@ class UpdateProtocolSectionForm(BaseModel):
     }
 
 
-async def handler(form: UpdateProtocolSectionForm, db: DBSession):
+async def handler(form: UpdateSectionForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
@@ -105,8 +107,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test update by section ID
-    request = UpdateProtocolSectionForm(
+    request = UpdateSectionForm(
         org_id=1,
+        user_id=1,
         protocol_id=4,
         section_id=5,
         tags=["oncology", "phase-3", "updated"],

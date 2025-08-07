@@ -29,10 +29,7 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-# ========================================
 # Request Models
-# ========================================
-
 class WorkflowStatusUpdateForm(BaseModel):
     """Single form to handle all workflow status updates"""
     org_id              : int = Field(..., description="Organization ID")
@@ -58,10 +55,8 @@ class WorkflowStatusUpdateForm(BaseModel):
     }
 
 
-# ========================================
-# Helper Functions
-# ========================================
 
+# Helper Functions
 async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
     """Validate that protocol and section exist and belong to organization"""
     protocol_query = select(MyProtocol).where(
@@ -126,7 +121,8 @@ async def _get_workflow_stage_by_type(db: DBSession, section_id: int, stage_type
         logger.error(f"Error getting workflow stage for type {stage_type.value}: {str(e)}")
         return None
 
-async def _create_audit_history(
+
+async def _create_event_log(
     db: DBSession, 
     section_id: int, 
     content_version_id: int,
@@ -150,7 +146,7 @@ async def _create_audit_history(
     if to_stage_type:
         to_stage_id = await _get_workflow_stage_by_type(db, section_id, to_stage_type)
 
-    history_entry = SectionEventLog(
+    log_entry = SectionEventLog(
         section_id=section_id,
         content_version_id=content_version_id,
         action=action,
@@ -162,8 +158,9 @@ async def _create_audit_history(
         comments=comments,
         action_metadata=action_metadata
     )
-    db.add(history_entry)
-    return history_entry
+    db.add(log_entry)
+    return log_entry
+
 
 
 async def _update_workflow_stage_instances(
@@ -171,17 +168,17 @@ async def _update_workflow_stage_instances(
     section_id: int, 
     stage_type: WorkflowStageType,
     new_status: WorkflowStatus,
-    assignee_id: Optional[int] = None
+    user_id: Optional[int] = None
 ):
     """
-    Update workflow stage instances for a specific stage type only
+    Update workflow stage instances for a specific stage type
     
     Args:
         db: Database session
         section_id: Section ID
         stage_type: Workflow stage type to update (INITIAL_SUBMIT, REVIEW, APPROVE)
         new_status: New workflow status to set
-        assignee_id: Optional - update only for specific assignee
+        user_id: Optional - check if user is in member_ids before updating
     """
     # Query to get workflow stage instances for specific stage type
     query = select(WorkflowStageInstance).join(
@@ -193,8 +190,9 @@ async def _update_workflow_stage_instances(
         )
     )
     
-    if assignee_id:
-        query = query.where(WorkflowStageInstance.assignee_id == assignee_id)
+    # If user_id is provided, only update instances where user is a member
+    if user_id:
+        query = query.where(WorkflowStageInstance.member_ids.contains([user_id]))
     
     result = await db.execute(query)
     instances = result.scalars().all()
@@ -205,6 +203,8 @@ async def _update_workflow_stage_instances(
         updated_instances.append(instance)
     
     return updated_instances
+
+
 
 async def _check_all_approvers_approved(db: DBSession, section_id: int):
     """Check if all reviewers have approved the content
@@ -320,7 +320,7 @@ async def _get_user_action_permissions(db: DBSession, user_id: int, section_id: 
             ]
         }
 
-        # Query to get all workflow stage instances for the user in this section
+        # Query to get all workflow stage instances where user is a member
         query = select(WorkflowStage.stage_type).select_from(
             WorkflowStageInstance
         ).join(
@@ -328,7 +328,7 @@ async def _get_user_action_permissions(db: DBSession, user_id: int, section_id: 
         ).where(
             and_(
                 WorkflowStageInstance.section_id == section_id,
-                WorkflowStageInstance.assignee_id == user_id
+                WorkflowStageInstance.member_ids.contains([user_id])  # Check if user is in member_ids array
             )
         ).distinct()
         
@@ -351,9 +351,7 @@ async def _get_user_action_permissions(db: DBSession, user_id: int, section_id: 
 
 
 
-######################################################################
-####################### Main Handler Function ########################
-######################################################################
+# Main Handler Function
 async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
     """Single handler for all workflow status updates"""
     try:
@@ -401,7 +399,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
         # Check if the user is assigned to this section's workflow
         user_workflow_query = select(WorkflowStageInstance).where(
             WorkflowStageInstance.section_id == form.section_id,
-            WorkflowStageInstance.assignee_id == form.user_id
+            WorkflowStageInstance.member_ids.contains([form.user_id])  # Check if user is in member_ids array
         )
 
         user_workflow_result = await db.execute(user_workflow_query)
@@ -452,7 +450,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_type=WorkflowStageType.INITIAL_SUBMIT,
                 new_status=WorkflowStatus.COMPLETED,
-                assignee_id=form.user_id
+                user_id=form.user_id
             )
             
             # Update all reviewer workflow instances to pending review
@@ -464,7 +462,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             )
             
             # Create history
-            await _create_audit_history(
+            await _create_event_log(
                 db=db,
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,
@@ -499,10 +497,10 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_type=WorkflowStageType.REVIEW,
                 new_status=WorkflowStatus.APPROVED,
-                assignee_id=form.user_id
+                user_id=form.user_id
             )
             
-            # Check if all reviewers have approved
+            # Check if all reviewers have approved - this might not be required since a person from the team can approve
             all_approved = await _check_all_reviewers_approved(db, form.section_id)
             
             if all_approved:
@@ -523,7 +521,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 message = "Review approved, waiting for other reviewers"
             
             # Create history
-            await _create_audit_history(
+            await _create_event_log(
                 db=db,
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,
@@ -576,7 +574,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             )
             
             # Create history
-            await _create_audit_history(
+            await _create_event_log(
                 db=db,
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,
@@ -614,7 +612,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 assignee_id=form.user_id
             )
 
-            # Check if all reviewers have approved
+            # Check if all reviewers have approved - this might not be required since a person from the team can approve
             all_approved = await _check_all_approvers_approved(db, form.section_id)
 
             if all_approved:
@@ -630,7 +628,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 message = "Approved, waiting for other approvers"
             
             # Create history
-            await _create_audit_history(
+            await _create_event_log(
                 db=db,
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,
@@ -672,7 +670,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             )
 
             # Create history
-            await _create_audit_history(
+            await _create_event_log(
                 db=db,
                 section_id=form.section_id,
                 content_version_id=form.content_version_id,

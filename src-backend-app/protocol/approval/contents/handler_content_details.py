@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 class GetCurrentContentForm(BaseModel):
     """Get current content details for a section"""
+    user_id      : int = Field(..., description="User ID of the requester")
     org_id      : int = Field(..., description="Organization ID")
     protocol_id : int = Field(..., description="Protocol ID")
     section_id  : int = Field(..., description="Section ID")
@@ -22,6 +23,7 @@ class GetCurrentContentForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id": 1,
                 "org_id": 1,
                 "protocol_id": 4,
                 "section_id": 1
@@ -140,6 +142,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     content_request = GetCurrentContentForm(
+        user_id=1,
         org_id=1,
         protocol_id=4,
         section_id=1

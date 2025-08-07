@@ -258,6 +258,11 @@ CREATE TYPE protocol.commenttype AS ENUM (
     'approval_note'
 );
 
+CREATE TYPE protocol.protocolrole AS ENUM (
+    'admin',
+    'editor',
+    'viewer'
+);
 
 -- Master Workflow Definition Tables
 CREATE TABLE IF NOT EXISTS protocol.workflow_definitions (
@@ -309,6 +314,22 @@ CREATE TABLE protocol.workflow_stage_instances (
     updated_by BIGINT
 );
 
+CREATE TABLE protocol.workflow_stage_instances (
+    id BIGSERIAL PRIMARY KEY,
+    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id) ON DELETE CASCADE,
+    workflow_stage_id BIGINT NOT NULL REFERENCES protocol.workflow_stages(id),
+    
+    member_ids BIGINT[] NOT NULL,
+    status protocol.workflowstatus,
+    additional_metadata JSONB,
+
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    created_by BIGINT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    updated_by BIGINT
+);
+
+
 -- Content Management with Versioning and Locking
 CREATE TABLE protocol.section_content_versions (
     id BIGSERIAL PRIMARY KEY,
@@ -333,7 +354,6 @@ CREATE TABLE protocol.section_content_comments (
     content_version_id BIGINT NOT NULL REFERENCES protocol.section_content_versions(id) ON DELETE CASCADE,
     commenter_id BIGINT NOT NULL,
     comment_text TEXT NOT NULL,
-    comment_type protocol.commenttype,
     content_reference JSONB,
     is_resolved BOOLEAN DEFAULT FALSE,
     resolution_note TEXT,
@@ -347,24 +367,47 @@ CREATE TABLE protocol.section_content_comments (
 
 
 -- Audit History and Workflow Tracking
-CREATE TABLE protocol.section_audit_history (
+CREATE TABLE protocol.section_event_logs (
     id BIGSERIAL PRIMARY KEY,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id),
+    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id) ON DELETE CASCADE,
     content_version_id BIGINT REFERENCES protocol.section_content_versions(id) ON DELETE CASCADE,
+
     action protocol.workflowaction NOT NULL,
     user_id BIGINT NOT NULL,
+
     from_stage_id BIGINT REFERENCES protocol.workflow_stages(id),
     to_stage_id BIGINT REFERENCES protocol.workflow_stages(id),
+
     from_status protocol.workflowstatus,
     to_status protocol.workflowstatus,
+
     comments TEXT,
     action_metadata JSONB,
-    
+
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
     created_by BIGINT,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
     updated_by BIGINT
 );
+
+
+CREATE TABLE protocol.protocol_team_members (
+    id BIGSERIAL PRIMARY KEY,
+    protocol_id BIGINT NOT NULL REFERENCES protocol.section_content_versions(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL,
+    role protocol.protocolrole NOT NULL,
+
+    can_edit BOOLEAN NOT NULL DEFAULT FALSE,
+    can_review BOOLEAN NOT NULL DEFAULT FALSE,
+    can_approve BOOLEAN NOT NULL DEFAULT FALSE,
+    can_manage_team BOOLEAN NOT NULL DEFAULT FALSE,
+
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    created_by BIGINT,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    updated_by BIGINT
+);
+
 
 -- add workflow definition and stage data entries
 -- Insert the workflow definition for section approval
@@ -455,24 +498,22 @@ INSERT INTO protocol.workflow_stages (
 );
 
 
----
--- Insert workflow stage instances for a protocol section
+
+--- Insert workflow stage instances for a protocol section
 
 -- Instance for Initial Submit stage
 INSERT INTO protocol.workflow_stage_instances (
     section_id,
     workflow_stage_id,
-    assigner_id,
-    assignee_id,
+    member_ids,
     status,
     additional_metadata
 ) VALUES (
-    1,
+    8,
     (SELECT id FROM protocol.workflow_stages 
      WHERE stage_type = 'initial_submit' 
      AND workflow_definition_id = (SELECT id FROM protocol.workflow_definitions WHERE workflow_type = 'section_approval' AND is_default = true)),
-    8,
-    8,
+    ARRAY[8],
     'not_started',
     '{"stage_description": "Initial content submission", "priority": "normal"}'::jsonb
 );
@@ -481,54 +522,33 @@ INSERT INTO protocol.workflow_stage_instances (
 INSERT INTO protocol.workflow_stage_instances (
     section_id,
     workflow_stage_id,
-    assigner_id,
-    assignee_id,
+    member_ids,
     status,
     additional_metadata
 ) VALUES (
-    1,
+    8,
     (SELECT id FROM protocol.workflow_stages 
      WHERE stage_type = 'review' 
      AND workflow_definition_id = (SELECT id FROM protocol.workflow_definitions WHERE workflow_type = 'section_approval' AND is_default = true)),
-    8,
-    9,
+    ARRAY[9, 10, 11],
     'not_started',
     '{"stage_description": "Content review and feedback", "review_type": "technical", "estimated_days": 3}'::jsonb
 );
 
-INSERT INTO protocol.workflow_stage_instances (
-    section_id,
-    workflow_stage_id,
-    assigner_id,
-    assignee_id,
-    status,
-    additional_metadata
-) VALUES (
-    1,
-    (SELECT id FROM protocol.workflow_stages 
-     WHERE stage_type = 'review' 
-     AND workflow_definition_id = (SELECT id FROM protocol.workflow_definitions WHERE workflow_type = 'section_approval' AND is_default = true)),
-    8,
-    11,
-    'not_started',
-    '{"stage_description": "Content review and feedback", "review_type": "technical", "estimated_days": 3}'::jsonb
-);
 
 -- Instance for Approve stage
 INSERT INTO protocol.workflow_stage_instances (
     section_id,
     workflow_stage_id,
-    assigner_id,
-    assignee_id,
+    member_ids,
     status,
     additional_metadata
 ) VALUES (
-    1,
+    8,
     (SELECT id FROM protocol.workflow_stages 
      WHERE stage_type = 'approve' 
      AND workflow_definition_id = (SELECT id FROM protocol.workflow_definitions WHERE workflow_type = 'section_approval' AND is_default = true)),
-    8,
-    10,
+    ARRAY[12],
     'not_started',
     '{"stage_description": "Final approval decision", "approval_level": "senior", "requires_signature": true}'::jsonb
 );
