@@ -18,18 +18,19 @@ from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
 from protocol.utils.util_embed import StellaTextEmbedder
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries,KnowledgeBaseEmbeddings
+from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries,KnowledgeBaseEmbeddings,ResearchQuery
+from common.sqlalchemy_models.protocol.enum import KnowledgeSourceType
 
 
 
 
 class KnowledgeBaseService:
-    def __init__(self, db_session: DBSession, knowledge_base_deps: KnowledgeBaseDeps=None):
+    def __init__(self, db_session: DBSession, knowledge_base_deps: KnowledgeBaseDeps = None):
+        """ Initialize the KnowledgeBaseService with database session and dependencies."""
         self.db_session = db_session
-        self.agent = KnowledgeBaseAgent().agent
+        self.agent = KnowledgeBaseAgent().section_agent
         # Update the existing knowledge_base_deps with values from SSM if not already set
-        if knowledge_base_deps is None:
-            knowledge_base_deps = KnowledgeBaseDeps()
+        self.knowledge_base_deps = knowledge_base_deps or KnowledgeBaseDeps()
         try:
             stage = os.environ.get("STAGE")
             if not stage:
@@ -43,7 +44,7 @@ class KnowledgeBaseService:
             raise RuntimeError(f"Failed to initialize KnowledgeBaseDeps: {e}")
 
         self.knowledge_base_deps = knowledge_base_deps
-                # Initialize OpenAI web search model
+        # Initialize OpenAI web search model
         self.openai_model_settings = OpenAIResponsesModelSettings(
             max_tokens=8000,
             openai_builtin_tools=[WebSearchToolParam(type='web_search_preview')]
@@ -55,11 +56,23 @@ class KnowledgeBaseService:
 
     async def fetch_knowledge_base(self,query: str) -> KnowledgeSearchResult:
         """Get knowledge from a query using the knowledge agent"""
+        start_time = datetime.now(timezone.utc)
         response = await self.agent.run(query, deps=self.knowledge_base_deps)
         if not response:
             raise ValueError("No results found for the query")
+        # Calculate execution time
+        execution_time = (datetime.now(timezone.utc) - start_time).total_seconds()
         # Save the search results to the database
-        await self._save_search_results(response.output)
+        result_count = await self._save_search_results(response.output)
+        research_query = ResearchQuery(
+            query_text=query,
+            source_type=KnowledgeSourceType.WEB_SEARCH.value,
+            results_count=result_count,
+            execution_time_ms=int(execution_time * 1000),
+            research_metadata=response.output.model_dump_json(),
+        )
+        self.db_session.add(research_query)
+        await self.db_session.commit()
 
         return response
     
@@ -134,6 +147,7 @@ class KnowledgeBaseService:
                 )
             await self.db_session.execute(stmt)
             await self.db_session.commit()
+            return len(values) # Number of results saved
         except Exception as e:
             await self.db_session.rollback()
             print(f"Error saving search results: {e}")
