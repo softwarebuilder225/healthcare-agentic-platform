@@ -16,7 +16,7 @@ from common.sqlalchemy_models.protocol.knowledge_base import (
     KnowledgeBaseAgentResults,
     KnowledgeBaseEmbeddings,
 )
-from embed import StellaTextEmbedder
+from protocol.utils.util_embed import StellaTextEmbedder
 from sentence_transformers import SentenceTransformer
 
 import time 
@@ -37,6 +37,15 @@ class CreateContextForm(BaseModel):
     user_id: int = Field(..., description="ID of the user creating the context")    
     source_ids: List[int] = Field(..., description="List of source IDs to create context from")
 
+class FetchAgentResultsForm(BaseModel):
+    protocol_id: int = Field(..., description="ID of the protocol to fetch agent results for")
+    user_id: int = Field(..., description="ID of the user fetching agent results")
+
+class FetchSimilarResultsForm(BaseModel):
+    protocol_id: int = Field(..., description="ID of the protocol to fetch similar results for")
+    user_id: int = Field(..., description="ID of the user fetching similar results")
+    query: str = Field(..., description="Query to fetch similar results from the knowledge base")
+    k: int = Field(5, description="Number of similar results to fetch")
 
 
 
@@ -88,8 +97,7 @@ async def handler_create_context(form: CreateContextForm, db: DBSession):
             
             # Generate embeddings for summaries
             logger.info("Loading embeddings model")
-            embedder = StellaTextEmbedder()
-            embeddings = embedder.get_text_embeddings(list(summaries.values()))
+            embeddings = knowledge_base_service.embedder.get_text_embeddings(list(summaries.values()))
         else:
             logger.info("No new URLs to summarize")
         
@@ -133,6 +141,65 @@ async def handler_create_context(form: CreateContextForm, db: DBSession):
 
 
 
+
+async def handler_fetch_agent_results(form: FetchAgentResultsForm, db: DBSession
+) -> List[KnowledgeBaseAgentResults]:
+    """
+    Fetches agent results for a given protocol ID.
+    """
+    try:
+        
+        logger.info(f"Fetching agent results for protocol {form.protocol_id}")
+        
+
+        stmt = select(KnowledgeBaseAgentResults).where(
+            KnowledgeBaseAgentResults.protocol_id == form.protocol_id
+        )
+        result = await db.execute(stmt)
+        records = result.scalars().all()
+        # Convert SQLAlchemy objects to JSON-serializable format
+        records_json = [
+            {
+            "id": record.id,
+            "protocol_id": record.protocol_id,
+            "title": record.title,
+            "date": record.date.isoformat() if record.date else None,
+            "url": record.url,
+            "in_kb": record.in_kb,
+            }
+            for record in records
+        ]
+        records = records_json
+        
+        if not records:
+            raise HTTPException(status_code=404, detail="No agent results found for this protocol")
+        
+        return records
+
+    except Exception as e:
+        logger.error(f"Error fetching agent results: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+async def handler_fetch_similar_results(form: FetchSimilarResultsForm, db: DBSession) -> List[Dict[str, Any]]:
+    """
+    Fetches similar results from the knowledge base using a query.
+    """
+    try:
+        logger.info(f"Fetching similar results for query: {form.query}")
+        knowledge_base_deps = KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
+        knowledge_base_service = KnowledgeBaseService(db, knowledge_base_deps=knowledge_base_deps)
+
+        similar_results = await knowledge_base_service.fetch_similar_results(form.query, form.k)
+
+        if not similar_results:
+            raise HTTPException(status_code=404, detail="No similar results found")
+        
+        return similar_results
+
+    except Exception as e:
+        logger.error(f"Error fetching similar results: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error while fetching similar results")
+
 if __name__ == "__main__":
 
     from common.utils.utils_test import test_handler
@@ -146,10 +213,26 @@ if __name__ == "__main__":
     # )
     # result = test_handler(handler,request, stage='dev')
 
-    request = CreateContextForm(
+    # request = CreateContextForm(
+    #     protocol_id=5,
+    #     user_id=1,
+    #     source_ids=[10,11,12,13]
+    # )
+    # result = test_handler(handler_create_context, request, stage='dev')
+    # print(result)
+
+    # request = FetchAgentResultsForm(
+    #     protocol_id=6,
+    #     user_id=1
+    # )
+    # result = test_handler(handler_fetch_agent_results, request, stage='dev')
+    # print(result)
+
+    request = FetchSimilarResultsForm(
         protocol_id=5,
         user_id=1,
-        source_ids=[8,9]
+        query="SGLT2 inhibitors in cardiovascular diseases",
+        k=4
     )
-    result = test_handler(handler_create_context, request, stage='dev')
+    result = test_handler(handler_fetch_similar_results, request, stage='dev')
     print(result)
