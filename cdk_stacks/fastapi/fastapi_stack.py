@@ -53,7 +53,7 @@ class fastapi_stack(Stack):
             f"{project_name}-apb-fastapi-fargate-valkey-sg-id-{stage}",
             security_group_id=_ssm.StringParameter.value_for_string_parameter(
                 self, 
-                 f"/{project_name}/{stage}/{type}/sg/fastapi/fastapi_to_valkey/sg_id")
+                 f"/{project_name}/{stage}/{db_type}/sg/fastapi/fastapi_to_valkey/sg_id")
         )
 
         # -------------------------------------------------------------
