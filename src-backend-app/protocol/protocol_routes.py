@@ -2,7 +2,6 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from typing import Annotated, Optional, AsyncGenerator, List
-import json
 
 # Set default TYPE for protocol routes
 os.environ.setdefault("TYPE", "portal")
@@ -74,9 +73,9 @@ async def get_protocols(
     return await get_protocols_handler(form, db)
 
 
-@protocol_router.get("/detail/{protocol_uq_id}")
+@protocol_router.get("/detail/{protocol_id}")
 async def get_protocol_detail(
-    protocol_uq_id: str,
+    protocol_id: int,
     org_id: ActiveOrgId,
     user_id: UserID,
     db: DBSession
@@ -85,23 +84,23 @@ async def get_protocol_detail(
     Get detailed information for a specific protocol
     
     - **org_id**: Organization ID
-    - **protocol_uq_id**: Unique protocol ID to retrieve details for
+    - **protocol_id**: Protocol ID to retrieve details for
     """
     
     # Create the form object with the request parameters
     form = ProtocolDetailForm(
         user_id=user_id,
         org_id=org_id,
-        protocol_uq_id=protocol_uq_id
+        protocol_id=protocol_id
     )
     
     return await get_protocol_detail_handler(form, db)
 
 
-@protocol_router.put("/update/{protocol_uq_id}")
+@protocol_router.put("/update/{protocol_id}")
 async def update_protocol(
     update_data: UpdateProtocolForm,
-    protocol_uq_id: str,
+    protocol_id: int,
     active_org_id: ActiveOrgId,
     db: DBSession
 ):
@@ -109,29 +108,29 @@ async def update_protocol(
     Update a protocol's tags, status, and/or notes
     
     - **org_id**: Organization ID
-    - **protocol_uq_id**: Unique protocol ID to update
+    - **protocol_id**: Protocol ID to update
     - **tags**: Optional list of tags to update
     - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
     - **notes**: Optional notes to update
     """
-    update_data.protocol_uq_id = protocol_uq_id
+    update_data.protocol_id = protocol_id
     update_data.org_id = active_org_id
     
     return await update_protocol_handler(update_data, db)
 
 
-@protocol_router.put("/edit/{protocol_uq_id}")
+@protocol_router.put("/edit/{protocol_id}")
 async def edit_protocol(
-    protocol_uq_id: str,
+    protocol_id: int,
     edit_data: EditProtocolForm,
     active_org_id: ActiveOrgId,
     db: DBSession
 ):
     """
-    Edit a protocol with full trial information
+    Edit a protocol with comprehensive updates including trial information
     
-    - **org_id**: Organization ID
-    - **protocol_uq_id**: Unique protocol ID to edit
+    - **org_id**: Organization ID  
+    - **protocol_id**: Protocol ID to edit
     - **trial_id**: Optional trial ID to update
     - **protocol_version_name**: Optional version name to update
     - **status**: Optional status to update
@@ -151,31 +150,29 @@ async def edit_protocol(
     - **study_design**: Optional study design to update
     """
 
-    edit_data.protocol_uq_id = protocol_uq_id
+    edit_data.protocol_id = protocol_id
     edit_data.org_id = active_org_id
     
     return await edit_protocol_handler(edit_data, db)
 
 
-@protocol_router.delete("/delete/{protocol_uq_id}")
+@protocol_router.delete("/delete/{protocol_id}")
 async def delete_protocol(
-    protocol_uq_id: str,
+    protocol_id: int,
     org_id: ActiveOrgId,
     user_id: UserID,
     db: DBSession
 ):
     """
-    Delete a protocol by its unique ID
+    Delete a protocol
     
     - **org_id**: Organization ID
-    - **protocol_uq_id**: Unique protocol ID to delete
+    - **protocol_id**: Protocol ID to delete
     """
-    
-    # Create the form object with the request parameters
     form = DeleteProtocolForm(
         user_id=user_id,
         org_id=org_id,
-        protocol_uq_id=protocol_uq_id
+        protocol_id=protocol_id
     )
     
     return await delete_protocol_handler(form, db)
@@ -194,17 +191,15 @@ async def enter_section_chat(
     db: DBSession
 ):
     """
-    Enter chat for a protocol section. Returns the latest conversation if it exists,
-    otherwise starts a new conversation.
+    Enter a section chat for a protocol
     
     - **protocol_id**: Protocol ID
-    - **section_id**: Section ID  
-    - **user_id**: User ID (from auth)
+    - **section_id**: Section ID within the protocol
     """
     form = EnterSectionChatForm(
         user_id=user_id,
         active_org_id=active_org_id,
-        protocol_id=int(protocol_id),
+        protocol_id=protocol_id,
         section_id=section_id
     )
     return await handler_enter_section_chat(form, db)
@@ -219,15 +214,14 @@ async def get_conversations(
     db: DBSession
 ):
     """
-    Get all conversations for a protocol and section
+    Get conversation history for a protocol section
     
     - **protocol_id**: Protocol ID
-    - **section_id**: Section ID
-    - **user_id**: User ID (from auth)
+    - **section_id**: Section ID within the protocol
     """
     form = GetConversationsForSectionForm(
         user_id=user_id,
-        protocol_id=int(protocol_id),
+        protocol_id=protocol_id,
         section_id=section_id
     )
     return await handler_get_conversations_for_section(form, db)
@@ -240,9 +234,9 @@ async def get_conversation_history(
     db: DBSession
 ):
     """
-    Get conversation history and current state
+    Get detailed conversation history
     
-    - **conversation_id**: Conversation ID
+    - **conversation_id**: Conversation ID to retrieve history for
     """
     form = GetConversationHistoryForm(
         conversation_id=conversation_id
@@ -263,12 +257,10 @@ async def start_conversation(
     Start a new conversation for a protocol section
     
     - **protocol_id**: Protocol ID
-    - **section_id**: Section ID
-    - **title**: Optional conversation title
-    - **model_id**: Model ID to use (default: 1)
+    - **section_id**: Section ID within the protocol
     """
     request_data.user_id = user_id
-    request_data.protocol_id = int(protocol_id)
+    request_data.protocol_id = protocol_id
     request_data.section_id = section_id
     
     return await handler_start_conversation(request_data, db)
@@ -284,12 +276,10 @@ async def send_message(
     db: DBSession
 ):
     """
-    Send a message in a conversation
+    Send a message in an existing conversation
     
-    - **conversation_id**: Conversation ID
-    - **message**: Message content
-    - **model_id**: Model ID to use (default: 1)
-    - **metadata**: Optional metadata
+    - **conversation_id**: Conversation ID to send message to
+    - **section_id**: Section ID within the protocol
     """
     request_data.user_id = user_id
     request_data.active_org_id = active_org_id
@@ -311,25 +301,16 @@ async def send_message_stream(
     """
     Send a message with streaming response
     
-    - **conversation_id**: Conversation ID
-    - **message**: Message content
-    - **model_id**: Model ID to use (default: 1)
-    - **metadata**: Optional metadata
+    - **conversation_id**: Conversation ID to send message to
+    - **section_id**: Section ID within the protocol
     """
     request_data.user_id = user_id
     request_data.active_org_id = active_org_id
     request_data.conversation_id = conversation_id
     request_data.section_id = section_id
     
-    async def generate_response() -> AsyncGenerator[str, None]:
+    async def generate_response():
         async for chunk in handler_send_message_stream(request_data, db):
             yield chunk
     
-    return StreamingResponse(
-        generate_response(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        }
-    )
+    return StreamingResponse(generate_response(), media_type="text/plain")

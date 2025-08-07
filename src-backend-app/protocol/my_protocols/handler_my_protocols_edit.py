@@ -17,7 +17,7 @@ class EditProtocolForm(BaseModel):
     """Request model for editing an existing protocol"""
 
     org_id                  : int = Field(..., description="Organization ID")
-    protocol_uq_id          : str = Field(None, description="Unique protocol ID to edit")
+    protocol_id             : int = Field(..., description="Protocol ID to edit")
     trial_id                : Optional[str] = Field(None, description="Trial ID associated with this protocol")
     protocol_version_name   : Optional[str] = Field(None, description="Version name for the protocol")
     status                  : Optional[str] = Field(None, description="Protocol status")
@@ -43,7 +43,7 @@ class EditProtocolForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 456,
-                "protocol_uq_id": "KP-A1B2C3D4",
+                "protocol_id": 1,
                 "trial_id": "NCT04567890",
                 "protocol_version_name": "Version 2.0",
                 "status": "in_progress",
@@ -94,7 +94,7 @@ async def handler(form: EditProtocolForm, db: DBSession):
         
         # Find the existing protocol
         query = select(MyProtocol).where(
-            MyProtocol.protocol_uq_id == form.protocol_uq_id,
+            MyProtocol.id == form.protocol_id,
             MyProtocol.org_id == form.org_id
         )
         
@@ -113,6 +113,13 @@ async def handler(form: EditProtocolForm, db: DBSession):
             protocol.trial_id = form.trial_id
         if form.protocol_version_name is not None:
             protocol.protocol_version_name = form.protocol_version_name
+        if form.status is not None:
+            protocol.status = form.status
+        if form.tags is not None:
+            # Convert tags to set to remove duplicates, then back to list
+            protocol.tags = list(set(form.tags))
+        if form.notes is not None:
+            protocol.notes = form.notes
         
         # Check if we need to create or update trial info
         has_trial_data = any([
@@ -123,23 +130,26 @@ async def handler(form: EditProtocolForm, db: DBSession):
         ])
         
         if has_trial_data:
-            # Get existing trial info or create new one
-            trial_info_query = select(ProtocolTrialInfo).where(
+            # Check if trial info already exists
+            trial_query = select(ProtocolTrialInfo).where(
                 ProtocolTrialInfo.protocol_id == protocol.id
             )
-            trial_info_result = await db.execute(trial_info_query)
-            trial_info = trial_info_result.scalar_one_or_none()
+            trial_result = await db.execute(trial_query)
+            trial_info = trial_result.scalar_one_or_none()
             
-            if trial_info is None:
+            if not trial_info:
                 # Create new trial info
-                trial_info = ProtocolTrialInfo(protocol_id=protocol.id)
+                trial_info = ProtocolTrialInfo(
+                    protocol_id=protocol.id
+                )
                 db.add(trial_info)
             
-            # Update trial info fields
+            # Update trial info fields if provided
             if form.trial_title is not None:
                 trial_info.trial_title = form.trial_title
             if form.conditions is not None:
-                trial_info.conditions = form.conditions
+                # Convert conditions to set to remove duplicates, then back to list
+                trial_info.conditions = list(set(form.conditions))
             if form.background_scientific is not None:
                 trial_info.background_scientific = form.background_scientific
             if form.trial_rationale is not None:
@@ -187,7 +197,7 @@ if __name__ == "__main__":
     
     request = EditProtocolForm(
         org_id=1,
-        protocol_uq_id="KP-9738142D",
+        protocol_id=3,
         trial_id="NCT04567890",
         protocol_version_name="Version 2.0",
         status="in_progress",

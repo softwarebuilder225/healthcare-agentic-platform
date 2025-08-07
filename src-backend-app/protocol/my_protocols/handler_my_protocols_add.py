@@ -94,6 +94,9 @@ async def handler(form: CreateProtocolForm, db: DBSession):
         # Generate unique protocol ID
         protocol_uq_id = MyProtocol.generate_protocol_id()
         
+        # Convert lists to sets to remove duplicates, then back to lists
+        unique_tags = list(set(form.tags)) if form.tags else []
+        
         # Create the protocol
         new_protocol = MyProtocol(
             protocol_uq_id          =   protocol_uq_id,
@@ -101,7 +104,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
             trial_id                =   form.trial_id,
             protocol_version_name   =   form.protocol_version_name,
             status                  =   ProtocolStatus.DRAFT.value,
-            tags                    =   form.tags or [],
+            tags                    =   unique_tags,
             notes                   =   form.notes,
         )
         
@@ -111,23 +114,28 @@ async def handler(form: CreateProtocolForm, db: DBSession):
         # Create trial info if provided
         trial_info_dict = None
         if any([form.trial_title, form.conditions, form.background_scientific]):
+            # Convert conditions list to set to remove duplicates, then back to list
+            unique_conditions = list(set(form.conditions)) if form.conditions else []
+            
             trial_info = ProtocolTrialInfo(
-                protocol_id=new_protocol.id,
-                trial_title=form.trial_title,
-                conditions=form.conditions,
-                background_scientific=form.background_scientific,
-                trial_rationale=form.trial_rationale,
-                trial_constraints=form.trial_constraints,
-                target_demographic=form.target_demographic,
-                primary_indication=form.primary_indication,
-                study_phase=form.study_phase,
-                study_type=form.study_type,
-                intervention_model=form.intervention_model,
-                primary_purpose=form.primary_purpose,
-                study_design=form.study_design,
+                protocol_id             = new_protocol.id,
+                trial_title             = form.trial_title,
+                conditions              = unique_conditions,
+                background_scientific   = form.background_scientific,
+                trial_rationale         = form.trial_rationale,
+                trial_constraints       = form.trial_constraints,
+                target_demographic      = form.target_demographic,
+                primary_indication      = form.primary_indication,
+                study_phase             = form.study_phase,
+                study_type              = form.study_type,
+                intervention_model      = form.intervention_model,
+                primary_purpose         = form.primary_purpose,
+                study_design            = form.study_design,
             )
+            
             db.add(trial_info)
             
+            # Build trial info dict for response
             trial_info_dict = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
@@ -140,7 +148,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
                 "study_type": trial_info.study_type,
                 "intervention_model": trial_info.intervention_model,
                 "primary_purpose": trial_info.primary_purpose,
-                "study_design": trial_info.study_design
+                "study_design": trial_info.study_design,
             }
         
         # Commit all changes
@@ -172,6 +180,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
             message=f"Error creating protocol: {str(e)}",
             data=None
         )
+
 
 
 if __name__ == "__main__":

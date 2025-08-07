@@ -16,14 +16,14 @@ class ProtocolDetailForm(BaseModel):
     """Request model for retrieving protocol details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
     org_id: int = Field(..., description="Organization ID")
-    protocol_uq_id: str = Field(..., description="Unique protocol ID to retrieve")
+    protocol_id: int = Field(..., description="Protocol ID to retrieve")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "protocol_uq_id": "KP-A1B2C3D4"
+                "protocol_id": 1
             }
         }
     }
@@ -63,7 +63,7 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
         query = select(MyProtocol, ProtocolTrialInfo).outerjoin(
             ProtocolTrialInfo, MyProtocol.id == ProtocolTrialInfo.protocol_id
         ).where(
-            MyProtocol.protocol_uq_id == form.protocol_uq_id,
+            MyProtocol.id == form.protocol_id,
             MyProtocol.org_id == form.org_id
         )
         
@@ -135,7 +135,7 @@ if __name__ == "__main__":
     request = ProtocolDetailForm(
         user_id=1,
         org_id=1,
-        protocol_uq_id="KP-9738142D"
+        protocol_id=3
     )
     
     result = test_handler(handler, request, stage='dev')
