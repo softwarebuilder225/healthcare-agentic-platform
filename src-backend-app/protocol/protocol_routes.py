@@ -17,6 +17,13 @@ from protocol.my_protocols.handler_my_protocols_update import handler as update_
 from protocol.my_protocols.handler_my_protocols_detail import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit import handler as edit_protocol_handler, EditProtocolForm
 
+from protocol.sections.handler_protocol_section_add import handler as add_section_handler, CreateSectionForm
+from protocol.sections.handler_protocol_section_get import handler as get_sections_handler, SectionListForm
+from protocol.sections.handler_protocol_section_delete import handler as delete_section_handler, DeleteSectionForm
+from protocol.sections.handler_protocol_section_update import handler as update_section_handler, UpdateSectionForm
+from protocol.sections.handler_protocol_section_detail import handler as get_section_detail_handler, SectionDetailForm
+from protocol.sections.handler_protocol_section_edit import handler as edit_section_handler, EditSectionForm
+
 from protocol.sections.create.handler_protocol_sections_create import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
                                                                  handler_start_conversation, handler_send_message, handler_send_message_stream)
 
@@ -176,6 +183,167 @@ async def delete_protocol(
     )
     
     return await delete_protocol_handler(form, db)
+
+
+# ------------------------------------------------
+# Protocol Section APIs
+# ------------------------------------------------
+@protocol_router.post("/section/add")
+async def add_protocol_section(
+    section_data: CreateSectionForm,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """Create a new protocol section"""
+    section_data.org_id = active_org_id
+    section_data.user_id = user_id
+    return await add_section_handler(section_data, db)
+
+@protocol_router.get("/section/list")
+async def get_protocol_sections(
+    org_id: ActiveOrgId,
+    user_id: UserID,
+    protocol_id: int,
+    db: DBSession,
+    section_type: Optional[List[str]] = Query(None, description="Filter by section type", alias="section_type[]"),
+    status: Optional[List[str]] = Query(None, description="Filter by protocol statuses", alias="status[]"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    notes: Optional[str] = Query(None, description="Search in notes"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(20, description="Max number of results"),
+    sort_by: str = Query("updated_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
+):
+    """Get protocols for an organization with optional filtering"""
+    form = SectionListForm(
+        user_id=user_id,
+        org_id=org_id,
+        protocol_id=protocol_id,
+        section_type=section_type,
+        status=status,
+        tags=tags,
+        notes=notes,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    return await get_sections_handler(form, db)
+
+
+@protocol_router.get("/detail/{protocol_id}/{section_id}")
+async def get_protocol_section_detail(
+    protocol_id: int,
+    section_id: int,
+    org_id: ActiveOrgId,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Get detailed information for a specific protocol
+    
+    - **org_id**: Organization ID
+    - **protocol_uq_id**: Unique protocol ID to retrieve details for
+    """
+    
+    # Create the form object with the request parameters
+    form = SectionDetailForm(
+        user_id=user_id,
+        org_id=org_id,
+        protocol_id=protocol_id,
+        section_id=section_id
+    )
+    
+    return await get_section_detail_handler(form, db)
+
+
+@protocol_router.put("/update/{protocol_id}/{section_id}")
+async def update_protocol_section(
+    update_data: UpdateSectionForm,
+    protocol_id: int,
+    section_id: int,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """
+    Update a protocol's tags, status, and/or notes
+    
+    - **org_id**: Organization ID
+    - **protocol_uq_id**: Unique protocol ID to update
+    - **tags**: Optional list of tags to update
+    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
+    - **notes**: Optional notes to update
+    """
+    update_data.protocol_id = protocol_id
+    update_data.section_id = section_id
+    update_data.org_id = active_org_id
+    update_data.user_id = user_id
+    
+    return await update_section_handler(update_data, db)
+
+
+@protocol_router.put("/edit/{protocol_id}/{section_id}")
+async def edit_protocol_section(
+    edit_data: EditSectionForm,
+    protocol_id: int,
+    section_id: int,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """
+    Edit a protocol section with full section information
+    
+    - **org_id**: Organization ID
+    - **protocol_id**: Unique protocol ID to edit
+    - **section_id**: Unique section ID to edit
+    - **user_id**: User ID (from auth)
+    - **section_title**: Optional section title to update
+    - **section_type**: Optional section type to update
+    - **status**: Optional status to update
+    - **additional_background**: Optional background to update
+    - **tags**: Optional tags to update
+    - **notes**: Optional notes to update
+    - **workflow_assignments**: Optional workflow assignments to update
+    """
+
+    edit_data.protocol_id = protocol_id
+    edit_data.org_id = active_org_id
+    edit_data.section_id = section_id
+    edit_data.user_id = user_id
+    
+    return await edit_section_handler(edit_data, db)
+
+
+@protocol_router.delete("/delete/{protocol_id}/{section_id}")
+async def delete_protocol_section(
+    protocol_id: int,
+    section_id: int,
+    org_id: ActiveOrgId,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Delete a protocol section by its unique ID
+
+    - **org_id**: Organization ID
+    - **protocol_id**: Unique protocol ID to delete
+    - **section_id**: Unique section ID to delete
+    - **user_id**: User ID (from auth)
+    """
+    # Create the form object with the request parameters
+    form = DeleteSectionForm(
+        user_id=user_id,
+        org_id=org_id,
+        protocol_id=protocol_id,
+        section_id=section_id
+    )
+
+    return await delete_section_handler(form, db)
 
 
 # ------------------------------------------------

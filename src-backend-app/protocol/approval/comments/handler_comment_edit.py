@@ -8,7 +8,6 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import ProtocolSections
 from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
-from common.sqlalchemy_models.protocol.enum import CommentType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -23,7 +22,6 @@ class EditSectionCommentForm(BaseModel):
     user_id             : int = Field(..., description="User ID")
     comment_id          : int = Field(..., description="Comment ID to edit")
     comment_text        : Optional[str] = Field(None, description="Updated comment text")
-    comment_type        : Optional[str] = Field(None, description="Updated comment type")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Updated content position reference")
     is_resolved         : Optional[bool] = Field(None, description="Whether comment is resolved")
     resolution_note     : Optional[str] = Field(None, description="Resolution note if marking as resolved")
@@ -39,7 +37,6 @@ class EditSectionCommentForm(BaseModel):
                 "user_id": 42,
                 "comment_id": 123,
                 "comment_text": "Updated: This section needs more detail on the primary endpoint measurement and statistical analysis.",
-                "comment_type": "required_change",
                 "content_reference": {
                     "start_pos": 150,
                     "end_pos": 250,
@@ -116,19 +113,6 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 message="Comment not found or access denied",
                 data=None
             )
-        
-        # Ensure comment_type is properly converted to enum object
-        if form.comment_type is not None:
-            if isinstance(form.comment_type, str):
-                try:
-                    comment_type_enum = CommentType(form.comment_type)
-                except ValueError:
-                    raise Exception(f"Invalid comment type: {form.comment_type}")
-            else:
-                comment_type_enum = form.comment_type
-
-            # update comment_type
-            comment.comment_type = comment_type_enum
 
 
         # Update fields only if provided (partial update)
@@ -161,7 +145,6 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 "content_version_id": comment.content_version_id,
                 "commenter_id": comment.commenter_id,
                 "comment_text": comment.comment_text,
-                "comment_type": comment.comment_type.value,
                 "content_reference": comment.content_reference,
                 "is_resolved": comment.is_resolved,
                 "resolution_note": comment.resolution_note,
@@ -194,7 +177,6 @@ if __name__ == "__main__":
     #     user_id=9,
     #     comment_id=1,
     #     comment_text="Updated: This section needs more detail on the primary endpoint measurement methodology and statistical analysis plan.",
-    #     comment_type="required_change",
     #     # content_reference={
     #     #     "start_pos": 150,
     #     #     "end_pos": 250,
