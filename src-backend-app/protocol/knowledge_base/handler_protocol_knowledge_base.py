@@ -3,10 +3,9 @@ from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 import os
 from sqlalchemy import select , insert, or_
-import hashlib
 
-import json
-from protocol.utils.utils_knowledge_base import KnowledgeBaseService, KnowledgeSearchResult
+
+from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from fastapi import HTTPException
 from tqdm import tqdm
@@ -92,8 +91,6 @@ async def handler_create_context(form: CreateContextForm, db: DBSession):
         if urls:
             logger.info(f"Generating summaries for {len(urls)} URLs")
             summaries = knowledge_base_service.batch_summary(urls)
-            with open("summaries.json", "w") as f:
-                json.dump(summaries, f)
             
             # Generate embeddings for summaries
             logger.info("Loading embeddings model")
@@ -200,29 +197,51 @@ async def handler_fetch_similar_results(form: FetchSimilarResultsForm, db: DBSes
         logger.error(f"Error fetching similar results: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error while fetching similar results")
 
+async def handler_create_knowledge_base(form: CreateKnowledgeBaseForm, db: DBSession):
+    """
+    Creates a knowledge base for a protocol by running a knowledge agent with the provided query.
+    """
+    try:
+        logger.info(f"Creating knowledge base for protocol {form.protocol_id} with query: {form.query}")
+        knowledge_base_deps = KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
+        knowledge_base_service = KnowledgeBaseService(db, knowledge_base_deps=knowledge_base_deps)
+
+        response = await knowledge_base_service.fetch_knowledge_base(form.query)
+
+        if not response:
+            raise HTTPException(status_code=404, detail="No results found for the query")
+
+        return StandardResponse(status=ResponseStatus.SUCCESS, data=response.output, message="Knowledge base created successfully")
+
+    except Exception as e:
+        logger.error(f"Error creating knowledge base: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error while creating knowledge base")
+
+    
 if __name__ == "__main__":
 
     from common.utils.utils_test import test_handler
 
     os.environ['TYPE'] = 'portal'
     os.environ['STAGE'] = 'dev'
+
     # request = CreateKnowledgeBaseForm(
     #     protocol_id=5,
     #     user_id=1,
     #     query="I need to understand the landscape of SGLT2 inhibitors in cardiovascular diseases, especially any existing data on empagliflozin in heart failure or atherosclerosis. Also find similar 505(b)(2) successful applications.",
     # )
-    # result = test_handler(handler,request, stage='dev')
+    # result = test_handler(handler_create_knowledge_base, request, stage='dev')
 
     # request = CreateContextForm(
     #     protocol_id=5,
     #     user_id=1,
-    #     source_ids=[10,11,12,13]
+    #     source_ids=[98,97]
     # )
     # result = test_handler(handler_create_context, request, stage='dev')
     # print(result)
 
     # request = FetchAgentResultsForm(
-    #     protocol_id=6,
+    #     protocol_id=5,
     #     user_id=1
     # )
     # result = test_handler(handler_fetch_agent_results, request, stage='dev')

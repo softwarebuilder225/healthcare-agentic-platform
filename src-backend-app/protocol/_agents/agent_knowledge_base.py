@@ -6,12 +6,15 @@ from pydantic_ai.models.openai import OpenAIModel
 from common.utils.util_general                      import get_ssm_parameter_value
 from common.models.protocol.knowledge_base_models   import (
     KnowledgeBaseDeps, KnowledgeSearchResult, PerplexitySearchResultItem, PerplexitySearchResult)
+
+
 # Global variable to hold the agent (lazy initialization)
 _knowledge_agent: Optional[Agent] = None
 
 def get_knowledge_agent() -> Agent:
     """Get or create the knowledge agent with lazy initialization"""
     global _knowledge_agent
+    os.environ["PERPLEXITY_API_KEY"] = get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/perplexity/api_key')
     os.environ["OPENAI_API_KEY"] = get_ssm_parameter_value(f'/kitsa/{os.environ["STAGE"]}/openai/api_key')
     if _knowledge_agent is None:
         _knowledge_agent = Agent(
@@ -58,7 +61,7 @@ def register_knowledge_agent_tools(knowledge_agent: Agent):
         url = "https://api.perplexity.ai/chat/completions"
         headers = {
             "accept": "application/json",
-            "authorization": f"Bearer {ctx.deps.perplexity_api_key}",
+            "authorization": f"Bearer {os.environ['PERPLEXITY_API_KEY']}",
         }
         prompt = f"""You are a domain-specialized biomedical research assistant helping design clinical trial protocols.
 
@@ -133,13 +136,10 @@ def register_knowledge_agent_tools(knowledge_agent: Agent):
         )
 
 
-class KnowledgeBaseAgent:
+class KnowledgeBaseAgent():
     def __init__(self):
-        self._agent = None
+        pass
     
     @property
-    def agent(self) -> Agent:
-        """Get the knowledge agent, creating it if necessary"""
-        if self._agent is None:
-            self._agent = get_knowledge_agent()
-        return self._agent
+    def section_agent(self) -> Agent:
+        return get_knowledge_agent()
