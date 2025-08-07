@@ -14,14 +14,14 @@ logging.basicConfig(level=logging.INFO)
 
 
 class AddSectionCommentForm(BaseModel):
-    """Request model for adding a new section content comment"""
+    """Request model for adding a new root-level section content comment"""
     org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to comment on")
     user_id             : int = Field(..., description="ID of user making the comment")
     comment_text        : str = Field(..., description="Comment text content")
-    content_reference   : Optional[Dict[str, Any]] = Field(None, description="Reference to specific content position")
+    content_reference   : Optional[Dict[str, Any]] = Field(None, description="Reference to specific content position for inline comments")
 
     model_config = {
         "json_schema_extra": {
@@ -90,37 +90,77 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 message="Content version not found or access denied",
                 data=None
             )
-
-        # Create new comment
+    
+        # Create new ROOT comment with threading support
         new_comment = SectionContentComment(
             content_version_id=form.content_version_id,
             commenter_id=form.user_id,
             comment_text=form.comment_text,
             content_reference=form.content_reference,
-            is_resolved=False,  # New comments start as unresolved
+            
+            # Threading fields for ROOT comment
+            parent_comment_id=None,      # Root comment has no parent
+            root_comment_id=None,        # Will be set to self after flush
+            depth_level=0,               # Root comment is at depth 0
+            thread_position=0,           # First position in thread
+            reply_count=0,               # New comment has no replies yet
+            
+            # Status fields
+            is_resolved=False,           # New comments start as unresolved
             resolution_note=None,
-            resolved_by=None
+            resolved_by=None,
+            resolved_at=None,
+            
+            # Engagement/Edit tracking fields
+            is_edited=False,             # Not edited initially
+            edited_by=None,              # No editor initially
+            edited_at=None,
+            
+            # Soft delete fields
+            is_deleted=False,            # Not deleted
+            deleted_by=None,
+            deleted_at=None,
+            
+            # Metadata for future extensibility
+            additional_metadata={}       # Empty metadata initially
         )
         
         db.add(new_comment)
+        await db.flush()  # Flush to get the ID
+        
+        # Set root_comment_id to self for root comments
+        new_comment.root_comment_id = new_comment.id
         
         # Commit changes
         await db.commit()
         
-        # Refresh to get the ID
+        # Refresh to get all updated data
         await db.refresh(new_comment)
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Comment added successfully.",
+            message="Root comment added successfully.",
             data={
                 "comment_id": new_comment.id,
                 "content_version_id": new_comment.content_version_id,
+                "parent_comment_id": new_comment.parent_comment_id,
+                "root_comment_id": new_comment.root_comment_id,
+                "depth_level": new_comment.depth_level,
+                "thread_position": new_comment.thread_position,
                 "commenter_id": new_comment.commenter_id,
                 "comment_text": new_comment.comment_text,
                 "content_reference": new_comment.content_reference,
+                "reply_count": new_comment.reply_count,
                 "is_resolved": new_comment.is_resolved,
-                "created_at": new_comment.created_at.isoformat() if hasattr(new_comment, 'created_at') else None
+                "resolution_note": new_comment.resolution_note,
+                "resolved_by": new_comment.resolved_by,
+                "resolved_at": new_comment.resolved_at.isoformat() if new_comment.resolved_at else None,
+                "is_edited": new_comment.is_edited,
+                "edited_by": new_comment.edited_by,
+                "edited_at": new_comment.edited_at.isoformat() if new_comment.edited_at else None,
+                "is_deleted": new_comment.is_deleted,
+                "created_at": new_comment.created_at.isoformat() if hasattr(new_comment, 'created_at') else None,
+                "updated_at": new_comment.updated_at.isoformat() if hasattr(new_comment, 'updated_at') else None
             }
         )
         
@@ -139,7 +179,7 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # Test add new comment
+    # Test add new root comment
     request = AddSectionCommentForm(
         org_id=1,
         protocol_id=4,
@@ -155,4 +195,4 @@ if __name__ == "__main__":
     )
     
     result = test_handler(handler, request, stage='dev')
-    print("Add comment result:", result)
+    print("Add root comment result:", result)
