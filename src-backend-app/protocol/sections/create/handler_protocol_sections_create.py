@@ -1,18 +1,19 @@
 """
 Chat handler functions following the organization pattern
 """
+import json
 import logging
+
 from typing import Dict, Any, List, AsyncGenerator
 from fastapi import HTTPException
-import json
-import time
+from sqlalchemy import select
 
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.models.protocol.chat_models     import (SendMessageForm, EnterSectionChatForm,    GetConversationsForSectionForm,    
+from common.models.protocol.chat_models     import (SendMessageForm, EnterSectionChatForm, GetConversationsForSectionForm,
                                                     GetConversationHistoryForm, StartConversationForm,    SendMessageForm)
 
-from protocol.utils.utils_chat              import ConversationManager
+from protocol.utils.utils_chat              import ConversationManager, Conversation
 
 
 
@@ -93,7 +94,17 @@ async def handler_get_conversation_history(
     Handler for getting conversation history - This is used to fetch all the messages of an existing conversation from sidebar
     """
     try:
-        manager = ConversationManager(db)
+        conversation_stmt = select(Conversation).where(Conversation.id == form.conversation_id, Conversation.user_id == form.user_id)
+        conversation_result = await db.execute(conversation_stmt)
+        conversation = conversation_result.scalar_one_or_none()
+
+        if conversation is None:
+            logger.error(f"Conversation not found with ID={form.conversation_id}")
+            raise HTTPException(
+                status_code=500, 
+                detail=f"Conversation not found with ID={form.conversation_id}"
+            )
+        manager = ConversationManager(db, user_id=conversation.user_id, protocol_id=conversation.protocol_id)
         
         conversation_history = await manager.get_conversation_history(form.conversation_id)
         
