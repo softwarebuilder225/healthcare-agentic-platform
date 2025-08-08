@@ -407,7 +407,8 @@ async def get_conversation_history(
     - **conversation_id**: Conversation ID to retrieve history for
     """
     form = GetConversationHistoryForm(
-        conversation_id=conversation_id
+        conversation_id=conversation_id,
+        user_id=user_id
     )
     return await handler_get_conversation_history(form, db)
 
