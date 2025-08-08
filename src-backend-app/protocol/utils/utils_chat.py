@@ -387,20 +387,22 @@ class ConversationManager:
                 output = response.output
                 if hasattr(output, 'model_dump'):
                     serialized_output = json.loads(json.dumps(output.model_dump(), default=json_serializer))
-                    return {
-                        'output': serialized_output,
-                        'type': type(output).__name__
-                    }
+                    return serialized_output
                 else:
-                    return {
-                        'output': str(output),
-                        'type': type(output).__name__
-                    }
+                    return str(output)
+                
+            elif hasattr(response, 'content'):
+                output = response.content
+                if hasattr(output, 'model_dump'):
+                    serialized_output = json.loads(json.dumps(output.model_dump(), default=json_serializer))
+                    return serialized_output
+                else:
+                    return str(output)
             else:
-                return {'content': str(response)}
+                return str(response)
         except Exception as e:
             logger.warning(f"Failed to serialize response, using string: {e}")
-            return {'content': str(response)}
+            return str(response)
 
     async def _save_agent_run(
         self,
@@ -623,7 +625,7 @@ class ConversationManager:
 
         message = initial_messages.get(section_type, "Hello! I'm here to help you develop this protocol section. How can we get started?")
 
-        await self._save_message(conversation_id, "agent", message, model_id)
+        await self._save_message(conversation_id, "assistant", message, model_id)
     
     async def send_message(
         self,
@@ -658,21 +660,16 @@ class ConversationManager:
             response = await agent_wrapper.section_agent.run(request.message, deps=deps)
             
             execution_time = int((time.time() - start_time) * 1000)
+
+            # serialize response
+            response_content = self._serialize_agent_response(response)
             
-            # Extract content properly from the response
-            if hasattr(response, 'output'):
-                # AgentRunResult case
-                content = str(response.output)
-            elif hasattr(response, 'content'):
-                content = response.content
-            else:
-                content = str(response)
 
             # Save agent response
             await self._save_message(
                 conversation_id=request.conversation_id,
                 role="assistant", 
-                content=content,
+                content=response_content,
                 model_id=request.model_id
             )
             
@@ -690,9 +687,9 @@ class ConversationManager:
             
             # Update agent state if needed
             await self._update_agent_state(request.conversation_id, response)
-            
-            return response
-            
+
+            return response_content
+
         except Exception as e:
             logger.error(f"Error in send_message: {str(e)}")
             await self.db_session.rollback()

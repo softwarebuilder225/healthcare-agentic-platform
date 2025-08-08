@@ -94,7 +94,7 @@ async def handler_get_conversation_history(
     Handler for getting conversation history - This is used to fetch all the messages of an existing conversation from sidebar
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id)
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
         
         conversation_history = await manager.get_conversation_history(form.conversation_id)
         
@@ -122,7 +122,7 @@ async def handler_start_conversation(
     Handler for starting a new conversation - This is to create a new conversation for a section when a user requests
     """
     try:
-        manager = ConversationManager(db)
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
 
 
         # Create the StartConversationForm for the manager
@@ -159,10 +159,11 @@ async def handler_send_message(
     Handler for sending a message
     """
     try:
-        manager = ConversationManager(db)
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
 
         # Create the SendMessageForm for the manager
         request = SendMessageForm(
+            user_id=form.user_id,
             protocol_id=form.protocol_id,
             conversation_id=form.conversation_id,
             message=form.message,
@@ -177,7 +178,7 @@ async def handler_send_message(
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Message sent successfully",
-            data=  response.model_dump() if hasattr(response, 'model_dump') else response
+            data=response
         )
 
     except Exception as e:
@@ -196,10 +197,11 @@ async def handler_send_message_stream(
     Handler for sending a streaming message
     """
     try:
-        manager = ConversationManager(db)
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
         
         # Create the SendMessageForm for the manager
         request = SendMessageForm(
+            user_id=form.user_id,
             protocol_id=form.protocol_id,
             conversation_id=form.conversation_id,
             message=form.message,
