@@ -4,7 +4,7 @@ from typing import List
 import traceback
 from fastapi import HTTPException
 from common.db.dependencies import DBSession
-from protocol.utils.util_embed import StellaTextEmbedder
+from protocol.utils.util_embed import OpenAIEmbedder
 from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseEmbeddings
 
 
@@ -16,7 +16,7 @@ class KnowledgeBaseService:
         self.db_session = db_session
         self.protocol_id = protocol_id
         self.user_id = user_id
-        self.embedder = StellaTextEmbedder()
+        self.embedder = OpenAIEmbedder()
 
 
 
@@ -27,7 +27,7 @@ class KnowledgeBaseService:
         """
         try:
 
-            embedding = self.embedder.get_text_embeddings([query])[query]["embedding"].tolist()
+            embedding = self.embedder.get_text_embeddings([query])[query]["embedding"]
 
 
             stmt = (
