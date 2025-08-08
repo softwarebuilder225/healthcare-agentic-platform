@@ -6,6 +6,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 # Import routers
 from protocol.protocol_routes import protocol_router
+from general.general_routes import general_router
 
 from common.db.lifecycle import lifespan as db_lifespan
 from common.models.api_models import StandardResponse, ErrorResponse
@@ -83,6 +84,7 @@ app.add_middleware(
 )
 
 # Include production routes
+app.include_router(general_router, prefix="/general", tags=["general"])
 app.include_router(protocol_router, prefix="/protocol", tags=["protocol"])
 
 # Include local routes only in local environment
