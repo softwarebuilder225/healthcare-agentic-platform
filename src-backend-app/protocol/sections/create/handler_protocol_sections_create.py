@@ -245,6 +245,8 @@ if __name__ == "__main__":
 
 
     request = GetConversationHistoryForm(
+        user_id=1,
+        protocol_id=4,
         conversation_id=3,
     )
     # result = test_handler(handler_get_conversation_history, request, stage='dev')
@@ -263,6 +265,7 @@ if __name__ == "__main__":
 
 
     request = SendMessageForm(
+        user_id=1,
         protocol_id=4,
         conversation_id=6,
         message="Can you write primary objectives for the trial?",
@@ -272,5 +275,4 @@ if __name__ == "__main__":
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')
-    print(result)    
-
+    print(result)
