@@ -377,7 +377,7 @@ async def enter_section_chat(
 async def get_conversations(
     user_id: UserID,
     active_org_id: ActiveOrgId,
-    protocol_id: str,
+    protocol_id: int,
     section_id: int,
     db: DBSession
 ):

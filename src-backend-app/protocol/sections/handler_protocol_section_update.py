@@ -15,10 +15,10 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSectionForm(BaseModel):
     """Request model for updating a protocol section"""
-    org_id          : int = Field(..., description="Organization ID")
-    user_id         : int = Field(..., description="User ID of the requester")
     protocol_id     : int = Field(..., description="Protocol ID")
     section_id      : int = Field(..., description="Section ID to update")
+    org_id          : Optional[int] = Field(None, description="Organization ID")
+    user_id         : Optional[int] = Field(None, description="User ID of the requester")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
     status          : Optional[str] = Field(None, description="Section status to update")
     notes           : Optional[str] = Field(None, description="Notes to update")

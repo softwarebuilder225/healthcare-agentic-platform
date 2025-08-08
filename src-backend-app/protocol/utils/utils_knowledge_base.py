@@ -25,12 +25,16 @@ from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentR
 
 
 class KnowledgeBaseService:
-    def __init__(self, db_session: DBSession, knowledge_base_deps: KnowledgeBaseDeps=None):
+    def __init__(self, db_session: DBSession, knowledge_base_deps: KnowledgeBaseDeps = None, user_id: int = None, protocol_id: int = None):
         self.db_session = db_session
         self.agent = KnowledgeBaseAgent().agent
         # Update the existing knowledge_base_deps with values from SSM if not already set
         if knowledge_base_deps is None:
-            knowledge_base_deps = KnowledgeBaseDeps()
+            if not user_id or not protocol_id:
+                raise RuntimeError('user_id and protocol are requried unless the knowledge_base_deps is given.')
+
+            knowledge_base_deps = KnowledgeBaseDeps(user_id=user_id, protocol_id=protocol_id)
+
         try:
             stage = os.environ.get("STAGE")
             if not stage:
