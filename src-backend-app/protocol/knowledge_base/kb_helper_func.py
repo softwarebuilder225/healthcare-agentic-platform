@@ -1,6 +1,5 @@
 
 from datetime import  datetime, timezone
-import os
 from sqlalchemy.dialects.postgresql import insert
 from typing import Dict, List
 from fastapi import HTTPException
@@ -13,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
-from protocol.utils.util_embed import StellaTextEmbedder
+from protocol.utils.util_embed import OpenAIEmbedder
 from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries,KnowledgeBaseEmbeddings,ResearchQuery
 from common.sqlalchemy_models.protocol.enum import KnowledgeSourceType
 
@@ -34,7 +33,7 @@ class KnowledgeBaseHelper:
             openai_builtin_tools=[WebSearchToolParam(type='web_search_preview')]
         )
         self.openai_model = OpenAIResponsesModel('gpt-4o')
-        self.embedder = StellaTextEmbedder()
+        self.embedder = OpenAIEmbedder()
 
 
 
@@ -67,8 +66,6 @@ class KnowledgeBaseHelper:
 
         return response
     
-
-        
         
     def batch_summary(self, urls: List[str]) -> Dict[str, str]:
         """Convert a list of URLs to summaries."""

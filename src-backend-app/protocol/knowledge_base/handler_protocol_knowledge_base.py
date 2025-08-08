@@ -3,8 +3,6 @@ from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 import os
 from sqlalchemy import select , insert, or_
-
-
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from protocol.knowledge_base.kb_helper_func import KnowledgeBaseHelper
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
@@ -16,12 +14,8 @@ from common.sqlalchemy_models.protocol.knowledge_base import (
     KnowledgeBaseAgentResults,
     KnowledgeBaseEmbeddings,
 )
-from protocol.utils.util_embed import StellaTextEmbedder
-from sentence_transformers import SentenceTransformer
-
 import time 
 from sqlalchemy.dialects.postgresql import insert
-from pydantic_ai import Agent
 
 
 logger = logging.getLogger(__name__)
@@ -232,7 +226,7 @@ if __name__ == "__main__":
     # result = test_handler(handler_create_knowledge_base, request, stage='dev')
 
     # request = CreateContextForm(
-    #     source_ids=[103,102]
+    #     source_ids=[123, 122]
     # )
     # # Inject values like the route would do
     # request.protocol_id = 5
