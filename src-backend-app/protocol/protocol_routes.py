@@ -246,7 +246,7 @@ async def get_protocol_section_detail(
     Get detailed information for a specific protocol
     
     - **org_id**: Organization ID
-    - **protocol_uq_id**: Unique protocol ID to retrieve details for
+    - **protocol_id**: Unique protocol ID to retrieve details for
     """
     
     # Create the form object with the request parameters
@@ -273,7 +273,7 @@ async def update_protocol_section(
     Update a protocol's tags, status, and/or notes
     
     - **org_id**: Organization ID
-    - **protocol_uq_id**: Unique protocol ID to update
+    - **protocol_id**: Unique protocol ID to update
     - **tags**: Optional list of tags to update
     - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
     - **notes**: Optional notes to update
@@ -377,7 +377,7 @@ async def enter_section_chat(
 async def get_conversations(
     user_id: UserID,
     active_org_id: ActiveOrgId,
-    protocol_id: str,
+    protocol_id: int,
     section_id: int,
     db: DBSession
 ):
