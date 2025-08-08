@@ -31,3 +31,5 @@ tiktoken
 streamlit
 geoalchemy2
 markdownify
+torch
+scikit-learn
