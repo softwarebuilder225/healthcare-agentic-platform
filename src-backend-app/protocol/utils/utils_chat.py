@@ -50,12 +50,10 @@ class UpdateConversationRequest(BaseModel):
 # -------------------------------
 
 class ConversationManager:
-    def __init__(self, 
-                 db_session: AsyncSession):
-
+    def __init__(self, db_session: AsyncSession, user_id: int, protocol_id: int):
 
         self.db_session         = db_session
-        self.knowledge_service  = KnowledgeBaseService(db_session)
+        self.knowledge_service  = KnowledgeBaseService(db_session, user_id=user_id, protocol_id=protocol_id)
         self.agent_factory      = SectionAgentFactory()
 
     async def get_section_type_from_section_id(self, section_id: int) -> str:

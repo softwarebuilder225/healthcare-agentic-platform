@@ -31,7 +31,7 @@ async def handler_enter_section_chat(
     Handler for entering a section chat - returns latest conversation or creates new one
     """
     try:
-        manager = ConversationManager(db)
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
         
         conversation_data = await manager.get_or_create_latest_conversation(
             protocol_id=form.protocol_id,
@@ -62,7 +62,7 @@ async def handler_get_conversations_for_section(
     Handler for getting all conversations for a section - for the sidebar
     """
     try:
-        manager = ConversationManager(db)
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
         
         conversations = await manager.get_conversations_for_section(
             protocol_id=form.protocol_id,
