@@ -6,6 +6,7 @@ from sqlalchemy import select , insert, or_
 
 
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from protocol.knowledge_base.kb_helper_func import KnowledgeBaseHelper
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from fastapi import HTTPException
 from tqdm import tqdm
@@ -26,23 +27,21 @@ from pydantic_ai import Agent
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-class CreateKnowledgeBaseForm(BaseModel):
-    protocol_id: int = Field(..., description="ID of the protocol this knowledge base belongs to")
-    user_id: int = Field(..., description="ID of the user creating the knowledge base")
+class BaseKnowledgeBaseForm(BaseModel):
+    """Base form with common fields that are injected by route handlers"""
+    protocol_id: Optional[int] = Field(None, description="ID of the protocol (injected by route)")
+    user_id: Optional[int] = Field(None, description="ID of the user (injected by route)")
+
+class CreateKnowledgeBaseForm(BaseKnowledgeBaseForm):
     query: str = Field(..., description="Search query for the knowledge base")
 
-class CreateContextForm(BaseModel):
-    protocol_id: int = Field(..., description="ID of the protocol this context belongs to")
-    user_id: int = Field(..., description="ID of the user creating the context")    
+class CreateContextForm(BaseKnowledgeBaseForm):
     source_ids: List[int] = Field(..., description="List of source IDs to create context from")
 
-class FetchAgentResultsForm(BaseModel):
-    protocol_id: int = Field(..., description="ID of the protocol to fetch agent results for")
-    user_id: int = Field(..., description="ID of the user fetching agent results")
+class FetchAgentResultsForm(BaseKnowledgeBaseForm):
+    pass  # Only needs protocol_id and user_id which are in base class
 
-class FetchSimilarResultsForm(BaseModel):
-    protocol_id: int = Field(..., description="ID of the protocol to fetch similar results for")
-    user_id: int = Field(..., description="ID of the user fetching similar results")
+class FetchSimilarResultsForm(BaseKnowledgeBaseForm):
     query: str = Field(..., description="Query to fetch similar results from the knowledge base")
     k: int = Field(5, description="Number of similar results to fetch")
 
@@ -56,7 +55,7 @@ async def handler_create_context(form: CreateContextForm, db: DBSession):
         logger.info(f"Creating context for protocol {form.protocol_id} with sources {form.source_ids}")
         start_time = time.time()
         
-        knowledge_base_service = KnowledgeBaseService(
+        knowledge_base_service = KnowledgeBaseHelper(
             db, KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
         )
         
@@ -183,8 +182,7 @@ async def handler_fetch_similar_results(form: FetchSimilarResultsForm, db: DBSes
     """
     try:
         logger.info(f"Fetching similar results for query: {form.query}")
-        knowledge_base_deps = KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
-        knowledge_base_service = KnowledgeBaseService(db, knowledge_base_deps=knowledge_base_deps)
+        knowledge_base_service = KnowledgeBaseService(db,form.protocol_id, form.user_id)
 
         similar_results = await knowledge_base_service.fetch_similar_results(form.query, form.k)
 
@@ -204,7 +202,7 @@ async def handler_create_knowledge_base(form: CreateKnowledgeBaseForm, db: DBSes
     try:
         logger.info(f"Creating knowledge base for protocol {form.protocol_id} with query: {form.query}")
         knowledge_base_deps = KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
-        knowledge_base_service = KnowledgeBaseService(db, knowledge_base_deps=knowledge_base_deps)
+        knowledge_base_service = KnowledgeBaseHelper(db, knowledge_base_deps=knowledge_base_deps)
 
         response = await knowledge_base_service.fetch_knowledge_base(form.query)
 
@@ -226,32 +224,35 @@ if __name__ == "__main__":
     os.environ['STAGE'] = 'dev'
 
     # request = CreateKnowledgeBaseForm(
-    #     protocol_id=5,
-    #     user_id=1,
     #     query="I need to understand the landscape of SGLT2 inhibitors in cardiovascular diseases, especially any existing data on empagliflozin in heart failure or atherosclerosis. Also find similar 505(b)(2) successful applications.",
     # )
+    # # Inject values like the route would do
+    # request.protocol_id = 5
+    # request.user_id = 1
     # result = test_handler(handler_create_knowledge_base, request, stage='dev')
 
     # request = CreateContextForm(
-    #     protocol_id=5,
-    #     user_id=1,
-    #     source_ids=[98,97]
+    #     source_ids=[103,102]
     # )
+    # # Inject values like the route would do
+    # request.protocol_id = 5
+    # request.user_id = 1
     # result = test_handler(handler_create_context, request, stage='dev')
     # print(result)
 
-    # request = FetchAgentResultsForm(
-    #     protocol_id=5,
-    #     user_id=1
-    # )
+    # request = FetchAgentResultsForm()
+    # # Inject values like the route would do
+    # request.protocol_id = 5
+    # request.user_id = 1
     # result = test_handler(handler_fetch_agent_results, request, stage='dev')
     # print(result)
 
     request = FetchSimilarResultsForm(
-        protocol_id=5,
-        user_id=1,
         query="SGLT2 inhibitors in cardiovascular diseases",
         k=4
     )
+    # Inject values like the route would do
+    request.protocol_id = 5
+    request.user_id = 1
     result = test_handler(handler_fetch_similar_results, request, stage='dev')
     print(result)
