@@ -13,8 +13,8 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateProtocolForm(BaseModel):
     """Request model for updating a protocol"""
-    org_id          : int = Field(..., description="Organization ID")
     protocol_id     : int = Field(..., description="Protocol ID to update")
+    org_id          : Optional[int] = Field(None, description="Organization ID")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
     status          : Optional[str] = Field(None, description="Protocol status to update")
     notes           : Optional[str] = Field(None, description="Notes to update")
@@ -22,7 +22,6 @@ class UpdateProtocolForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "org_id": 1,
                 "protocol_id": 1,
                 "tags": ["oncology", "phase-3", "updated"],
                 "status": "in_progress",
