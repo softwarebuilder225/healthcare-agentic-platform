@@ -1,0 +1,44 @@
+from fastapi import APIRouter, Query, Depends
+from typing import Dict, Any, Optional, List, Annotated
+
+from common.db.dependencies import DBSession
+from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
+
+# Import handlers
+from general.filter_values.handler_general_filter_values import handler as handler_general_filter_values, GeneralFilterValuesForm
+
+general_router = APIRouter()
+
+UserID          = Annotated[int, Depends(get_current_user_id)]
+ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
+
+# Filter Values Route
+@general_router.get("/filter_values", summary="Get filter values for various modules")
+async def get_filter_values(
+    db: DBSession,
+    active_org_id: ActiveOrgId,
+    module: str = Query(..., description="Module name to get filter values for"),
+    protocol_id: str = Query(None, description="Module name to get filter values for"),
+):
+    """
+    Get filter values for different modules based on organization and module type
+    
+    - **module**: Module name to get filter values for (required) - e.g., "my_protocol_dashboard"
+    - **org_id**: Organization ID (optional)
+    - **active_org_id**: Currently active organization ID (optional)
+    - **active_org_type**: Type of the active organization (optional) - e.g., "kitsa", "sponsor", "site"
+    
+    Returns different filter values based on the module:
+    - **my_protocol_dashboard**: Returns unique tags and statuses
+    
+    Example usage:
+    - GET /filter_values?module=my_protocol_dashboard
+    """
+    # Create the form object from query parameters
+    form = GeneralFilterValuesForm(
+        module=module,
+        active_org_id=active_org_id,
+        protocol_id=protocol_id
+    )
+    
+    return await handler_general_filter_values(form, db)
