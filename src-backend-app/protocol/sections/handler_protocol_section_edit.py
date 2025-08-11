@@ -30,8 +30,8 @@ class WorkflowAssignmentUpdate(BaseModel):
 class EditSectionForm(BaseModel):
     """Request model for editing an existing protocol section"""
 
-    org_id                  : int = Field(..., description="Organization ID")
-    user_id                 : int = Field(..., description="User ID")
+    org_id                  : Optional[int] = Field(None, description="Organization ID")
+    user_id                 : Optional[int] = Field(None, description="User ID")
     protocol_id             : int = Field(..., description="Protocol ID")
     section_id              : int = Field(..., description="Section ID to edit")
     
