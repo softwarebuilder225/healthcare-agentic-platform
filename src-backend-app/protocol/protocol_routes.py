@@ -201,7 +201,7 @@ async def add_protocol_section(
     return await add_section_handler(section_data, db)
 
 @protocol_router.get("/section/list")
-async def get_protocol_sections(
+async def get_section_list(
     org_id: ActiveOrgId,
     user_id: UserID,
     protocol_id: int,

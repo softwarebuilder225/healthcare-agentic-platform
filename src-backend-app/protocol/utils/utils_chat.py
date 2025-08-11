@@ -20,7 +20,7 @@ from enum import Enum
 from common.db.dependencies                         import DBSession
 from common.models.protocol.chat_models             import SendMessageForm, ConversationResponse, GetConversationsForSectionForm, StartConversationForm
 from common.sqlalchemy_models.protocol.chat         import Conversation, ConversationMessage, ConversationSummary
-from common.sqlalchemy_models.protocol.sections     import ProtocolSections
+from common.sqlalchemy_models.protocol.sections     import SectionList
 from common.sqlalchemy_models.protocol.agent        import AgentRun, AgentState
 from common.sqlalchemy_models.protocol.my_protocol  import MyProtocol
 
@@ -57,8 +57,8 @@ class ConversationManager:
         self.agent_factory      = SectionAgentFactory()
 
     async def get_section_type_from_section_id(self, section_id: int) -> str:
-        """Get section_type from section_id by querying the protocol_sections table"""
-        stmt = select(ProtocolSections.section_type).where(ProtocolSections.id == section_id)
+        """Get section_type from section_id by querying the section_list table"""
+        stmt = select(SectionList.section_type).where(SectionList.id == section_id)
         result = await self.db_session.execute(stmt)
         section = result.scalar_one_or_none()
         

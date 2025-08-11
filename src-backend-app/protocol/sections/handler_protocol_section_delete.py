@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSections, ProtocolSectionInfo
+    SectionList, SectionInfo
 )
 
 logger = logging.getLogger(__name__)
@@ -52,9 +52,9 @@ async def handler(form: DeleteSectionForm, db: DBSession):
             )
         
         # Find the protocol section by ID and protocol_id
-        section_query = select(ProtocolSections).where(
-            ProtocolSections.id == form.section_id,
-            ProtocolSections.protocol_id == form.protocol_id
+        section_query = select(SectionList).where(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -73,9 +73,9 @@ async def handler(form: DeleteSectionForm, db: DBSession):
             
         # Delete the protocol section directly without relying on cascade
         # This avoids issues with missing related tables
-        delete_section_stmt = delete(ProtocolSections).where(
-            ProtocolSections.id == form.section_id,
-            ProtocolSections.protocol_id == form.protocol_id
+        delete_section_stmt = delete(SectionList).where(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
         )
         
         await db.execute(delete_section_stmt)

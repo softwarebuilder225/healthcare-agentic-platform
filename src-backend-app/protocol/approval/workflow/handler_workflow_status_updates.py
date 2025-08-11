@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import ProtocolSections
+from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
@@ -69,9 +69,9 @@ async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: in
     if not protocol:
         return None, None, "Protocol not found or access denied"
     
-    section_query = select(ProtocolSections).where(
-        ProtocolSections.id == section_id,
-        ProtocolSections.protocol_id == protocol_id
+    section_query = select(SectionList).where(
+        SectionList.id == section_id,
+        SectionList.protocol_id == protocol_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()

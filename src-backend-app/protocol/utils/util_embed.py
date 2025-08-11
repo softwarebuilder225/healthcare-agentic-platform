@@ -1,11 +1,8 @@
 from openai import OpenAI
 from typing import List, Dict   
-
 import concurrent.futures
+import os
 
-
-
-client = OpenAI()
 
 class OpenAIEmbedder:
     """
@@ -14,22 +11,32 @@ class OpenAIEmbedder:
     """
 
     def __init__(self, model_name="text-embedding-3-small", dimensions=1024):
-
         self.model_name = model_name
         self.dimensions = dimensions
+        self._client = None  # Lazy initialization
+
+    @property
+    def client(self):
+        """Lazy initialization of OpenAI client"""
+        if self._client is None:
+            
+            # Verify the API key is available
+            if not os.environ.get('OPENAI_API_KEY'):
+                raise ValueError("OPENAI_API_KEY not found in environment variables. Please check your SSM configuration.")
+            
+            self._client = OpenAI()
+        return self._client
 
     def get_text_embeddings(self, texts: List[str]) -> Dict[str, Dict]:
-
-
         results = {}
 
         def fetch_embedding(text):
             # Call OpenAI API to get the embedding for the text
-            response = client.embeddings.create(
-            model=self.model_name,
-            input=text,
-            encoding_format="float",
-            dimensions=self.dimensions
+            response = self.client.embeddings.create(
+                model=self.model_name,
+                input=text,
+                encoding_format="float",
+                dimensions=self.dimensions
             )
             embedding = response.data[0].embedding
             token_length = response.usage.total_tokens

@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSections, ProtocolSectionInfo
+    SectionList, SectionInfo
 )
 from common.sqlalchemy_models.protocol.approval import (
     WorkflowStageInstance, WorkflowStage, WorkflowDefinition
@@ -97,9 +97,9 @@ async def handler(form: SectionDetailForm, db: DBSession):
             )
         
         # Find the protocol section with related info loaded
-        section_query = select(ProtocolSections).where(
-            ProtocolSections.id == form.section_id,
-            ProtocolSections.protocol_id == form.protocol_id
+        section_query = select(SectionList).where(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -113,10 +113,10 @@ async def handler(form: SectionDetailForm, db: DBSession):
             )
         
         # Get section info records
-        info_query = select(ProtocolSectionInfo).where(
-            ProtocolSectionInfo.section_id == form.section_id,
-            ProtocolSectionInfo.protocol_id == form.protocol_id
-        ).order_by(ProtocolSectionInfo.created_at)
+        info_query = select(SectionInfo).where(
+            SectionInfo.section_id == form.section_id,
+            SectionInfo.protocol_id == form.protocol_id
+        ).order_by(SectionInfo.created_at)
         
         info_result = await db.execute(info_query)
         section_infos = info_result.scalars().all()

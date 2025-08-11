@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolSections
+from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
 
 logger = logging.getLogger(__name__)
 
@@ -68,13 +68,13 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 )
 
             # Build the expression for flattening and lowering tags
-            flattened_tags = func.array_to_string(ProtocolSections.tags, ',', '')
+            flattened_tags = func.array_to_string(SectionList.tags, ',', '')
             unnested_tags = func.unnest(func.string_to_array(flattened_tags, ','))
             lowered_tags = func.lower(unnested_tags)
 
             # Build the query
             stmt = select(lowered_tags).distinct().where(
-                ProtocolSections.protocol_id == form.protocol_id
+                SectionList.protocol_id == form.protocol_id
             )
 
             # Execute the query asynchronously
