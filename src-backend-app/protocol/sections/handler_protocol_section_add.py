@@ -32,8 +32,8 @@ class WorkflowAssignment(BaseModel):
 class CreateSectionForm(BaseModel):
     """Request model for creating a new protocol section"""
     
-    user_id                 : int = Field(..., description="User ID of the person creating the section")
-    org_id                  : int = Field(..., description="Organization ID")
+    user_id                 : Optional[int] = Field(None, description="User ID of the person creating the section")
+    org_id                  : Optional[int] = Field(None, description="Organization ID")
     protocol_id             : int = Field(..., description="Protocol ID")
     section_type            : SectionType = Field(..., description="Section Type")
 
