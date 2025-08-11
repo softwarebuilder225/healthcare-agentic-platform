@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import ProtocolSections
+from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
 
 logger = logging.getLogger(__name__)
@@ -84,9 +84,9 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             )
         
         # Verify the protocol section exists and belongs to the protocol
-        section_query = select(ProtocolSections).where(
-            ProtocolSections.id == form.section_id,
-            ProtocolSections.protocol_id == form.protocol_id
+        section_query = select(SectionList).where(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -120,13 +120,13 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             SectionContentVersion,
             SectionContentComment.content_version_id == SectionContentVersion.id
         ).join(
-            ProtocolSections,
-            SectionContentVersion.section_id == ProtocolSections.id
+            SectionList,
+            SectionContentVersion.section_id == SectionList.id
         ).where(
             SectionContentComment.id == form.comment_id,
             SectionContentComment.content_version_id == form.content_version_id,  # Verify content version
             SectionContentVersion.section_id == form.section_id,  # Verify section
-            ProtocolSections.protocol_id == form.protocol_id  # Verify protocol
+            SectionList.protocol_id == form.protocol_id  # Verify protocol
         )
         
         comment_result = await db.execute(comment_query)

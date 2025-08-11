@@ -6,7 +6,7 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import ProtocolSections
+from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import SectionContentVersion
 from common.sqlalchemy_models.protocol.chat import ConversationMessage, Conversation
 from common.sqlalchemy_models.protocol.enum import ContentVersionStatus, ContentLockStatus
@@ -78,9 +78,9 @@ async def handler(form: CopyMessageToSectionForm, db: DBSession):
             )
         
         # Find the protocol section by ID and protocol_id
-        section_query = select(ProtocolSections).where(
-            ProtocolSections.id == form.section_id,
-            ProtocolSections.protocol_id == form.protocol_id
+        section_query = select(SectionList).where(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)

@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSections, ProtocolSectionInfo
+    SectionList, SectionInfo
 )
 from common.sqlalchemy_models.protocol.approval import (
     WorkflowDefinition, WorkflowStage, WorkflowStageInstance
@@ -200,9 +200,9 @@ async def handler(form: EditSectionForm, db: DBSession):
         
         print("protocol found")
         # Find the existing protocol section
-        section_query = select(ProtocolSections).where(
-            ProtocolSections.id == form.section_id,
-            ProtocolSections.protocol_id == form.protocol_id
+        section_query = select(SectionList).where(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
         )
         
         section_result = await db.execute(section_query)
@@ -225,10 +225,10 @@ async def handler(form: EditSectionForm, db: DBSession):
             else:
                 section_type = form.section_type
 
-            duplicate_check_query = select(ProtocolSections).where(
-                ProtocolSections.protocol_id == form.protocol_id,
-                ProtocolSections.section_type == section_type,
-                ProtocolSections.id != form.section_id
+            duplicate_check_query = select(SectionList).where(
+                SectionList.protocol_id == form.protocol_id,
+                SectionList.section_type == section_type,
+                SectionList.id != form.section_id
             )
             duplicate_result = await db.execute(duplicate_check_query)
             duplicate_section = duplicate_result.scalar_one_or_none()
@@ -288,10 +288,10 @@ async def handler(form: EditSectionForm, db: DBSession):
         # Handle additional background information
         if form.additional_background is not None:
             # Check if background info already exists
-            info_query = select(ProtocolSectionInfo).where(
-                ProtocolSectionInfo.section_id == form.section_id,
-                ProtocolSectionInfo.protocol_id == form.protocol_id,
-                ProtocolSectionInfo.info_type == "background"
+            info_query = select(SectionInfo).where(
+                SectionInfo.section_id == form.section_id,
+                SectionInfo.protocol_id == form.protocol_id,
+                SectionInfo.info_type == "background"
             )
             info_result = await db.execute(info_query)
             existing_info = info_result.scalar_one_or_none()
@@ -301,7 +301,7 @@ async def handler(form: EditSectionForm, db: DBSession):
                 existing_info.info_content = form.additional_background
             else:
                 # Create new info record
-                new_info = ProtocolSectionInfo(
+                new_info = SectionInfo(
                     protocol_id=form.protocol_id,
                     section_id=form.section_id,
                     info_type="background",

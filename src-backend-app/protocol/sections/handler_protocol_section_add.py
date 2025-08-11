@@ -10,7 +10,7 @@ from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTrialInfo
 )
 from common.sqlalchemy_models.protocol.sections import (
-    ProtocolSections, ProtocolSectionInfo
+    SectionList, SectionInfo
 )
 from common.sqlalchemy_models.protocol.enum import (
     SectionType, SectionStatus, WorkflowType, WorkflowStageType, WorkflowStatus
@@ -95,11 +95,11 @@ async def get_protocol(db_session: DBSession, protocol_id: int) -> Optional[MyPr
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
 
-async def check_existing_section(db_session: DBSession, protocol_id: int, section_type: SectionType) -> Optional[ProtocolSections]:
+async def check_existing_section(db_session: DBSession, protocol_id: int, section_type: SectionType) -> Optional[SectionList]:
     """Check if a section of this type already exists for the protocol"""
-    stmt = select(ProtocolSections).where(
-        ProtocolSections.protocol_id == protocol_id,
-        ProtocolSections.section_type == section_type
+    stmt = select(SectionList).where(
+        SectionList.protocol_id == protocol_id,
+        SectionList.section_type == section_type
     )
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
@@ -222,7 +222,7 @@ async def handler(form: CreateSectionForm, db: DBSession):
         section_title = generate_section_title(section_type)
 
         # Create the protocol section
-        new_protocol_section = ProtocolSections(
+        new_protocol_section = SectionList(
             protocol_id             = form.protocol_id,
             section_type            = section_type,
             section_number          = section_number,
@@ -240,7 +240,7 @@ async def handler(form: CreateSectionForm, db: DBSession):
         # Create section info if additional background is provided
         section_info_dict = None
         if form.additional_background:
-            section_info = ProtocolSectionInfo(
+            section_info = SectionInfo(
                 protocol_id=form.protocol_id,
                 section_id=new_protocol_section.id,
                 info_type="background",

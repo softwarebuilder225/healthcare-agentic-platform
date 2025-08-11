@@ -1,14 +1,30 @@
 -- Drop existing tables and enums (in reverse dependency order)
+-- Drop tables first (in dependency order - child tables first)
+DROP TABLE IF EXISTS protocol.protocol_team_members CASCADE;
+DROP TABLE IF EXISTS protocol.section_event_logs CASCADE;
+DROP TABLE IF EXISTS protocol.section_content_comments CASCADE;
+DROP TABLE IF EXISTS protocol.section_content_versions CASCADE;
+DROP TABLE IF EXISTS protocol.workflow_stage_instances CASCADE;
+DROP TABLE IF EXISTS protocol.workflow_stages CASCADE;
+DROP TABLE IF EXISTS protocol.workflow_definitions CASCADE;
 DROP TABLE IF EXISTS protocol.agent_states CASCADE;
 DROP TABLE IF EXISTS protocol.agent_runs CASCADE;
 DROP TABLE IF EXISTS protocol.conversation_summaries CASCADE;
 DROP TABLE IF EXISTS protocol.conversation_messages CASCADE;
 DROP TABLE IF EXISTS protocol.conversations CASCADE;
 DROP TABLE IF EXISTS protocol.agent_model_list CASCADE;
-DROP TABLE IF EXISTS protocol.protocol_sections_info CASCADE;
-DROP TABLE IF EXISTS protocol.protocol_sections CASCADE;
+DROP TABLE IF EXISTS protocol.section_info CASCADE;
+DROP TABLE IF EXISTS protocol.section_list CASCADE;
 
 -- Drop existing enums
+DROP TYPE IF EXISTS protocol.protocolrole CASCADE;
+DROP TYPE IF EXISTS protocol.commenttype CASCADE;
+DROP TYPE IF EXISTS protocol.contentlockstatus CASCADE;
+DROP TYPE IF EXISTS protocol.workflowaction CASCADE;
+DROP TYPE IF EXISTS protocol.workflowstatus CASCADE;
+DROP TYPE IF EXISTS protocol.workflowstagetype CASCADE;
+DROP TYPE IF EXISTS protocol.workflowtype CASCADE;
+DROP TYPE IF EXISTS protocol.contentversionstatus CASCADE;
 DROP TYPE IF EXISTS protocol.sectiontype CASCADE;
 DROP TYPE IF EXISTS protocol.conversationstatus CASCADE;
 DROP TYPE IF EXISTS protocol.sectionstatus CASCADE;
@@ -143,8 +159,8 @@ CREATE TABLE IF NOT EXISTS protocol.agent_states (
     updated_by BIGINT
 );
 
--- Create protocol_sections table
-CREATE TABLE IF NOT EXISTS protocol.protocol_sections (
+-- Create section_list table
+CREATE TABLE IF NOT EXISTS protocol.section_list (
     id BIGSERIAL PRIMARY KEY,
     protocol_id BIGINT NOT NULL REFERENCES protocol.my_protocols(id) ON DELETE CASCADE,
     section_type protocol.sectiontype NOT NULL,
@@ -163,15 +179,15 @@ CREATE TABLE IF NOT EXISTS protocol.protocol_sections (
     CONSTRAINT uq_protocol_section UNIQUE (protocol_id, section_type, section_number)
     
     -- Foreign key constraint (uncomment when my_protocols table exists)
-    -- CONSTRAINT fk_protocol_sections_protocol_id 
+    -- CONSTRAINT fk_section_list_protocol_id 
     --     FOREIGN KEY (protocol_id) REFERENCES protocol.my_protocols(id) ON DELETE CASCADE
 );
 
--- Create protocol_sections_info table
-CREATE TABLE IF NOT EXISTS protocol.protocol_sections_info (
+-- Create section_info table
+CREATE TABLE IF NOT EXISTS protocol.section_info (
     id BIGSERIAL PRIMARY KEY,
     protocol_id BIGINT NOT NULL REFERENCES protocol.my_protocols(id) ON DELETE CASCADE,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id) ON DELETE CASCADE,
+    section_id BIGINT NOT NULL REFERENCES protocol.section_list(id) ON DELETE CASCADE,
     info_type VARCHAR(50) NOT NULL,
     info_content TEXT,
     info_metadata JSONB,
@@ -182,10 +198,10 @@ CREATE TABLE IF NOT EXISTS protocol.protocol_sections_info (
     updated_by BIGINT
 
     -- Foreign key constraints (uncomment when referenced tables exist)
-    -- CONSTRAINT fk_protocol_sections_info_protocol_id 
+    -- CONSTRAINT fk_section_info_protocol_id 
     --     FOREIGN KEY (protocol_id) REFERENCES protocol.my_protocols(id),
-    -- CONSTRAINT fk_protocol_sections_info_section_id 
-    --     FOREIGN KEY (section_id) REFERENCES protocol.protocol_sections(id)
+    -- CONSTRAINT fk_section_info_section_id 
+    --     FOREIGN KEY (section_id) REFERENCES protocol.section_list(id)
 );
 
 -- Add foreign key constraint for last_summary_message_id after conversation_summaries table is created
@@ -298,25 +314,10 @@ CREATE TABLE IF NOT EXISTS protocol.workflow_stages (
     updated_by BIGINT
 );
 
--- Section-Specific Workflow Implementation
-CREATE TABLE protocol.workflow_stage_instances (
-    id BIGSERIAL PRIMARY KEY,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id),
-    workflow_stage_id BIGINT NOT NULL REFERENCES protocol.workflow_stages(id),
-    assigner_id BIGINT NOT NULL,
-    assignee_id BIGINT NOT NULL,
-    status protocol.workflowstatus,
-    additional_metadata JSONB,
-    
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-    created_by BIGINT,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
-    updated_by BIGINT
-);
 
-CREATE TABLE protocol.workflow_stage_instances (
+CREATE TABLE IF NOT EXISTS protocol.workflow_stage_instances (
     id BIGSERIAL PRIMARY KEY,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id) ON DELETE CASCADE,
+    section_id BIGINT NOT NULL REFERENCES protocol.section_list(id) ON DELETE CASCADE,
     workflow_stage_id BIGINT NOT NULL REFERENCES protocol.workflow_stages(id),
     
     member_ids BIGINT[] NOT NULL,
@@ -331,9 +332,9 @@ CREATE TABLE protocol.workflow_stage_instances (
 
 
 -- Content Management with Versioning and Locking
-CREATE TABLE protocol.section_content_versions (
+CREATE TABLE IF NOT EXISTS protocol.section_content_versions (
     id BIGSERIAL PRIMARY KEY,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id), -- References protocol.protocol_sections.id (assumed external table)
+    section_id BIGINT NOT NULL REFERENCES protocol.section_list(id), -- References protocol.section_list.id (assumed external table)
     version_number INTEGER NOT NULL,
     version_name VARCHAR(100),
     content TEXT NOT NULL,
@@ -349,7 +350,7 @@ CREATE TABLE protocol.section_content_versions (
 );
 
 -- Comments and Feedback System
-CREATE TABLE protocol.section_content_comments (
+CREATE TABLE IF NOT EXISTS protocol.section_content_comments (
     id BIGSERIAL PRIMARY KEY,
     content_version_id BIGINT NOT NULL REFERENCES protocol.section_content_versions(id) ON DELETE CASCADE,
     parent_comment_id BIGINT REFERENCES protocol.section_content_comments(id) ON DELETE CASCADE,
@@ -380,9 +381,9 @@ CREATE TABLE protocol.section_content_comments (
 
 
 -- Audit History and Workflow Tracking
-CREATE TABLE protocol.section_event_logs (
+CREATE TABLE IF NOT EXISTS protocol.section_event_logs (
     id BIGSERIAL PRIMARY KEY,
-    section_id BIGINT NOT NULL REFERENCES protocol.protocol_sections(id) ON DELETE CASCADE,
+    section_id BIGINT NOT NULL REFERENCES protocol.section_list(id) ON DELETE CASCADE,
     content_version_id BIGINT REFERENCES protocol.section_content_versions(id) ON DELETE CASCADE,
 
     action protocol.workflowaction NOT NULL,
@@ -404,7 +405,7 @@ CREATE TABLE protocol.section_event_logs (
 );
 
 
-CREATE TABLE protocol.protocol_team_members (
+CREATE TABLE IF NOT EXISTS protocol.protocol_team_members (
     id BIGSERIAL PRIMARY KEY,
     protocol_id BIGINT NOT NULL REFERENCES protocol.section_content_versions(id) ON DELETE CASCADE,
     user_id BIGINT NOT NULL,
