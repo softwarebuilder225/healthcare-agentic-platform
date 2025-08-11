@@ -21,7 +21,7 @@ from common.db.dependencies                         import DBSession
 from common.models.protocol.chat_models             import SendMessageForm, ConversationResponse, GetConversationsForSectionForm, StartConversationForm
 from common.sqlalchemy_models.protocol.chat         import Conversation, ConversationMessage, ConversationSummary
 from common.sqlalchemy_models.protocol.sections     import SectionList
-from common.sqlalchemy_models.protocol.agent        import AgentRun, AgentState
+from common.sqlalchemy_models.protocol.agent        import AgentState
 from common.sqlalchemy_models.protocol.my_protocol  import MyProtocol
 
 from protocol._agents._main                         import SectionAgentFactory
@@ -404,33 +404,6 @@ class ConversationManager:
             logger.warning(f"Failed to serialize response, using string: {e}")
             return str(response)
 
-    async def _save_agent_run(
-        self,
-        conversation_id: int,
-        agent_type: str,
-        user_input: str,
-        agent_response: Any,
-        execution_time: int
-    ):
-        try:
-            serialized_response = self._serialize_agent_response(agent_response)
-            
-            agent_run = AgentRun(
-                conversation_id=conversation_id,
-                agent_type=agent_type,
-                user_input=user_input,
-                agent_response=serialized_response,
-                execution_time_ms=execution_time,
-                knowledge_items_used=getattr(agent_response, 'knowledge_items_referenced', [])
-            )
-            self.db_session.add(agent_run)
-            await self.db_session.commit()
-        
-        except Exception as e:
-            logger.error(f"Failed to save agent run: {str(e)}")
-            # Rollback the session if there was an error
-            await self.db_session.rollback()
-
     async def _initialize_agent_state(self, conversation_id: int, section_id: int):
 
         state = AgentState(
@@ -672,18 +645,6 @@ class ConversationManager:
                 content=response_content,
                 model_id=request.model_id
             )
-            
-            # Save agent run record (non-blocking)
-            try:
-                await self._save_agent_run(
-                    conversation_id=request.conversation_id,
-                    agent_type=request.section_type,
-                    user_input=request.message,
-                    agent_response=response,
-                    execution_time=execution_time
-                )
-            except Exception as run_error:
-                logger.warning(f"Agent run logging failed, continuing: {run_error}")
             
             # Update agent state if needed
             await self._update_agent_state(request.conversation_id, response)
