@@ -10,22 +10,23 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
 
 # Import handlers
-from protocol.my_protocols.handler_my_protocols_add import handler as add_protocol_handler, CreateProtocolForm
-from protocol.my_protocols.handler_my_protocols_get import handler as get_protocols_handler, ProtocolListForm
-from protocol.my_protocols.handler_my_protocols_delete import handler as delete_protocol_handler, DeleteProtocolForm
-from protocol.my_protocols.handler_my_protocols_update import handler as update_protocol_handler, UpdateProtocolForm
-from protocol.my_protocols.handler_my_protocols_detail import handler as get_protocol_detail_handler, ProtocolDetailForm
-from protocol.my_protocols.handler_my_protocols_edit import handler as edit_protocol_handler, EditProtocolForm
+from protocol.my_protocols.handler_my_protocols_add                             import handler as add_protocol_handler, CreateProtocolForm
+from protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
+from protocol.my_protocols.handler_my_protocols_delete                          import handler as delete_protocol_handler, DeleteProtocolForm
+from protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
+from protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
+from protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
 
-from protocol.sections.handler_protocol_section_add import handler as add_section_handler, CreateSectionForm
-from protocol.sections.handler_protocol_section_get import handler as get_sections_handler, SectionListForm
-from protocol.sections.handler_protocol_section_delete import handler as delete_section_handler, DeleteSectionForm
-from protocol.sections.handler_protocol_section_update import handler as update_section_handler, UpdateSectionForm
-from protocol.sections.handler_protocol_section_detail import handler as get_section_detail_handler, SectionDetailForm
-from protocol.sections.handler_protocol_section_edit import handler as edit_section_handler, EditSectionForm
+from protocol.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
+from protocol.sections.operations.handler_protocol_section_get                  import handler as get_sections_handler, SectionListForm
+from protocol.sections.operations.handler_protocol_section_delete               import handler as delete_section_handler, DeleteSectionForm
+from protocol.sections.operations.handler_protocol_section_update               import handler as update_section_handler, UpdateSectionForm
+from protocol.sections.operations.handler_protocol_section_detail               import handler as get_section_detail_handler, SectionDetailForm
+from protocol.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
+from protocol.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
 
-from protocol.sections.create.handler_protocol_sections_create import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
-                                                                 handler_start_conversation, handler_send_message, handler_send_message_stream)
+from protocol.sections.chat.handler_protocol_sections_create                    import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
+                                                                                handler_start_conversation, handler_send_message, handler_send_message_stream)
 
 # Import models
 from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
@@ -190,7 +191,7 @@ async def delete_protocol(
 # ------------------------------------------------
 @protocol_router.post("/section/add")
 async def add_protocol_section(
-    section_data: CreateSectionForm,
+    section_data: InitializeSectionForm,
     user_id: UserID,
     active_org_id: ActiveOrgId,
     db: DBSession
@@ -198,7 +199,7 @@ async def add_protocol_section(
     """Create a new protocol section"""
     section_data.org_id = active_org_id
     section_data.user_id = user_id
-    return await add_section_handler(section_data, db)
+    return await initialize_section_handler(section_data, db)
 
 @protocol_router.get("/section/list")
 async def get_section_list(
@@ -345,6 +346,38 @@ async def delete_protocol_section(
 
     return await delete_section_handler(form, db)
 
+@protocol_router.put("/section/update-members/{protocol_id}/{section_id}")
+async def update_section_members(
+    update_data: UpdateWorkflowStageMembersForm,
+    protocol_id: int,
+    section_id: int,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """
+    Update workflow stage members for a protocol section
+    
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID to update members for
+    - **stage_updates**: List of stage updates with stage_id and member_ids
+    
+    Example request body:
+    ```json
+    {
+        "stage_updates": [
+            {"stage_id": 1, "member_ids": [1, 5]},
+            {"stage_id": 2, "member_ids": [2, 4]},
+            {"stage_id": 3, "member_ids": [1, 3]}
+        ]
+    }
+    ```
+    """
+    update_data.user_id = user_id
+    update_data.protocol_id = protocol_id
+    update_data.section_id = section_id
+    
+    return await update_section_members_handler(update_data, db)
 
 # ------------------------------------------------
 # Agent Chat APIs
@@ -481,3 +514,4 @@ async def send_message_stream(
             yield chunk
     
     return StreamingResponse(generate_response(), media_type="text/plain")
+
