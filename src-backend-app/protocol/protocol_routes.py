@@ -16,6 +16,7 @@ from protocol.my_protocols.handler_my_protocols_delete import handler as delete_
 from protocol.my_protocols.handler_my_protocols_update import handler as update_protocol_handler, UpdateProtocolForm
 from protocol.my_protocols.handler_my_protocols_detail import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit import handler as edit_protocol_handler, EditProtocolForm
+from protocol.my_protocols.handler_my_protocols_manage_team import handler as manage_protocol_team_handler, ManageTeamMembersForm
 
 from protocol.sections.handler_protocol_section_add import handler as add_section_handler, CreateSectionForm
 from protocol.sections.handler_protocol_section_get import handler as get_sections_handler, SectionListForm
@@ -183,6 +184,26 @@ async def delete_protocol(
     )
     
     return await delete_protocol_handler(form, db)
+
+
+@protocol_router.put("/manage_team/{protocol_id}")
+async def manage_protocol_team_members(
+    update_data: ManageTeamMembersForm,
+    protocol_id: int,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """
+    Manage team members for a protocol
+
+    - **org_id**: Organization ID
+    - **protocol_id**: Protocol ID to update team members for
+    - **team_members**: List of team members with user_id, role, can_edit, and can_manage_team
+    """
+    update_data.protocol_id = protocol_id
+    update_data.org_id = active_org_id
+
+    return await manage_protocol_team_handler(update_data, db)
 
 
 # ------------------------------------------------
