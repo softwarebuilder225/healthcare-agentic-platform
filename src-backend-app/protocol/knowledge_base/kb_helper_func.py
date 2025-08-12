@@ -14,7 +14,6 @@ from common.utils.util_general import get_ssm_parameter_value
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent,KnowledgeBaseDeps,KnowledgeSearchResult
 from protocol.utils.util_embed import OpenAIEmbedder
 from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseAgentSummaries,KnowledgeBaseEmbeddings,ResearchQuery
-from common.sqlalchemy_models.protocol.enum import KnowledgeSourceType
 
 
 class KnowledgeBaseHelper:
@@ -55,7 +54,7 @@ class KnowledgeBaseHelper:
         # Create a ResearchQuery object to log the research metadata
         research_query = ResearchQuery(
             query_text=query,
-            source_type=KnowledgeSourceType.WEB_SEARCH.value,
+            source_type="web_search",
             results_count=result_count,
             execution_time_ms=int(execution_time * 1000),
             research_metadata=response.output.model_dump_json() if hasattr(response.output, "model_dump_json") else str(response.output),
