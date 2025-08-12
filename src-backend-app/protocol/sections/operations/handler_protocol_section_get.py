@@ -230,8 +230,6 @@ async def handler(form: SectionListForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="Protocol sections retrieved successfully",
             data={
-                "protocol_id": form.protocol_id,
-                "protocol_title": protocol.protocol_version_name,
                 "sections": section_responses,
                 "pagination": pagination
             }
@@ -256,9 +254,9 @@ if __name__ == "__main__":
     request = SectionListForm(
         user_id=1,
         org_id=1,
-        protocol_id=4,
-        section_type=["objectives_endpoints", "study_design"], # objectives_endpoints, study_design, eligibility_criteria,study_intervention, schedule_activities, statistical_considerations
-        status=["not_started", "in_review"],
+        protocol_id=2,
+        # section_type=["objectives_endpoints", "study_design"], # objectives_endpoints, study_design, eligibility_criteria,study_intervention, schedule_activities, statistical_considerations
+        # status=["not_started", "in_review"],
         pagination={
             "page": 0,
             "limit": 20,
