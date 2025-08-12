@@ -1,12 +1,12 @@
 import logging
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo
+from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo, ProtocolTeamMember
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -27,6 +27,15 @@ class ProtocolDetailForm(BaseModel):
             }
         }
     }
+
+
+class TeamMemberDetail(BaseModel):
+    """Team member details in protocol response"""
+    user_id: int
+    role: str
+    can_edit: bool
+    can_manage_team: bool
+    created_at: str
 
 
 class ProtocolDetailResponse(BaseModel):
@@ -55,6 +64,19 @@ class ProtocolDetailResponse(BaseModel):
     intervention_model: Optional[str] = None
     primary_purpose: Optional[str] = None
     study_design: Optional[Dict[str, Any]] = None
+    
+    # Team members
+    team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Protocol team members")
+
+
+async def get_protocol_team_members(db_session: DBSession, protocol_id: int) -> List[ProtocolTeamMember]:
+    """Get all team members for a protocol"""
+    stmt = select(ProtocolTeamMember).where(
+        ProtocolTeamMember.protocol_id == protocol_id
+    ).order_by(ProtocolTeamMember.created_at)
+    
+    result = await db_session.execute(stmt)
+    return result.scalars().all()
 
 
 async def handler(form: ProtocolDetailForm, db: DBSession):
@@ -97,6 +119,19 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
                 "study_design": trial_info.study_design
             }
         
+        # Get team members
+        team_members = await get_protocol_team_members(db, form.protocol_id)
+        team_member_details = [
+            TeamMemberDetail(
+                user_id=member.user_id,
+                role=member.role,
+                can_edit=member.can_edit,
+                can_manage_team=member.can_manage_team,
+                created_at=member.created_at.isoformat()
+            )
+            for member in team_members
+        ]
+        
         # Prepare response
         response = ProtocolDetailResponse(
             id=protocol.id,
@@ -109,6 +144,7 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
             notes=protocol.notes,
             created_at=protocol.created_at.isoformat(),
             updated_at=protocol.updated_at.isoformat(),
+            team_members=team_member_details,
             **trial_fields
         )
         
@@ -135,7 +171,7 @@ if __name__ == "__main__":
     request = ProtocolDetailForm(
         user_id=1,
         org_id=1,
-        protocol_id=3
+        protocol_id=2
     )
     
     result = test_handler(handler, request, stage='dev')
