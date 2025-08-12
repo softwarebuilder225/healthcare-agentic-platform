@@ -1,0 +1,48 @@
+{
+  "workflow_definitions": [
+    {
+      "name": "basic_workflow_v1",
+      "description": "Standard three-stage approval workflow for protocol sections",
+      "workflow_type": "section_approval",
+      "is_active": true,
+      "is_default": true,
+      "stages_config": {
+        "workflow_description": "A basic approval workflow consisting of author, review, and approve stages",
+        "auto_advance": false,
+        "parallel_execution": false
+      },
+      "stages": [
+        {
+          "stage_name": "Author",
+          "stage_type": "author",
+          "stage_order": 1,
+          "description": "Initial authoring and submission stage",
+          "is_required": true,
+          "can_skip": false,
+          "min_approvers": 1,
+          "max_approvers": 5
+        },
+        {
+          "stage_name": "Review",
+          "stage_type": "review",
+          "stage_order": 2,
+          "description": "Content review and feedback stage",
+          "is_required": true,
+          "can_skip": false,
+          "min_approvers": 1,
+          "max_approvers": 5
+        },
+        {
+          "stage_name": "Approve",
+          "stage_type": "approve",
+          "stage_order": 3,
+          "description": "Final approval stage",
+          "is_required": true,
+          "can_skip": false,
+          "min_approvers": 1,
+          "max_approvers": 5
+        }
+      ]
+    }
+  ]
+}
