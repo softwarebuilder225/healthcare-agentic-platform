@@ -176,7 +176,7 @@ async def _update_workflow_stage_instances(
     Args:
         db: Database session
         section_id: Section ID
-        stage_type: Workflow stage type to update (INITIAL_SUBMIT, REVIEW, APPROVE)
+        stage_type: Workflow stage type to update (AUTHOR, REVIEW, APPROVE)
         new_status: New workflow status to set
         user_id: Optional - check if user is in member_ids before updating
     """
@@ -298,14 +298,14 @@ async def _get_user_action_permissions(db: DBSession, user_id: int, section_id: 
         section_id: ID of the section
         
     Returns:
-        List of role strings (e.g., ['initial_submit', 'review', 'approve'])
+        List of role strings (e.g., ['author', 'review', 'approve'])
     """
     try:
         allowed_actions = set()
 
         # Define the mapping of workflow stage types to allowed actions
         ROLE_ACTION_MAPPING = {
-            'initial_submit': [
+            'author': [
                 'submit_for_review'
             ],
             'review': [
@@ -448,7 +448,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             await _update_workflow_stage_instances(
                 db=db,
                 section_id=form.section_id,
-                stage_type=WorkflowStageType.INITIAL_SUBMIT,
+                stage_type=WorkflowStageType.AUTHOR,
                 new_status=WorkflowStatus.COMPLETED,
                 user_id=form.user_id
             )
@@ -468,7 +468,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 content_version_id=form.content_version_id,
                 action=WorkflowAction.SUBMIT_FOR_REVIEW,
                 user_id=form.user_id,
-                from_stage_type=WorkflowStageType.INITIAL_SUBMIT,
+                from_stage_type=WorkflowStageType.AUTHOR,
                 to_stage_type=WorkflowStageType.REVIEW,
                 from_status=WorkflowStatus.NOT_STARTED,
                 to_status=WorkflowStatus.PENDING_REVIEW,
@@ -560,7 +560,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             await _update_workflow_stage_instances(
                 db=db,
                 section_id=form.section_id,
-                stage_type=WorkflowStageType.INITIAL_SUBMIT,
+                stage_type=WorkflowStageType.AUTHOR,
                 new_status=WorkflowStatus.IN_PROGRESS
             )
 
@@ -581,7 +581,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 action=WorkflowAction.REQUEST_CHANGES,
                 user_id=form.user_id,
                 from_stage_type=WorkflowStageType.REVIEW,
-                to_stage_type=WorkflowStageType.INITIAL_SUBMIT,
+                to_stage_type=WorkflowStageType.AUTHOR,
                 from_status=WorkflowStatus.PENDING_REVIEW,
                 to_status=WorkflowStatus.IN_PROGRESS,
                 comments=form.comments

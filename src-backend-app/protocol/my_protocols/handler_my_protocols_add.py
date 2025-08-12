@@ -2,12 +2,15 @@ import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from datetime import datetime, timezone
+from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTrialInfo, ProtocolStatus
 )
+from common.sqlalchemy_models.protocol.approval import WorkflowDefinition
+from common.sqlalchemy_models.protocol.enum import WorkflowType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -24,6 +27,8 @@ class CreateProtocolForm(BaseModel):
     tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
     notes                   : Optional[str] = Field(None, description="Additional notes")
 
+    # Workflow definition
+    workflow_definition_name : Optional[str] = Field(None, description="Name of the workflow definition to use")
 
     # Trial information
     trial_title             : Optional[str] = Field(None, description="Title of the trial")
@@ -46,6 +51,7 @@ class CreateProtocolForm(BaseModel):
                 "org_id": 456,
                 "trial_id": "NCT04567890",
                 "protocol_version_name": "Version 1.0",
+                "workflow_definition_name": "Standard Section Approval",
                 "trial_title": "A Phase III Study of Drug X in Patients with Condition Y",
                 "conditions": ["Breast Cancer", "Metastatic Cancer"],
                 "background_scientific": "Previous studies have shown...",
@@ -83,10 +89,32 @@ class ProtocolResponse(BaseModel):
     protocol_version_name   : str
     status                  : str
     created_at              : str
-
-    # Trial info
+    workflow_definition_id  : Optional[int] = None
+    workflow_definition_name: Optional[str] = None
+    
+    # Optional trial info
     trial_info              : Optional[Dict[str, Any]] = None
 
+
+async def get_workflow_definition_by_name(db_session: DBSession, workflow_name: str) -> Optional[WorkflowDefinition]:
+    """Get workflow definition by name (case insensitive) and workflow_type = section_approval"""
+    stmt = select(WorkflowDefinition).where(
+        WorkflowDefinition.name.ilike(f"%{workflow_name}%"),
+        WorkflowDefinition.workflow_type == WorkflowType.SECTION_APPROVAL,
+        WorkflowDefinition.is_active == True
+    )
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_first_section_approval_workflow(db_session: DBSession) -> Optional[WorkflowDefinition]:
+    """Get the first workflow definition with workflow_type = section_approval"""
+    stmt = select(WorkflowDefinition).where(
+        WorkflowDefinition.workflow_type == WorkflowType.SECTION_APPROVAL,
+        WorkflowDefinition.is_active == True
+    ).order_by(WorkflowDefinition.id)
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
 
 
 async def handler(form: CreateProtocolForm, db: DBSession):
@@ -97,6 +125,27 @@ async def handler(form: CreateProtocolForm, db: DBSession):
         # Convert lists to sets to remove duplicates, then back to lists
         unique_tags = list(set(form.tags)) if form.tags else []
         
+        # Determine workflow definition
+        workflow_definition = None
+        workflow_definition_id = None
+        
+        if form.workflow_definition_name:
+            # Search for workflow definition by name (case insensitive)
+            workflow_definition = await get_workflow_definition_by_name(db, form.workflow_definition_name)
+            if not workflow_definition:
+                logger.warning(f"Workflow definition with name '{form.workflow_definition_name}' not found, falling back to first available")
+                # Fall back to first available if named one not found
+                workflow_definition = await get_first_section_approval_workflow(db)
+        else:
+            # Get first workflow definition with section_approval type
+            workflow_definition = await get_first_section_approval_workflow(db)
+        
+        if workflow_definition:
+            workflow_definition_id = workflow_definition.id
+            logger.info(f"Using workflow definition: {workflow_definition.name} (ID: {workflow_definition_id})")
+        else:
+            logger.warning("No workflow definition found for section_approval type")
+        
         # Create the protocol
         new_protocol = MyProtocol(
             protocol_uq_id          =   protocol_uq_id,
@@ -104,6 +153,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
             trial_id                =   form.trial_id,
             protocol_version_name   =   form.protocol_version_name,
             status                  =   ProtocolStatus.DRAFT.value,
+            workflow_definition_id  =   workflow_definition_id,
             tags                    =   unique_tags,
             notes                   =   form.notes,
         )
@@ -163,6 +213,8 @@ async def handler(form: CreateProtocolForm, db: DBSession):
             protocol_version_name=new_protocol.protocol_version_name,
             status=new_protocol.status,
             created_at=new_protocol.created_at.isoformat(),
+            workflow_definition_id=workflow_definition_id,
+            workflow_definition_name=workflow_definition.name if workflow_definition else None,
             trial_info=trial_info_dict
         )
         
@@ -182,7 +234,6 @@ async def handler(form: CreateProtocolForm, db: DBSession):
         )
 
 
-
 if __name__ == "__main__":
     import os
     os.environ['TYPE'] = 'portal'
@@ -192,6 +243,7 @@ if __name__ == "__main__":
         org_id=1,
         trial_id="NCT04567890",
         protocol_version_name="Version 1.0",
+        workflow_definition_name="basic_workflow_v1",  # Optional: specific workflow name
         background_scientific="This is a background scientific statement.",
         trial_rationale="This is a trial rationale.",
         trial_constraints="These are trial constraints.",

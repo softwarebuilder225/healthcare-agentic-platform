@@ -115,14 +115,14 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
                 data=None
             )
         
-        # Check if user has permission (assigned to INITIAL_SUBMIT workflow stage for this section)
+        # Check if user has permission (assigned to AUTHOR workflow stage for this section)
         workflow_permission_query = select(WorkflowStageInstance).join(
             WorkflowStage,
             WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
         ).where(
             WorkflowStageInstance.section_id == form.section_id,
             WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-            WorkflowStage.stage_type == WorkflowStageType.INITIAL_SUBMIT
+            WorkflowStage.stage_type == WorkflowStageType.AUTHOR
         )
         
         workflow_permission_result = await db.execute(workflow_permission_query)
@@ -131,7 +131,7 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         if not workflow_assignment:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Access denied. Only users assigned to 'initial_submit' workflow stage can lock/unlock content for this section.",
+                message="Access denied. Only users assigned to 'author' workflow stage can lock/unlock content for this section.",
                 data=None
             )
 
