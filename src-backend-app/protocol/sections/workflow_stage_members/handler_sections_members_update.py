@@ -1,0 +1,261 @@
+from typing import List, Dict, Any, Optional
+from pydantic import BaseModel, Field
+import logging
+import os
+
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.protocol.sections import SectionList
+from common.sqlalchemy_models.protocol.approval import WorkflowStageInstance, WorkflowStage
+from common.sqlalchemy_models.protocol.my_protocol import ProtocolTeamMember
+from common.sqlalchemy_models.protocol.enum import WorkflowStageType
+from sqlalchemy import select, and_
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
+
+
+class WorkflowStageMemberUpdate(BaseModel):
+    """Model for updating workflow stage members"""
+    stage_id: int = Field(..., description="Workflow stage instance ID")
+    member_ids: List[int] = Field(..., description="List of user IDs to assign to this stage")
+
+
+class UpdateWorkflowStageMembersForm(BaseModel):
+    """Request model for updating workflow stage members"""
+    user_id: Optional[int] = Field(None, description="User ID making the request")
+    protocol_id: int = Field(..., description="Protocol ID")
+    section_id: int = Field(..., description="Section ID")
+    stage_updates: List[WorkflowStageMemberUpdate] = Field(..., description="Stage member updates")
+
+
+async def validate_protocol_team_members(
+    db: DBSession, 
+    protocol_id: int, 
+    member_ids: List[int]
+) -> tuple[List[int], List[int]]:
+    """
+    Validate that member IDs are part of the protocol team
+    Returns: (valid_member_ids, invalid_member_ids)
+    """
+    if not member_ids:
+        return [], []
+    
+    query = select(ProtocolTeamMember.user_id).where(
+        and_(
+            ProtocolTeamMember.protocol_id == protocol_id,
+            ProtocolTeamMember.user_id.in_(member_ids)
+        )
+    )
+    result = await db.execute(query)
+    valid_member_ids = [row[0] for row in result.fetchall()]
+    
+    invalid_member_ids = [mid for mid in member_ids if mid not in valid_member_ids]
+    
+    return valid_member_ids, invalid_member_ids
+
+
+async def get_workflow_stage_instance(
+    db: DBSession,
+    protocol_id: int,
+    section_id: int, 
+    stage_id: int
+) -> Optional[WorkflowStageInstance]:
+    """Get workflow stage instance by section and stage ID"""
+    query = select(WorkflowStageInstance).where(
+        and_(
+            WorkflowStageInstance.protocol_id == protocol_id,
+            WorkflowStageInstance.section_id == section_id,
+            WorkflowStageInstance.id == stage_id
+        )
+    )
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def get_workflow_stage_info(
+    db: DBSession, 
+    stage_instance_id: int
+) -> Optional[Dict[str, Any]]:
+    """Get workflow stage information including stage type"""
+    query = select(
+        WorkflowStageInstance.id,
+        WorkflowStageInstance.member_ids,
+        WorkflowStage.stage_name,
+        WorkflowStage.stage_type,
+        WorkflowStage.stage_order
+    ).join(
+        WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
+    ).where(
+        WorkflowStageInstance.id == stage_instance_id
+    )
+    
+    result = await db.execute(query)
+    row = result.first()
+    
+    if row:
+        return {
+            "instance_id": row[0],
+            "member_ids": row[1],
+            "stage_name": row[2],
+            "stage_type": row[3].value if row[3] else None,
+            "stage_order": row[4]
+        }
+    return None
+
+
+async def update_workflow_stage_members(
+    db: DBSession,
+    form: UpdateWorkflowStageMembersForm
+) -> Dict[str, Any]:
+    """Update workflow stage members for multiple stages"""
+    
+    # Verify section exists and belongs to protocol
+    section_query = select(SectionList).where(
+        and_(
+            SectionList.id == form.section_id,
+            SectionList.protocol_id == form.protocol_id
+        )
+    )
+    section_result = await db.execute(section_query)
+    section = section_result.scalar_one_or_none()
+    
+    if not section:
+        raise ValueError(f"Section {form.section_id} not found for protocol {form.protocol_id}")
+    
+    stages_updated = 0
+    total_members_validated = 0
+    all_invalid_members = []
+    stage_details = []
+    
+    for stage_update in form.stage_updates:
+        # Get workflow stage instance
+        stage_instance = await get_workflow_stage_instance(
+            db, form.protocol_id, form.section_id, stage_update.stage_id
+        )
+        
+        if not stage_instance:
+            logger.warning(f"Workflow stage instance {stage_update.stage_id} not found for section {form.section_id}")
+            stage_details.append({
+                "stage_id": stage_update.stage_id,
+                "action": "skipped",
+                "reason": "stage_not_found",
+                "members_assigned": 0
+            })
+            continue
+        
+        # Validate team members
+        valid_members, invalid_members = await validate_protocol_team_members(
+            db, form.protocol_id, stage_update.member_ids
+        )
+        
+        all_invalid_members.extend(invalid_members)
+        total_members_validated += len(valid_members)
+        
+        # Get stage information for response
+        stage_info = await get_workflow_stage_info(db, stage_update.stage_id)
+        
+        # Update the stage instance with valid members only
+        stage_instance.member_ids = valid_members
+        
+        stages_updated += 1
+        
+        stage_details.append({
+            "stage_id": stage_update.stage_id,
+            "stage_name": stage_info["stage_name"] if stage_info else "Unknown",
+            "stage_type": stage_info["stage_type"] if stage_info else "Unknown",
+            "stage_order": stage_info["stage_order"] if stage_info else 0,
+            "action": "updated",
+            "members_assigned": len(valid_members),
+            "invalid_members_count": len(invalid_members),
+            "assigned_member_ids": valid_members
+        })
+        
+        if invalid_members:
+            logger.warning(f"Invalid member IDs for stage {stage_update.stage_id}: {invalid_members}")
+    
+    await db.flush()
+    
+    # Remove duplicates from invalid members
+    unique_invalid_members = list(set(all_invalid_members))
+    
+    return {
+        "protocol_id": form.protocol_id,
+        "section_id": form.section_id,
+        "stages_updated": stages_updated,
+        "members_validated": total_members_validated,
+        "invalid_members": unique_invalid_members,
+        "message": f"Updated {stages_updated} workflow stages with {total_members_validated} validated members",
+        "stage_details": stage_details
+    }
+
+
+async def handler(form: UpdateWorkflowStageMembersForm, db: DBSession):
+    """Main handler for updating workflow stage members"""
+    try:
+        logger.info(f"Updating workflow stage members for protocol {form.protocol_id}, section {form.section_id}")
+        
+        response_data = await update_workflow_stage_members(db, form)
+        
+        if response_data["invalid_members"]:
+            message = f"Updated workflow stages with warnings. {len(response_data['invalid_members'])} invalid member IDs found."
+            status = ResponseStatus.SUCCESS  # Still success, but with warnings
+        else:
+            message = "Workflow stage members updated successfully"
+            status = ResponseStatus.SUCCESS
+        
+        return StandardResponse(
+            status=status,
+            data=response_data,
+            message=message
+        )
+        
+    except ValueError as e:
+        logger.error(f"Validation error in workflow stage members update: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            data=None,
+            message=f"Validation error: {str(e)}"
+        )
+    except Exception as e:
+        logger.error(f"Error in workflow stage members update handler: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            data=None,
+            message=f"Failed to update workflow stage members: {str(e)}"
+        )
+
+
+if __name__ == "__main__":
+    if not os.environ.get('TYPE'):
+        os.environ['TYPE'] = 'portal'
+    from common.utils.utils_test import test_handler
+    
+    # API JSON format
+    api_request_json = {
+        "user_id": 1,
+        "protocol_id": 2,
+        "section_id": 4,
+        "stage_updates": {
+            "1": [1, 5],
+            "2": [2, 4],
+            "3": [1, 3]
+        }
+    }
+    
+    # Transform to Pydantic format
+    stage_updates_list = [
+        {"stage_id": int(stage_id), "member_ids": member_ids}
+        for stage_id, member_ids in api_request_json["stage_updates"].items()
+    ]
+    
+    request = UpdateWorkflowStageMembersForm(
+        user_id=api_request_json["user_id"],
+        protocol_id=api_request_json["protocol_id"],
+        section_id=api_request_json["section_id"],
+        stage_updates=stage_updates_list
+    )
+    
+    result = test_handler(handler, request, stage='dev')
+    print("=== Update Workflow Stage Members ===")
+    print(result)

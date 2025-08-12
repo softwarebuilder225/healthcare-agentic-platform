@@ -158,7 +158,7 @@ async def update_workflow_instances(
         member_ids = []
         
         # Determine assignees based on stage type
-        if stage.stage_type == WorkflowStageType.INITIAL_SUBMIT:
+        if stage.stage_type == WorkflowStageType.AUTHOR:
             member_ids = assignments.submit_member_ids
         elif stage.stage_type == WorkflowStageType.REVIEW:
             member_ids = assignments.review_member_ids
