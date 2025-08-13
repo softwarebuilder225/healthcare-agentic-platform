@@ -6,6 +6,12 @@ from pydantic_ai.models.openai import OpenAIModel
 from common.utils.util_general                      import get_ssm_parameter_value
 from common.models.protocol.knowledge_base_models   import (
     KnowledgeBaseDeps, KnowledgeSearchResult, PerplexitySearchResultItem, PerplexitySearchResult)
+from protocol._agents._base import SectionAgentDeps
+from protocol.knowledge_base.kb_helper_func import KnowledgeBaseHelper
+import time 
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 # Global variable to hold the agent (lazy initialization)
@@ -51,13 +57,11 @@ def register_knowledge_agent_tools(knowledge_agent: Agent):
     
     @knowledge_agent.tool(retries=2)
     async def perplexity_search(
-        ctx: RunContext[KnowledgeBaseDeps],
+        ctx: RunContext[SectionAgentDeps],
         query: str,
     ) -> KnowledgeSearchResult:  # Changed return type
         """Search Perplexity AI for relevant information"""
         
-        # This is a mock implementation - replace with actual API call
-        # In practice, you'd use aiohttp to call the Perplexity API
         url = "https://api.perplexity.ai/chat/completions"
         headers = {
             "accept": "application/json",
@@ -109,6 +113,7 @@ def register_knowledge_agent_tools(knowledge_agent: Agent):
                 if response.status != 200:
                     raise Exception(f"Perplexity API error: {response.status} - {await response.text()}")
                 data = await response.json()
+        logger.info(f"POST {url} {response.status}")
 
         # Parse the response to create KnowledgeSearchResult
         results = []
@@ -138,8 +143,59 @@ def register_knowledge_agent_tools(knowledge_agent: Agent):
 
 class KnowledgeBaseAgent():
     def __init__(self):
-        pass
-    
+ 
+        self._original_agent = get_knowledge_agent()
+        self._enhanced_agent = None
+        
+    def _create_enhanced_agent(self):
+        """
+        Create an enhanced version of the agent with database storage.
+
+        """
+        if self._enhanced_agent is None:
+            # Get a fresh copy of the original agent
+            agent = get_knowledge_agent()
+            
+            # Store the original run method
+            original_run = agent.run
+            
+            # Create our enhanced run method
+            async def enhanced_run(query: str, *, deps: SectionAgentDeps = None, **kwargs):
+                """
+                Enhanced run method that adds database storage.
+                
+                """
+                # Performance tracking (timing the operation)
+                start = time.time()
+                
+                # Call the original run method
+                response = await original_run(query, deps=deps, **kwargs)
+                
+                # Add our custom behavior (database storage)
+                execution_time = time.time() - start
+                kbh = KnowledgeBaseHelper(deps.db_session, deps)
+                await kbh.populate_knowledge_base(query, response.output, execution_time)
+                
+                return response
+            
+            # Replace the agent's run method with our enhanced version
+            agent.run = enhanced_run
+            self._enhanced_agent = agent
+            
+        return self._enhanced_agent
+
+    async def run(self, query: str, deps: SectionAgentDeps) -> KnowledgeSearchResult:
+        """
+        Your custom run method - delegates to the enhanced agent.
+
+        """
+        enhanced_agent = self._create_enhanced_agent()
+        return await enhanced_agent.run(query, deps=deps)
+
     @property
     def section_agent(self) -> Agent:
-        return get_knowledge_agent()
+        """
+        Returns an agent that automatically stores results in the database.
+        
+        """
+        return self._create_enhanced_agent()
