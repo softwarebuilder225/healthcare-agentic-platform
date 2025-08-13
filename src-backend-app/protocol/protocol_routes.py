@@ -10,9 +10,7 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
 
 # Import handlers
-from protocol.my_protocols.handler_my_protocols_add                             import handler as add_protocol_handler, CreateProtocolForm
 from protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
-from protocol.my_protocols.handler_my_protocols_delete                          import handler as delete_protocol_handler, DeleteProtocolForm
 from protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
 from protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
