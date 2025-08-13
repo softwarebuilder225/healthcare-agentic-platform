@@ -1,7 +1,7 @@
-import os
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from typing import Annotated, Optional, AsyncGenerator, List
+import os
 
 # Set default TYPE for protocol routes
 os.environ.setdefault("TYPE", "portal")
@@ -16,7 +16,9 @@ from protocol.my_protocols.handler_my_protocols_delete                          
 from protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
 from protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
-from protocol.my_protocols.handler_my_protocols_manage_team                     import handler as manage_protocol_team_handler, ManageTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_get                        import handler as get_team_members_handler, GetTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_add                        import handler as add_team_members_handler, AddTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_delete                     import handler as delete_team_members_handler, DeleteTeamMembersForm
 
 from protocol.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
 from protocol.sections.operations.handler_protocol_section_get                  import handler as get_sections_handler, SectionListForm
@@ -42,15 +44,6 @@ ActiveOrgId = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 # ------------------------------------------------
 # My Protocol APIs
 # ------------------------------------------------
-@protocol_router.post("/add")
-async def add_protocol(
-    protocol_data: CreateProtocolForm,
-    active_org_id: ActiveOrgId,
-    db: DBSession
-):
-    """Create a new protocol"""
-    protocol_data.org_id = active_org_id
-    return await add_protocol_handler(protocol_data, db)
 
 @protocol_router.get("/list")
 async def get_protocols(
@@ -164,47 +157,66 @@ async def edit_protocol(
     
     return await edit_protocol_handler(edit_data, db)
 
-
-@protocol_router.delete("/delete/{protocol_id}")
-async def delete_protocol(
+# ------------------------------------------------
+# Protocol Team Management APIs
+# ------------------------------------------------
+@protocol_router.get("/team/{protocol_id}")
+async def get_protocol_team_members(
     protocol_id: int,
-    org_id: ActiveOrgId,
     user_id: UserID,
-    db: DBSession
-):
-    """
-    Delete a protocol
-    
-    - **org_id**: Organization ID
-    - **protocol_id**: Protocol ID to delete
-    """
-    form = DeleteProtocolForm(
-        user_id=user_id,
-        org_id=org_id,
-        protocol_id=protocol_id
-    )
-    
-    return await delete_protocol_handler(form, db)
-
-
-@protocol_router.put("/manage_team/{protocol_id}")
-async def manage_protocol_team_members(
-    update_data: ManageTeamMembersForm,
-    protocol_id: int,
     active_org_id: ActiveOrgId,
     db: DBSession
 ):
-    """
-    Manage team members for a protocol
+    """Get team members for a protocol"""
+    form = GetTeamMembersForm(protocol_id=protocol_id)
+    return await get_team_members_handler(form, db)
 
-    - **org_id**: Organization ID
-    - **protocol_id**: Protocol ID to update team members for
-    - **team_members**: List of team members with user_id, role, can_edit, and can_manage_team
-    """
-    update_data.protocol_id = protocol_id
-    update_data.org_id = active_org_id
 
-    return await manage_protocol_team_handler(update_data, db)
+@protocol_router.post("/team/{protocol_id}/add")
+async def add_protocol_team_members(
+    protocol_id: int,
+    team_data: AddTeamMembersForm,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """Add team members to a protocol"""
+    # Override the protocol_id from the URL path
+    team_data.protocol_id = protocol_id
+    
+    return await add_team_members_handler(team_data, db)
+
+
+@protocol_router.delete("/team/{protocol_id}/delete")
+async def delete_protocol_team_members(
+    protocol_id: int,
+    team_data: DeleteTeamMembersForm,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """Remove team members from a protocol"""
+    # Override the protocol_id from the URL path
+    team_data.protocol_id = protocol_id
+    
+    return await delete_team_members_handler(team_data, db)
+
+
+@protocol_router.delete("/team/{protocol_id}/members/{user_id_to_delete}")
+async def delete_single_protocol_team_member(
+    protocol_id: int,
+    user_id_to_delete: int,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """Remove a single team member from a protocol"""
+    form = DeleteTeamMembersForm(
+        protocol_id=protocol_id,
+        user_ids=[user_id_to_delete]
+    )
+    
+    return await delete_team_members_handler(form, db)
 
 
 # ------------------------------------------------
@@ -318,24 +330,15 @@ async def edit_protocol_section(
     db: DBSession
 ):
     """
-    Edit a protocol section with full section information
+    Edit a protocol section with comprehensive updates
     
-    - **org_id**: Organization ID
-    - **protocol_id**: Unique protocol ID to edit
-    - **section_id**: Unique section ID to edit
-    - **user_id**: User ID (from auth)
-    - **section_title**: Optional section title to update
-    - **section_type**: Optional section type to update
-    - **status**: Optional status to update
-    - **additional_background**: Optional background to update
-    - **tags**: Optional tags to update
-    - **notes**: Optional notes to update
-    - **workflow_assignments**: Optional workflow assignments to update
+    - **org_id**: Organization ID  
+    - **protocol_id**: Protocol ID to edit
+    - **section_id**: Section ID to edit
     """
-
     edit_data.protocol_id = protocol_id
-    edit_data.org_id = active_org_id
     edit_data.section_id = section_id
+    edit_data.org_id = active_org_id
     edit_data.user_id = user_id
     
     return await edit_section_handler(edit_data, db)
@@ -350,21 +353,19 @@ async def delete_protocol_section(
     db: DBSession
 ):
     """
-    Delete a protocol section by its unique ID
-
+    Delete a protocol section
+    
     - **org_id**: Organization ID
-    - **protocol_id**: Unique protocol ID to delete
-    - **section_id**: Unique section ID to delete
-    - **user_id**: User ID (from auth)
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID to delete
     """
-    # Create the form object with the request parameters
     form = DeleteSectionForm(
-        user_id=user_id,
-        org_id=org_id,
         protocol_id=protocol_id,
-        section_id=section_id
+        section_id=section_id,
+        org_id=org_id,
+        user_id=user_id
     )
-
+    
     return await delete_section_handler(form, db)
 
 @protocol_router.put("/section/update-members/{protocol_id}/{section_id}")
@@ -377,26 +378,15 @@ async def update_section_members(
     db: DBSession
 ):
     """
-    Update workflow stage members for a protocol section
+    Update section members
     
     - **protocol_id**: Protocol ID
-    - **section_id**: Section ID to update members for
-    - **stage_updates**: List of stage updates with stage_id and member_ids
-    
-    Example request body:
-    ```json
-    {
-        "stage_updates": [
-            {"stage_id": 1, "member_ids": [1, 5]},
-            {"stage_id": 2, "member_ids": [2, 4]},
-            {"stage_id": 3, "member_ids": [1, 3]}
-        ]
-    }
-    ```
+    - **section_id**: Section ID
     """
-    update_data.user_id = user_id
     update_data.protocol_id = protocol_id
     update_data.section_id = section_id
+    update_data.org_id = active_org_id
+    update_data.user_id = user_id
     
     return await update_section_members_handler(update_data, db)
 
@@ -412,18 +402,14 @@ async def enter_section_chat(
     section_id: int,
     db: DBSession
 ):
-    """
-    Enter a section chat for a protocol
-    
-    - **protocol_id**: Protocol ID
-    - **section_id**: Section ID within the protocol
-    """
+    """Enter section chat"""
     form = EnterSectionChatForm(
         user_id=user_id,
-        active_org_id=active_org_id,
+        org_id=active_org_id,
         protocol_id=protocol_id,
         section_id=section_id
     )
+    
     return await handler_enter_section_chat(form, db)
 
 
@@ -435,17 +421,14 @@ async def get_conversations(
     section_id: int,
     db: DBSession
 ):
-    """
-    Get conversation history for a protocol section
-    
-    - **protocol_id**: Protocol ID
-    - **section_id**: Section ID within the protocol
-    """
+    """Get conversations for section"""
     form = GetConversationsForSectionForm(
         user_id=user_id,
+        org_id=active_org_id,
         protocol_id=protocol_id,
         section_id=section_id
     )
+    
     return await handler_get_conversations_for_section(form, db)
 
 
@@ -456,16 +439,12 @@ async def get_conversation_history(
     user_id: UserID,
     db: DBSession
 ):
-    """
-    Get detailed conversation history
-    
-    - **conversation_id**: Conversation ID to retrieve history for
-    """
+    """Get conversation history"""
     form = GetConversationHistoryForm(
-        protocol_id=protocol_id,
-        conversation_id=conversation_id,
-        user_id=user_id
+        user_id=user_id,
+        conversation_id=conversation_id
     )
+    
     return await handler_get_conversation_history(form, db)
 
 
@@ -478,13 +457,9 @@ async def start_conversation(
     request_data: StartConversationForm,
     db: DBSession
 ):
-    """
-    Start a new conversation for a protocol section
-    
-    - **protocol_id**: Protocol ID
-    - **section_id**: Section ID within the protocol
-    """
+    """Start a new conversation"""
     request_data.user_id = user_id
+    request_data.org_id = active_org_id
     request_data.protocol_id = protocol_id
     request_data.section_id = section_id
     
@@ -499,16 +474,10 @@ async def send_message(
     request_data: SendMessageForm,
     db: DBSession
 ):
-    """
-    Send a message in an existing conversation
-    
-    - **conversation_id**: Conversation ID to send message to
-    - **section_id**: Section ID within the protocol
-    """
+    """Send a message"""
     request_data.user_id = user_id
-    request_data.active_org_id = active_org_id
     request_data.conversation_id = conversation_id
-
+    
     return await handler_send_message(request_data, db)
 
 
@@ -520,19 +489,9 @@ async def send_message_stream(
     request_data: SendMessageForm,
     db: DBSession
 ):
-    """
-    Send a message with streaming response
-    
-    - **conversation_id**: Conversation ID to send message to
-    - **section_id**: Section ID within the protocol
-    """
+    """Send a message with streaming response"""
     request_data.user_id = user_id
-    request_data.active_org_id = active_org_id
     request_data.conversation_id = conversation_id
     
-    async def generate_response():
-        async for chunk in handler_send_message_stream(request_data, db):
-            yield chunk
-    
-    return StreamingResponse(generate_response(), media_type="text/plain")
+    return await handler_send_message_stream(request_data, db)
 
