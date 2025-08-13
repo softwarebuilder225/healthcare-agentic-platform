@@ -41,6 +41,9 @@ from protocol.approval.contents.handler_content_details                         
 from protocol.approval.contents.handler_content_update                          import handler as update_content_handler, UpdateSectionContentForm
 from protocol.approval.contents.handler_lock_status_update                      import handler as update_content_lock_status_handler, LockUnlockContentForm
 
+from protocol.approval.workflow.handler_workflow_event_logs                     import handler as get_section_event_logs_handler, GetSectionEventLogs
+from protocol.approval.workflow.handler_workflow_status_updates                 import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
+
 
 # Import models
 from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
@@ -777,3 +780,59 @@ async def update_content_lock_status(
     return await update_content_lock_status_handler(request_data, db)
 
 
+# ------------------------------------------------
+# Approval Workflow Management APIs
+# ------------------------------------------------
+@protocol_router.get("/workflow/section-logs/{protocol_id}/{section_id}/{content_version_id}")
+async def get_section_event_logs(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    section_id: int,
+    content_version_id: int,
+    db: DBSession
+):
+    """
+    Get workflow event logs for a protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    - **content_version_id**: Content version ID within the section
+    """
+    
+    request_data = GetSectionEventLogs(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await get_section_event_logs_handler(request_data, db)
+
+
+@protocol_router.put("/workflow/status-update/{protocol_id}/{section_id}/{content_version_id}")
+async def update_workflow_status(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    section_id: int,
+    content_version_id: int,
+    request_data: WorkflowStatusUpdateForm,
+    db: DBSession
+):
+    """
+    Update workflow status for a protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    - **content_version_id**: Content version ID to update status for
+    """
+    
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.section_id = section_id
+    request_data.content_version_id = content_version_id
+
+    return await update_workflow_status_handler(request_data, db)
