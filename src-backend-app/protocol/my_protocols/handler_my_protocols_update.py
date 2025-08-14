@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateProtocolForm(BaseModel):
     """Request model for updating a protocol"""
-    protocol_id     : int = Field(..., description="Protocol ID to update")
+    protocol_id     : Optional[int] = Field(None, description="Protocol ID to update")
     org_id          : Optional[int] = Field(None, description="Organization ID")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
     status          : Optional[str] = Field(None, description="Protocol status to update")
