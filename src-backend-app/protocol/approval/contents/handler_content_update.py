@@ -16,15 +16,12 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSectionContentForm(BaseModel):
     """Request model for updating section content"""
-    user_id         : int = Field(..., description="User ID of the requester")
-    org_id          : int = Field(..., description="Organization ID")
-    protocol_id     : int = Field(..., description="Protocol ID")
-    section_id      : int = Field(..., description="Section ID to update")
-    version_number  : int = Field(..., description="Version number to update or create")
-    content         : str = Field(..., description="Section content")
-    version_name    : Optional[str] = Field(None, description="Optional version name/label")
-    status          : Optional[str] = Field(None, description="Content status")
-    set_as_current  : Optional[bool] = Field(None, description="Set this version as current")
+    user_id             : int = Field(..., description="User ID of the requester")
+    org_id              : int = Field(..., description="Organization ID")
+    protocol_id         : int = Field(..., description="Protocol ID")
+    section_id          : int = Field(..., description="Section ID to update")
+    content_version_id  : int = Field(..., description="Version number to update or create")
+    content             : str = Field(..., description="Section content")
 
     model_config = {
         "json_schema_extra": {
@@ -33,11 +30,8 @@ class UpdateSectionContentForm(BaseModel):
                 "org_id": 1,
                 "protocol_id": 789,
                 "section_id": 101,
-                "version_number": 1,
-                "content": "This is the updated section content with new requirements...",
-                "version_name": "Updated Draft v2",
-                "status": "draft",
-                "set_as_current": True
+                "content_version_id": 1,
+                "content": "This is the updated section content with new requirements..."
             }
         }
     }
@@ -77,100 +71,48 @@ async def handler(form: UpdateSectionContentForm, db: DBSession):
             )
         
 
-        # Check if version already exists for this section
+        # get existing version if it exists
         existing_version_query = select(SectionContentVersion).where(
             SectionContentVersion.section_id == form.section_id,
-            SectionContentVersion.version_number == form.version_number
+            SectionContentVersion.id == form.content_version_id
         )
         existing_version_result = await db.execute(existing_version_query)
         existing_version = existing_version_result.scalar_one_or_none()
+
+        if not existing_version:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Content with id: {form.content_version_id} not found",
+                data=None
+            )
         
         # Check if the specific version is locked (if it exists)
         if existing_version and existing_version.lock_status == ContentLockStatus.LOCKED:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Version {form.version_number} is currently locked and cannot be updated",
+                message=f"Content with id: {form.content_version_id} is currently locked and cannot be updated",
                 data=None
             )
 
-        # If setting as current, update existing current versions
-        if form.set_as_current:
-            # Mark existing current versions as not current
-            existing_current_query = select(SectionContentVersion).where(
-                SectionContentVersion.section_id == form.section_id,
-                SectionContentVersion.is_current == True
-            )
-            existing_current_result = await db.execute(existing_current_query)
-            existing_current_versions = existing_current_result.scalars().all()
-            
-            for version in existing_current_versions:
-                version.is_current = False
-
-        is_update = False
-        version_to_work_with = None
-
-        if existing_version:
-            # UPDATE existing version
-            existing_version.content = form.content
-
-            if form.version_name is not None:
-                existing_version.version_name = form.version_name or existing_version.version_name or f"Version {form.version_number}"
-            
-            if form.status is not None:
-                # Ensure status is properly converted to enum object
-                if isinstance(form.status, str):
-                    try:
-                        content_status = ContentVersionStatus(form.status)
-                    except ValueError:
-                        raise Exception(f"Invalid Section type: {form.status}")
-                else:
-                    content_status = form.status
-
-                existing_version.status = content_status
-
-            if form.set_as_current is not None:
-                 existing_version.is_current = form.set_as_current            
-           
-            # Keep existing lock status unless it's unlocked
-            if existing_version.lock_status != ContentLockStatus.LOCKED:
-                existing_version.lock_status = ContentLockStatus.UNLOCKED
-            
-            version_to_work_with = existing_version
-            is_update = True
-            
-        else:
-            # CREATE new version
-            new_version = SectionContentVersion(
-                section_id=form.section_id,
-                version_number=form.version_number,
-                version_name=form.version_name or f"Version {form.version_number}",
-                content=form.content,
-                is_current=form.set_as_current,
-                status=content_status,
-                lock_status=ContentLockStatus.UNLOCKED
-            )
-            
-            db.add(new_version)
-            version_to_work_with = new_version
-            is_update = False
+        # Update existing version content
+        existing_version.content = form.content
         
         # Commit changes
         await db.commit()
         
         # Refresh to get the ID
-        await db.refresh(version_to_work_with)
-        
-        action = "updated" if is_update else "created"
+        await db.refresh(existing_version)
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Section content {action} successfully for version {form.version_number}.",
+            message=f"Section content updated successfully for version.",
             data={
-                "content_version_id": version_to_work_with.id,
-                "version_number": form.version_number,
-                "version_name": version_to_work_with.version_name,
-                "is_current": version_to_work_with.is_current,
-                "status": version_to_work_with.status.value,
-                "action": action
+                "content_version_id": existing_version.id,
+                "version_number": existing_version.version_number,
+                "version_name": existing_version.version_name,
+                "is_current": existing_version.is_current,
+                "status": existing_version.status.value,
+                "action": "updated"
             }
         )
         
@@ -193,13 +135,10 @@ if __name__ == "__main__":
     request = UpdateSectionContentForm(
         user_id=1,
         org_id=1,
-        protocol_id=4,
-        section_id=1,
-        version_number=1,
+        protocol_id=2,
+        section_id=4,
+        content_version_id=1,
         content="This is the updated section with latest content with new requirements and additional details for the clinical trial protocol. The content has been enhanced with more specific criteria and methodological improvements as per the comments by the reviewers",
-        version_name="Updated Draft v5",
-        status="draft",
-        set_as_current=True
     )
     
     result = test_handler(handler, request, stage='dev')
