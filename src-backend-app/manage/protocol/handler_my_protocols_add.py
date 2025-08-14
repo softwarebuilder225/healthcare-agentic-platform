@@ -7,7 +7,7 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import (
-    MyProtocol, ProtocolTrialInfo, ProtocolStatus
+    MyProtocol, ProtocolTrialInfo, ProtocolStatus, ProtocolTeamMember
 )
 from common.sqlalchemy_models.protocol.approval import WorkflowDefinition
 from common.sqlalchemy_models.protocol.enum import WorkflowType
@@ -20,6 +20,7 @@ class CreateProtocolForm(BaseModel):
     """Request model for creating a new protocol"""
 
     org_id                  : int = Field(..., description="Organization ID")
+    admin_user_id           : int = Field(..., description="Admin User ID")
     trial_id                : str = Field(..., description="Trial ID associated with this protocol")
     protocol_version_name   : str = Field(..., description="Version name for the protocol")
     workflow_definition_id  : int = Field(..., description="ID of the workflow definition to use")
@@ -155,6 +156,17 @@ async def handler(form: CreateProtocolForm, db: DBSession):
                 "study_design": trial_info.study_design,
             }
         
+        # Create new team member
+        new_member = ProtocolTeamMember(
+            protocol_id=new_protocol.id,
+            user_id=form.admin_user_id,
+            role="owner",
+            can_edit=True,
+            can_manage_team=True
+        )
+        
+        db.add(new_member)
+
         # Commit all changes
         await db.commit()
         
