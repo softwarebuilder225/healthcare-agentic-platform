@@ -15,7 +15,7 @@ logging.basicConfig(level=logging.INFO)
 
 class GetTeamMembersForm(BaseModel):
     """Request model for getting team members from a protocol"""
-    protocol_id: int = Field(..., description="Protocol ID to get team members from")
+    protocol_id: Optional[int] = Field(None, description="Protocol ID to get team members from")
     
     model_config = {
         "json_schema_extra": {

@@ -181,11 +181,13 @@ async def add_protocol_team_members(
     """Add team members to a protocol"""
     # Override the protocol_id from the URL path
     team_data.protocol_id = protocol_id
-    
+    team_data.user_id = user_id
+    team_data.org_id = active_org_id
+
     return await add_team_members_handler(team_data, db)
 
 
-@protocol_router.delete("/team/{protocol_id}/delete")
+@protocol_router.put("/team/{protocol_id}/delete")
 async def delete_protocol_team_members(
     protocol_id: int,
     team_data: DeleteTeamMembersForm,

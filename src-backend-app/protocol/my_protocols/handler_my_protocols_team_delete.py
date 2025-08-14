@@ -16,8 +16,8 @@ logging.basicConfig(level=logging.INFO)
 
 class DeleteTeamMembersForm(BaseModel):
     """Request model for deleting team members from a protocol"""
-    protocol_id: int = Field(..., description="Protocol ID to remove team members from")
-    user_ids: List[int] = Field(..., description="List of user IDs to remove from the team")
+    protocol_id:    Optional[int]   = Field(None, description="Protocol ID to remove team members from")
+    user_ids:       List[int]       = Field(..., description="List of user IDs to remove from the team")
     
     model_config = {
         "json_schema_extra": {
