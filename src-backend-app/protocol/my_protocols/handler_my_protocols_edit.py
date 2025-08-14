@@ -16,8 +16,8 @@ logging.basicConfig(level=logging.INFO)
 class EditProtocolForm(BaseModel):
     """Request model for editing an existing protocol"""
 
-    org_id                  : int = Field(..., description="Organization ID")
-    protocol_id             : int = Field(..., description="Protocol ID to edit")
+    org_id                  : Optional[int] = Field(None, description="Organization ID")
+    protocol_id             : Optional[int] = Field(None, description="Protocol ID to edit")
     trial_id                : Optional[str] = Field(None, description="Trial ID associated with this protocol")
     protocol_version_name   : Optional[str] = Field(None, description="Version name for the protocol")
     status                  : Optional[str] = Field(None, description="Protocol status")
