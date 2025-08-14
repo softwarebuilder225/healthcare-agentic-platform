@@ -24,9 +24,11 @@ class TeamMemberInput(BaseModel):
 
 class AddTeamMembersForm(BaseModel):
     """Request model for adding team members to a protocol"""
-    protocol_id: int = Field(..., description="Protocol ID to add team members to")
-    team_members: List[TeamMemberInput] = Field(..., description="List of team members to add")
-    
+    protocol_id:    Optional[int] = Field(None, description="Protocol ID to add team members to")
+    team_members:   List[TeamMemberInput] = Field(..., description="List of team members to add")
+    user_id:        Optional[int] = Field(None, description='USER ID')
+    org_id:         Optional[int] = Field(None, description='Active Organization ID')
+
     model_config = {
         "json_schema_extra": {
             "example": {
