@@ -16,6 +16,7 @@ from protocol.my_protocols.handler_my_protocols_detail                          
 from protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
 from protocol.my_protocols.handler_my_protocols_team_get                        import handler as get_team_members_handler, GetTeamMembersForm
 from protocol.my_protocols.handler_my_protocols_team_add                        import handler as add_team_members_handler, AddTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_update                     import handler as update_team_members_handler, UpdateTeamMembersForm
 from protocol.my_protocols.handler_my_protocols_team_delete                     import handler as delete_team_members_handler, DeleteTeamMembersForm
 
 from protocol.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
@@ -201,6 +202,23 @@ async def add_protocol_team_members(
     team_data.org_id = active_org_id
 
     return await add_team_members_handler(team_data, db)
+
+
+@protocol_router.put("/team/{protocol_id}/update")
+async def add_protocol_team_members(
+    protocol_id: int,
+    team_data: UpdateTeamMembersForm,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """Add team members to a protocol"""
+    # Override the protocol_id from the URL path
+    team_data.protocol_id = protocol_id
+    team_data.user_id = user_id
+    team_data.org_id = active_org_id
+
+    return await update_team_members_handler(team_data, db)
 
 
 @protocol_router.put("/team/{protocol_id}/delete")
