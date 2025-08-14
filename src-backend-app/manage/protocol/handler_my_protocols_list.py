@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 
 class ProtocolListForm(BaseModel):
     """Request model for retrieving a list of protocols"""
-    user_id             : int                           = Field(..., description="User ID")
+    user_id             : Optional[int]                 = Field(None, description="User ID")
     
     org_id              : Optional[int]                 = Field(None, description="Organization ID filter")
     trial_id            : Optional[str]                 = Field(None, description="Trial ID filter")
@@ -116,7 +116,7 @@ async def handler(form: ProtocolListForm, db: DBSession):
         # Organization filter
         if form.org_id is not None:
             filters.append(MyProtocol.org_id == form.org_id)
-        
+
         # Status filter
         if form.status:
             try:
@@ -131,7 +131,7 @@ async def handler(form: ProtocolListForm, db: DBSession):
         
         # Trial ID filter
         if form.trial_id:
-            filters.append(MyProtocol.trial_id == form.trial_id)
+            filters.append(MyProtocol.trial_id.ilike(f'%{form.trial_id.lower()}%'))
         
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
