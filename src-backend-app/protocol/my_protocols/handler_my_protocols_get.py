@@ -51,6 +51,7 @@ class ProtocolListItemResponse(BaseModel):
     status: str
     tags: List[str]
     notes: Optional[str] = None
+    trial_info: Optional[dict] = None
     created_at: str
     updated_at: str
     
@@ -59,7 +60,9 @@ class ProtocolListItemResponse(BaseModel):
 async def handler(form: ProtocolListForm, db: DBSession):
     try:
         # Build base query with required org_id filter
-        query = select(MyProtocol).where(MyProtocol.org_id == form.org_id)
+        query = select(MyProtocol, ProtocolTrialInfo).outerjoin(
+            ProtocolTrialInfo, MyProtocol.id == ProtocolTrialInfo.protocol_id
+        ).where(MyProtocol.org_id == form.org_id)
         
         # Apply additional filters
         filters = []
@@ -123,11 +126,11 @@ async def handler(form: ProtocolListForm, db: DBSession):
         
         # Execute query
         result = await db.execute(query)
-        protocols = result.scalars().all()
+        protocols = result.all()
         
         # Build response
         protocol_responses = []
-        for protocol in protocols:                   
+        for protocol, trial_info in protocols:                   
             protocol_item = ProtocolListItemResponse(
                 id=protocol.id,
                 protocol_uq_id=protocol.protocol_uq_id,
@@ -137,6 +140,20 @@ async def handler(form: ProtocolListForm, db: DBSession):
                 status=protocol.status.value,
                 tags=protocol.tags or [],
                 notes=protocol.notes,
+                trial_info={
+                    "trial_title": trial_info.trial_title,
+                    "conditions": trial_info.conditions,
+                    "background_scientific": trial_info.background_scientific,
+                    "trial_rationale": trial_info.trial_rationale,
+                    "trial_constraints": trial_info.trial_constraints,
+                    "target_demographic": trial_info.target_demographic,
+                    "primary_indication": trial_info.primary_indication,
+                    "study_phase": trial_info.study_phase,
+                    "study_type": trial_info.study_type,
+                    "intervention_model": trial_info.intervention_model,
+                    "primary_purpose": trial_info.primary_purpose,
+                    "study_design": trial_info.study_design,
+                } if trial_info else {},
                 created_at=protocol.created_at.isoformat(),
                 updated_at=protocol.updated_at.isoformat(),
             )
