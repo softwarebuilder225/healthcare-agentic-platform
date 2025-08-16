@@ -11,53 +11,19 @@ os.environ.setdefault("TYPE", "portal")
 from common.db.dependencies import DBSession
 
 # Import handlers and form models
-from protocol.sections.chat.handler_protocol_sections_create import (
+from protocol.sections.chat.handler_protocol_sections_chat import (
     handler_get_conversations_for_section, 
     handler_get_conversation_history,
-    handler_start_conversation, 
     handler_send_message, 
     handler_send_message_stream
 )
 from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                StartConversationForm, SendMessageForm)
+                                                SendMessageForm)
 
 # Create router with prefix and tag  
 local_router = APIRouter()
 
 # ===== Local Testing Routes (No Authentication) - Updated to use handlers =====
-@local_router.post("/local/start-conversation")
-async def local_start_conversation(
-    db: DBSession,
-    protocol_id: str,
-    section_type: str,
-    title: Optional[str] = None,
-    user_id: int = 8,  # Default test user
-):
-    """
-    🧪 LOCAL: Start conversation without authentication
-    
-    **Example usage:**
-    ```
-    POST /protocol/local/start-conversation?protocol_id=KP-1234B123&section_type=objectives_endpoints
-    ```
-    """
-    form = StartConversationForm(
-        user_id=user_id,
-        protocol_id=int(protocol_id),
-        section_id=1,  # Default section ID for testing
-        title=title or f"Test {section_type.replace('_', ' ').title()}",
-        model_id=1  # Default model ID for testing
-    )
-    
-    result = await handler_start_conversation(form, db)
-    return {
-        "conversation_id": result.get("conversation_id"),
-        "protocol_id": protocol_id,
-        "section_type": section_type,
-        "user_id": user_id,
-        "message": f"✅ Started conversation for {section_type}"
-    }
-
 @local_router.post("/local/send-message")
 async def local_send_message(
     db: DBSession,
