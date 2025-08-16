@@ -76,7 +76,6 @@ RUN THIS TO ADD UTIL LAYER TO PYTHON PATH
 source .venv/bin/activate
 PYTHONPATH="../_common:_common:../src-backend-app:src-backend-app:$PYTHONPATH"
 export PYTHONPATH
-export OPENAI_API_KEY="your-openai-api-key-here"
 
 For Windows
 .\.venv\Scripts\Activate.ps1

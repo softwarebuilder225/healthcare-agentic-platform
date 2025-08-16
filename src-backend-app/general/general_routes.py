@@ -18,7 +18,7 @@ async def get_filter_values(
     db: DBSession,
     active_org_id: ActiveOrgId,
     module: str = Query(..., description="Module name to get filter values for"),
-    protocol_id: str = Query(None, description="Module name to get filter values for"),
+    protocol_id: Optional[int] = Query(None, description="Protocol ID to get filter values for"),
 ):
     """
     Get filter values for different modules based on organization and module type
