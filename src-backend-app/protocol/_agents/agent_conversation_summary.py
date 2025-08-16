@@ -1,82 +1,53 @@
 """
 Conversation Summary Agent - Handles conversation summarization
 """
-from typing import Dict, List, Any, Optional
-from pydantic_ai import Agent, RunContext
-from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Dict, List, Any
+from pydantic_ai import RunContext
+from pydantic import Field
 
-from common.models.protocol.chat_models import ConversationResponse, ConversationSummaryResponse
-from common.models.protocol.section_models import GatheredInformation
-from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from common.models.protocol.section_models import CompletenessAssessment, GatheredInformation
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
-
-
-# Global variable to hold agent (lazy initialization)
-_conversation_summary_agent: Optional[Agent] = None
-
-def get_conversation_summary_agent() -> Agent:
-    """Get or create conversation summary agent"""
-    global _conversation_summary_agent
-    
-    if _conversation_summary_agent is None:
-        _conversation_summary_agent = Agent(
-            "gpt-4o",
-            deps_type=SectionAgentDeps,
-            result_type=ConversationSummaryResponse,
-            system_prompt="""You are a conversation summarization agent for clinical protocol development.
-
-Your role is to:
-1. Analyze the conversation history between users and protocol section agents
-2. Extract key decisions and information gathered during the protocol development process
-3. Provide clear, structured summaries that highlight important protocol elements
-
-Focus on:
-- Key protocol decisions made
-- Information gathered for each section
-- User preferences and requirements
-- Outstanding questions or areas needing attention
-
-Provide summaries that are useful for protocol review and decision tracking."""
-        )
-        
-        # Register tools for this agent
-        register_conversation_summary_tools(_conversation_summary_agent)
-    
-    return _conversation_summary_agent
-
-def register_conversation_summary_tools(section_agent: Agent):
-    """Register tools for conversation summary agent"""
-    
-    @section_agent.tool
-    async def get_conversation_history(
-        ctx: RunContext[SectionAgentDeps]
-    ) -> Dict[str, Any]:
-        """Get the full conversation history for summarization"""
-        # This would fetch conversation history from the database
-        # Implementation depends on your conversation storage schema
-        return {
-            "conversation_id": ctx.deps.conversation_id,
-            "messages": [],  # Fetch from database
-            "sections_discussed": [],
-            "decisions_made": []
-        }
 
 
 class ConversationSummaryAgent(BaseSectionAgent):
     def __init__(self):
-        super().__init__("conversation_summary", ConversationSummaryResponse)
+        super().__init__("conversation_summary", str)  # Returns string summaries
     
-    @property
-    def section_agent(self) -> Agent:
-        return get_conversation_summary_agent()
+    def _get_required_elements(self) -> List[str]:
+        """Get required elements for completeness assessment"""
+        return ["conversation_history", "key_decisions", "action_items"]
     
-    async def generate_summary(
+    async def _register_section_tools(self):
+        """Register section-specific tools for conversation summarization"""
+        
+        @self._agent_instance.tool
+        async def extract_key_decisions(
+            ctx: RunContext[SectionAgentDeps],
+            conversation_messages: List[Dict[str, Any]] = Field(description="List of conversation messages")
+        ) -> Dict[str, Any]:
+            """Extract key decisions and action items from conversation"""
+            # Placeholder implementation - would use NLP to extract key points
+            decisions = []
+            action_items = []
+            
+            for message in conversation_messages:
+                content = message.get('content', '')
+                if 'decided' in content.lower() or 'agreed' in content.lower():
+                    decisions.append(content[:100] + "...")
+                if 'need to' in content.lower() or 'should' in content.lower():
+                    action_items.append(content[:100] + "...")
+            
+            return {
+                "key_decisions": decisions[:5],  # Top 5 decisions
+                "action_items": action_items[:5],  # Top 5 action items
+                "conversation_length": len(conversation_messages),
+                "summary_confidence": 0.8
+            }
+
+    async def generate_final_section(
         self,
-        ctx: RunContext[SectionAgentDeps]
-    ) -> ConversationSummaryResponse:
+        ctx: RunContext[SectionAgentDeps],
+        gathered_info: GatheredInformation
+    ) -> str:
         """Generate conversation summary"""
-        return await self.section_agent.run(
-            "Summarize the conversation and extract key protocol development insights.",
-            deps=ctx.deps
-        )
+        return "Conversation summary: Key points and decisions from the discussion."

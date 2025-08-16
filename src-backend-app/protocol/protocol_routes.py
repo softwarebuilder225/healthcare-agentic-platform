@@ -27,8 +27,8 @@ from protocol.sections.operations.handler_protocol_section_detail               
 from protocol.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
 from protocol.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
 
-from protocol.sections.chat.handler_protocol_sections_create                    import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
-                                                                                handler_start_conversation, handler_send_message, handler_send_message_stream)
+from protocol.sections.chat.handler_protocol_sections_chat                      import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
+                                                                                handler_send_message, handler_send_message_stream, handler_load_more_messages)
 
 from protocol.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
 from protocol.approval.comments.handler_comment_reply_add                       import handler as add_reply_comment_handler, AddReplyCommentForm
@@ -47,8 +47,8 @@ from protocol.approval.workflow.handler_workflow_status_updates                 
 
 
 # Import models
-from common.models.protocol.chat_models import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                StartConversationForm, SendMessageForm)
+from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
+                                                                                         SendMessageForm, LoadMoreMessagesForm)
 
 
 protocol_router = APIRouter()
@@ -466,49 +466,39 @@ async def get_conversations(
     return await handler_get_conversations_for_section(form, db)
 
 
-@protocol_router.get("/chat/detail/{conversation_id}")
-async def get_conversation_history(
-    protocol_id: int,
-    conversation_id: str,
-    user_id: UserID,
-    db: DBSession
-):
-    """Get conversation history"""
-    form = GetConversationHistoryForm(
-        user_id=user_id,
-        conversation_id=conversation_id
-    )
-    
-    return await handler_get_conversation_history(form, db)
-
-
 @protocol_router.post("/chat/start/{protocol_id}/{section_id}")
 async def start_conversation(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     protocol_id: str,
     section_id: int,
-    request_data: StartConversationForm,
-    db: DBSession
+    db: DBSession,
+    force_new: bool = True,
+    title: Optional[str] = None,
+    message_limit: Optional[int] = 50
 ):
     """Start a new conversation"""
-    request_data.user_id = user_id
-    request_data.org_id = active_org_id
-    request_data.protocol_id = protocol_id
-    request_data.section_id = section_id
+    form = EnterSectionChatForm(
+        user_id=user_id,
+        active_org_id=active_org_id,
+        protocol_id=protocol_id,
+        section_id=section_id,
+        message_limit=message_limit,
+        force_new=force_new,
+        title=title
+    )
     
-    return await handler_start_conversation(request_data, db)
+    return await handler_enter_section_chat(form, db)
 
 
 @protocol_router.post("/chat/send/{conversation_id}")
 async def send_message(
     user_id: UserID,
-    active_org_id: ActiveOrgId,
-    conversation_id: str,
+    conversation_id: int,
     request_data: SendMessageForm,
     db: DBSession
 ):
-    """Send a message"""
+    """Send a message - MODERNIZED with simplified parameters"""
     request_data.user_id = user_id
     request_data.conversation_id = conversation_id
     
@@ -518,16 +508,48 @@ async def send_message(
 @protocol_router.post("/chat/stream/{conversation_id}")
 async def send_message_stream(
     user_id: UserID,
-    active_org_id: ActiveOrgId,
     conversation_id: int,
     request_data: SendMessageForm,
     db: DBSession
 ):
-    """Send a message with streaming response"""
+    """Send a message with streaming response - MODERNIZED"""
     request_data.user_id = user_id
     request_data.conversation_id = conversation_id
     
     return await handler_send_message_stream(request_data, db)
+
+@protocol_router.post("/chat/messages/load-more")
+async def load_more_messages(
+    user_id: UserID,
+    request_data: LoadMoreMessagesForm,
+    db: DBSession
+):
+    """Load more messages for a conversation (timestamp-based pagination)"""
+    request_data.user_id = user_id
+    
+    return await handler_load_more_messages(request_data, db)
+
+@protocol_router.get("/chat/detail/{conversation_id}")
+async def get_conversation_history(
+    protocol_id: int,
+    conversation_id: int,
+    user_id: UserID,
+    db: DBSession,
+    limit: Optional[int] = 50,
+    before_timestamp: Optional[str] = None,
+    include_metadata: Optional[bool] = True
+):
+    """Get conversation history with timestamp-based pagination support"""
+    form = GetConversationHistoryForm(
+        user_id=user_id,
+        protocol_id=protocol_id,
+        conversation_id=conversation_id,
+        limit=limit,
+        before_timestamp=before_timestamp,
+        include_metadata=include_metadata
+    )
+    
+    return await handler_get_conversation_history(form, db)
 
 
 

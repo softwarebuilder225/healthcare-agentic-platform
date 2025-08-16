@@ -18,8 +18,6 @@ class KnowledgeBaseService:
         self.user_id = user_id
         self.embedder = OpenAIEmbedder()
 
-
-
   
     async def fetch_similar_results(self, query: str,k:int = 3) -> List[KnowledgeBaseAgentResults]:
         """

@@ -1,263 +1,443 @@
 """
 Conversation Manager and API Layer for Protocol Development System
 """
-from typing import Dict, List, Any, Optional, Union, AsyncGenerator
-from uuid import UUID, uuid4
+import logging
+from typing import Dict, List, Any, Optional, AsyncGenerator
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update, delete, desc, asc, func
+from sqlalchemy import select, update, delete, desc, func, and_, or_
 from sqlalchemy.orm import selectinload
-from fastapi import FastAPI, Depends, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse
+from fastapi import HTTPException
 from pydantic import BaseModel
-import time
-import asyncio
-import logging
-import json
-from enum import Enum
 
+from common.models.protocol.chat_models import SendMessageForm, ConversationResponse, GetConversationsForSectionForm
+from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
+from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentRelation
+from common.sqlalchemy_models.protocol.agent import AgentState
+from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 
-from common.db.dependencies                         import DBSession
-from common.models.protocol.chat_models             import SendMessageForm, ConversationResponse, GetConversationsForSectionForm, StartConversationForm
-from common.sqlalchemy_models.protocol.chat         import Conversation, ConversationMessage, ConversationSummary
-from common.sqlalchemy_models.protocol.sections     import SectionList
-from common.sqlalchemy_models.protocol.agent        import AgentState
-from common.sqlalchemy_models.protocol.my_protocol  import MyProtocol
-
-from protocol._agents._main                         import SectionAgentFactory
-from protocol._agents._base                         import SectionAgentDeps
-from protocol.utils.utils_knowledge_base            import KnowledgeBaseService
-from protocol.utils.utils_protocol                  import estimate_appr_token_count
-
+from protocol._agents._main import SectionAgentFactory
+from protocol._agents._base import create_agent_with_config, AgentConfigurationError
+from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from protocol.utils.utils_protocol import estimate_appr_token_count
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+
 
 class UpdateConversationRequest(BaseModel):
-    model_config = {"arbitrary_types_allowed": True}
+    title: Optional[str] = None
+    status: Optional[str] = None
+    max_context_length: Optional[int] = None
+    temperature: Optional[float] = None
 
-    title               : Optional[str]     = None
-    status              : Optional[str]     = None
-    max_context_length  : Optional[int]     = None
-    temperature         : Optional[float]   = None
-
-
-# -------------------------------
-# Main Conversation Manager 
-# -------------------------------
 
 class ConversationManager:
-    def __init__(self, db_session: AsyncSession, user_id: int, protocol_id: Optional[int]):
-
-        self.db_session         = db_session
-        self.knowledge_service  = KnowledgeBaseService(db_session, user_id=user_id, protocol_id=protocol_id)
-        self.agent_factory      = SectionAgentFactory()
-
-    async def get_section_type_from_section_id(self, section_id: int) -> str:
-        """Get section_type from section_id by querying the section_list table"""
-        stmt = select(SectionList.section_type).where(SectionList.id == section_id)
-        result = await self.db_session.execute(stmt)
-        section = result.scalar_one_or_none()
-        
-        if not section:
-            raise HTTPException(status_code=404, detail=f"Section with ID {section_id} not found")
-        
-        return section
-
-    async def get_or_create_latest_conversation(self, protocol_id: int, section_id: int, user_id: int) -> Dict[str, Any]:
+    def __init__(self, db_session: AsyncSession, user_id: int, protocol_id: int):
         """
-        This is the main entry point when a user opens a section.
+        Initialize ConversationManager with protocol and user context
+        
+        Args:
+            db_session: Database session
+            user_id: User ID for authorization and ownership
+            protocol_id: Protocol ID for scope (required, not Optional)
         """
+        self.db_session = db_session
+        self.user_id = user_id
+        self.protocol_id = protocol_id
+        self.knowledge_service = KnowledgeBaseService(db_session, user_id=user_id, protocol_id=protocol_id)
+        self.agent_factory = SectionAgentFactory()
 
-        latest_conversation = await self._get_latest_conversation_for_section(
-            protocol_id, section_id, user_id
+    async def get_primary_agent_for_section(self, section_id: int) -> Optional[SectionAgentRelation]:
+        """Get the primary agent for a section"""
+        stmt = select(SectionAgentRelation).where(
+            SectionAgentRelation.protocol_id == self.protocol_id,
+            SectionAgentRelation.section_id == section_id,
+            SectionAgentRelation.is_primary == True
         )
-
-        if latest_conversation:
-            # Return the existing conversation with its history
-            conversation_history = await self.get_conversation_history(latest_conversation.id)
-            return {
-                "conversation_id"   : latest_conversation.id,
-                "conversation"      : conversation_history,
-                "is_new"            : False
-            }
-        else:
-            # Get section_type from section_id
-            section_type = await self.get_section_type_from_section_id(section_id)
-
-            request = StartConversationForm(
-                user_id       = user_id,
-                protocol_id   = protocol_id,
-                section_id    = section_id,
-                section_type  = section_type,
-                model_id      = 1,
-                title         = f"{section_type.value.replace('_', ' ').title()} Development"
-            )
-            
-            conversation_id         = await self.start_conversation(request)
-            conversation_history    = await self.get_conversation_history(conversation_id)
-            return {
-                "conversation_id"   : conversation_id,
-                "conversation"      : conversation_history,
-                "is_new"            : True,
-            }
-
-    async def get_conversations_for_section(self, protocol_id: int, section_id: int, user_id: int) -> List[Dict[str, Any]]:
-        """Get all conversations for a specific protocol section"""
-        
-        conversations = await self._get_all_conversations(protocol_id, user_id, section_id)
-        
-        conversation_list = []
-        for conv in conversations:
-            conversation_list.append({
-                "id"            : conv.id,
-                "protocol_id"   : conv.protocol_id,
-                "section_id"    : conv.section_id,
-                "title"         : conv.title,
-                "status"        : conv.status.value,
-                "created_at"    : conv.created_at,
-                "updated_at"    : conv.updated_at,
-                "message_count" : conv.message_count,
-                "total_tokens"  : conv.total_tokens
-            })
-        
-        return conversation_list
-
-    async def _get_latest_conversation_for_section(
-        self,
-        protocol_id: int,
-        section_id: int,
-        user_id: int
-    ) -> Optional[Conversation]:
-        """Get the most recent conversation for a protocol section"""
-        stmt = select(Conversation).where(
-            Conversation.protocol_id == protocol_id,
-            Conversation.section_id == section_id,
-            Conversation.user_id == user_id
-        ).order_by(desc(Conversation.updated_at)).limit(1)
-        
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def start_conversation(
-        self,
-        request: StartConversationForm
-    ) -> str:
-        """Start a new conversation for a protocol section"""
+    async def get_section_type_from_section_id(self, section_id: int) -> str:
+        """Get section_type from section_id"""
+        stmt = select(SectionList.section_type).where(SectionList.id == section_id)
+        result = await self.db_session.execute(stmt)
+        section_type_enum = result.scalar_one_or_none()
+        
+        if not section_type_enum:
+            raise HTTPException(status_code=404, detail=f"Section with ID {section_id} not found")
+        
+        # Convert enum to string value
+        return section_type_enum.value
 
-        # Validate protocol exists
-        protocol = await self._get_protocol(request.protocol_id)
-        if not protocol:
-            raise HTTPException(status_code=404, detail="Protocol not found")
-       
-        # Create new conversation
+    async def _get_configured_agent(self, section_type: str, section_id: int, conversation_id: int):
+        """Get an agent with strict database configuration"""
+        try:
+            agent_class = self.agent_factory.get_agent_class(section_type)
+            
+            agent, deps = await create_agent_with_config(
+                agent_class=agent_class,
+                db_session=self.db_session,
+                protocol_id=self.protocol_id,
+                section_id=section_id,
+                conversation_id=conversation_id,
+                knowledge_service=self.knowledge_service
+            )
+            
+            return agent, deps
+            
+        except AgentConfigurationError as e:
+            logger.error(f"Agent configuration error: {e}")
+            raise
+        except Exception as e:
+            logger.error(f"Error getting configured agent: {e}")
+            raise AgentConfigurationError(f"Failed to configure {section_type} agent: {str(e)}")
+
+    async def get_or_create_latest_conversation(
+        self, 
+        section_id: int, 
+        message_limit: int = 50, 
+        force_new: bool = False,
+        title: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Get or create the latest conversation for a section
+        
+        Args:
+            section_id: Section ID
+            message_limit: Number of messages to return
+            force_new: If True, always create a new conversation
+            title: Optional custom title for new conversations
+        """
+
+        # Get the primary agent for this section
+        primary_agent = await self.get_primary_agent_for_section(section_id)
+        if not primary_agent:
+            raise HTTPException(status_code=404, detail=f"No primary agent found for section {section_id}")
+
+        # If not forcing new, try to get existing conversation
+        if not force_new:
+            latest_conversation_data = await self._get_latest_conversation_with_full_data(
+                primary_agent.id, 
+                section_id, 
+                message_limit=message_limit
+            )
+
+            if latest_conversation_data:
+                return {
+                    "conversation_id": latest_conversation_data["conversation_id"],
+                    "conversation": latest_conversation_data,
+                    "is_new": False,
+                }
+
+        # Create a new conversation
+        section_type = await self.get_section_type_from_section_id(section_id)
+        
+        # Get configured agent to get model_id
+        try:
+            agent, deps = await self._get_configured_agent(
+                section_type=section_type,
+                section_id=section_id,
+                conversation_id=0
+            )
+            model_id = deps.config.model_id
+        except AgentConfigurationError as e:
+            raise HTTPException(status_code=500, detail=f"Agent configuration error: {str(e)}")
+        
+        # Create new conversation with custom or default title
+        conversation_title = title or f"{section_type.replace('_', ' ').title()} Development"
         conversation = Conversation(
-            user_id       = request.user_id,
-            protocol_id   = request.protocol_id,
-            section_id    = request.section_id,
-            title         = f"{request.section_type.replace('_', ' ').title()} Development"
+            user_id=self.user_id,
+            protocol_id=self.protocol_id,
+            agent_id=primary_agent.id,
+            title=conversation_title
         )
         
         self.db_session.add(conversation)
         await self.db_session.commit()
 
         # Initialize agent state
-        await self._initialize_agent_state(conversation.id, 
-                                           conversation.section_id)
+        await self._initialize_agent_state(conversation.id, section_id)
 
         # Send initial message from agent
-        await self._send_initial_agent_message(conversation.id, 
-                                               conversation.section_id,
-                                               request.section_type,
-                                               request.model_id)
+        await self._send_initial_agent_message(conversation.id, section_id, section_type, model_id)
 
-        conversation_history    = await self.get_conversation_history(conversation.id)
+        # Get the full conversation data with the single optimized query
+        conversation_history = await self._get_latest_conversation_with_full_data(
+            primary_agent.id, 
+            section_id, 
+            message_limit=message_limit
+        )
         return {
-            "conversation_id"   : conversation.id,
-            "conversation"      : conversation_history,
-            "is_new"            : True,
+            "conversation_id": conversation.id,
+            "conversation": conversation_history,
+            "is_new": True,
         }
 
-
-    async def get_conversations(
-        self,
-        request: GetConversationsForSectionForm) -> List[Dict[str, Any]]:
-        """Get all conversations for a protocol_id and section_type"""
-
-        # Validate protocol exists
-        protocol = await self._get_protocol(request.protocol_id)
-        if not protocol:
-            raise HTTPException(status_code=404, detail="Protocol not found")
+    async def get_conversation_history(self, conversation_id: int, limit: int = 50, before_timestamp: Optional[str] = None, include_metadata: bool = True) -> Dict[str, Any]:
+        """Get conversation history with timestamp-based pagination - OPTIMIZED VERSION"""
         
-        conversations = await self._get_all_conversations(request.protocol_id, request.user_id, request.section_id)
+        # Base columns that are always selected
+        base_columns = [
+            Conversation.id.label('conversation_id'),
+            Conversation.agent_id,
+            Conversation.status,
+            Conversation.title,
+            Conversation.message_count,
+            SectionAgentRelation.section_id,
+        ]
+
+        # Add metadata columns conditionally
+        if include_metadata:
+            metadata_columns = [
+                AgentState.gathered_information,
+                AgentState.missing_elements,
+                AgentState.completeness_score,
+                AgentState.ready_for_finalization
+            ]
+            all_columns = base_columns + metadata_columns
+        else:
+            all_columns = base_columns
+
+        conversation_stmt = select(*all_columns).select_from(
+            Conversation
+        ).join(
+            SectionAgentRelation, Conversation.agent_id == SectionAgentRelation.id
+        )
+        
+        if include_metadata:
+            conversation_stmt = conversation_stmt.outerjoin(
+                AgentState, Conversation.id == AgentState.conversation_id
+            )
+        
+        conversation_stmt = conversation_stmt.where(Conversation.id == conversation_id)
+        
+        result = await self.db_session.execute(conversation_stmt)
+        conv_row = result.fetchone()
+        
+        if not conv_row:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        
+        # Parse before_timestamp if provided
+        before_dt = None
+        if before_timestamp:
+            try:
+                before_dt = datetime.fromisoformat(before_timestamp.replace('Z', '+00:00'))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid timestamp format. Use ISO format.")
+        
+        # Get messages with timestamp-based pagination
+        messages_data = await self._get_messages_paginated(conversation_id, limit, before_dt)
+        
+        return {
+            "conversation_id": conversation_id,
+            "agent_id": conv_row.agent_id,
+            "section_id": conv_row.section_id,
+            "status": conv_row.status.value,
+            "title": conv_row.title,
+            "messages": messages_data["messages"],
+            "has_more_messages": messages_data["has_more_messages"],
+            "total_message_count": conv_row.message_count,
+            "oldest_timestamp": messages_data["oldest_timestamp"],
+            "newest_timestamp": messages_data["newest_timestamp"],
+            "gathered_information": conv_row.gathered_information if include_metadata else {},
+            "missing_elements": conv_row.missing_elements if include_metadata else {},
+            "completeness_score": conv_row.completeness_score if include_metadata else 0,
+            "ready_for_finalization": conv_row.ready_for_finalization if include_metadata else False
+        }
+
+    async def load_more_messages(self, conversation_id: int, before_timestamp: str, limit: int = 50) -> Dict[str, Any]:
+        """Load more messages for a conversation - timestamp-based pagination"""
+        
+        # Validate conversation exists and user has access
+        conversation = await self._get_conversation(conversation_id)
+        if not conversation:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        
+        # Parse timestamp
+        try:
+            before_dt = datetime.fromisoformat(before_timestamp.replace('Z', '+00:00'))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid timestamp format. Use ISO format.")
+        
+        # Get paginated messages
+        messages_data = await self._get_messages_paginated(conversation_id, limit, before_dt)
+        
+        return {
+            "conversation_id": conversation_id,
+            "messages": messages_data["messages"],
+            "has_more_messages": messages_data["has_more_messages"],
+            "oldest_timestamp": messages_data["oldest_timestamp"],
+            "newest_timestamp": messages_data["newest_timestamp"],
+            "total_loaded": len(messages_data["messages"])
+        }
+
+    async def _get_messages_paginated(self, conversation_id: int, limit: int, before_timestamp: Optional[datetime] = None) -> Dict[str, Any]:
+        """Get paginated messages using timestamp-based pagination"""
+        
+        # Build the messages query with pagination
+        messages_stmt = select(
+            ConversationMessage.id,
+            ConversationMessage.role,
+            ConversationMessage.content,
+            ConversationMessage.created_at,
+            ConversationMessage.additional_metadata
+        ).where(
+            ConversationMessage.conversation_id == conversation_id
+        )
+        
+        # Add timestamp filter for pagination
+        if before_timestamp:
+            messages_stmt = messages_stmt.where(
+                ConversationMessage.created_at < before_timestamp
+            )
+        
+        # Order by timestamp (newest first), then by ID for consistency
+        messages_stmt = messages_stmt.order_by(
+            desc(ConversationMessage.created_at),
+            desc(ConversationMessage.id)  # Secondary sort for tie-breaking
+        ).limit(limit + 1)  # Get one extra to check if there are more
+        
+        result = await self.db_session.execute(messages_stmt)
+        message_rows = result.fetchall()
+        
+        # Check if there are more messages
+        has_more_messages = len(message_rows) > limit
+        if has_more_messages:
+            message_rows = message_rows[:-1]  # Remove the extra message
+        
+        # Reverse to get chronological order (oldest first)
+        message_rows = list(reversed(message_rows))
+        
+        # Build response
+        messages = [
+            {
+                "id": msg.id,
+                "role": msg.role,
+                "content": msg.content,
+                "timestamp": msg.created_at.isoformat(),
+                "metadata": msg.additional_metadata or {}
+            }
+            for msg in message_rows
+        ]
+        
+        return {
+            "messages": messages,
+            "has_more_messages": has_more_messages,
+            "oldest_timestamp": message_rows[0].created_at.isoformat() if message_rows else None,
+            "newest_timestamp": message_rows[-1].created_at.isoformat() if message_rows else None,
+        }
+
+    async def _get_latest_conversation_with_full_data(self, agent_id: int, section_id: int, message_limit: int = 50) -> Optional[Dict[str, Any]]:
+        """Get the most recent conversation with configurable message limit"""
+        
+        # Get conversation and agent state
+        conversation_stmt = select(
+            Conversation.id,
+            Conversation.agent_id,
+            Conversation.status,
+            Conversation.title,
+            Conversation.message_count,
+            AgentState.gathered_information,
+            AgentState.missing_elements,
+            AgentState.completeness_score,
+            AgentState.ready_for_finalization
+        ).select_from(
+            Conversation
+        ).outerjoin(
+            AgentState, Conversation.id == AgentState.conversation_id
+        ).where(
+            Conversation.protocol_id == self.protocol_id,
+            Conversation.agent_id == agent_id,
+            Conversation.user_id == self.user_id
+        ).order_by(desc(Conversation.updated_at)).limit(1)
+        
+        result = await self.db_session.execute(conversation_stmt)
+        conv = result.fetchone()
+        
+        if not conv:
+            return None
+        
+        # Get recent messages with timestamp-based pagination
+        messages_data = await self._get_messages_paginated(conv.id, message_limit)
+        
+        return {
+            "conversation_id": conv.id,
+            "agent_id": conv.agent_id,
+            "section_id": section_id,
+            "status": conv.status.value,
+            "title": conv.title,
+            "messages": messages_data["messages"],
+            "has_more_messages": messages_data["has_more_messages"],
+            "total_message_count": conv.message_count,
+            "oldest_timestamp": messages_data["oldest_timestamp"],
+            "newest_timestamp": messages_data["newest_timestamp"],
+            "gathered_information": conv.gathered_information or {},
+            "missing_elements": conv.missing_elements or {},
+            "completeness_score": conv.completeness_score or 0,
+            "ready_for_finalization": conv.ready_for_finalization or False
+        }
+
+    async def get_conversations_for_section(self, section_id: int) -> List[Dict[str, Any]]:
+        """Get all conversations for a specific protocol section"""
+        # Get all agents for this section
+        agents_stmt = select(SectionAgentRelation).where(
+            SectionAgentRelation.protocol_id == self.protocol_id,
+            SectionAgentRelation.section_id == section_id
+        )
+        agents_result = await self.db_session.execute(agents_stmt)
+        agents = agents_result.scalars().all()
+        
+        if not agents:
+            return []
+        
+        # Get conversations for all agents of this section
+        agent_ids = [agent.id for agent in agents]
+        conversations = await self._get_all_conversations_for_agents(agent_ids)
         
         conversation_list = []
         for conv in conversations:
             conversation_list.append({
-                "id": conv.id,
-                "protocol_id": conv.protocol_id,
-                "section_id": conv.section_id,
+                "conversation_id": conv.id,
                 "title": conv.title,
                 "status": conv.status.value,
-                "created_at": conv.created_at.isoformat(),
-                "updated_at": conv.updated_at.isoformat(),
-                "message_count": conv.message_count,
-                "total_tokens": conv.total_tokens
+                "last_updated": conv.updated_at.isoformat(),
+                "message_count": conv.message_count
             })
         
         return conversation_list
-    
-    async def get_conversation_history(
-        self,
-        conversation_id: int
-    ) -> Dict[str, Any]:
-        """Get conversation history with messages and context"""
-        conversation = await self._get_conversation_with_messages(conversation_id)
 
-        if not conversation:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+    async def _get_latest_conversation_for_agent(self, agent_id: int) -> Optional[Conversation]:
+        """Get the most recent conversation for a specific agent"""
+        stmt = select(Conversation).where(
+            Conversation.protocol_id == self.protocol_id,
+            Conversation.agent_id == agent_id,
+            Conversation.user_id == self.user_id
+        ).order_by(desc(Conversation.updated_at)).limit(1)
         
-        # Get agent state
-        agent_state = await self._get_agent_state(conversation_id)
+        result = await self.db_session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_conversations(self, request: GetConversationsForSectionForm) -> List[Dict[str, Any]]:
+        """Get all conversations for a protocol_id and section_id"""
+        # Validate protocol exists (using stored protocol_id)
+        protocol = await self._get_protocol()
+        if not protocol:
+            raise HTTPException(status_code=404, detail=f"Protocol {self.protocol_id} not found")
         
-        return {
-            "conversation_id"   : conversation_id,
-            "section_id"        : conversation.section_id,
-            "status"            : conversation.status,
-            "title"             : conversation.title,
-            "messages"          : [
-                {
-                    "id"        : msg.id,
-                    "role"      : msg.role,
-                    "content"   : msg.content,
-                    "timestamp" : msg.created_at.isoformat()
-                }
-                for msg in conversation.messages
-            ],
-            "gathered_information"      : agent_state.gathered_information      if agent_state else {},
-            "missing_elements"          : agent_state.missing_elements          if agent_state else {},
-            "completeness_score"        : agent_state.completeness_score        if agent_state else 0,
-            "ready_for_finalization"    : agent_state.ready_for_finalization    if agent_state else False
-        }
+        return await self.get_conversations_for_section(request.section_id)
     
     async def delete_conversation(self, conversation_id: int) -> bool:
+        """Delete a conversation"""
         delete_stmt = delete(Conversation).where(Conversation.id == conversation_id)
         result = await self.db_session.execute(delete_stmt)
-
-        # Commit the transaction
         await self.db_session.commit()
-        
         return result.rowcount > 0
         
-    
     async def get_conversation_summaries(self, conversation_id: int) -> List[Dict[str, Any]]:
         """Get all summaries for a conversation"""
         conversation = await self._get_conversation(conversation_id)
         if not conversation:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+            raise HTTPException(status_code=404, detail=f"Conversation {conversation_id} not found")
         
         summaries_query = select(ConversationSummary).where(
             ConversationSummary.conversation_id == conversation_id
@@ -266,357 +446,178 @@ class ConversationManager:
         result = await self.db_session.execute(summaries_query)
         summaries = result.scalars().all()
 
-        return summaries
+        return [
+            {
+                "id": summary.id,
+                "content": summary.content,
+                "summary_type": summary.summary_type,
+                "version": summary.version,
+                "created_at": summary.created_at.isoformat()
+            }
+            for summary in summaries
+        ]
 
-    
-    # -------------------------------
     # Helper Methods
-    # -------------------------------
-
-    async def _get_protocol(self, protocol_id: int) -> Optional[MyProtocol]:
-        stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
-        result = await self.db_session.execute(stmt)
-        return result.scalar_one_or_none()
-
-    async def _get_protocol_with_sections(self, protocol_id: int) -> Optional[MyProtocol]:
-        stmt = select(MyProtocol).where(MyProtocol.id == protocol_id)
-        # Only add relationships if they exist in the model
-        try:
-            stmt = stmt.options(
-                selectinload(MyProtocol.sections),
-                selectinload(MyProtocol.knowledge_base)
-            )
-        except:
-            # If relationships don't exist, just get the basic protocol
-            pass
-        
+    async def _get_protocol(self) -> Optional[MyProtocol]:
+        """Get protocol by stored protocol_id"""
+        stmt = select(MyProtocol).where(MyProtocol.id == self.protocol_id)
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
     
     async def _get_conversation(self, conversation_id: int) -> Optional[Conversation]:
+        """Get conversation by ID"""
         stmt = select(Conversation).where(Conversation.id == conversation_id)
         result = await self.db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def _get_all_conversations(self, protocol_id: int, user_id: int, section_id: int) -> List[Conversation]:
+    async def _get_all_conversations_for_agents(self, agent_ids: List[int]) -> List[Conversation]:
+        """Get all conversations for multiple agents"""
         stmt = select(Conversation).where(
-            Conversation.protocol_id == protocol_id,
-            Conversation.user_id == user_id,
-            Conversation.section_id == section_id
+            Conversation.protocol_id == self.protocol_id,
+            Conversation.user_id == self.user_id,
+            Conversation.agent_id.in_(agent_ids)
         ).order_by(desc(Conversation.updated_at))
         
         result = await self.db_session.execute(stmt)
         return result.scalars().all()
 
-
-    async def _get_conversation_with_messages(self, conversation_id: int) -> Optional[Conversation]:
-        # fetch the conversation
-        conversation_stmt = select(Conversation).where(Conversation.id == conversation_id)
-        conversation_result = await self.db_session.execute(conversation_stmt)
-        conversation = conversation_result.scalar_one_or_none()
-        
-        if conversation is None:
-            return None
-        
-        # fetch all messages in the conversation
-        messages_stmt = select(ConversationMessage).where(
-            ConversationMessage.conversation_id == conversation_id
-        ).order_by(ConversationMessage.created_at)
-        
-        messages_result = await self.db_session.execute(messages_stmt)
-        messages = messages_result.scalars().all()
-        conversation.messages = messages
-        
-        return conversation
-    
-    async def _update_last_accessed(self, conversation_id: int):
-        """Update last accessed timestamp"""
-        update_query = update(Conversation).where(
-            Conversation.id == conversation_id
-        ).values(updated_at=datetime.now(timezone.utc))
-        
-        await self.db_session.execute(update_query)
-        await self.db_session.commit()
-    
-
-    
     async def _save_message(self, conversation_id: int, role: str, content: str, model_id: int, additional_metadata: Dict[str, Any] = None):
-
-        message_token_count = estimate_appr_token_count(content)
-
-        # Add message entry
+        """Save a new message to the conversation"""
+        estimated_tokens = estimate_appr_token_count(content)
+        
         message = ConversationMessage(
-            conversation_id     = conversation_id,
-            role                = role,
-            content             = content,
-            model_id            = model_id,
-            token_count         = message_token_count,
-            additional_metadata = additional_metadata or {}
+            conversation_id=conversation_id,
+            role=role,
+            content=content,
+            model_id=model_id,
+            token_count=estimated_tokens,
+            additional_metadata=additional_metadata or {}
         )
+        
         self.db_session.add(message)
-
-        # Update conversation stats
-        update_query = update(Conversation).where(
+        
+        # Update conversation message count and token count
+        stmt = update(Conversation).where(
             Conversation.id == conversation_id
         ).values(
-            total_tokens=Conversation.total_tokens + message_token_count,
-            message_count=Conversation.message_count + 1
+            message_count=Conversation.message_count + 1,
+            total_tokens=Conversation.total_tokens + estimated_tokens,
+            updated_at=func.now()
         )
-        await self.db_session.execute(update_query)
-        await self.db_session.commit()
-    
-    def _serialize_agent_response(self, response: Any) -> Dict[str, Any]:
-        """Serialize agent response for database storage"""
-        def json_serializer(obj):
-            """Custom JSON serializer for non-serializable objects"""
-            if isinstance(obj, Enum):
-                return obj.value
-            elif hasattr(obj, 'model_dump'):
-                return obj.model_dump(mode='json')
-            elif hasattr(obj, '__dict__'):
-                return obj.__dict__
-            else:
-                return str(obj)
         
-        try:
-            if hasattr(response, 'model_dump'):
-                # For direct Pydantic models
-                return json.loads(json.dumps(response.model_dump(), default=json_serializer))
-            elif hasattr(response, 'output'):
-                # Handle AgentRunResult
-                output = response.output
-                if hasattr(output, 'model_dump'):
-                    serialized_output = json.loads(json.dumps(output.model_dump(), default=json_serializer))
-                    return serialized_output
-                else:
-                    return str(output)
-                
-            elif hasattr(response, 'content'):
-                output = response.content
-                if hasattr(output, 'model_dump'):
-                    serialized_output = json.loads(json.dumps(output.model_dump(), default=json_serializer))
-                    return serialized_output
-                else:
-                    return str(output)
-            else:
-                return str(response)
-        except Exception as e:
-            logger.warning(f"Failed to serialize response, using string: {e}")
-            return str(response)
+        await self.db_session.execute(stmt)
+        await self.db_session.commit()
+        
+        return message
 
     async def _initialize_agent_state(self, conversation_id: int, section_id: int):
-
+        """Initialize agent state for a new conversation"""
         state = AgentState(
-            conversation_id         = conversation_id,
-            section_id              = section_id,
-            gathered_information    = {},
-            completeness_score      = 0,
-            missing_elements        = {},
-            ready_for_finalization  = False
+            conversation_id=conversation_id,
+            section_id=section_id,
+            gathered_information={},
+            completeness_score=0,
+            missing_elements={},
+            ready_for_finalization=False
         )
 
         self.db_session.add(state)
         await self.db_session.commit()
     
-    async def _get_agent_state(self, conversation_id: int) -> Optional[AgentState]:
-
-        stmt = select(AgentState).where(AgentState.conversation_id == conversation_id)
-        result = await self.db_session.execute(stmt)
-        return result.scalar_one_or_none()
-    
-    async def _update_agent_state(
-        self,
-        conversation_id: int,
-        response: ConversationResponse
-    ):
-        """Update agent state based on conversation response"""
-        stmt = select(AgentState).where(AgentState.conversation_id == conversation_id)
-        result = await self.db_session.execute(stmt)
-        state = result.scalar_one_or_none()
+    async def _send_initial_agent_message(self, conversation_id: int, section_id: int, section_type: str, model_id: int):
+        """Send initial greeting message from agent"""
+        initial_messages = {
+            "objectives_endpoints": "Hello! I'm here to help you develop the study objectives and endpoints section. Let's start by discussing your primary study objective. What are you hoping to achieve with this clinical trial?",
+            "study_design": "Hi! I'll help you design the study methodology. To get started, can you tell me about your study phase and what type of design you're considering?",
+            "eligibility_criteria": "Hello! I'll assist you in developing eligibility criteria that ensure patient safety while enabling successful recruitment. Let's begin with your target patient population - who should be included in this study?",
+            "study_intervention": "Hi there! I'm here to help you define your study intervention details. Let's start with the basics - what is the primary intervention or treatment you're testing?",
+            "schedule_activities": "Hello! I'll help you create a comprehensive schedule of activities for your study. To begin, can you tell me about the overall duration of your study and the key timepoints you need to assess?",
+            "statistical_considerations": "Hi! I'm here to assist with the statistical aspects of your protocol. Let's start by discussing your primary endpoint - what is the main outcome you're measuring?"
+        }
         
-        if state:
-            # Update state based on response data
-            if hasattr(response, 'completeness_info'):
-                state.gathered_information = response.completeness_info.get('gathered_information', {})
-                state.completeness_score = response.completeness_info.get('completeness_score', 0)
-                state.ready_for_finalization = response.should_finalize
-            await self.db_session.commit()
+        initial_message = initial_messages.get(section_type, "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?")
+        await self._save_message(conversation_id, "agent", initial_message, model_id)
 
-    async def _check_and_create_summary(self, conversation_id: int, model_id: int):
-        """Check if summarization is needed and create summary if so"""
-        # Get conversation stats
-        query = select(Conversation.message_count, Conversation.total_tokens, Conversation.max_context_length).where(
-            Conversation.id == conversation_id
-        )
-        result = await self.db_session.execute(query)
-        stats = result.first()
+    async def send_message(self, request: SendMessageForm) -> ConversationResponse:
+        """
+        Send a message and get agent response - UPDATED TO USE agent.run()
+        """
+        # Get conversation context to derive section info
+        conversation_context = await self._get_conversation_context(request.conversation_id)
+        if not conversation_context:
+            raise HTTPException(status_code=404, detail=f"Conversation {request.conversation_id} not found")
         
-        if not stats:
+        # Validate user has access
+        if conversation_context["user_id"] != request.user_id:
+            raise HTTPException(status_code=403, detail="Access denied to this conversation")
+        
+        try:
+            # Get configured agent using derived context
+            agent, deps = await self._get_configured_agent(
+                section_type=conversation_context["section_type"],
+                section_id=conversation_context["section_id"],
+                conversation_id=request.conversation_id
+            )
+            
+            # Save user message with model ID from config
+            await self._save_message(
+                conversation_id=request.conversation_id,
+                role="user",
+                content=request.message,
+                model_id=deps.config.model_id,
+                additional_metadata=request.additional_metadata
+            )
+            
+            # Run agent with message using correct PydanticAI method
+            result = await agent.run(request.message, deps=deps)
+            
+            # Extract response content
+            response_content = result.data if hasattr(result, 'data') else str(result)
+            response_metadata = getattr(result, 'metadata', {}) if hasattr(result, 'metadata') else {}
+            
+            # Save agent response
+            await self._save_message(
+                conversation_id=request.conversation_id,
+                role="agent",
+                content=response_content,
+                model_id=deps.config.model_id,
+                additional_metadata=response_metadata
+            )
+            
+            return ConversationResponse(
+                conversation_id=request.conversation_id,
+                message=response_content,
+                metadata=response_metadata
+            )
+            
+        except AgentConfigurationError as e:
+            logger.error(f"Agent configuration error: {e}")
+            raise HTTPException(status_code=500, detail=f"Agent configuration error: {str(e)}")
+        except Exception as e:
+            logger.error(f"Error sending message: {e}")
+            raise HTTPException(status_code=500, detail=f"Failed to send message: {str(e)}")
+
+    async def send_message_streaming(self, request: SendMessageForm) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        Send a message and get streaming agent response - UPDATED TO USE agent.run()
+        """
+        # Get conversation context
+        conversation_context = await self._get_conversation_context(request.conversation_id)
+        if not conversation_context:
+            yield {"type": "error", "error": f"Conversation {request.conversation_id} not found"}
             return
         
-        # Check if summarization is needed
-        should_summarize = (
-            stats.total_tokens > stats.max_context_length * 0.8
-        )
+        # Validate user access
+        if conversation_context["user_id"] != request.user_id:
+            yield {"type": "error", "error": "Access denied to this conversation"}
+            return
         
-        if should_summarize:
-            await self._create_summary(conversation_id, model_id)
-
-        print("summary part done")
-
-    async def _create_summary(self, conversation_id: int, model_id: int):
-        """Create summary of older messages"""
-        # Get latest summary to determine version and last summarized message
-        latest_summary = await self._get_latest_summary(conversation_id)
-        
-        if latest_summary:
-            # Get messages after the last summary
-            messages_query = select(ConversationMessage).where(
-                ConversationMessage.conversation_id == conversation_id,
-                ConversationMessage.id > latest_summary.last_message_id
-            ).order_by(asc(ConversationMessage.created_at))
-            
-            version = latest_summary.version + 1
-        else:
-            # Get all messages for first summary
-            messages_query = select(ConversationMessage).where(
-                ConversationMessage.conversation_id == conversation_id
-            ).order_by(asc(ConversationMessage.created_at))
-            
-            version = 1
-        
-        messages_result = await self.db_session.execute(messages_query)
-        messages = messages_result.scalars().all()
-        
-        # Take messages except the last 4 for summarization
-        messages_to_summarize = messages[:-4]
-        
-        # Format messages for the agent
-        formatted_messages = [
-            {
-                "role": msg.role,
-                "content": msg.content
-            }
-            for msg in messages_to_summarize
-        ]
-
         try:
-            # Get conversation to determine section type
-            conversation = await self._get_conversation(conversation_id)
-            section_type = conversation.section_type.value
-            
-            # Create summarization agent
-            summary_agent = SectionAgentFactory.create_summary_agent()
-            
-            # Prepare dependencies
-            deps = SectionAgentDeps(
-                db_session=self.db_session,
-                knowledge_service=self.knowledge_service,
-                conversation_id=conversation_id,
-                protocol_id=conversation.protocol_id
-            )
-            
-            # Generate summary
-            summary_response = await summary_agent.run(
-                f"Please summarize this conversation about {section_type}: {formatted_messages}",
-                deps=deps
-            )
-            
-            # Save summary
-            summary = ConversationSummary(
-                conversation_id=conversation_id,
-                summary_type="automatic",
-                content=summary_response.data.content,
-                key_topics=summary_response.data.get('key_topics', []),
-                important_facts=summary_response.data.get('important_facts', []),
-                message_count=len(messages_to_summarize),
-                token_count=sum(msg.token_count for msg in messages_to_summarize),
-                version=version,
-                last_message_id=messages_to_summarize[-1].id if messages_to_summarize else None
-            )
-            
-            self.db_session.add(summary)
-            await self.db_session.commit()
-            
-        except Exception as e:
-            print(f"Failed to create summary: {e}")
-
-    async def _get_latest_summary(self, conversation_id: int) -> Optional[ConversationSummary]:
-        """Get the latest summary for a conversation"""
-        query = select(ConversationSummary).where(
-            ConversationSummary.conversation_id == conversation_id
-        ).order_by(desc(ConversationSummary.version)).limit(1)
-        
-        result = await self.db_session.execute(query)
-        return result.scalar_one_or_none()
-
-    async def _build_conversation_context_with_summary(self, conversation_id: int) -> Dict[str, Any]:
-        """Build comprehensive context for agent with summary support"""
-        
-        # Get conversation with messages
-        conversation = await self._get_conversation_with_messages(conversation_id)
-        
-        # Get agent state
-        agent_state = await self._get_agent_state(conversation_id)
-        
-        # Get knowledge base context
-        # knowledge_context = await self.knowledge_service.get_relevant_knowledge(
-        #     conversation.protocol_id,
-        #     conversation.section_type.value
-        # )
-        
-        # Get latest summary if available
-        latest_summary = await self._get_latest_summary(conversation_id)
-        
-        context = {
-            "conversation": conversation,
-            "agent_state": agent_state,
-            # "knowledge_context": knowledge_context,
-            "latest_summary": latest_summary
-        }
-        
-        return context
-
-    async def _send_initial_agent_message(self, 
-                                          conversation_id: int, 
-                                          section_id: int,
-                                          section_type: str, 
-                                          model_id: int):
-        
-        # TODO: Implement a more sophisticated initial message based on section type based on background knowledge
-
-        """Send initial greeting message from agent"""
-        
-        initial_messages = {
-            "objectives_endpoints"          : "Hello! I'm here to help you develop the study objectives and endpoints section. Let's start by discussing your primary study objective. What are you hoping to achieve with this clinical trial?",
-            "study_design"                  : "Hi! I'll help you design the study methodology. To get started, can you tell me about your study phase and what type of design you're considering?",
-            "eligibility_criteria"          : "Hello! I'll assist you in developing eligibility criteria that ensure patient safety while enabling successful recruitment. Let's begin with your target patient population - who should be included in this study?",
-            "study_intervention"            : "Hi! I'm here to help define your study intervention details. Let's start with your investigational product - can you tell me about the molecule you're studying?",
-            "schedule_activities"           : "Hello! I'll help you create a comprehensive schedule of study activities. To begin, what's the overall duration of your study and what are the main study periods?",
-            "statistical_considerations"    : "Hi! I'll assist with the statistical aspects of your protocol. Let's start with your primary endpoint - how do you plan to analyze it?"
-        }
-
-        message = initial_messages.get(section_type, "Hello! I'm here to help you develop this protocol section. How can we get started?")
-
-        await self._save_message(conversation_id, "assistant", message, model_id)
-    
-    async def send_message(
-        self,
-        request: SendMessageForm
-    ) -> ConversationResponse:
-        """Send a message and get agent response"""
-
-        try:
-            # Get the appropriate agent
-            agent_wrapper = self.agent_factory.get_agent_class(request.section_type)
-
-            # Create dependencies
-            deps = SectionAgentDeps(
-                db_session=self.db_session,
-                knowledge_service=self.knowledge_service,
-                conversation_id=request.conversation_id,
-                protocol_id=request.protocol_id,
-                section_id=request.section_id
+            # Get configured agent using derived context
+            agent, deps = await self._get_configured_agent(
+                section_type=conversation_context["section_type"],
+                section_id=conversation_context["section_id"],
+                conversation_id=request.conversation_id
             )
             
             # Save user message
@@ -624,76 +625,77 @@ class ConversationManager:
                 conversation_id=request.conversation_id,
                 role="user",
                 content=request.message,
-                model_id=request.model_id,
+                model_id=deps.config.model_id,
                 additional_metadata=request.additional_metadata
             )
             
-            start_time = time.time()
+            # Check if agent supports streaming
+            full_response = ""
+            if hasattr(agent, 'run_stream'):
+                # Use streaming if available
+                async for chunk in agent.run_stream(request.message, deps=deps):
+                    chunk_content = chunk.data if hasattr(chunk, 'data') else str(chunk)
+                    full_response += chunk_content
+                    yield {
+                        "type": "chunk",
+                        "content": chunk_content,
+                        "conversation_id": request.conversation_id
+                    }
+            else:
+                # Fall back to regular run and yield all at once
+                result = await agent.run(request.message, deps=deps)
+                full_response = result.data if hasattr(result, 'data') else str(result)
+                yield {
+                    "type": "complete",
+                    "content": full_response,
+                    "conversation_id": request.conversation_id
+                }
             
-            response = await agent_wrapper.section_agent.run(request.message, deps=deps)
-            
-            execution_time = int((time.time() - start_time) * 1000)
-
-            # serialize response
-            response_content = self._serialize_agent_response(response)
-            
-
-            # Save agent response
+            # Save final agent response
             await self._save_message(
                 conversation_id=request.conversation_id,
-                role="assistant", 
-                content=response_content,
-                model_id=request.model_id
+                role="agent",
+                content=full_response,
+                model_id=deps.config.model_id
             )
             
-            # Update agent state if needed
-            await self._update_agent_state(request.conversation_id, response)
-
-            return response_content
-
+            yield {"type": "done", "conversation_id": request.conversation_id}
+            
+        except AgentConfigurationError as e:
+            logger.error(f"Agent configuration error in streaming: {e}")
+            yield {"type": "error", "error": f"Agent configuration error: {str(e)}"}
         except Exception as e:
-            logger.error(f"Error in send_message: {str(e)}")
-            await self.db_session.rollback()
-            raise HTTPException(status_code=500, detail=f"Agent processing failed: {str(e)}")
+            logger.error(f"Error in send_message_streaming: {e}")
+            yield {"type": "error", "error": str(e)}
 
-
-    async def send_message_streaming(
-        self,
-        request: SendMessageForm
-    ) -> AsyncGenerator[Dict[str, Any], None]:
-        """Send a message with streaming response for real-time chat"""
+    async def _get_conversation_context(self, conversation_id: int) -> Optional[Dict[str, Any]]:
+        """
+        Get conversation context - SIMPLIFIED to just get section info
+        """
+        stmt = select(
+            Conversation.id,
+            Conversation.user_id,
+            SectionAgentRelation.section_id,
+            SectionList.section_type
+        ).select_from(
+            Conversation
+        ).join(
+            SectionAgentRelation, Conversation.agent_id == SectionAgentRelation.id
+        ).join(
+            SectionList, SectionAgentRelation.section_id == SectionList.id
+        ).where(
+            Conversation.id == conversation_id
+        )
         
-        # Implementation for streaming responses
-        # This would be similar to send_message but yield chunks
-        conversation = await self._get_conversation(request.conversation_id)
-        if not conversation:
-            yield {"error": "Conversation not found"}
-            return
+        result = await self.db_session.execute(stmt)
+        row = result.fetchone()
         
-        # Save user message
-        await self._save_message(request.conversation_id, "user", request.message, request.model_id)
+        if not row:
+            return None
         
-        # Stream agent response (this would depend on your agent implementation)
-        agent = self.agent_factory.get_agent_class(conversation.section_type.value)
-        
-        # For now, just yield a simple response
-        # In a real implementation, you'd stream from the agent
-        response_text = "This is a streaming response..."
-        
-        for chunk in response_text.split():
-            yield {
-                "type": "text",
-                "content": chunk + " ",
-                "done": False
-            }
-            await asyncio.sleep(0.1)  # Simulate streaming delay
-        
-        yield {
-            "type": "text", 
-            "content": "",
-            "done": True
+        return {
+            "conversation_id": row.id,
+            "user_id": row.user_id,
+            "section_id": row.section_id,
+            "section_type": row.section_type.value
         }
-
-# Initialize services
-async def get_conversation_manager(db: DBSession):
-    return ConversationManager(db)
