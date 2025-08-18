@@ -439,7 +439,7 @@ async def enter_section_chat(
     """Enter section chat"""
     form = EnterSectionChatForm(
         user_id=user_id,
-        org_id=active_org_id,
+        active_org_id=active_org_id,
         protocol_id=protocol_id,
         section_id=section_id
     )
