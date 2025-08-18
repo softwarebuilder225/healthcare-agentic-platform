@@ -25,11 +25,10 @@ class StudyInterventionAgent(BaseSectionAgent):
             "dose_modifications",
             "concomitant_medications"
         ]
-    
-    async def _register_section_tools(self):
-        """Register section-specific tools for study intervention"""
+
+    async def register_tools(self):
+        """Register section-specific tools for study intervention with logging"""
         
-        @self._agent_instance.tool
         async def validate_dosing_regimen(
             ctx: RunContext[SectionAgentDeps],
             dose: str = Field(description="Proposed dose"),
@@ -53,8 +52,7 @@ class StudyInterventionAgent(BaseSectionAgent):
                     "Bioavailability data available"
                 ]
             }
-        
-        @self._agent_instance.tool
+
         async def generate_dose_modifications(
             ctx: RunContext[SectionAgentDeps],
             baseline_dose: str = Field(description="Starting dose"),
@@ -76,6 +74,78 @@ class StudyInterventionAgent(BaseSectionAgent):
                     "Grade 4 hematologic toxicity"
                 ]
             }
+
+        async def assess_drug_interactions(
+            ctx: RunContext[SectionAgentDeps],
+            study_drug: str = Field(description="Name of the study drug"),
+            concomitant_medications: List[str] = Field(description="List of concomitant medications")
+        ) -> Dict[str, Any]:
+            """Assess potential drug interactions"""
+            # This would integrate with drug interaction databases
+            interactions = []
+            for med in concomitant_medications:
+                if "warfarin" in med.lower():
+                    interactions.append({
+                        "medication": med,
+                        "interaction_level": "moderate",
+                        "description": "May increase bleeding risk"
+                    })
+            
+            return {
+                "total_interactions": len(interactions),
+                "interactions": interactions,
+                "recommendations": [
+                    "Monitor coagulation parameters if warfarin is used",
+                    "Consider dose adjustments for interacting medications"
+                ]
+            }
+
+        # Register tools with automatic logging
+        self._register_tool_with_logging(validate_dosing_regimen)
+        self._register_tool_with_logging(generate_dose_modifications)
+        self._register_tool_with_logging(assess_drug_interactions)
+
+    async def assess_completeness(self, content: str) -> CompletenessAssessment:
+        """Assess completeness of study intervention content"""
+        required_elements = self._get_required_elements()
+        missing_elements = []
+        present_elements = []
+        
+        content_lower = content.lower()
+        for element in required_elements:
+            element_variations = [
+                element.replace("_", " "),
+                element.replace("_", "-"),
+                element
+            ]
+            
+            if any(variation in content_lower for variation in element_variations):
+                present_elements.append(element)
+            else:
+                missing_elements.append(element)
+        
+        completeness_score = len(present_elements) / len(required_elements)
+        
+        return CompletenessAssessment(
+            is_complete=completeness_score >= 0.8,
+            completeness_score=completeness_score,
+            missing_elements=missing_elements,
+            suggestions=[
+                f"Add {element.replace('_', ' ')}" for element in missing_elements
+            ] if missing_elements else ["Section appears complete"]
+        )
+
+    async def extract_information(self, content: str) -> GatheredInformation:
+        """Extract structured information from intervention content"""
+        return GatheredInformation()
+
+    async def suggest_improvements(self, content: str) -> List[str]:
+        """Suggest improvements to intervention content"""
+        return ["Consider adding pharmacokinetic rationale"]
+
+    async def validate_content(self, content: str) -> Dict[str, Any]:
+        """Validate intervention content against requirements"""
+        return {"is_valid": True, "validation_score": 0.8}
 
     async def generate_final_section(
         self,

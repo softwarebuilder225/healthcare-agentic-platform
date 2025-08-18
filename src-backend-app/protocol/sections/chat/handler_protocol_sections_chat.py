@@ -3,6 +3,7 @@ Chat handler functions with strict configuration validation
 """
 import json
 import logging
+import os
 
 from typing import Dict, Any, List, AsyncGenerator
 from fastapi import HTTPException
@@ -215,54 +216,85 @@ async def handler_load_more_messages(
         )
 
 
+def setup_agent_logging():
+    """Setup agent logging based on environment variable"""
+    from protocol.utils.agent_logger import set_agent_log_level, AgentLogLevel
+    
+    # Get log level from environment variable, default to OFF
+    log_level = os.environ.get("AGENT_LOG_LEVEL", "OFF").upper()
+    
+    # Validate the log level
+    valid_levels = ["OFF", "BASIC", "DETAILED", "FULL", "DEBUG"]
+    if log_level not in valid_levels:
+        print(f"Warning: Invalid AGENT_LOG_LEVEL '{log_level}'. Using 'OFF'. Valid levels: {valid_levels}")
+        log_level = "OFF"
+    
+    # Set the log level
+    set_agent_log_level(log_level)
+    
+    if log_level != "OFF":
+        print(f"🔧 Agent logging initialized at level: {log_level}")
+
+
 if __name__ == "__main__":
-    import os
+    # Setup environment and logging
     os.environ['TYPE'] = 'portal'
+    os.environ["AGENT_LOG_LEVEL"] = "FULL"  # Set your desired level here
+    
+    # Initialize components
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
+    
     initialize_llm_config()
+    setup_agent_logging()  # Call the setup function
 
-    request = EnterSectionChatForm(
-        user_id=1,
-        active_org_id=1,
-        protocol_id=2,
-        section_id=4
-    )
+    # Test cases (uncomment the ones you want to test)
+    
+    # Test 1: Enter section chat
+    # request = EnterSectionChatForm(
+    #     user_id=1,
+    #     active_org_id=1,
+    #     protocol_id=2,
+    #     section_id=4
+    # )
     # result = test_handler(handler_enter_section_chat, request, stage='dev')
     # print(result)
 
-    request = GetConversationsForSectionForm(
-        user_id=1,
-        protocol_id=2,
-        section_id=4
-    )
+    # Test 2: Get conversations for section
+    # request = GetConversationsForSectionForm(
+    #     user_id=1,
+    #     protocol_id=2,
+    #     section_id=4
+    # )
     # result = test_handler(handler_get_conversations_for_section, request, stage='dev')
     # print(result)
 
-    request = GetConversationHistoryForm(
-        user_id=1,
-        protocol_id=2,
-        conversation_id=1,
-    )
+    # Test 3: Get conversation history
+    # request = GetConversationHistoryForm(
+    #     user_id=1,
+    #     protocol_id=2,
+    #     conversation_id=1,
+    # )
     # result = test_handler(handler_get_conversation_history, request, stage='dev')
     # print(result)
 
-    request = EnterSectionChatForm(
-        user_id=1,
-        active_org_id=1,
-        protocol_id=2,
-        section_id=4,
-        force_new=True,
-    )
+    # Test 4: Force new conversation
+    # request = EnterSectionChatForm(
+    #     user_id=1,
+    #     active_org_id=1,
+    #     protocol_id=2,
+    #     section_id=4,
+    #     force_new=True,
+    # )
     # result = test_handler(handler_enter_section_chat, request, stage='dev')
     # print(result)
 
-    # Updated test for modernized SendMessageForm
+    # Test 5: Send message (with tool logging)
     request = SendMessageForm(
         user_id=34,
         protocol_id=6,
         conversation_id=5,
-        message="Can you write primary objectives for the trial?",
+        message="What are the best endpoint types for an oncology trial testing a new drug?",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')

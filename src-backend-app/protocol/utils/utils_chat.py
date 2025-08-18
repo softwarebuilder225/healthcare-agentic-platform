@@ -20,6 +20,7 @@ from protocol._agents._main import SectionAgentFactory
 from protocol._agents._base import create_agent_with_config, AgentConfigurationError
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from protocol.utils.utils_protocol import estimate_appr_token_count
+from protocol.utils.agent_logger import get_agent_logger
 
 logger = logging.getLogger(__name__)
 
@@ -538,7 +539,7 @@ class ConversationManager:
 
     async def send_message(self, request: SendMessageForm) -> ConversationResponse:
         """
-        Send a message and get agent response - UPDATED TO USE agent.run()
+        Send a message and get agent response - UPDATED TO USE agent.run() with logging
         """
         # Get conversation context to derive section info
         conversation_context = await self._get_conversation_context(request.conversation_id)
@@ -556,6 +557,10 @@ class ConversationManager:
                 section_id=conversation_context["section_id"],
             )
             
+            # Log user message to agent logger
+            agent_logger = get_agent_logger()
+            agent_logger.log_agent_message(conversation_context["section_type"], request.message, is_user=True)
+            
             # Save user message with model ID from config
             await self._save_message(
                 conversation_id=request.conversation_id,
@@ -571,6 +576,9 @@ class ConversationManager:
             # Extract response content
             response_content = result.data if hasattr(result, 'data') else str(result)
             response_metadata = getattr(result, 'metadata', {}) if hasattr(result, 'metadata') else {}
+            
+            # Log agent response
+            agent_logger.log_agent_message(conversation_context["section_type"], response_content, is_user=False)
             
             # Save agent response
             await self._save_message(

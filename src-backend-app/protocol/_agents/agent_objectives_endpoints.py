@@ -1,5 +1,5 @@
 """
-Objectives & Endpoints Agent - Handles primary/secondary objectives and endpoints
+Objectives and Endpoints Agent - Handles study objectives and endpoint definitions
 """
 from typing import Dict, List, Any
 from pydantic_ai import RunContext
@@ -19,16 +19,15 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
         """Get required elements for completeness assessment"""
         return [
             "primary_objective",
-            "primary_endpoint", 
-            "secondary_objectives",
+            "secondary_objectives", 
+            "primary_endpoints",
             "secondary_endpoints",
             "exploratory_endpoints"
         ]
 
     async def register_tools(self):
-        """Register section-specific tools for objectives and endpoints"""
+        """Register section-specific tools for objectives and endpoints with logging"""
         
-        @self._agent_instance.tool
         async def validate_objective_endpoint_alignment(
             ctx: RunContext[SectionAgentDeps],
             objectives: List[str] = Field(description="List of study objectives"),
@@ -51,7 +50,6 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
                 "endpoint_count": len(endpoints)
             }
 
-        @self._agent_instance.tool
         async def suggest_endpoint_types(
             ctx: RunContext[SectionAgentDeps],
             indication: str = Field(description="Target disease or condition"),
@@ -75,6 +73,10 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
                     "EMA recommendations for oncology trials"
                 ]
             }
+
+        # Register tools with automatic logging
+        self._register_tool_with_logging(validate_objective_endpoint_alignment)
+        self._register_tool_with_logging(suggest_endpoint_types)
 
     async def assess_completeness(self, content: str) -> CompletenessAssessment:
         """Assess completeness of objectives and endpoints content"""
