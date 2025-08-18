@@ -8,7 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import SectionContentVersion
-from common.sqlalchemy_models.protocol.enum import ContentVersionStatus, ContentLockStatus
+from common.sqlalchemy_models.protocol.enum import ContentVersionStatus
 
 logger = logging.getLogger(__name__)
 
@@ -37,15 +37,15 @@ class CurrentContentResponse(BaseModel):
     id: int
     section_id: int
     protocol_id: int
-    version_number: int
+    version_number: float
     version_name: Optional[str] = None
     content: str
     is_current: bool
     status: str
-    lock_status: str
+    is_locked: bool
     locked_by: Optional[int] = None
-    created_at: str
-    updated_at: str
+    created_at: Optional[str] = None  # Made optional in case timestamps aren't available
+    updated_at: Optional[str] = None  # Made optional in case timestamps aren't available
 
 
 async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
@@ -86,7 +86,6 @@ async def handler(form: GetCurrentContentForm, db: DBSession):
                 data=None
             )
 
-
         # Get current and latest version (is_current = True)
         current_version_query = select(SectionContentVersion).where(
             and_(
@@ -105,6 +104,15 @@ async def handler(form: GetCurrentContentForm, db: DBSession):
                 data=None
             )
 
+        # Handle optional timestamp fields
+        created_at_str = None
+        updated_at_str = None
+        
+        if hasattr(current_version, 'created_at') and current_version.created_at:
+            created_at_str = current_version.created_at.isoformat()
+        if hasattr(current_version, 'updated_at') and current_version.updated_at:
+            updated_at_str = current_version.updated_at.isoformat()
+
         # Prepare response
         response = CurrentContentResponse(
             id=current_version.id,
@@ -115,10 +123,10 @@ async def handler(form: GetCurrentContentForm, db: DBSession):
             content=current_version.content,
             is_current=current_version.is_current,
             status=current_version.status.value,
-            lock_status=current_version.lock_status.value,
+            is_locked=current_version.is_locked,
             locked_by=current_version.locked_by,
-            created_at=current_version.created_at.isoformat(),
-            updated_at=current_version.updated_at.isoformat()
+            created_at=created_at_str,
+            updated_at=updated_at_str
         )
 
         return StandardResponse(
@@ -144,8 +152,8 @@ if __name__ == "__main__":
     content_request = GetCurrentContentForm(
         user_id=1,
         org_id=1,
-        protocol_id=4,
-        section_id=1
+        protocol_id=2,
+        section_id=10
     )
     
     result = test_handler(handler, content_request, stage='dev')

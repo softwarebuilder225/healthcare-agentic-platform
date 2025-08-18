@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
+from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -69,19 +69,23 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 data=None
             )
 
-        # Get the parent comment and validate it exists
-        parent_comment_query = select(SectionContentComment).where(
+        # Get the parent comment and its anchor data
+        parent_query = select(SectionContentComment, SectionCommentAnchor).join(
+            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
+        ).where(
             SectionContentComment.id == form.parent_comment_id
         )
-        parent_comment_result = await db.execute(parent_comment_query)
-        parent_comment = parent_comment_result.scalar_one_or_none()
+        parent_result = await db.execute(parent_query)
+        parent_row = parent_result.first()
         
-        if not parent_comment:
+        if not parent_row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Parent comment not found",
                 data=None
             )
+        
+        parent_comment, parent_anchor = parent_row
 
         # Verify the parent comment is not deleted
         if parent_comment.is_deleted:
@@ -93,7 +97,7 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
 
         # Get the content version to verify section relationship
         content_version_query = select(SectionContentVersion).where(
-            SectionContentVersion.id == parent_comment.content_version_id,
+            SectionContentVersion.id == parent_anchor.content_version_id,
             SectionContentVersion.section_id == form.section_id
         )
         
@@ -107,18 +111,17 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 data=None
             )
     
-        # Create new REPLY comment (matching your final schema exactly)
+        # Create new REPLY comment
         reply_comment = SectionContentComment(
-            content_version_id=parent_comment.content_version_id,
             commenter_id=form.user_id,
             comment_text=form.comment_text,
-            content_reference=None,  # Replies typically don't have content references
+            comment_type=parent_comment.comment_type,  # Inherit comment_type from parent
             
             # Threading fields for REPLY comment
             parent_comment_id=form.parent_comment_id,           # Points to parent
             root_comment_id=parent_comment.root_comment_id,     # Points to thread root
             depth_level=parent_comment.depth_level + 1,        # One level deeper than parent
-            thread_position=parent_comment.reply_count + 1,        # Next position in parent's replies
+            thread_position=parent_comment.reply_count + 1,    # Next position in parent's replies
             reply_count=0,                                      # New reply has no replies yet
             
             # Status fields
@@ -142,6 +145,21 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
         )
         
         db.add(reply_comment)
+        await db.flush()  # Flush to get the ID
+        
+        # Create anchor entry for the reply (maintains unified architecture)
+        reply_anchor = SectionCommentAnchor(
+            comment_id=reply_comment.id,
+            content_version_id=parent_anchor.content_version_id,  # Same content version as parent
+            absolute_start=None,  # Replies don't have their own position
+            absolute_end=None,    # Replies don't have their own position  
+            highlighted_text=None,  # No separate highlighted text
+            content_reference={},  # Empty content reference for replies
+            status='reply',  # Special status indicating this is a reply anchor
+            confidence_score=None
+        )
+        
+        db.add(reply_anchor)
         
         # Update parent comment's reply count
         parent_comment.reply_count += 1
@@ -151,6 +169,7 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
         
         # Refresh to get all updated data
         await db.refresh(reply_comment)
+        await db.refresh(reply_anchor)
         await db.refresh(parent_comment)
         
         return StandardResponse(
@@ -158,14 +177,13 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
             message="Reply added successfully.",
             data={
                 "comment_id": reply_comment.id,
-                "content_version_id": reply_comment.content_version_id,
+                "comment_type": reply_comment.comment_type.value,
                 "parent_comment_id": reply_comment.parent_comment_id,
                 "root_comment_id": reply_comment.root_comment_id,
                 "depth_level": reply_comment.depth_level,
                 "thread_position": reply_comment.thread_position,
                 "commenter_id": reply_comment.commenter_id,
                 "comment_text": reply_comment.comment_text,
-                "content_reference": reply_comment.content_reference,
                 "reply_count": reply_comment.reply_count,
                 "is_resolved": reply_comment.is_resolved,
                 "resolution_note": reply_comment.resolution_note,
@@ -175,15 +193,29 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 "edited_by": reply_comment.edited_by,
                 "edited_at": reply_comment.edited_at.isoformat() if reply_comment.edited_at else None,
                 "is_deleted": reply_comment.is_deleted,
-                "created_at": reply_comment.created_at.isoformat() if hasattr(reply_comment, 'created_at') else None,
-                "updated_at": reply_comment.updated_at.isoformat() if hasattr(reply_comment, 'updated_at') else None,
+                "anchor_data": {
+                    "anchor_id": reply_anchor.id,
+                    "content_version_id": reply_anchor.content_version_id,
+                    "absolute_start": reply_anchor.absolute_start,
+                    "absolute_end": reply_anchor.absolute_end,
+                    "highlighted_text": reply_anchor.highlighted_text,
+                    "content_reference": reply_anchor.content_reference,
+                    "status": reply_anchor.status,
+                    "confidence_score": reply_anchor.confidence_score
+                },
+                "created_at": reply_comment.created_at.isoformat() if hasattr(reply_comment, 'created_at') and reply_comment.created_at else None,
+                "updated_at": reply_comment.updated_at.isoformat() if hasattr(reply_comment, 'updated_at') and reply_comment.updated_at else None,
                 
-                # Additional info about the parent
+                # Additional info about the parent and thread
                 "parent_reply_count": parent_comment.reply_count,
                 "thread_info": {
                     "root_comment_id": reply_comment.root_comment_id,
                     "total_depth": reply_comment.depth_level,
-                    "is_nested_reply": reply_comment.depth_level > 1
+                    "is_nested_reply": reply_comment.depth_level > 1,
+                    "inherited_from_parent": {
+                        "comment_type": parent_comment.comment_type.value,
+                        "content_version_id": parent_anchor.content_version_id
+                    }
                 }
             }
         )
@@ -206,9 +238,9 @@ if __name__ == "__main__":
     # Test add reply to existing comment
     request = AddReplyCommentForm(
         org_id=1,
-        protocol_id=4,
-        section_id=1,
-        parent_comment_id=4,  # ID of existing comment to reply to
+        protocol_id=2,
+        section_id=10,
+        parent_comment_id=2,  # ID of existing comment to reply to
         user_id=8,
         comment_text="sure, I can provide more details on the methodology used for the primary endpoint.",
     )
