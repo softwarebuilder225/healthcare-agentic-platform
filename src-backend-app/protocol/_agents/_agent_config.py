@@ -6,7 +6,7 @@ from typing import Dict, Any, Optional
 from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, aliased
 
 from common.sqlalchemy_models.protocol.agent import AgentMaster, AgentModelList
 from common.sqlalchemy_models.protocol.sections import SectionAgentRelation
@@ -69,15 +69,28 @@ class AgentConfigManager:
     async def _get_section_agent_config(
         self, protocol_id: int, section_id: int, agent_type: str
     ) -> Optional[AgentRuntimeConfig]:
-        """Get section-specific agent configuration"""
+        """Get section-specific agent configuration with explicit joins"""
         try:
+            # Create aliases for the two different joins to AgentModelList
+            section_model_alias = aliased(AgentModelList)
+            default_model_alias = aliased(AgentModelList)
+            
             stmt = (
-                select(SectionAgentRelation)
-                .options(
-                    selectinload(SectionAgentRelation.agent_master).selectinload(AgentMaster.default_model),
-                    selectinload(SectionAgentRelation.model)
+                select(
+                    SectionAgentRelation,
+                    AgentMaster,
+                    section_model_alias,
+                    default_model_alias
                 )
-                .join(AgentMaster)
+                .join(AgentMaster, SectionAgentRelation.agent_master_id == AgentMaster.id)
+                .outerjoin(
+                    section_model_alias, 
+                    SectionAgentRelation.model_id == section_model_alias.id
+                )
+                .outerjoin(
+                    default_model_alias,
+                    AgentMaster.default_model_id == default_model_alias.id
+                )
                 .where(
                     SectionAgentRelation.protocol_id == protocol_id,
                     SectionAgentRelation.section_id == section_id,
@@ -85,14 +98,17 @@ class AgentConfigManager:
                     SectionAgentRelation.is_primary == True
                 )
             )
+            
             result = await self.db_session.execute(stmt)
-            relation = result.scalar_one_or_none()
+            row = result.first()
             
-            if not relation:
+            if not row:
                 return None
+                
+            relation, master, section_model, default_model = row
             
-            # Use section-specific model or fallback to agent master's default
-            model = relation.model or relation.agent_master.default_model
+            # Use section-specific model or fallback to master's default
+            model = section_model or default_model
             
             if not model:
                 raise AgentConfigurationError(
@@ -100,7 +116,7 @@ class AgentConfigManager:
                     f"Please configure a model in SectionAgentRelation or AgentMaster."
                 )
             
-            if not relation.agent_master.default_system_prompt and not relation.system_prompt:
+            if not master.default_system_prompt and not relation.system_prompt:
                 raise AgentConfigurationError(
                     f"No system prompt configured for agent_type '{agent_type}'. "
                     f"Please set default_system_prompt in AgentMaster or system_prompt in SectionAgentRelation."
@@ -112,20 +128,20 @@ class AgentConfigManager:
                 model_path=model.model_path,
                 system_prompt=(
                     relation.system_prompt or 
-                    relation.agent_master.default_system_prompt
+                    master.default_system_prompt
                 ),
                 temperature=(
                     relation.temperature if relation.temperature is not None 
-                    else relation.agent_master.default_temperature
+                    else master.default_temperature
                 ),
                 max_tokens=(
                     relation.max_tokens or 
-                    relation.agent_master.default_max_tokens
+                    master.default_max_tokens
                 ),
                 supports_tools=model.supports_tools,
                 supports_streaming=model.supports_streaming,
                 additional_config={
-                    **(relation.agent_master.agent_config or {}),
+                    **(master.agent_config or {}),
                     **(relation.instance_config or {})
                 }
             )
@@ -137,26 +153,27 @@ class AgentConfigManager:
             return None
     
     async def _get_agent_master_config(self, agent_type: str) -> Optional[AgentRuntimeConfig]:
-        """Get agent master configuration"""
+        """Get agent master configuration with explicit join"""
         try:
             stmt = (
-                select(AgentMaster)
-                .options(selectinload(AgentMaster.default_model))
+                select(AgentMaster, AgentModelList)
+                .join(AgentModelList, AgentMaster.default_model_id == AgentModelList.id)
                 .where(
                     AgentMaster.agent_type == agent_type,
                     AgentMaster.is_active == True
                 )
             )
             result = await self.db_session.execute(stmt)
-            master = result.scalar_one_or_none()
+            row = result.first()
             
-            if not master:
+            if not row:
                 raise AgentConfigurationError(
                     f"No active AgentMaster found for agent_type '{agent_type}'. "
                     f"Please create an AgentMaster record in the database."
                 )
             
-            model = master.default_model
+            master, model = row
+            
             if not model:
                 raise AgentConfigurationError(
                     f"No default model configured for AgentMaster with agent_type '{agent_type}'. "

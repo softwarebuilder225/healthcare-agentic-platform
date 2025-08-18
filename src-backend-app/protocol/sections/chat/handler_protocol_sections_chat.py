@@ -259,9 +259,9 @@ if __name__ == "__main__":
 
     # Updated test for modernized SendMessageForm
     request = SendMessageForm(
-        user_id=1,
-        protocol_id=2,
-        conversation_id=4,
+        user_id=34,
+        protocol_id=6,
+        conversation_id=5,
         message="Can you write primary objectives for the trial?",
         additional_metadata={}
     )

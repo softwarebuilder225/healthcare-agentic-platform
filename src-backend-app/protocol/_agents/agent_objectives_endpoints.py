@@ -24,8 +24,8 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
             "secondary_endpoints",
             "exploratory_endpoints"
         ]
-    
-    async def _register_section_tools(self):
+
+    async def register_tools(self):
         """Register section-specific tools for objectives and endpoints"""
         
         @self._agent_instance.tool
@@ -50,7 +50,7 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
                 "objective_count": len(objectives),
                 "endpoint_count": len(endpoints)
             }
-        
+
         @self._agent_instance.tool
         async def suggest_endpoint_types(
             ctx: RunContext[SectionAgentDeps],
@@ -76,25 +76,174 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
                 ]
             }
 
+    async def assess_completeness(self, content: str) -> CompletenessAssessment:
+        """Assess completeness of objectives and endpoints content"""
+        required_elements = self._get_required_elements()
+        missing_elements = []
+        present_elements = []
+        
+        # Check for presence of required elements in content
+        content_lower = content.lower()
+        for element in required_elements:
+            element_variations = [
+                element.replace("_", " "),
+                element.replace("_", "-"),
+                element
+            ]
+            
+            if any(variation in content_lower for variation in element_variations):
+                present_elements.append(element)
+            else:
+                missing_elements.append(element)
+        
+        completeness_score = len(present_elements) / len(required_elements)
+        
+        return CompletenessAssessment(
+            is_complete=completeness_score >= 0.8,
+            completeness_score=completeness_score,
+            missing_elements=missing_elements,
+            suggestions=[
+                f"Add {element.replace('_', ' ')}" for element in missing_elements
+            ] if missing_elements else ["Section appears complete"]
+        )
+
+    async def extract_information(self, content: str) -> GatheredInformation:
+        """Extract structured information from objectives and endpoints content"""
+        # This would use NLP to extract structured data
+        # For now, return a structured representation
+        
+        extracted_data = {
+            "objectives": {
+                "primary": [],
+                "secondary": [],
+                "exploratory": []
+            },
+            "endpoints": {
+                "primary": [],
+                "secondary": [],
+                "exploratory": []
+            },
+            "regulatory_considerations": []
+        }
+        
+        # Simple keyword-based extraction (would be replaced with actual NLP)
+        lines = content.split('\n')
+        current_section = None
+        
+        for line in lines:
+            line_lower = line.lower().strip()
+            if 'primary objective' in line_lower:
+                current_section = 'primary_objective'
+            elif 'secondary objective' in line_lower:
+                current_section = 'secondary_objective'
+            elif 'primary endpoint' in line_lower:
+                current_section = 'primary_endpoint'
+            elif 'secondary endpoint' in line_lower:
+                current_section = 'secondary_endpoint'
+            elif line.strip() and current_section:
+                # Extract content based on current section
+                if 'objective' in current_section:
+                    objective_type = current_section.replace('_objective', '')
+                    extracted_data["objectives"][objective_type].append(line.strip())
+                elif 'endpoint' in current_section:
+                    endpoint_type = current_section.replace('_endpoint', '')
+                    extracted_data["endpoints"][endpoint_type].append(line.strip())
+        
+        return GatheredInformation(
+            extracted_data=extracted_data,
+            confidence_score=0.7,
+            sources=["manual_content_analysis"],
+            key_insights=[
+                f"Found {len(extracted_data['objectives']['primary'])} primary objectives",
+                f"Found {len(extracted_data['endpoints']['primary'])} primary endpoints"
+            ]
+        )
+
+    async def suggest_improvements(self, content: str) -> List[str]:
+        """Suggest improvements to objectives and endpoints content"""
+        suggestions = []
+        content_lower = content.lower()
+        
+        # Check for common issues
+        if 'primary objective' not in content_lower:
+            suggestions.append("Clearly define the primary objective of the study")
+        
+        if 'primary endpoint' not in content_lower:
+            suggestions.append("Specify the primary endpoint that will measure the primary objective")
+        
+        if 'secondary' not in content_lower:
+            suggestions.append("Consider adding secondary objectives and endpoints")
+        
+        if len(content.split()) < 100:
+            suggestions.append("Provide more detailed descriptions of objectives and endpoints")
+        
+        if 'measurable' not in content_lower and 'measure' not in content_lower:
+            suggestions.append("Ensure all endpoints are clearly measurable and quantifiable")
+        
+        if 'timeline' not in content_lower and 'time' not in content_lower:
+            suggestions.append("Include timeframes for endpoint assessments")
+        
+        if not suggestions:
+            suggestions.append("Content appears well-structured. Consider regulatory guidance alignment.")
+        
+        return suggestions
+
+    async def validate_content(self, content: str) -> Dict[str, Any]:
+        """Validate objectives and endpoints content against requirements"""
+        validation_results = {
+            "is_valid": True,
+            "issues": [],
+            "warnings": [],
+            "score": 0.0
+        }
+        
+        content_lower = content.lower()
+        
+        # Check for critical issues
+        if 'primary objective' not in content_lower:
+            validation_results["issues"].append("Missing primary objective")
+            validation_results["is_valid"] = False
+        
+        if 'primary endpoint' not in content_lower:
+            validation_results["issues"].append("Missing primary endpoint")
+            validation_results["is_valid"] = False
+        
+        # Check for warnings
+        if 'secondary' not in content_lower:
+            validation_results["warnings"].append("No secondary objectives/endpoints specified")
+        
+        if len(content.split()) < 50:
+            validation_results["warnings"].append("Content may be too brief")
+        
+        # Calculate score
+        score = 1.0
+        score -= len(validation_results["issues"]) * 0.3
+        score -= len(validation_results["warnings"]) * 0.1
+        validation_results["score"] = max(0.0, score)
+        
+        return validation_results
+
     async def generate_final_section(
         self,
         ctx: RunContext[SectionAgentDeps],
         gathered_info: GatheredInformation
     ) -> ObjectivesEndpointsSection:
         """Generate final objectives and endpoints section"""
-        return ObjectivesEndpointsSection(
-            primary_objective=gathered_info.primary_objective or "To evaluate the efficacy of the investigational treatment",
-            primary_endpoint=gathered_info.primary_endpoint or "Overall response rate",
-            secondary_objectives=gathered_info.secondary_objectives or [
-                "To evaluate safety and tolerability",
-                "To assess pharmacokinetics"
-            ],
-            secondary_endpoints=gathered_info.secondary_endpoints or [
-                "Incidence of adverse events",
-                "Pharmacokinetic parameters"
-            ],
-            exploratory_endpoints=gathered_info.exploratory_endpoints or [
-                "Biomarker analysis",
-                "Quality of life measures"
-            ]
+        
+        # Extract data from gathered information
+        data = gathered_info.extracted_data if gathered_info.extracted_data else {}
+        objectives = data.get("objectives", {})
+        endpoints = data.get("endpoints", {})
+        
+        # Create section with extracted or default data
+        section = ObjectivesEndpointsSection(
+            primary_objective=objectives.get("primary", ["To be defined"])[0] if objectives.get("primary") else "To be defined",
+            primary_endpoint=endpoints.get("primary", ["To be defined"])[0] if endpoints.get("primary") else "To be defined",
+            secondary_objectives=objectives.get("secondary", []),
+            secondary_endpoints=endpoints.get("secondary", []),
+            exploratory_endpoints=endpoints.get("exploratory", []),
+            statistical_considerations="Statistical analysis plan to be developed",
+            regulatory_considerations=data.get("regulatory_considerations", [])
         )
+        
+        return section
