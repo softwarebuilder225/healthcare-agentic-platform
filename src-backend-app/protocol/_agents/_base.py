@@ -2,8 +2,12 @@
 Base classes and utilities for section agents
 """
 import logging
+import hashlib
+import time
+import os
 from abc                                    import ABC, abstractmethod
-from typing                                 import Dict, List, Any
+from typing                                 import Dict, List, Any, Callable
+from functools                              import wraps
 from pydantic_ai                            import Agent, RunContext
 from pydantic                               import BaseModel, Field, ConfigDict
 from sqlalchemy.ext.asyncio                 import AsyncSession
@@ -27,6 +31,130 @@ class AgentConfigurationError(Exception):
     """Custom exception for agent configuration errors"""
     pass
 
+class AgentLoopDetectionError(Exception):
+    """Custom exception for infinite loop detection in agent tool calls"""
+    pass
+
+class LoopDetector:
+    """Core loop detection system for agent tools - always enabled"""
+    
+    def __init__(self):
+        self.call_history = {}  # {tool_name: [call_records]}
+        self.max_identical_calls = int(os.environ.get('AGENT_MAX_IDENTICAL_CALLS', '3'))
+        self.time_window_seconds = int(os.environ.get('AGENT_LOOP_TIME_WINDOW', '300'))  # 5 minutes
+        self.enabled = True  # Always enabled - core safety feature
+        
+    def _create_call_signature(self, tool_name: str, args: tuple, kwargs: dict) -> str:
+        """Create a unique signature for a tool call"""
+        # Create a deterministic hash of the parameters
+        content = f"{tool_name}:{str(args)}:{str(sorted(kwargs.items()))}"
+        return hashlib.md5(content.encode()).hexdigest()
+    
+    def _cleanup_old_calls(self, tool_name: str):
+        """Remove calls outside the time window"""
+        if tool_name not in self.call_history:
+            return
+            
+        current_time = time.time()
+        cutoff_time = current_time - self.time_window_seconds
+        
+        self.call_history[tool_name] = [
+            record for record in self.call_history[tool_name]
+            if record['timestamp'] > cutoff_time
+        ]
+    
+    def check_and_record_call(self, tool_name: str, args: tuple, kwargs: dict) -> None:
+        """Check for loops and record the call - raises exception if loop detected"""
+        if not self.enabled:
+            return
+            
+        # Clean up old calls first
+        self._cleanup_old_calls(tool_name)
+        
+        # Create signature for this call
+        signature = self._create_call_signature(tool_name, args, kwargs)
+        current_time = time.time()
+        
+        # Initialize tool history if needed
+        if tool_name not in self.call_history:
+            self.call_history[tool_name] = []
+        
+        # Count identical calls in the time window
+        identical_calls = [
+            record for record in self.call_history[tool_name]
+            if record['signature'] == signature
+        ]
+        
+        # Check for loop condition
+        if len(identical_calls) >= self.max_identical_calls:
+            error_msg = (
+                f"INFINITE LOOP DETECTED: Tool '{tool_name}' called {len(identical_calls)} times "
+                f"with identical parameters within {self.time_window_seconds} seconds. "
+                f"Last call signatures: {[r['signature'][:8] for r in identical_calls[-3:]]}"
+            )
+            logger.error(error_msg)
+            raise AgentLoopDetectionError(error_msg)
+        
+        # Log warning at threshold
+        if len(identical_calls) >= self.max_identical_calls - 1:
+            logger.warning(
+                f"Loop warning: Tool '{tool_name}' called {len(identical_calls)} times "
+                f"with identical parameters. One more call will trigger loop protection."
+            )
+        
+        # Record this call
+        self.call_history[tool_name].append({
+            'signature': signature,
+            'timestamp': current_time,
+            'args': str(args)[:100],  # Truncate for logging
+            'kwargs': str(kwargs)[:100]  # Truncate for logging
+        })
+    
+    def reset_history(self, tool_name: str = None):
+        """Reset call history for a specific tool or all tools"""
+        if tool_name:
+            self.call_history.pop(tool_name, None)
+        else:
+            self.call_history.clear()
+    
+    def get_stats(self) -> Dict[str, Any]:
+        """Get loop detection statistics"""
+        stats = {
+            'enabled': self.enabled,
+            'max_identical_calls': self.max_identical_calls,
+            'time_window_seconds': self.time_window_seconds,
+            'tools_tracked': len(self.call_history),
+            'total_calls': sum(len(calls) for calls in self.call_history.values()),
+            'tool_call_counts': {
+                tool: len(calls) for tool, calls in self.call_history.items()
+            }
+        }
+        return stats
+
+# Global loop detector instance
+_loop_detector = LoopDetector()
+
+def with_loop_detection(func: Callable) -> Callable:
+    """Decorator to add loop detection to any function - core safety feature"""
+    @wraps(func)
+    async def async_wrapper(*args, **kwargs):
+        tool_name = f"{func.__module__}.{func.__name__}"
+        _loop_detector.check_and_record_call(tool_name, args, kwargs)
+        return await func(*args, **kwargs)
+    
+    @wraps(func)
+    def sync_wrapper(*args, **kwargs):
+        tool_name = f"{func.__module__}.{func.__name__}"
+        _loop_detector.check_and_record_call(tool_name, args, kwargs)
+        return func(*args, **kwargs)
+    
+    # Return appropriate wrapper based on function type
+    import asyncio
+    if asyncio.iscoroutinefunction(func):
+        return async_wrapper
+    else:
+        return sync_wrapper
+
 class BaseSectionAgent(ABC):
     """Base class for all section agents with strict database configuration"""
     
@@ -34,6 +162,7 @@ class BaseSectionAgent(ABC):
         self.agent_type = agent_type
         self.output_type = output_type
         self._agent_instance = None
+        self._registered_tools = []  # Track registered tools
     
     async def get_configured_agent(self, deps: SectionAgentDeps) -> Agent:
         """Get a configured agent instance using database configuration"""
@@ -48,8 +177,45 @@ class BaseSectionAgent(ABC):
             
             # Register common and section-specific tools
             await self.register_tools()
+            
+            # Log agent initialization (if logging is enabled)
+            try:
+                from protocol.utils.agent_logger import get_agent_logger
+                agent_logger = get_agent_logger()
+                agent_logger.log_agent_init(self.agent_type, self._registered_tools)
+            except ImportError:
+                # Logging is optional - continue without it
+                pass
         
         return self._agent_instance
+
+    def _register_tool_with_loop_protection(self, tool_func, tool_name: str = None):
+        """Register a tool with automatic loop detection and optional logging"""
+        actual_tool_name = tool_name or tool_func.__name__
+        
+        # Always apply loop detection (core safety feature)
+        protected_func = with_loop_detection(tool_func)
+        
+        # Apply logging if available (optional feature)
+        try:
+            from protocol.utils.agent_logger import tool_logger
+            decorated_func = tool_logger(self.agent_type)(protected_func)
+        except ImportError:
+            # Logging is optional - use tool with just loop protection
+            decorated_func = protected_func
+        
+        # Register with the agent
+        self._agent_instance.tool(decorated_func)
+        
+        # Track registered tool
+        self._registered_tools.append(actual_tool_name)
+        
+        return decorated_func
+
+    # Backward compatibility - keep old method name
+    def _register_tool_with_logging(self, tool_func, tool_name: str = None):
+        """Legacy method name for backward compatibility"""
+        return self._register_tool_with_loop_protection(tool_func, tool_name)
 
     @abstractmethod
     async def register_tools(self):
@@ -88,6 +254,21 @@ class BaseSectionAgent(ABC):
             logger.error(f"Error getting knowledge context: {str(e)}")
             return ""
 
+    # Loop detection management methods
+    def reset_loop_detection(self, tool_name: str = None):
+        """Reset loop detection history for this agent's tools"""
+        global _loop_detector
+        if tool_name:
+            _loop_detector.reset_history(tool_name)
+        else:
+            # Reset for all tools from this agent
+            for registered_tool in self._registered_tools:
+                _loop_detector.reset_history(registered_tool)
+
+    def get_loop_detection_stats(self) -> Dict[str, Any]:
+        """Get loop detection statistics"""
+        global _loop_detector
+        return _loop_detector.get_stats()
 
 async def create_agent_with_config(
     agent_instance: BaseSectionAgent,
@@ -98,32 +279,48 @@ async def create_agent_with_config(
 ) -> tuple[Agent, SectionAgentDeps]:
     """Create a section agent with database configuration - strict mode only"""
     try:
-        logger.info(f"Creating agent with config for protocol_id={protocol_id}, section_id={section_id}, agent_type={agent_instance.agent_type}")
-        
-        # Get configuration from database
+        # Get configuration from database using the ConfigManager
         config_manager = AgentConfigManager(db_session)
-        config = await config_manager.get_agent_config(
-            protocol_id, section_id, agent_instance.agent_type
+        runtime_config = await config_manager.get_agent_config(
+            protocol_id=protocol_id,
+            section_id=section_id,
+            agent_type=agent_instance.agent_type
         )
         
-        if not config:
-            raise AgentConfigurationError(
-                f"No configuration found for agent_type '{agent_instance.agent_type}' "
-                f"in protocol {protocol_id}, section {section_id}"
-            )
+        # Initialize knowledge base service if provided
+        if knowledge_base_service is None:
+            knowledge_base_service = KnowledgeBaseService()
         
         # Create dependencies
         deps = SectionAgentDeps(
-            config=config,
+            config=runtime_config,
             knowledge_base_service=knowledge_base_service
         )
         
-        # Configure the agent
+        # Get configured agent instance
         agent = await agent_instance.get_configured_agent(deps)
         
-        logger.info(f"Successfully created agent with model {config.model_name}")
+        logger.info(f"Successfully created {agent_instance.agent_type} agent with database configuration")
         return agent, deps
         
     except Exception as e:
-        logger.error(f"Error creating agent with config: {str(e)}")
+        logger.error(f"Failed to create agent with config: {str(e)}")
         raise AgentConfigurationError(f"Failed to create agent: {str(e)}")
+
+# Utility functions for loop detection management
+def reset_global_loop_detection():
+    """Reset all loop detection history globally"""
+    global _loop_detector
+    _loop_detector.reset_history()
+
+def get_global_loop_detection_stats() -> Dict[str, Any]:
+    """Get global loop detection statistics"""
+    global _loop_detector
+    return _loop_detector.get_stats()
+
+def configure_loop_detection(max_calls: int = 3, time_window: int = 300):
+    """Configure global loop detection parameters"""
+    global _loop_detector
+    _loop_detector.max_identical_calls = max_calls
+    _loop_detector.time_window_seconds = time_window
+    logger.info(f"Loop detection configured: max_calls={max_calls}, time_window={time_window}s")
