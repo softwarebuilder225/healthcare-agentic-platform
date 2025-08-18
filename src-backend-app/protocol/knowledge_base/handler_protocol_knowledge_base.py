@@ -87,7 +87,6 @@ async def handler_create_context(form: CreateContextForm, db: DBSession):
         )
         result = await db.execute(stmt)
         records = result.fetchall()
-        print(records)
 
         if not records:
             return StandardResponse(status=ResponseStatus.ERROR, data=None, message="No records found")
@@ -316,7 +315,7 @@ async def handler_create_knowledge_base_test(form: CreateKnowledgeBaseForm, db: 
     try:
         logger.info(f"Creating knowledge base for protocol {form.protocol_id} with query: {form.query}")
         agent  = KnowledgeBaseAgent().section_agent
-        response = await agent.run(form.query, deps=SectionAgentDeps(db_session=db, protocol_id=form.protocol_id, knowledge_service=KnowledgeBaseService(db, form.protocol_id, form.user_id),conversation_id=6,section_id=6))
+        response = await agent.run(form.query, deps=SectionAgentDeps(db_session=db, protocol_id=form.protocol_id, knowledge_service=KnowledgeBaseService(db, form.protocol_id, form.user_id),conversation_id=6,section_id=7))
         if not response:
             raise HTTPException(status_code=404, detail="No results found for the query")
 
@@ -345,7 +344,7 @@ if __name__ == "__main__":
     # result = test_handler(handler_create_knowledge_base_test, request, stage='dev')
 
     # request = CreateContextForm(
-    #     source_ids=[102, 101]
+    #     source_ids=[123, 124]
     # )
     # # Inject values like the route would do
     # request.protocol_id = 1
@@ -353,7 +352,7 @@ if __name__ == "__main__":
     # result = test_handler(handler_create_context, request, stage='dev')
     # print(result)
 
-    # request = FetchConversationAgentResultsForm(conversation_id=5,protocol_id=1)
+    # request = FetchConversationAgentResultsForm(conversation_id=6,protocol_id=1)
     # # Inject values like the route would do
     # request.user_id = 1
     # result = test_handler(handler_fetch_conversation_agent_results, request, stage='dev')
