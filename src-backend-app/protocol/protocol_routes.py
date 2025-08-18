@@ -529,7 +529,7 @@ async def load_more_messages(
     
     return await handler_load_more_messages(request_data, db)
 
-@protocol_router.get("/chat/detail/{conversation_id}")
+@protocol_router.get("/chat/detail/{protocol_id}/{conversation_id}")
 async def get_conversation_history(
     protocol_id: int,
     conversation_id: int,
