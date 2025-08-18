@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
+from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -62,6 +62,17 @@ async def soft_delete_comment_and_replies(db: DBSession, comment: SectionContent
         comment.deleted_at = datetime.now(timezone.utc)
         comment.comment_text = "[Comment deleted]"
         deleted_count += 1
+        
+        # Also soft delete the anchor entry for this comment
+        anchor_query = select(SectionCommentAnchor).where(
+            SectionCommentAnchor.comment_id == comment.id
+        )
+        anchor_result = await db.execute(anchor_query)
+        anchor = anchor_result.scalar_one_or_none()
+        
+        if anchor:
+            # Mark anchor as deleted by updating status
+            anchor.status = 'deleted'
     
     return deleted_count
 
@@ -115,29 +126,25 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
                 data=None
             )
 
-        # Find the comment to delete
-        comment_query = select(SectionContentComment).join(
-            SectionContentVersion,
-            SectionContentComment.content_version_id == SectionContentVersion.id
-        ).join(
-            SectionList,
-            SectionContentVersion.section_id == SectionList.id
+        # Find the comment to delete through anchor table
+        comment_query = select(SectionContentComment, SectionCommentAnchor).join(
+            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
         ).where(
             SectionContentComment.id == form.comment_id,
-            SectionContentComment.content_version_id == form.content_version_id,  # Verify content version
-            SectionContentVersion.section_id == form.section_id,  # Verify section
-            SectionList.protocol_id == form.protocol_id  # Verify protocol
+            SectionCommentAnchor.content_version_id == form.content_version_id
         )
         
         comment_result = await db.execute(comment_query)
-        comment = comment_result.scalar_one_or_none()
+        result_row = comment_result.first()
 
-        if not comment:
+        if not result_row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Comment not found",
                 data=None
             )
+        
+        comment, anchor = result_row
 
         # Check if comment is already deleted
         if comment.is_deleted:
@@ -158,17 +165,23 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
         # Store comment details for response before deletion
         comment_details = {
             "comment_id": comment.id,
-            "content_version_id": comment.content_version_id,
+            "comment_type": comment.comment_type.value if hasattr(comment, 'comment_type') else None,
             "parent_comment_id": comment.parent_comment_id,
             "root_comment_id": comment.root_comment_id,
             "depth_level": comment.depth_level,
             "thread_position": comment.thread_position,
             "commenter_id": comment.commenter_id,
             "comment_text": comment.comment_text,
-            "content_reference": comment.content_reference,
             "reply_count": comment.reply_count,
             "is_resolved": comment.is_resolved,
-            "resolution_note": comment.resolution_note
+            "resolution_note": comment.resolution_note,
+            "anchor_data": {
+                "content_version_id": anchor.content_version_id,
+                "absolute_start": anchor.absolute_start,
+                "absolute_end": anchor.absolute_end,
+                "highlighted_text": anchor.highlighted_text,
+                "status": anchor.status
+            }
         }
 
         deleted_count = 0
@@ -196,6 +209,9 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             comment.deleted_at = datetime.now(timezone.utc)
             comment.comment_text = "[Comment deleted]"
             deleted_count = 1
+            
+            # Mark anchor as deleted
+            anchor.status = 'deleted'
 
             # Update parent's reply count
             if comment.parent_comment_id:
@@ -227,7 +243,8 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
                     "deleted_at": datetime.now(timezone.utc).isoformat(),
                     "is_root_comment": is_root_comment,
                     "deletion_type": "thread_deletion" if is_root_comment else "single_comment",
-                    "had_replies": comment_details["reply_count"] > 0
+                    "had_replies": comment_details["reply_count"] > 0,
+                    "anchor_status_updated": True
                 }
             }
         )

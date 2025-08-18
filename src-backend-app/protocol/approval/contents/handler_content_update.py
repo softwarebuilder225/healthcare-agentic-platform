@@ -8,7 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import SectionContentVersion
-from common.sqlalchemy_models.protocol.enum import ContentVersionStatus, ContentLockStatus
+from common.sqlalchemy_models.protocol.enum import ContentVersionStatus
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -70,8 +70,7 @@ async def handler(form: UpdateSectionContentForm, db: DBSession):
                 data=None
             )
         
-
-        # get existing version if it exists
+        # Get existing version if it exists
         existing_version_query = select(SectionContentVersion).where(
             SectionContentVersion.section_id == form.section_id,
             SectionContentVersion.id == form.content_version_id
@@ -86,13 +85,22 @@ async def handler(form: UpdateSectionContentForm, db: DBSession):
                 data=None
             )
         
-        # Check if the specific version is locked (if it exists)
-        if existing_version and existing_version.lock_status == ContentLockStatus.LOCKED:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Content with id: {form.content_version_id} is currently locked and cannot be updated",
-                data=None
-            )
+        # Check content locking status
+        if existing_version.is_locked:
+            # Content is locked - check if it's locked by the current user
+            if existing_version.locked_by != form.user_id:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Content is currently locked by another user and cannot be updated",
+                    data=None
+                )
+            # If locked by current user, they can proceed with editing
+            logger.info(f"User {form.user_id} is editing content they have locked")
+        else:
+            # Content is not locked - lock it for the current user
+            existing_version.is_locked = True
+            existing_version.locked_by = form.user_id
+            logger.info(f"Locking content for user {form.user_id}")
 
         # Update existing version content
         existing_version.content = form.content
@@ -100,18 +108,20 @@ async def handler(form: UpdateSectionContentForm, db: DBSession):
         # Commit changes
         await db.commit()
         
-        # Refresh to get the ID
+        # Refresh to get the updated data
         await db.refresh(existing_version)
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Section content updated successfully for version.",
+            message=f"Section content updated successfully for version {existing_version.version_number}.",
             data={
                 "content_version_id": existing_version.id,
                 "version_number": existing_version.version_number,
                 "version_name": existing_version.version_name,
                 "is_current": existing_version.is_current,
                 "status": existing_version.status.value,
+                "is_locked": existing_version.is_locked,
+                "locked_by": existing_version.locked_by,
                 "action": "updated"
             }
         )
@@ -136,9 +146,9 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         protocol_id=2,
-        section_id=4,
-        content_version_id=1,
-        content="This is the updated section with latest content with new requirements and additional details for the clinical trial protocol. The content has been enhanced with more specific criteria and methodological improvements as per the comments by the reviewers",
+        section_id=10,
+        content_version_id=2,
+        content="test content updated with new requirements...",
     )
     
     result = test_handler(handler, request, stage='dev')

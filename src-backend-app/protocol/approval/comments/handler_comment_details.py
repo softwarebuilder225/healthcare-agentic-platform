@@ -10,8 +10,10 @@ from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import (
     SectionContentVersion, 
-    SectionContentComment
+    SectionContentComment,
+    SectionCommentAnchor
 )
+from common.sqlalchemy_models.protocol.enum import CommentType
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,7 @@ class GetContentCommentsForm(BaseModel):
 class ContentCommentEntry(BaseModel):
     """Single content comment entry model"""
     id: int
-    content_version_id: int
+    comment_type: str
     parent_comment_id: Optional[int] = None
     root_comment_id: Optional[int] = None
     depth_level: int
@@ -53,7 +55,6 @@ class ContentCommentEntry(BaseModel):
     commenter_email: Optional[str] = None
     
     comment_text: str
-    content_reference: Optional[Dict[str, Any]] = None
     
     reply_count: int
     is_resolved: bool
@@ -79,22 +80,41 @@ class ContentCommentEntry(BaseModel):
     updated_at: Optional[str] = None
     formatted_created_at: str
     
+    # Anchor data for positioning
+    anchor_data: Optional[Dict[str, Any]] = None
+    
     # Nested replies for threaded display
     replies: Optional[List["ContentCommentEntry"]] = None
 
 
 class ContentCommentsResponse(BaseModel):
-    """Response model for content version comments"""
+    """Response model for content version comments - separated by type"""
     content_version_id: int
     section_id: int
+    
+    # Overall statistics
     total_comments: int
     active_comments: int
     deleted_comments: int
     resolved_comments: int
     pending_comments: int
-    root_comments_count: int
     max_depth: int
+    
+    # Comments (inline comments) statistics and data
+    comments_count: int
+    comments_active: int
+    comments_resolved: int
+    comments_pending: int
+    comments_root_count: int
     comments: List[ContentCommentEntry]  # Root comments with nested replies
+    
+    # Feedback statistics and data
+    feedback_count: int
+    feedback_active: int
+    feedback_resolved: int
+    feedback_pending: int
+    feedback_root_count: int
+    feedback: List[ContentCommentEntry]  # Root feedback with nested replies
 
 
 # Update the model to allow forward references
@@ -239,9 +259,22 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         })
         deleted_by_name = deleter_info["name"]
 
+    # Build anchor data
+    anchor_data = None
+    if comment.get('anchor_id'):
+        anchor_data = {
+            "anchor_id": comment['anchor_id'],
+            "absolute_start": comment.get('absolute_start'),
+            "absolute_end": comment.get('absolute_end'),
+            "highlighted_text": comment.get('highlighted_text'),
+            "content_reference": comment.get('content_reference'),
+            "status": comment.get('anchor_status'),
+            "confidence_score": comment.get('confidence_score')
+        }
+
     return ContentCommentEntry(
         id=comment['id'],
-        content_version_id=comment['content_version_id'],
+        comment_type=comment['comment_type'],
         parent_comment_id=comment['parent_comment_id'],
         root_comment_id=comment['root_comment_id'],
         depth_level=comment['depth_level'],
@@ -252,7 +285,6 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         commenter_email=commenter_info["email"],
         
         comment_text=comment['comment_text'],
-        content_reference=comment['content_reference'],
         
         reply_count=comment['reply_count'],
         is_resolved=comment['is_resolved'],
@@ -273,6 +305,7 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         deleted_at=comment['deleted_at'].isoformat() if comment['deleted_at'] else None,
         
         additional_metadata=comment['additional_metadata'],
+        anchor_data=anchor_data,
         
         created_at=comment['created_at'].isoformat() if comment['created_at'] else None,
         updated_at=comment['updated_at'].isoformat() if comment['updated_at'] else None,
@@ -282,9 +315,22 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
     )
 
 
+def _calculate_type_statistics(comments_data: List[Dict], comment_type: str) -> Dict[str, int]:
+    """Calculate statistics for a specific comment type"""
+    type_comments = [c for c in comments_data if c['comment_type'] == comment_type]
+    
+    return {
+        'total': len(type_comments),
+        'active': len([c for c in type_comments if not c['is_deleted']]),
+        'resolved': len([c for c in type_comments if c['is_resolved'] and not c['is_deleted']]),
+        'pending': len([c for c in type_comments if not c['is_resolved'] and not c['is_deleted']]),
+        'root_count': len([c for c in type_comments if c['depth_level'] == 0])
+    }
+
+
 # Main handler function
 async def handler(form: GetContentCommentsForm, db: DBSession):
-    """Get all comments for a content version with threaded structure"""
+    """Get all comments for a content version with threaded structure, separated by type"""
     try:
         # Validate protocol, section, and content version
         protocol, section, content_version, error = await _validate_protocol_section_content(
@@ -297,9 +343,24 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 data=None
             )
 
-        # Build query for all comments on the content version
-        query = select(SectionContentComment).where(
-            SectionContentComment.content_version_id == form.content_version_id
+        # Build query for all comments linked to this content version through anchors
+        # This includes both root comments and replies
+        query = select(
+            SectionContentComment,
+            SectionCommentAnchor.id.label('anchor_id'),
+            SectionCommentAnchor.absolute_start,
+            SectionCommentAnchor.absolute_end,
+            SectionCommentAnchor.highlighted_text,
+            SectionCommentAnchor.content_reference,
+            SectionCommentAnchor.status.label('anchor_status'),
+            SectionCommentAnchor.confidence_score
+        ).select_from(
+            SectionContentComment
+        ).join(
+            SectionCommentAnchor,
+            SectionContentComment.id == SectionCommentAnchor.comment_id
+        ).where(
+            SectionCommentAnchor.content_version_id == form.content_version_id
         )
         
         # Filter deleted comments unless explicitly requested
@@ -315,7 +376,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
 
         # Execute query
         result = await db.execute(query)
-        comment_rows = result.scalars().all()
+        comment_rows = result.all()
 
         if not comment_rows:
             response = ContentCommentsResponse(
@@ -326,9 +387,19 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 deleted_comments=0,
                 resolved_comments=0,
                 pending_comments=0,
-                root_comments_count=0,
                 max_depth=0,
-                comments=[]
+                comments_count=0,
+                comments_active=0,
+                comments_resolved=0,
+                comments_pending=0,
+                comments_root_count=0,
+                comments=[],
+                feedback_count=0,
+                feedback_active=0,
+                feedback_resolved=0,
+                feedback_pending=0,
+                feedback_root_count=0,
+                feedback=[]
             )
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -336,33 +407,41 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 data=response.model_dump()
             )
 
-        # Convert SQLAlchemy objects to dictionaries for easier processing
+        # Convert result rows to dictionaries for easier processing
         comments_data = []
         for row in comment_rows:
+            comment = row.SectionContentComment
             comments_data.append({
-                'id': row.id,
-                'content_version_id': row.content_version_id,
-                'parent_comment_id': row.parent_comment_id,
-                'root_comment_id': row.root_comment_id,
-                'depth_level': row.depth_level,
-                'thread_position': row.thread_position,
-                'commenter_id': row.commenter_id,
-                'comment_text': row.comment_text,
+                'id': comment.id,
+                'comment_type': comment.comment_type.value if hasattr(comment.comment_type, 'value') else str(comment.comment_type),
+                'parent_comment_id': comment.parent_comment_id,
+                'root_comment_id': comment.root_comment_id,
+                'depth_level': comment.depth_level,
+                'thread_position': comment.thread_position,
+                'commenter_id': comment.commenter_id,
+                'comment_text': comment.comment_text,
+                'reply_count': comment.reply_count,
+                'is_resolved': comment.is_resolved,
+                'resolution_note': comment.resolution_note,
+                'resolved_by': comment.resolved_by,
+                'resolved_at': comment.resolved_at,
+                'is_edited': comment.is_edited,
+                'edited_by': comment.edited_by,
+                'edited_at': comment.edited_at,
+                'is_deleted': comment.is_deleted,
+                'deleted_by': comment.deleted_by,
+                'deleted_at': comment.deleted_at,
+                'additional_metadata': comment.additional_metadata,
+                'created_at': comment.created_at,
+                'updated_at': comment.updated_at,
+                # Anchor data
+                'anchor_id': row.anchor_id,
+                'absolute_start': row.absolute_start,
+                'absolute_end': row.absolute_end,
+                'highlighted_text': row.highlighted_text,
                 'content_reference': row.content_reference,
-                'reply_count': row.reply_count,
-                'is_resolved': row.is_resolved,
-                'resolution_note': row.resolution_note,
-                'resolved_by': row.resolved_by,
-                'resolved_at': row.resolved_at,
-                'is_edited': row.is_edited,
-                'edited_by': row.edited_by,
-                'edited_at': row.edited_at,
-                'is_deleted': row.is_deleted,
-                'deleted_by': row.deleted_by,
-                'deleted_at': row.deleted_at,
-                'additional_metadata': row.additional_metadata,
-                'created_at': row.created_at,
-                'updated_at': row.updated_at
+                'anchor_status': row.anchor_status,
+                'confidence_score': row.confidence_score
             })
 
         # Get unique user IDs (commenters, resolvers, editors, deleters)
@@ -379,17 +458,25 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
         
         user_details = await _get_user_details(db, list(all_user_ids))
 
-        # Build threaded comment structure
-        threaded_comments = _build_comment_tree(comments_data, user_details)
+        # Separate comments by type
+        comments_only = [c for c in comments_data if c['comment_type'] == CommentType.COMMENT.value]
+        feedback_only = [c for c in comments_data if c['comment_type'] == CommentType.FEEDBACK.value]
 
-        # Calculate statistics
+        # Build threaded comment structures separately
+        threaded_comments = _build_comment_tree(comments_only, user_details)
+        threaded_feedback = _build_comment_tree(feedback_only, user_details)
+
+        # Calculate overall statistics
         total_comments = len(comments_data)
         active_comments = len([c for c in comments_data if not c['is_deleted']])
         deleted_comments = len([c for c in comments_data if c['is_deleted']])
         resolved_comments = len([c for c in comments_data if c['is_resolved'] and not c['is_deleted']])
         pending_comments = len([c for c in comments_data if not c['is_resolved'] and not c['is_deleted']])
-        root_comments_count = len([c for c in comments_data if c['depth_level'] == 0])
         max_depth = max([c['depth_level'] for c in comments_data]) if comments_data else 0
+
+        # Calculate type-specific statistics
+        comments_stats = _calculate_type_statistics(comments_data, 'comment')
+        feedback_stats = _calculate_type_statistics(comments_data, 'feedback')
 
         # Create response
         response = ContentCommentsResponse(
@@ -400,14 +487,28 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
             deleted_comments=deleted_comments,
             resolved_comments=resolved_comments,
             pending_comments=pending_comments,
-            root_comments_count=root_comments_count,
             max_depth=max_depth,
-            comments=threaded_comments
+            
+            # Comments statistics and data
+            comments_count=comments_stats['total'],
+            comments_active=comments_stats['active'],
+            comments_resolved=comments_stats['resolved'],
+            comments_pending=comments_stats['pending'],
+            comments_root_count=comments_stats['root_count'],
+            comments=threaded_comments,
+            
+            # Feedback statistics and data
+            feedback_count=feedback_stats['total'],
+            feedback_active=feedback_stats['active'],
+            feedback_resolved=feedback_stats['resolved'],
+            feedback_pending=feedback_stats['pending'],
+            feedback_root_count=feedback_stats['root_count'],
+            feedback=threaded_feedback
         )
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {total_comments} comments ({active_comments} active, {deleted_comments} deleted) for content version",
+            message=f"Retrieved {total_comments} total entries ({comments_stats['total']} comments, {feedback_stats['total']} feedback) for content version",
             data=response.model_dump()
         )
 
@@ -429,9 +530,9 @@ if __name__ == "__main__":
     print("=== Test 1: Get Active Comments for Content Version ===")
     comments_request = GetContentCommentsForm(
         org_id=1,
-        protocol_id=4,
-        section_id=1,
-        content_version_id=1,
+        protocol_id=2,
+        section_id=10,
+        content_version_id=2,
         include_deleted=False
     )
     result = test_handler(handler, comments_request, stage='dev')
