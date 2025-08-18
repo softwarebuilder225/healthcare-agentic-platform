@@ -84,25 +84,6 @@ class SectionAgentFactory:
         ]
     
     @staticmethod
-    def create_dependencies(
-        db_session: AsyncSession,
-        knowledge_service: KnowledgeBaseService,
-        conversation_id: int,
-        protocol_id: int,
-        section_id: int,
-        config: AgentRuntimeConfig
-    ) -> SectionAgentDeps:
-        """Create agent dependencies with all required fields"""
-        return SectionAgentDeps(
-            db_session=db_session,
-            knowledge_service=knowledge_service,
-            conversation_id=conversation_id,
-            protocol_id=protocol_id,
-            section_id=section_id,
-            config=config
-        )
-    
-    @staticmethod
     def is_valid_section_type(section_type: str) -> bool:
         """Check if a section type is valid"""
         return section_type in SectionAgentFactory.get_all_section_types()

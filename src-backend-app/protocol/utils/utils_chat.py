@@ -44,7 +44,7 @@ class ConversationManager:
         self.db_session = db_session
         self.user_id = user_id
         self.protocol_id = protocol_id
-        self.knowledge_service = KnowledgeBaseService(db_session, user_id=user_id, protocol_id=protocol_id)
+        self.knowledge_service = KnowledgeBaseService(db_session, protocol_id=protocol_id)
         self.agent_factory = SectionAgentFactory()
 
     async def get_primary_agent_for_section(self, section_id: int) -> Optional[SectionAgentRelation]:
@@ -69,18 +69,17 @@ class ConversationManager:
         # Convert enum to string value
         return section_type_enum.value
 
-    async def _get_configured_agent(self, section_type: str, section_id: int, conversation_id: int):
+    async def _get_configured_agent(self, section_type: str, section_id: int):
         """Get an agent with strict database configuration"""
         try:
-            agent_class = self.agent_factory.get_agent_class(section_type)
+            agent_instance = self.agent_factory.get_agent_class(section_type)
             
             agent, deps = await create_agent_with_config(
-                agent_class=agent_class,
+                agent_instance=agent_instance,
                 db_session=self.db_session,
                 protocol_id=self.protocol_id,
                 section_id=section_id,
-                conversation_id=conversation_id,
-                knowledge_service=self.knowledge_service
+                knowledge_base_service=self.knowledge_service
             )
             
             return agent, deps
@@ -136,8 +135,7 @@ class ConversationManager:
         try:
             agent, deps = await self._get_configured_agent(
                 section_type=section_type,
-                section_id=section_id,
-                conversation_id=0
+                section_id=section_id
             )
             model_id = deps.config.model_id
         except AgentConfigurationError as e:
@@ -556,7 +554,6 @@ class ConversationManager:
             agent, deps = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
-                conversation_id=request.conversation_id
             )
             
             # Save user message with model ID from config
@@ -617,7 +614,6 @@ class ConversationManager:
             agent, deps = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
-                conversation_id=request.conversation_id
             )
             
             # Save user message
