@@ -9,7 +9,7 @@ from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import SectionContentVersion
 from common.sqlalchemy_models.protocol.chat import ConversationMessage, Conversation
-from common.sqlalchemy_models.protocol.enum import ContentVersionStatus, ContentLockStatus
+from common.sqlalchemy_models.protocol.enum import ContentVersionStatus
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -186,7 +186,8 @@ async def handler(form: CopyMessageToSectionForm, db: DBSession):
             content=message.content,  # Copy content from message
             is_current=form.set_as_current,
             status=content_status,
-            lock_status=ContentLockStatus.UNLOCKED
+            is_locked=False,  # New versions are not locked by default
+            locked_by=None  # No user locked this version
         )
         
         db.add(new_version)
