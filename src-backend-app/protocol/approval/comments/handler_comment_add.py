@@ -7,7 +7,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
+from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+from common.sqlalchemy_models.protocol.enum import CommentType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -21,6 +22,7 @@ class AddSectionCommentForm(BaseModel):
     content_version_id  : int = Field(..., description="Content version ID to comment on")
     user_id             : int = Field(..., description="ID of user making the comment")
     comment_text        : str = Field(..., description="Comment text content")
+    comment_type        : str = Field(default="comment", description="Type of comment: 'comment' for inline, 'feedback' for general")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Reference to specific content position for inline comments")
 
     model_config = {
@@ -32,10 +34,11 @@ class AddSectionCommentForm(BaseModel):
                 "content_version_id": 15,
                 "user_id": 42,
                 "comment_text": "This section needs more detail on the primary endpoint measurement.",
+                "comment_type": "comment",
                 "content_reference": {
                     "start_pos": 150,
                     "end_pos": 200,
-                    "text": "primary endpoint"
+                    "highlighted_text": "primary endpoint"
                 }
             }
         }
@@ -44,6 +47,19 @@ class AddSectionCommentForm(BaseModel):
 
 async def handler(form: AddSectionCommentForm, db: DBSession):
     try:
+        # Validate comment_type enum
+        if isinstance(form.comment_type, str):
+            try:
+                comment_type_enum = CommentType(form.comment_type)
+            except ValueError:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Invalid comment_type. Must be one of: {[e.value for e in CommentType]}",
+                    data=None
+                )
+        else:
+            comment_type_enum = form.comment_type
+
         # First verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
             MyProtocol.id == form.protocol_id,
@@ -90,13 +106,23 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 message="Content version not found or access denied",
                 data=None
             )
-    
+
+        # Validate content_reference for inline comments
+        if comment_type_enum == CommentType.COMMENT and form.content_reference:
+            required_fields = ['start_pos', 'end_pos', 'highlighted_text']
+            missing_fields = [field for field in required_fields if field not in form.content_reference]
+            if missing_fields:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Missing required fields in content_reference for inline comments: {missing_fields}",
+                    data=None
+                )
+
         # Create new ROOT comment with threading support
         new_comment = SectionContentComment(
-            content_version_id=form.content_version_id,
             commenter_id=form.user_id,
             comment_text=form.comment_text,
-            content_reference=form.content_reference,
+            comment_type=comment_type_enum,  # Use enum instead of string
             
             # Threading fields for ROOT comment
             parent_comment_id=None,      # Root comment has no parent
@@ -131,25 +157,54 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
         # Set root_comment_id to self for root comments
         new_comment.root_comment_id = new_comment.id
         
+        # Create anchor entry to link comment to content version
+        if comment_type_enum == CommentType.COMMENT and form.content_reference:
+            # Inline comment with position data
+            new_anchor = SectionCommentAnchor(
+                comment_id=new_comment.id,
+                content_version_id=form.content_version_id,
+                absolute_start=form.content_reference['start_pos'],
+                absolute_end=form.content_reference['end_pos'],
+                highlighted_text=form.content_reference['highlighted_text'],
+                content_reference=form.content_reference,
+                status='active',
+                confidence_score=1.0
+            )
+        else:
+            # General feedback without position data
+            new_anchor = SectionCommentAnchor(
+                comment_id=new_comment.id,
+                content_version_id=form.content_version_id,
+                absolute_start=None,  # No specific position
+                absolute_end=None,    # No specific position
+                highlighted_text=None,  # No highlighted text
+                content_reference=form.content_reference or {},
+                status='general',
+                confidence_score=None
+            )
+        
+        db.add(new_anchor)
+        
         # Commit changes
         await db.commit()
         
         # Refresh to get all updated data
         await db.refresh(new_comment)
+        await db.refresh(new_anchor)
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Root comment added successfully.",
+            message=f"{comment_type_enum.value.title()} added successfully.",
             data={
                 "comment_id": new_comment.id,
-                "content_version_id": new_comment.content_version_id,
+                "comment_type": new_comment.comment_type.value,
+                "content_version_id": new_anchor.content_version_id,
                 "parent_comment_id": new_comment.parent_comment_id,
                 "root_comment_id": new_comment.root_comment_id,
                 "depth_level": new_comment.depth_level,
                 "thread_position": new_comment.thread_position,
                 "commenter_id": new_comment.commenter_id,
                 "comment_text": new_comment.comment_text,
-                "content_reference": new_comment.content_reference,
                 "reply_count": new_comment.reply_count,
                 "is_resolved": new_comment.is_resolved,
                 "resolution_note": new_comment.resolution_note,
@@ -159,8 +214,16 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 "edited_by": new_comment.edited_by,
                 "edited_at": new_comment.edited_at.isoformat() if new_comment.edited_at else None,
                 "is_deleted": new_comment.is_deleted,
-                "created_at": new_comment.created_at.isoformat() if hasattr(new_comment, 'created_at') else None,
-                "updated_at": new_comment.updated_at.isoformat() if hasattr(new_comment, 'updated_at') else None
+                "anchor_data": {
+                    "anchor_id": new_anchor.id,
+                    "absolute_start": new_anchor.absolute_start,
+                    "absolute_end": new_anchor.absolute_end,
+                    "highlighted_text": new_anchor.highlighted_text,
+                    "status": new_anchor.status,
+                    "confidence_score": new_anchor.confidence_score
+                },
+                "created_at": new_comment.created_at.isoformat() if hasattr(new_comment, 'created_at') and new_comment.created_at else None,
+                "updated_at": new_comment.updated_at.isoformat() if hasattr(new_comment, 'updated_at') and new_comment.updated_at else None
             }
         )
         
@@ -179,20 +242,38 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # Test add new root comment
-    request = AddSectionCommentForm(
+    # Test add new inline comment
+    # inline_request = AddSectionCommentForm(
+    #     org_id=1,
+    #     protocol_id=2,
+    #     section_id=10,
+    #     content_version_id=2,
+    #     user_id=9,
+    #     comment_text="This section needs more detail on the primary endpoint measurement methodology.",
+    #     comment_type="comment",
+    #     content_reference={
+    #         "start_pos": 10,
+    #         "end_pos": 20,
+    #         "highlighted_text": "primary endpoint"
+    #     }
+    # )
+
+    # print("Testing inline comment:")
+    # result1 = test_handler(handler, inline_request, stage='dev')
+    # print("Inline comment result:", result1)
+    
+    
+    # # Test add general feedback
+    feedback_request = AddSectionCommentForm(
         org_id=1,
-        protocol_id=4,
-        section_id=1,
-        content_version_id=1,
-        user_id=9,
-        comment_text="This section needs more detail on the primary endpoint measurement methodology.",
-        # content_reference={
-        #     "start_pos": 150,
-        #     "end_pos": 200,
-        #     "text": "primary endpoint"
-        # }
+        protocol_id=2,
+        section_id=10,
+        content_version_id=2,
+        user_id=8,
+        comment_text="Overall methodology looks good but needs some refinement.",
+        comment_type="feedback"
     )
     
-    result = test_handler(handler, request, stage='dev')
-    print("Add root comment result:", result)
+    print("\nTesting feedback comment:")
+    result2 = test_handler(handler, feedback_request, stage='dev')
+    print("Feedback comment result:", result2)

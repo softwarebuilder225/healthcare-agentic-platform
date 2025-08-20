@@ -13,10 +13,7 @@ from common.sqlalchemy_models.protocol.approval import (
     WorkflowStage,
     WorkflowDefinition
 )
-from common.sqlalchemy_models.protocol.enum import (
-    ContentLockStatus, 
-    WorkflowStageType
-)
+from common.sqlalchemy_models.protocol.enum import WorkflowStageType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -29,7 +26,7 @@ class LockUnlockContentForm(BaseModel):
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to lock/unlock")
     user_id             : int = Field(..., description="User ID performing the action")
-    lock_status         : str = Field(..., description="Lock status to set: 'locked', 'unlocked'")
+    action              : str = Field(..., description="Action to perform: 'lock' or 'unlock'")
 
     model_config = {
         "json_schema_extra": {
@@ -39,7 +36,7 @@ class LockUnlockContentForm(BaseModel):
                 "section_id": 101,
                 "content_version_id": 1,
                 "user_id": 8,
-                "lock_status": "locked"
+                "action": "lock"
             }
         }
     }
@@ -47,26 +44,15 @@ class LockUnlockContentForm(BaseModel):
 
 async def handler(form: LockUnlockContentForm, db: DBSession):
     try:
-        # Ensure lock_status is properly converted to enum object
-        if isinstance(form.lock_status, str):
-            try:
-                target_lock_status = ContentLockStatus(form.lock_status)
-            except ValueError:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Invalid lock status: {form.lock_status}. Valid options: {[e.value for e in ContentLockStatus]}",
-                    data=None
-                )
-        else:
-            target_lock_status = form.lock_status
-
-        # Validate that user can only set LOCKED or UNLOCKED (not SYSTEM_LOCKED)
-        if target_lock_status == ContentLockStatus.SYSTEM_LOCKED:
+        # Validate action parameter
+        if form.action.lower() not in ['lock', 'unlock']:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Cannot manually set system_locked status. Only 'locked' or 'unlocked' are allowed.",
+                message=f"Invalid action: {form.action}. Valid options: 'lock', 'unlock'",
                 data=None
             )
+        
+        target_action = form.action.lower()
 
         # First verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
@@ -115,14 +101,14 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
                 data=None
             )
         
-        # Check if user has permission (assigned to AUTHOR workflow stage for this section)
+        # Check if user has permission (assigned to an editable workflow stage for this section)
         workflow_permission_query = select(WorkflowStageInstance).join(
             WorkflowStage,
             WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
         ).where(
             WorkflowStageInstance.section_id == form.section_id,
             WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-            WorkflowStage.stage_type == WorkflowStageType.AUTHOR
+            WorkflowStageInstance.is_editable == True  # Only editable stages can lock/unlock content
         )
         
         workflow_permission_result = await db.execute(workflow_permission_query)
@@ -131,56 +117,68 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         if not workflow_assignment:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Access denied. Only users assigned to 'author' workflow stage can lock/unlock content for this section.",
+                message="Access denied. Only users assigned to editable workflow stages can lock/unlock content for this section.",
                 data=None
             )
 
         # Check current lock status
-        current_lock_status = content_version.lock_status
+        current_is_locked = content_version.is_locked
+        current_locked_by = content_version.locked_by
 
-        # Check if target status is same as current
-        if current_lock_status == target_lock_status:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Content is already {target_lock_status.value}",
-                data={
-                    "current_status": current_lock_status.value,
-                    "locked_by": content_version.locked_by
-                }
-            )
-
-        # Check if current status is SYSTEM_LOCKED
-        if current_lock_status == ContentLockStatus.SYSTEM_LOCKED:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Content is system locked and cannot be manually changed",
-                data={
-                    "current_status": current_lock_status.value
-                }
-            )
-        
-        # Perform the requested status change
-        if target_lock_status == ContentLockStatus.LOCKED:
+        # Perform the requested action
+        if target_action == "lock":
             # Locking the content
-            content_version.lock_status = ContentLockStatus.LOCKED
+            if current_is_locked:
+                if current_locked_by == form.user_id:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Content is already locked by you",
+                        data={
+                            "is_locked": current_is_locked,
+                            "locked_by": current_locked_by
+                        }
+                    )
+                else:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Content is already locked by user {current_locked_by}",
+                        data={
+                            "is_locked": current_is_locked,
+                            "locked_by": current_locked_by
+                        }
+                    )
+            
+            # Lock the content
+            content_version.is_locked = True
             content_version.locked_by = form.user_id
             action_performed = "locked"
 
-        elif target_lock_status == ContentLockStatus.UNLOCKED:
+        elif target_action == "unlock":
             # Unlocking the content
-            # Check if user can unlock (either they locked it, or they have permission)
-            if content_version.locked_by and content_version.locked_by != form.user_id:
+            if not current_is_locked:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Content was locked by user {content_version.locked_by}. Only the locking user or workflow administrators can unlock it.",
+                    message="Content is already unlocked",
                     data={
-                        "current_status": current_lock_status.value,
-                        "locked_by": content_version.locked_by
+                        "is_locked": current_is_locked,
+                        "locked_by": current_locked_by
                     }
                 )
             
-            content_version.lock_status = ContentLockStatus.UNLOCKED
-            content_version.locked_by = form.user_id
+            # Check if user can unlock (either they locked it, or they have permission)
+            if current_locked_by and current_locked_by != form.user_id:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Content was locked by user {current_locked_by}. Only the locking user can unlock it.",
+                    data={
+                        "is_locked": current_is_locked,
+                        "locked_by": current_locked_by
+                    }
+                )
+            
+            # Unlock the content
+            content_version.is_locked = False
+            content_version.locked_by = None  # Clear the locked_by field when unlocking
             action_performed = "unlocked"
         
         # Commit changes
@@ -195,7 +193,7 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
             data={
                 "content_version_id": content_version.id,
                 "section_id": form.section_id,
-                "new_lock_status": content_version.lock_status.value,
+                "is_locked": content_version.is_locked,
                 "locked_by": content_version.locked_by,
                 "action_performed": action_performed,
                 "performed_by": form.user_id
@@ -220,11 +218,11 @@ if __name__ == "__main__":
     # Test lock content
     lock_request = LockUnlockContentForm(
         org_id=1,
-        protocol_id=4,
-        section_id=1,
-        content_version_id=1,
-        user_id=8,
-        lock_status="unlocked"
+        protocol_id=2,
+        section_id=10,
+        content_version_id=2,
+        user_id=1,
+        action="unlock"
     )
     
     result = test_handler(handler, lock_request, stage='dev')
