@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-
+from common.sqlalchemy_models.protocol.enum import SectionStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,13 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             result = await db.execute(stmt)
             unique_tags = [row[0] for row in result.fetchall()]
 
-            output = {'tags': unique_tags}
+            output = {
+                'tags': unique_tags,
+                'status': [
+                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
+                    for status in SectionStatus
+                ]
+            }
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
