@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion
+from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -41,7 +41,7 @@ class EditSectionCommentForm(BaseModel):
                 "content_reference": {
                     "start_pos": 150,
                     "end_pos": 250,
-                    "text": "primary endpoint measurement"
+                    "highlighted_text": "primary endpoint measurement"
                 },
                 "is_resolved": False
             }
@@ -98,21 +98,25 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 data=None
             )
 
-        # Find the comment (first check if it exists and belongs to the content version)
-        comment_query = select(SectionContentComment).where(
+        # Find the comment through the anchor table (since content_version_id is no longer in comment table)
+        comment_query = select(SectionContentComment, SectionCommentAnchor).join(
+            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
+        ).where(
             SectionContentComment.id == form.comment_id,
-            SectionContentComment.content_version_id == form.content_version_id
+            SectionCommentAnchor.content_version_id == form.content_version_id
         )
         
         comment_result = await db.execute(comment_query)
-        comment = comment_result.scalar_one_or_none()
+        result_row = comment_result.first()
         
-        if not comment:
+        if not result_row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Comment not found",
                 data=None
             )
+        
+        comment, anchor = result_row
 
         # Check if comment is soft deleted
         if comment.is_deleted:
@@ -147,10 +151,21 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
             comment.edited_at = datetime.now(timezone.utc)
             changes_made.append("comment text")
         
-        # Update content reference
+        # Update content reference in anchor table (not comment table)
         if form.content_reference is not None:
-            comment.content_reference = form.content_reference
-            if not comment.is_edited:  # Only mark as edited if not already marked
+            # Update the anchor table with new position data
+            if 'start_pos' in form.content_reference:
+                anchor.absolute_start = form.content_reference['start_pos']
+            if 'end_pos' in form.content_reference:
+                anchor.absolute_end = form.content_reference['end_pos']
+            if 'highlighted_text' in form.content_reference:
+                anchor.highlighted_text = form.content_reference['highlighted_text']
+            
+            # Update the full content_reference in anchor
+            anchor.content_reference = form.content_reference
+            
+            # Mark comment as edited if not already marked
+            if not comment.is_edited:
                 comment.is_edited = True
                 comment.edited_by = form.user_id
                 comment.edited_at = datetime.now(timezone.utc)
@@ -197,6 +212,7 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
         
         # Refresh to get updated data
         await db.refresh(comment)
+        await db.refresh(anchor)
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -204,10 +220,9 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
             data={
                 # Basic comment info
                 "comment_id": comment.id,
-                "content_version_id": comment.content_version_id,
+                "comment_type": comment.comment_type.value if hasattr(comment, 'comment_type') else None,
                 "commenter_id": comment.commenter_id,
                 "comment_text": comment.comment_text,
-                "content_reference": comment.content_reference,
                 
                 # Threading information
                 "parent_comment_id": comment.parent_comment_id,
@@ -230,9 +245,20 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 # Soft delete status
                 "is_deleted": comment.is_deleted,
                 
+                # Anchor data (content reference, positioning)
+                "anchor_data": {
+                    "content_version_id": anchor.content_version_id,
+                    "absolute_start": anchor.absolute_start,
+                    "absolute_end": anchor.absolute_end,
+                    "highlighted_text": anchor.highlighted_text,
+                    "content_reference": anchor.content_reference,
+                    "status": anchor.status,
+                    "confidence_score": anchor.confidence_score
+                },
+                
                 # Timestamps
-                "created_at": comment.created_at.isoformat() if hasattr(comment, 'created_at') else None,
-                "updated_at": comment.updated_at.isoformat() if hasattr(comment, 'updated_at') else None,
+                "created_at": comment.created_at.isoformat() if hasattr(comment, 'created_at') and comment.created_at else None,
+                "updated_at": comment.updated_at.isoformat() if hasattr(comment, 'updated_at') and comment.updated_at else None,
                 
                 # Summary of changes
                 "changes_made": changes_made
@@ -258,17 +284,17 @@ if __name__ == "__main__":
     print("=== Test 1: Edit Comment Text ===")
     edit_request = EditSectionCommentForm(
         org_id=1,
-        protocol_id=4,
-        section_id=1,
-        content_version_id=1,
+        protocol_id=2,
+        section_id=10,
+        content_version_id=2,
         user_id=9,  # Must be original commenter
-        comment_id=1,
+        comment_id=2,
         comment_text="Updated: This section needs more detail on the primary endpoint measurement methodology and statistical analysis plan.",
-        # content_reference={
-        #     "start_pos": 150,
-        #     "end_pos": 250,
-        #     "text": "primary endpoint measurement"
-        # }
+        content_reference={
+            "start_pos": 10,
+            "end_pos": 30,
+            "highlighted_text": "primary endpoint measurement"
+        }
     )
     
     result = test_handler(handler, edit_request, stage='dev')

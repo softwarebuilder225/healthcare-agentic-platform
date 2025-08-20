@@ -38,12 +38,14 @@ from protocol.approval.comments.handler_comment_edit                            
 
 
 from protocol.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
-from protocol.approval.contents.handler_content_details                         import handler as get_content_handler, GetCurrentContentForm
+from protocol.approval.contents.handler_content_details                         import handler as get_content_handler, GetContentForm
 from protocol.approval.contents.handler_content_update                          import handler as update_content_handler, UpdateSectionContentForm
 from protocol.approval.contents.handler_lock_status_update                      import handler as update_content_lock_status_handler, LockUnlockContentForm
+from protocol.approval.contents.handler_content_edit_check                      import handler as content_edit_check_handler, StartEditContentForm
 
 from protocol.approval.workflow.handler_workflow_event_logs                     import handler as get_section_event_logs_handler, GetSectionEventLogs
 from protocol.approval.workflow.handler_workflow_status_updates                 import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
+from protocol.approval.workflow.handler_workflow_start                          import handler as start_approval_workflow_handler, StartApprovalWorkflowForm
 
 
 # Import models
@@ -684,32 +686,13 @@ async def edit_section_comment(
 # ------------------------------------------------
 # Section Content Management APIs
 # ------------------------------------------------
-@protocol_router.post("/content/add")
-async def add_section_content(
-    user_id: UserID,
-    active_org_id: ActiveOrgId,
-    message_id: int,
-    request_data: CopyMessageToSectionForm,
-    db: DBSession
-):
-    """
-    Add content to a protocol section by copying from a chat message
-
-    - **message_id**: Message ID to copy content from
-    """
-
-    request_data.user_id = user_id
-    request_data.org_id = active_org_id
-    request_data.message_id = message_id
-
-    return await add_content_handler(request_data, db)
-
 @protocol_router.get("/content/detail/{protocol_id}/{section_id}")
 async def get_section_content(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     protocol_id: int,
     section_id: int,
+    content_version_id: Optional[int],
     db: DBSession
 ):
     """
@@ -717,11 +700,14 @@ async def get_section_content(
 
     - **protocol_id**: Protocol ID
     - **section_id**: Section ID within the protocol
+    - **content_version_id**: Optional content version ID to retrieve specific version, if not provided will return latest version
     """
-    request_data = GetCurrentContentForm(
+    request_data = GetContentForm(
+        user_id=user_id,
         org_id=active_org_id,
         protocol_id=protocol_id,
-        section_id=section_id
+        section_id=section_id,
+        content_version_id= content_version_id
     )
 
     return await get_content_handler(request_data, db)
@@ -779,10 +765,60 @@ async def update_content_lock_status(
     return await update_content_lock_status_handler(request_data, db)
 
 
+@protocol_router.get("/content/edit_check/{protocol_id}/{section_id}/{content_version_id}")
+async def edit_check_content(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    section_id: int,
+    content_version_id: int,
+    db: DBSession
+):
+    """
+    Check if content is editable for a specific protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    - **content_version_id**: Content version ID within the section
+    """
+    request_data = StartEditContentForm(
+        org_id=active_org_id,
+        protocol_id=protocol_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await content_edit_check_handler(request_data, db)
+
+
 # ------------------------------------------------
 # Approval Workflow Management APIs
 # ------------------------------------------------
-@protocol_router.get("/workflow/section-logs/{protocol_id}/{section_id}/{content_version_id}")
+@protocol_router.post("/workflow/start/{protocol_id}/{section_id}")
+async def start_approval_workflow(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    section_id: int,
+    request_data: StartApprovalWorkflowForm,
+    db: DBSession
+):
+    """
+    Start the approval workflow for a protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    """
+    
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.section_id = section_id
+
+    return await start_approval_workflow_handler(request_data, db)
+
+
+@protocol_router.get("/workflow/event-logs/{protocol_id}/{section_id}/{content_version_id}")
 async def get_section_event_logs(
     user_id: UserID,
     active_org_id: ActiveOrgId,
