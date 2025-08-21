@@ -589,6 +589,8 @@ class ConversationManager:
                 additional_metadata=response.get('section_data', {})
             )
 
+            response["conversation_id"] = request.conversation_id
+
             return response
             
         except AgentConfigurationError as e:
