@@ -70,7 +70,7 @@ class ConversationManager:
         # Convert enum to string value
         return section_type_enum.value
 
-    async def _get_configured_agent(self, section_type: str, section_id: int):
+    async def _get_configured_agent(self, section_type: str, section_id: int, conversation_id: Optional[int]=None) -> Any:
         """Get an agent with strict database configuration"""
         try:
             agent_instance = self.agent_factory.get_agent_class(section_type)
@@ -80,6 +80,7 @@ class ConversationManager:
                 db_session=self.db_session,
                 protocol_id=self.protocol_id,
                 section_id=section_id,
+                conversation_id=conversation_id,
                 knowledge_base_service=self.knowledge_service
             )
             
@@ -555,8 +556,9 @@ class ConversationManager:
             agent, deps = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
+                conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
             )
-            
+
             # Log user message to agent logger
             agent_logger = get_agent_logger()
             agent_logger.log_agent_message(conversation_context["section_type"], request.message, is_user=True)
@@ -572,28 +574,24 @@ class ConversationManager:
             
             # Run agent with message using correct PydanticAI method
             result = await agent.run(request.message, deps=deps)
-            
-            # Extract response content
-            response_content = result.data if hasattr(result, 'data') else str(result)
-            response_metadata = getattr(result, 'metadata', {}) if hasattr(result, 'metadata') else {}
-            
+
+            # Parse agent response - serialize all fields
+            response = self.parse_agent_response(result)
             # Log agent response
-            agent_logger.log_agent_message(conversation_context["section_type"], response_content, is_user=False)
-            
+            agent_logger.log_agent_message(conversation_context["section_type"], response.get('message', 'No message'), is_user=False)
+
             # Save agent response
             await self._save_message(
                 conversation_id=request.conversation_id,
                 role="agent",
-                content=response_content,
+                content=response.get('message', 'No message'),
                 model_id=deps.config.model_id,
-                additional_metadata=response_metadata
+                additional_metadata=response.get('section_data', {})
             )
-            
-            return ConversationResponse(
-                conversation_id=request.conversation_id,
-                message=response_content,
-                metadata=response_metadata
-            )
+
+            response["conversation_id"] = request.conversation_id
+
+            return response
             
         except AgentConfigurationError as e:
             logger.error(f"Agent configuration error: {e}")
@@ -703,3 +701,53 @@ class ConversationManager:
             "section_id": row.section_id,
             "section_type": row.section_type.value
         }
+
+    def parse_agent_response(self, result) -> Dict[str, Any]:
+        """
+        Parse agent response from PydanticAI result and extract all relevant data
+        Args:
+            result: PydanticAI result object
+        Returns:
+            Dict containing parsed response data with all fields
+        """
+        try:
+            # Extract the ConversationResponse from result.output
+            if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
+                conversation_response = result.output
+                
+                # Extract all fields from ConversationResponse
+                response_data = {
+                    "message": conversation_response.message,
+                    "section_data": conversation_response.section_data.model_dump_json() if conversation_response.section_data else None,
+                    "questions_for_user": conversation_response.questions_for_user,
+                    "suggestions": conversation_response.suggestions,
+                    "should_finalize": conversation_response.should_finalize,
+                    "finalization_triggered": conversation_response.finalization_triggered,
+                    "completeness_info": conversation_response.completeness_info,
+                    "knowledge_items_referenced": conversation_response.knowledge_items_referenced
+                }
+                
+            else:
+                # Fallback for non-ConversationResponse results
+                response_content = str(result.output) if hasattr(result, 'output') else str(result)
+
+                response_data = {
+                    "message": response_content,
+                    "section_data": None,
+                    "questions_for_user": [],
+                    "suggestions": [],
+                    "should_finalize": False,
+                    "finalization_triggered": False,
+                    "completeness_info": {},
+                    "knowledge_items_referenced": []
+                }
+                
+            return response_data
+                
+        except Exception as e:
+            logger.error(f"Error parsing agent response: {e}")
+            error_response = {
+                "message": f"Error processing agent response: {str(e)}"
+            }
+            
+            return error_response

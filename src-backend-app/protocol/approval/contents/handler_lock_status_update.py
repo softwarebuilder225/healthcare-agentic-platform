@@ -29,6 +29,9 @@ class LockUnlockContentForm(BaseModel):
     org_id              : Optional[int] = Field(None, description="Organization ID")
     user_id             : Optional[int] = Field(None, description="User ID performing the action")
 
+    user_id             : Optional[int] = Field(None, description="User ID of the requester")
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+
     model_config = {
         "json_schema_extra": {
             "example": {
