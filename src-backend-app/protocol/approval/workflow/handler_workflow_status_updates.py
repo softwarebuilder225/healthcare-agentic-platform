@@ -43,6 +43,9 @@ class WorkflowStatusUpdateForm(BaseModel):
     user_id             : Optional[int] = Field(None, description="User ID of the requester")
     org_id              : Optional[int] = Field(None, description="Organization ID")
     comments            : Optional[str] = Field(None, description="Optional comments")
+    
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="ID of user performing action")
 
     model_config = {
         "json_schema_extra": {
@@ -525,7 +528,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
         )
 
         user_workflow_result = await db.execute(user_workflow_query)
-        user_workflow_instance = user_workflow_result.scalar_one_or_none()
+        user_workflow_instance = user_workflow_result.all()
         if not user_workflow_instance:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
