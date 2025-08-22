@@ -25,6 +25,9 @@ class LockUnlockContentForm(BaseModel):
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to lock/unlock")
     action              : str = Field(..., description="Action to perform: 'lock' or 'unlock'")
+    
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="User ID performing the action")
 
     user_id             : Optional[int] = Field(None, description="User ID of the requester")
     org_id              : Optional[int] = Field(None, description="Organization ID")
