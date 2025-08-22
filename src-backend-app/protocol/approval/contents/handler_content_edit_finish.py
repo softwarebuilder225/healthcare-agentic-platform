@@ -7,24 +7,20 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import (
-    SectionContentVersion, 
-    WorkflowStageInstance, 
-    WorkflowStage
-)
-from common.sqlalchemy_models.protocol.enum import WorkflowStageType
+from common.sqlalchemy_models.protocol.approval import SectionContentVersion
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class StartEditContentForm(BaseModel):
-    """Request model for starting to edit section content (triggered by Edit button)"""
-    user_id             : int = Field(..., description="User ID attempting to edit")
-    org_id              : int = Field(..., description="Organization ID")
+class FinishEditContentForm(BaseModel):
+    """Request model for finishing content edit (triggered by Finish Edit button)"""
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
-    content_version_id  : int = Field(..., description="Content version ID to edit")
+    content_version_id  : int = Field(..., description="Content version ID to unlock")
+
+    user_id             : Optional[int] = Field(None, description="User ID of the requester")
+    org_id              : Optional[int] = Field(None, description="Organization ID")
 
     model_config = {
         "json_schema_extra": {
@@ -39,8 +35,8 @@ class StartEditContentForm(BaseModel):
     }
 
 
-class StartEditResponse(BaseModel):
-    """Response model for start edit action"""
+class FinishEditResponse(BaseModel):
+    """Response model for finish edit action"""
     content_version_id: int
     section_id: int
     protocol_id: int
@@ -53,11 +49,21 @@ class StartEditResponse(BaseModel):
     locked_by: Optional[int] = None
     can_edit: bool
     message: str
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
 
 
-async def handler(form: StartEditContentForm, db: DBSession):
+async def handler(form: FinishEditContentForm, db: DBSession):
+    """
+    Finish editing content - unlock the content for other users
+    
+    Logic:
+    - Verify the user is the one who currently has the content locked
+    - If yes, unlock the content (set is_locked=False, locked_by=None)
+    - Return content details with updated lock status
+    """
     try:
-        # First verify protocol exists and belongs to organization
+        # Verify protocol exists and belongs to organization
         protocol_query = select(MyProtocol).where(
             MyProtocol.id == form.protocol_id,
             MyProtocol.org_id == form.org_id
@@ -104,62 +110,48 @@ async def handler(form: StartEditContentForm, db: DBSession):
                 data=None
             )
         
-        # Check if user has permission (assigned to an editable workflow stage for this section)
-        workflow_permission_query = select(WorkflowStageInstance).join(
-            WorkflowStage,
-            WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
-            WorkflowStageInstance.section_id == form.section_id,
-            WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-            WorkflowStageInstance.is_editable == True  # Only editable stages can edit content
-        )
-        
-        workflow_permission_result = await db.execute(workflow_permission_query)
-        workflow_assignment = workflow_permission_result.scalar_one_or_none()
-        
-        if not workflow_assignment:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Access denied. Only users assigned to editable workflow stages can edit content for this section.",
-                data=None
-            )
-
-        # Check current lock status
+        # Check current lock status and user permissions
         current_is_locked = content_version.is_locked
         current_locked_by = content_version.locked_by
         
-        can_edit = False
-        message = ""
-        status_code = ResponseStatus.ERROR
-
         if not current_is_locked:
-            # Content is unlocked - lock it for the user
-            content_version.is_locked = True
-            content_version.locked_by = form.user_id
-            can_edit = True
-            message = "Content locked successfully. You can now edit this content."
+            # Content is not locked - nothing to unlock
+            message = "Content is not currently locked"
             status_code = ResponseStatus.SUCCESS
             
-            # Commit the lock
+        elif current_locked_by != form.user_id:
+            # Content is locked by a different user - deny access
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Content is locked by another user. Only the user who locked the content can finish editing.",
+                data=None
+            )
+            
+        else:
+            # Content is locked by the requesting user - unlock it
+            content_version.is_locked = False
+            content_version.locked_by = None
+            
+            # Commit the unlock
             await db.commit()
             await db.refresh(content_version)
             
-            logger.info(f"Content {form.content_version_id} locked for editing by user {form.user_id}")
-            
-        elif current_locked_by == form.user_id:
-            # Content is already locked by the same user - allow editing
-            can_edit = True
-            message = "Content is already locked by you. You can continue editing."
+            message = "Content unlocked successfully. Other users can now edit this content."
             status_code = ResponseStatus.SUCCESS
             
-        else:
-            # Content is locked by another user - deny access
-            can_edit = False
-            message = f"Content is currently locked by another user and cannot be edited at this time."
-            status_code = ResponseStatus.ERROR
+            logger.info(f"Content {form.content_version_id} unlocked by user {form.user_id}")
 
-        # Prepare response
-        response = StartEditResponse(
+        # Handle optional timestamp fields
+        created_at_str = None
+        updated_at_str = None
+        
+        if hasattr(content_version, 'created_at') and content_version.created_at:
+            created_at_str = content_version.created_at.isoformat()
+        if hasattr(content_version, 'updated_at') and content_version.updated_at:
+            updated_at_str = content_version.updated_at.isoformat()
+
+        # Prepare response with updated content details
+        response = FinishEditResponse(
             content_version_id=content_version.id,
             section_id=content_version.section_id,
             protocol_id=form.protocol_id,
@@ -170,8 +162,10 @@ async def handler(form: StartEditContentForm, db: DBSession):
             status=content_version.status.value,
             is_locked=content_version.is_locked,
             locked_by=content_version.locked_by,
-            can_edit=can_edit,
-            message=message
+            can_edit=True,  # After unlocking, current user can edit again
+            message=message,
+            created_at=created_at_str,
+            updated_at=updated_at_str
         )
 
         return StandardResponse(
@@ -181,11 +175,11 @@ async def handler(form: StartEditContentForm, db: DBSession):
         )
         
     except Exception as e:
-        logger.error(f"Error starting content edit: {str(e)}")
+        logger.error(f"Error finishing content edit: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error starting content edit: {str(e)}",
+            message=f"Error finishing content edit: {str(e)}",
             data=None
         )
 
@@ -195,14 +189,14 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # Test start edit content
-    request = StartEditContentForm(
+    # Test finish edit content
+    request = FinishEditContentForm(
         user_id=1,
         org_id=1,
         protocol_id=2,
-        section_id=10,
-        content_version_id=2
+        section_id=14,
+        content_version_id=7
     )
     
     result = test_handler(handler, request, stage='dev')
-    print("Start edit content result:", result)
+    print("Finish edit content result:", result)
