@@ -692,8 +692,8 @@ async def get_section_content(
     active_org_id: ActiveOrgId,
     protocol_id: int,
     section_id: int,
-    content_version_id: Optional[int],
-    db: DBSession
+    db: DBSession,
+    content_version_id: Optional[int] = None,
 ):
     """
     Get current content details for a specific protocol section

@@ -16,12 +16,13 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSectionContentForm(BaseModel):
     """Request model for updating section content"""
-    user_id             : int = Field(..., description="User ID of the requester")
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID to update")
     content_version_id  : int = Field(..., description="Version number to update or create")
     content             : str = Field(..., description="Section content")
+
+    user_id             : Optional[int] = Field(None, description="User ID of the requester")
+    org_id              : Optional[int] = Field(None, description="Organization ID")
 
     model_config = {
         "json_schema_extra": {

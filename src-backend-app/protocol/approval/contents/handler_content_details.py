@@ -15,10 +15,11 @@ logger = logging.getLogger(__name__)
 
 class GetContentForm(BaseModel):
     """Get content details for a section - either specific version or current"""
-    user_id             : int = Field(..., description="User ID of the requester")
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
+
+    user_id             : Optional[int] = Field(None, description="User ID of the requester")
+    org_id              : Optional[int] = Field(None, description="Organization ID")
     content_version_id  : Optional[int] = Field(None, description="Optional: Specific content version ID to retrieve. If not provided, returns current version.")
 
     model_config = {
