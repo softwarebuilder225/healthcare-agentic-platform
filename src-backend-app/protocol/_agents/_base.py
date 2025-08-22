@@ -189,6 +189,9 @@ class BaseSectionAgent(ABC):
             # Get latest summary
             latest_summary = await self._get_latest_summary(conversation_id, db_session)
 
+            # summary version
+            summary_version = latest_summary.version if latest_summary else 0
+            
             if latest_summary:
                 # If summary exists, get all conversation messages with id > end_message_index
                 messages_query = select(ConversationMessage).where(
@@ -198,6 +201,7 @@ class BaseSectionAgent(ABC):
                     desc(ConversationMessage.created_at),
                     desc(ConversationMessage.id)
                 )
+
             else:
                 # If no summary, get all messages in reverse order
                 messages_query = select(ConversationMessage).where(
@@ -209,6 +213,9 @@ class BaseSectionAgent(ABC):
 
             result = await db_session.execute(messages_query)
             messages = list(reversed(result.scalars().all()))
+            
+            # last message index
+            last_message_index = messages[-1].id if messages else 0
 
             # Build context parts
             context_parts = []
@@ -245,12 +252,12 @@ class BaseSectionAgent(ABC):
             for message in messages:
                 context_parts.append(f"{message.role.upper()}: {message.content}")
 
-            return "\n".join(context_parts)
+            return "\n".join(context_parts), summary_version, last_message_index
             
         except Exception as e:
             logger.error(f"Error preparing conversation history context: {e}")
-            return []
-        
+            return [], 0, 0
+
     def enhance_system_prompt_with_conversation_context(
         self, 
         base_prompt: str, 
@@ -283,7 +290,7 @@ Based on the conversation history above, provide responses that:
                         
             conversation_history_text = ""
             if deps.conversation_id and deps.db_session:
-                conversation_history_text = await self.prepare_conversation_history_context(
+                conversation_history_text, summary_version, last_message_index = await self.prepare_conversation_history_context(
                     deps.conversation_id, 
                     deps.db_session
                 )
@@ -296,6 +303,10 @@ Based on the conversation history above, provide responses that:
                 deps.config.system_prompt,
                 conversation_history_text
             )
+
+            print("*" * 50)
+            print("Enhanced system prompt:", enhanced_system_prompt)
+            print("*" * 50) 
 
             # Create Agent with correct PydanticAI parameters
             self._agent_instance = Agent(
@@ -317,7 +328,7 @@ Based on the conversation history above, provide responses that:
                 # Logging is optional - continue without it
                 pass
         
-        return self._agent_instance
+        return self._agent_instance, summary_version, last_message_index
 
     def _register_tool_with_loop_protection(self, tool_func, tool_name: str = None):
         """Register a tool with automatic loop detection and optional logging"""
@@ -420,6 +431,7 @@ async def create_agent_with_config(
         
         # Initialize knowledge base service if provided
         if knowledge_base_service is None:
+            print("knowledge base_service is None, initializing default KnowledgeBaseService")
             knowledge_base_service = KnowledgeBaseService()
         
         # Create dependencies
@@ -431,10 +443,10 @@ async def create_agent_with_config(
         )
         
         # Get configured agent instance
-        agent = await agent_instance.get_configured_agent(deps)
-        
+        agent, summary_version, last_message_index = await agent_instance.get_configured_agent(deps)
+
         logger.info(f"Successfully created {agent_instance.agent_type} agent with database configuration")
-        return agent, deps
+        return agent, deps, summary_version, last_message_index
         
     except Exception as e:
         logger.error(f"Failed to create agent with config: {str(e)}")
