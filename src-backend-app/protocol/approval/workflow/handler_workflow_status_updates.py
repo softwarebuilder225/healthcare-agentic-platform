@@ -35,13 +35,14 @@ logging.basicConfig(level=logging.INFO)
 # Request Models
 class WorkflowStatusUpdateForm(BaseModel):
     """Single form to handle all workflow status updates"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID")
-    user_id             : int = Field(..., description="ID of user performing action")
     action              : str = Field(..., description="Workflow action to perform")
     comments            : Optional[str] = Field(None, description="Optional comments")
+    
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="ID of user performing action")
 
     model_config = {
         "json_schema_extra": {
@@ -524,7 +525,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
         )
 
         user_workflow_result = await db.execute(user_workflow_query)
-        user_workflow_instance = user_workflow_result.scalar_one_or_none()
+        user_workflow_instance = user_workflow_result.all()
         if not user_workflow_instance:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
