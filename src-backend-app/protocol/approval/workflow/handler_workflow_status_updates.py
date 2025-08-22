@@ -35,12 +35,13 @@ logging.basicConfig(level=logging.INFO)
 # Request Models
 class WorkflowStatusUpdateForm(BaseModel):
     """Single form to handle all workflow status updates"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID")
-    user_id             : int = Field(..., description="ID of user performing action")
     action              : str = Field(..., description="Workflow action to perform")
+
+    user_id             : Optional[int] = Field(None, description="User ID of the requester")
+    org_id              : Optional[int] = Field(None, description="Organization ID")
     comments            : Optional[str] = Field(None, description="Optional comments")
 
     model_config = {
