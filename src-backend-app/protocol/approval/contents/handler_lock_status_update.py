@@ -21,12 +21,13 @@ logging.basicConfig(level=logging.INFO)
 
 class LockUnlockContentForm(BaseModel):
     """Request model for locking/unlocking section content"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to lock/unlock")
-    user_id             : int = Field(..., description="User ID performing the action")
     action              : str = Field(..., description="Action to perform: 'lock' or 'unlock'")
+
+    user_id             : Optional[int] = Field(None, description="User ID of the requester")
+    org_id              : Optional[int] = Field(None, description="Organization ID")
 
     model_config = {
         "json_schema_extra": {
