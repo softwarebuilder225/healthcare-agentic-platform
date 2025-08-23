@@ -2,6 +2,7 @@
 Conversation Manager and API Layer for Protocol Development System
 """
 import logging
+import asyncio
 from typing import Dict, List, Any, Optional, AsyncGenerator
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,7 +76,7 @@ class ConversationManager:
         try:
             agent_instance = self.agent_factory.get_agent_class(section_type)
 
-            agent, deps, summary_version, last_message_index = await create_agent_with_config(
+            agent, deps, summary_metadata = await create_agent_with_config(
                 agent_instance=agent_instance,
                 db_session=self.db_session,
                 protocol_id=self.protocol_id,
@@ -84,7 +85,7 @@ class ConversationManager:
                 knowledge_base_service=self.knowledge_service
             )
 
-            return agent, deps, summary_version, last_message_index
+            return agent, deps, summary_metadata
 
         except AgentConfigurationError as e:
             logger.error(f"Agent configuration error: {e}")
@@ -135,7 +136,7 @@ class ConversationManager:
         
         # Get configured agent to get model_id
         try:
-            agent, deps, summary_version, last_message_index = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type=section_type,
                 section_id=section_id
             )
@@ -538,7 +539,7 @@ class ConversationManager:
         initial_message = initial_messages.get(section_type, "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?")
         await self._save_message(conversation_id, "agent", initial_message, model_id)
 
-    async def send_message(self, request: SendMessageForm, background_tasks: BackgroundTasks) -> ConversationResponse:
+    async def send_message(self, request: SendMessageForm) -> ConversationResponse:
         """
         Send a message and get agent response - UPDATED TO USE agent.run() with logging
         """
@@ -553,7 +554,7 @@ class ConversationManager:
         
         try:
             # Get configured agent using derived context
-            agent, deps, summary_version, last_message_index = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
                 conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
@@ -591,10 +592,11 @@ class ConversationManager:
 
             response["conversation_id"] = request.conversation_id
 
-            # ADD BACKGROUND TASK FOR SUMMARIZATION CHECK
-            background_tasks.add_task(
-                self._background_check_and_create_summary,
-                conversation_id=request.conversation_id
+            # Create background task directly
+            asyncio.create_task(
+                self._background_check_and_create_summary(
+                    conversation_id=request.conversation_id
+                )
             )
 
             return response
@@ -623,7 +625,7 @@ class ConversationManager:
         
         try:
             # Get configured agent using derived context
-            agent, deps = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
             )
@@ -804,7 +806,7 @@ class ConversationManager:
                 return False
             
             # Get configured summarization agent
-            agent, deps, summary_version, last_message_index = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type="conversation_summary",
                 section_id=conversation_context["section_id"],
                 conversation_id=conversation_id
@@ -828,18 +830,26 @@ class ConversationManager:
                     key_topics=summary_response.key_topics,
                     important_facts=summary_response.important_facts,
                     user_preferences=summary_response.user_preferences,
-                    version=summary_version + 1
+                    start_message_id=summary_metadata["start_message_index"],
+                    end_message_id=summary_metadata["last_message_index"],
+                    message_count=summary_metadata["message_count"],
+                    token_count=summary_content_token_count,
+                    version=summary_metadata["summary_version"] + 1
                 )
+
                 
                 self.db_session.add(summary)
                 await self.db_session.commit()
+
+                # refresh the db to get the summary id
+                await self.db_session.refresh(summary)
 
                 # Update conversation with summary token length
                 update_query = update(Conversation).where(
                     Conversation.id == conversation_id
                 ).values(
-                    total_tokens=summary_content_token_count,
-                    last_summary_message_id=last_message_index
+                    total_tokens=summary.token_count,
+                    last_summary_message_id=summary.id,
                 )
                 
                 await self.db_session.execute(update_query)
