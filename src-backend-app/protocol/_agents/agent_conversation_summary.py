@@ -151,9 +151,9 @@ class ConversationSummaryAgent(BaseSectionAgent):
             return insights
 
         # Register tools with automatic logging
-        self._register_tool_with_logging(extract_key_decisions)
-        self._register_tool_with_logging(generate_conversation_summary)
-        self._register_tool_with_logging(extract_protocol_insights)
+        # self._register_tool_with_logging(extract_key_decisions)
+        # self._register_tool_with_logging(generate_conversation_summary)
+        # self._register_tool_with_logging(extract_protocol_insights)
 
     async def assess_completeness(self, content: str) -> CompletenessAssessment:
         """Assess completeness of conversation summary content"""
