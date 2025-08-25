@@ -183,7 +183,7 @@ class BaseSectionAgent(ABC):
         return result.scalar_one_or_none()
         
     # Prepare conversation history for context for the agent
-    async def prepare_conversation_history_context(self, conversation_id: int, db_session: AsyncSession) -> List[Dict[str, Any]]:
+    async def prepare_conversation_history_context(self, conversation_id: int, db_session: AsyncSession) -> tuple[str, Dict[str, Any]]:
         """Fetch and format conversation history for context"""
         try:
             # Get latest summary
@@ -197,7 +197,7 @@ class BaseSectionAgent(ABC):
                 last_message_query = select(ConversationMessage.created_at).where(
                     ConversationMessage.id == latest_summary.end_message_id
                 )
-                last_message_result = await self.db_session.execute(last_message_query)
+                last_message_result = await db_session.execute(last_message_query)
                 last_message_timestamp = last_message_result.scalar()
                 
                 # Get messages after last summary
@@ -272,7 +272,7 @@ class BaseSectionAgent(ABC):
 
         except Exception as e:
             logger.error(f"Error preparing conversation history context: {e}")
-            return [], {}
+            return "", {}
 
     def enhance_system_prompt_with_conversation_context(
         self, 
@@ -299,8 +299,8 @@ Based on the conversation history above, provide responses that:
 
         return enhanced_prompt.strip()
 
-    
-    async def get_configured_agent(self, deps: SectionAgentDeps) -> Agent:
+
+    async def get_configured_agent(self, deps: SectionAgentDeps) -> tuple[Agent, Dict[str, Any]]:
         """Get a configured agent instance using database configuration"""
         if self._agent_instance is None:
                         
@@ -315,7 +315,7 @@ Based on the conversation history above, provide responses that:
                 # Store conversation history in deps for tool access
                 deps.conversation_history = conversation_history_text
             
-            if conversation_history_text.strip():
+            if conversation_history_text:
                 # Enhance system prompt with conversation history
                 enhanced_system_prompt = self.enhance_system_prompt_with_conversation_context(
                     deps.config.system_prompt,
@@ -434,7 +434,7 @@ async def create_agent_with_config(
     section_id: int,
     conversation_id: int = None,
     knowledge_base_service: 'KnowledgeBaseService' = None  # Added optional knowledge_base_service parameter
-) -> tuple[Agent, SectionAgentDeps]:
+) -> tuple[Agent, SectionAgentDeps, Dict[str, Any]]:
     """Create a section agent with database configuration - strict mode only"""
     try:
         # Get configuration from database using the ConfigManager
