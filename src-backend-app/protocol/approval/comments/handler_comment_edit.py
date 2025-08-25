@@ -16,17 +16,18 @@ logging.basicConfig(level=logging.INFO)
 
 class EditSectionCommentForm(BaseModel):
     """Request model for editing an existing section content comment"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to comment on")
-    user_id             : int = Field(..., description="User ID")
     comment_id          : int = Field(..., description="Comment ID to edit")
     comment_text        : Optional[str] = Field(None, description="Updated comment text")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Updated content position reference")
     is_resolved         : Optional[bool] = Field(None, description="Whether comment is resolved")
     resolution_note     : Optional[str] = Field(None, description="Resolution note if marking as resolved")
     resolved_by         : Optional[int] = Field(None, description="User ID who resolved the comment")
+    
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="User ID")
 
     model_config = {
         "json_schema_extra": {
