@@ -794,7 +794,7 @@ class ConversationManager:
             # Log error but don't fail - this is a background task
             logger.error(f"Background summarization task failed for conversation {conversation_id}: {str(e)}")
 
-    async def _create_conversation_summary(self, conversation_id: int):
+    async def _create_conversation_summary(self, conversation_id: int) -> bool:
         """
         Create a summary for the conversation using a summarization agent
         """
