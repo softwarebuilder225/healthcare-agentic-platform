@@ -29,7 +29,7 @@ class SectionAgentDeps(BaseModel):
     knowledge_base_service: 'KnowledgeBaseService'
 
     # conversation context for agent
-    conversation_id: int
+    conversation_id: Optional[int] = None # ID of the conversation for context
     conversation_history: Optional[str] = None  # Context for agent to use in responses
 
     # Database session
@@ -173,7 +173,7 @@ class BaseSectionAgent(ABC):
         self._agent_instance = None
         self._registered_tools = []  # Track registered tools
 
-    async def _get_latest_summary(self, conversation_id: str, db_session: AsyncSession) -> Optional[ConversationSummary]:
+    async def _get_latest_summary(self, conversation_id: int, db_session: AsyncSession) -> Optional[ConversationSummary]:
         """Get the latest summary for a conversation"""
         query = select(ConversationSummary).where(
             ConversationSummary.conversation_id == conversation_id
@@ -183,21 +183,32 @@ class BaseSectionAgent(ABC):
         return result.scalar_one_or_none()
         
     # Prepare conversation history for context for the agent
-    async def prepare_conversation_history_context(self, conversation_id: int, db_session: AsyncSession) -> List[Dict[str, Any]]:
+    async def prepare_conversation_history_context(self, conversation_id: int, db_session: AsyncSession) -> tuple[str, Dict[str, Any]]:
         """Fetch and format conversation history for context"""
         try:
             # Get latest summary
             latest_summary = await self._get_latest_summary(conversation_id, db_session)
 
+            # summary version
+            summary_version = latest_summary.version if latest_summary else 0
+            
             if latest_summary:
-                # If summary exists, get all conversation messages with id > end_message_index
+                # Get the timestamp of the last summarized message
+                last_message_query = select(ConversationMessage.created_at).where(
+                    ConversationMessage.id == latest_summary.end_message_id
+                )
+                last_message_result = await db_session.execute(last_message_query)
+                last_message_timestamp = last_message_result.scalar()
+                
+                # Get messages after last summary
                 messages_query = select(ConversationMessage).where(
                     ConversationMessage.conversation_id == conversation_id,
-                    ConversationMessage.id > latest_summary.end_message_id
+                    ConversationMessage.created_at > last_message_timestamp
                 ).order_by(
                     desc(ConversationMessage.created_at),
                     desc(ConversationMessage.id)
                 )
+
             else:
                 # If no summary, get all messages in reverse order
                 messages_query = select(ConversationMessage).where(
@@ -209,6 +220,18 @@ class BaseSectionAgent(ABC):
 
             result = await db_session.execute(messages_query)
             messages = list(reversed(result.scalars().all()))
+            
+            # last message index
+            start_message_index = messages[0].id if messages else 0
+            last_message_index = messages[-1].id if messages else 0
+
+            # summary metadata details
+            summary_metadata = {
+                "start_message_index": start_message_index,
+                "last_message_index": last_message_index,
+                "summary_version": summary_version,
+                "message_count": len(messages)
+            }
 
             # Build context parts
             context_parts = []
@@ -245,12 +268,12 @@ class BaseSectionAgent(ABC):
             for message in messages:
                 context_parts.append(f"{message.role.upper()}: {message.content}")
 
-            return "\n".join(context_parts)
-            
+            return "\n".join(context_parts), summary_metadata
+
         except Exception as e:
             logger.error(f"Error preparing conversation history context: {e}")
-            return []
-        
+            return "", {}
+
     def enhance_system_prompt_with_conversation_context(
         self, 
         base_prompt: str, 
@@ -276,14 +299,15 @@ Based on the conversation history above, provide responses that:
 
         return enhanced_prompt.strip()
 
-    
-    async def get_configured_agent(self, deps: SectionAgentDeps) -> Agent:
+
+    async def get_configured_agent(self, deps: SectionAgentDeps) -> tuple[Agent, Dict[str, Any]]:
         """Get a configured agent instance using database configuration"""
         if self._agent_instance is None:
                         
             conversation_history_text = ""
+            summary_metadata = {}
             if deps.conversation_id and deps.db_session:
-                conversation_history_text = await self.prepare_conversation_history_context(
+                conversation_history_text, summary_metadata = await self.prepare_conversation_history_context(
                     deps.conversation_id, 
                     deps.db_session
                 )
@@ -291,11 +315,14 @@ Based on the conversation history above, provide responses that:
                 # Store conversation history in deps for tool access
                 deps.conversation_history = conversation_history_text
             
-            # Enhance system prompt with conversation history
-            enhanced_system_prompt = self.enhance_system_prompt_with_conversation_context(
-                deps.config.system_prompt,
-                conversation_history_text
-            )
+            if conversation_history_text:
+                # Enhance system prompt with conversation history
+                enhanced_system_prompt = self.enhance_system_prompt_with_conversation_context(
+                    deps.config.system_prompt,
+                    conversation_history_text
+                )
+            else:
+                enhanced_system_prompt = deps.config.system_prompt
 
             # Create Agent with correct PydanticAI parameters
             self._agent_instance = Agent(
@@ -316,8 +343,8 @@ Based on the conversation history above, provide responses that:
             except ImportError:
                 # Logging is optional - continue without it
                 pass
-        
-        return self._agent_instance
+
+        return self._agent_instance, summary_metadata
 
     def _register_tool_with_loop_protection(self, tool_func, tool_name: str = None):
         """Register a tool with automatic loop detection and optional logging"""
@@ -407,7 +434,7 @@ async def create_agent_with_config(
     section_id: int,
     conversation_id: int = None,
     knowledge_base_service: 'KnowledgeBaseService' = None  # Added optional knowledge_base_service parameter
-) -> tuple[Agent, SectionAgentDeps]:
+) -> tuple[Agent, SectionAgentDeps, Dict[str, Any]]:
     """Create a section agent with database configuration - strict mode only"""
     try:
         # Get configuration from database using the ConfigManager
@@ -420,6 +447,7 @@ async def create_agent_with_config(
         
         # Initialize knowledge base service if provided
         if knowledge_base_service is None:
+            print("knowledge base_service is None, initializing default KnowledgeBaseService")
             knowledge_base_service = KnowledgeBaseService()
         
         # Create dependencies
@@ -431,11 +459,11 @@ async def create_agent_with_config(
         )
         
         # Get configured agent instance
-        agent = await agent_instance.get_configured_agent(deps)
-        
+        agent, summary_metadata = await agent_instance.get_configured_agent(deps)
+
         logger.info(f"Successfully created {agent_instance.agent_type} agent with database configuration")
-        return agent, deps
-        
+        return agent, deps, summary_metadata
+
     except Exception as e:
         logger.error(f"Failed to create agent with config: {str(e)}")
         raise AgentConfigurationError(f"Failed to create agent: {str(e)}")

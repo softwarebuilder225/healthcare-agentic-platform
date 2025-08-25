@@ -6,16 +6,17 @@ from pydantic_ai import RunContext
 from pydantic import Field
 
 from common.models.protocol.section_models import CompletenessAssessment, GatheredInformation
+from common.models.protocol.chat_models import ConversationSummaryResponse
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 
 
 class ConversationSummaryAgent(BaseSectionAgent):
     def __init__(self):
-        super().__init__("conversation_summary", str)  # Returns string summaries
-    
+        super().__init__("conversation_summary", ConversationSummaryResponse)  # Returns structured summaries
+
     def _get_required_elements(self) -> List[str]:
         """Get required elements for completeness assessment"""
-        return ["conversation_history", "key_decisions", "action_items"]
+        return ["key_topics", "important_facts", "user_preferences"]
     
     async def register_tools(self):
         """Register section-specific tools for conversation summarization with logging"""
@@ -150,9 +151,9 @@ class ConversationSummaryAgent(BaseSectionAgent):
             return insights
 
         # Register tools with automatic logging
-        self._register_tool_with_logging(extract_key_decisions)
-        self._register_tool_with_logging(generate_conversation_summary)
-        self._register_tool_with_logging(extract_protocol_insights)
+        # self._register_tool_with_logging(extract_key_decisions)
+        # self._register_tool_with_logging(generate_conversation_summary)
+        # self._register_tool_with_logging(extract_protocol_insights)
 
     async def assess_completeness(self, content: str) -> CompletenessAssessment:
         """Assess completeness of conversation summary content"""

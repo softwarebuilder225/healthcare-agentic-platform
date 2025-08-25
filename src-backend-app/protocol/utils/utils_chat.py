@@ -2,15 +2,16 @@
 Conversation Manager and API Layer for Protocol Development System
 """
 import logging
+import asyncio
 from typing import Dict, List, Any, Optional, AsyncGenerator
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, delete, desc, func, and_, or_
 from sqlalchemy.orm import selectinload
-from fastapi import HTTPException
+from fastapi import HTTPException, BackgroundTasks
 from pydantic import BaseModel
 
-from common.models.protocol.chat_models import SendMessageForm, ConversationResponse, GetConversationsForSectionForm
+from common.models.protocol.chat_models import SendMessageForm, ConversationResponse, GetConversationsForSectionForm, ConversationSummaryResponse
 from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
 from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentRelation
 from common.sqlalchemy_models.protocol.agent import AgentState
@@ -74,8 +75,8 @@ class ConversationManager:
         """Get an agent with strict database configuration"""
         try:
             agent_instance = self.agent_factory.get_agent_class(section_type)
-            
-            agent, deps = await create_agent_with_config(
+
+            agent, deps, summary_metadata = await create_agent_with_config(
                 agent_instance=agent_instance,
                 db_session=self.db_session,
                 protocol_id=self.protocol_id,
@@ -83,9 +84,9 @@ class ConversationManager:
                 conversation_id=conversation_id,
                 knowledge_base_service=self.knowledge_service
             )
-            
-            return agent, deps
-            
+
+            return agent, deps, summary_metadata
+
         except AgentConfigurationError as e:
             logger.error(f"Agent configuration error: {e}")
             raise
@@ -135,7 +136,7 @@ class ConversationManager:
         
         # Get configured agent to get model_id
         try:
-            agent, deps = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type=section_type,
                 section_id=section_id
             )
@@ -553,7 +554,7 @@ class ConversationManager:
         
         try:
             # Get configured agent using derived context
-            agent, deps = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
                 conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
@@ -591,6 +592,13 @@ class ConversationManager:
 
             response["conversation_id"] = request.conversation_id
 
+            # Create background task directly
+            asyncio.create_task(
+                self._background_check_and_create_summary(
+                    conversation_id=request.conversation_id
+                )
+            )
+
             return response
             
         except AgentConfigurationError as e:
@@ -617,7 +625,7 @@ class ConversationManager:
         
         try:
             # Get configured agent using derived context
-            agent, deps = await self._get_configured_agent(
+            agent, deps, summary_metadata = await self._get_configured_agent(
                 section_type=conversation_context["section_type"],
                 section_id=conversation_context["section_id"],
             )
@@ -751,3 +759,108 @@ class ConversationManager:
             }
             
             return error_response
+    
+    # BACKGROUND TASK FUNCTIONS
+    async def _background_check_and_create_summary(self, conversation_id: int):
+        """
+        Background task to check if summarization is needed and create summary if required
+        """
+        try:
+            logger.info(f"Background task: Checking summarization need for conversation {conversation_id}")
+
+            # Get conversation stats
+            query = select(Conversation.message_count, Conversation.total_tokens, Conversation.max_context_length).where(
+                Conversation.id == conversation_id
+            )
+            result = await self.db_session.execute(query)
+            stats = result.first()
+            
+            if not stats:
+                logger.warning(f"No conversation stats found for conversation {conversation_id}")
+                return False
+            
+            # Check if summarization is needed
+            should_summarize = (
+                stats.total_tokens > stats.max_context_length * 0.8
+            )
+            
+            if should_summarize:
+                logger.info(f"Message token length exceeds context window. Creating summary for conversation {conversation_id}")
+                await self._create_conversation_summary(conversation_id)
+            else:
+                logger.info(f"No summarization needed for conversation {conversation_id}")
+                
+        except Exception as e:
+            # Log error but don't fail - this is a background task
+            logger.error(f"Background summarization task failed for conversation {conversation_id}: {str(e)}")
+
+    async def _create_conversation_summary(self, conversation_id: int) -> bool:
+        """
+        Create a summary for the conversation using a summarization agent
+        """
+        try:
+            # Get conversation context
+            conversation_context = await self._get_conversation_context(conversation_id)
+            if not conversation_context:
+                logger.warning(f"Conversation {conversation_id} not found for summarization")
+                return False
+            
+            # Get configured summarization agent
+            agent, deps, summary_metadata = await self._get_configured_agent(
+                section_type="conversation_summary",
+                section_id=conversation_context["section_id"],
+                conversation_id=conversation_id
+            )
+
+            # Run agent with message using correct PydanticAI method
+            result = await agent.run("summarize the conversations", deps=deps)
+            logger.info(f"Summarization agent run completed for conversation {conversation_id}")
+            
+            # Parse summary response
+            if hasattr(result, 'output') and isinstance(result.output, ConversationSummaryResponse):
+                summary_response = result.output
+
+                summary_content_token_count = estimate_appr_token_count(summary_response.content)
+
+                # Save summary to database
+                summary = ConversationSummary(
+                    conversation_id=conversation_id,
+                    content=summary_response.content,
+                    summary_type=summary_response.summary_type,
+                    key_topics=summary_response.key_topics,
+                    important_facts=summary_response.important_facts,
+                    user_preferences=summary_response.user_preferences,
+                    start_message_id=summary_metadata["start_message_index"],
+                    end_message_id=summary_metadata["last_message_index"],
+                    message_count=summary_metadata["message_count"],
+                    token_count=summary_content_token_count,
+                    version=summary_metadata["summary_version"] + 1
+                )
+
+                
+                self.db_session.add(summary)
+                await self.db_session.commit()
+
+                # refresh the db to get the summary id
+                await self.db_session.refresh(summary)
+
+                # Update conversation with summary token length
+                update_query = update(Conversation).where(
+                    Conversation.id == conversation_id
+                ).values(
+                    total_tokens=summary.token_count,
+                    last_summary_message_id=summary.id,
+                )
+                
+                await self.db_session.execute(update_query)
+                await self.db_session.commit()
+                
+                logger.info(f"Summary created for conversation {conversation_id}")
+                return True
+            else:
+                logger.warning(f"Summarization agent did not return a valid ConversationSummaryResponse for conversation {conversation_id}")
+                return False
+            
+        except Exception as e:
+            logger.error(f"Error creating summary for conversation {conversation_id}: {str(e)}")
+            return False
