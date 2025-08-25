@@ -29,7 +29,7 @@ class SectionAgentDeps(BaseModel):
     knowledge_base_service: 'KnowledgeBaseService'
 
     # conversation context for agent
-    conversation_id: int
+    conversation_id: Optional[int] = None # ID of the conversation for context
     conversation_history: Optional[str] = None  # Context for agent to use in responses
 
     # Database session
@@ -173,7 +173,7 @@ class BaseSectionAgent(ABC):
         self._agent_instance = None
         self._registered_tools = []  # Track registered tools
 
-    async def _get_latest_summary(self, conversation_id: str, db_session: AsyncSession) -> Optional[ConversationSummary]:
+    async def _get_latest_summary(self, conversation_id: int, db_session: AsyncSession) -> Optional[ConversationSummary]:
         """Get the latest summary for a conversation"""
         query = select(ConversationSummary).where(
             ConversationSummary.conversation_id == conversation_id
@@ -305,6 +305,7 @@ Based on the conversation history above, provide responses that:
         if self._agent_instance is None:
                         
             conversation_history_text = ""
+            summary_metadata = {}
             if deps.conversation_id and deps.db_session:
                 conversation_history_text, summary_metadata = await self.prepare_conversation_history_context(
                     deps.conversation_id, 
@@ -314,15 +315,14 @@ Based on the conversation history above, provide responses that:
                 # Store conversation history in deps for tool access
                 deps.conversation_history = conversation_history_text
             
-            # Enhance system prompt with conversation history
-            enhanced_system_prompt = self.enhance_system_prompt_with_conversation_context(
-                deps.config.system_prompt,
-                conversation_history_text
-            )
-
-            print("*" * 50)
-            print("Enhanced system prompt:", enhanced_system_prompt)
-            print("*" * 50) 
+            if conversation_history_text.strip():
+                # Enhance system prompt with conversation history
+                enhanced_system_prompt = self.enhance_system_prompt_with_conversation_context(
+                    deps.config.system_prompt,
+                    conversation_history_text
+                )
+            else:
+                enhanced_system_prompt = deps.config.system_prompt
 
             # Create Agent with correct PydanticAI parameters
             self._agent_instance = Agent(
