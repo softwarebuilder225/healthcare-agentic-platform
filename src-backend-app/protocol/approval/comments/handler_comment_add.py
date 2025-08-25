@@ -16,14 +16,15 @@ logging.basicConfig(level=logging.INFO)
 
 class AddSectionCommentForm(BaseModel):
     """Request model for adding a new root-level section content comment"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to comment on")
-    user_id             : int = Field(..., description="ID of user making the comment")
     comment_text        : str = Field(..., description="Comment text content")
     comment_type        : str = Field(default="comment", description="Type of comment: 'comment' for inline, 'feedback' for general")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Reference to specific content position for inline comments")
+    
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="ID of user making the comment")
 
     model_config = {
         "json_schema_extra": {

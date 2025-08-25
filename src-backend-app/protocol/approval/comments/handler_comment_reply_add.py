@@ -15,12 +15,13 @@ logging.basicConfig(level=logging.INFO)
 
 class AddReplyCommentForm(BaseModel):
     """Request model for adding a reply to an existing comment"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     parent_comment_id   : int = Field(..., description="ID of the comment being replied to")
-    user_id             : int = Field(..., description="ID of user making the reply")
     comment_text        : str = Field(..., description="Reply text content")
+
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="ID of user making the reply")
 
     model_config = {
         "json_schema_extra": {
