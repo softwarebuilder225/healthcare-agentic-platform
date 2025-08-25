@@ -691,30 +691,37 @@ async def update_content_lock_status(
 # ------------------------------------------------
 # Section Comment APIs
 # ------------------------------------------------
-@protocol_router.post("/comments/add")
+@protocol_router.post("/comments/add/{protocol_id}/{section_id}/{content_version_id}")
 async def add_section_comment(
     user_id: UserID,
     active_org_id: ActiveOrgId,
+    protocol_id: int,
+    section_id: int,
     content_version_id: int,
     request_data: AddSectionCommentForm,
     db: DBSession
 ):
     """
     Add a comment to a protocol section
-
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
     - **content_version_id**: Content version ID to add the comment to
     """
     request_data.user_id = user_id
     request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.section_id = section_id
     request_data.content_version_id = content_version_id
 
     return await add_comment_handler(request_data, db)
 
 
-@protocol_router.post("/comments/reply")
+@protocol_router.post("/comments/reply/{protocol_id}/{section_id}/{parent_comment_id}")
 async def add_reply_comment(
     user_id: UserID,
     active_org_id: ActiveOrgId,
+    protocol_id: int,
+    section_id: int,
     parent_comment_id: int,
     request_data: AddReplyCommentForm,
     db: DBSession
@@ -726,6 +733,8 @@ async def add_reply_comment(
     """
     request_data.user_id = user_id
     request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.section_id = section_id
     request_data.parent_comment_id = parent_comment_id
 
     return await add_reply_comment_handler(request_data, db)
@@ -780,6 +789,7 @@ async def get_content_comments(
     """
     request_data = GetContentCommentsForm(
         org_id=active_org_id,
+        user_id=user_id,
         protocol_id=protocol_id,
         section_id=section_id,
         content_version_id=content_version_id

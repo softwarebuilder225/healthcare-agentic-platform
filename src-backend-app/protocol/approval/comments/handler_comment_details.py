@@ -21,11 +21,13 @@ logger = logging.getLogger(__name__)
 # Request Model
 class GetContentCommentsForm(BaseModel):
     """Get comments for a content version"""
-    org_id              : int = Field(..., description="Organization ID")
     protocol_id         : int = Field(..., description="Protocol ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID")
     include_deleted     : bool = Field(default=False, description="Whether to include soft-deleted comments")
+
+    org_id              : Optional[int] = Field(None, description="Organization ID")
+    user_id             : Optional[int] = Field(None, description="User ID")
 
     model_config = {
         "json_schema_extra": {
@@ -433,7 +435,9 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 'deleted_at': comment.deleted_at,
                 'additional_metadata': comment.additional_metadata,
                 'created_at': comment.created_at,
+                'created_by': comment.created_by,
                 'updated_at': comment.updated_at,
+                'updated_by': comment.updated_by,
                 # Anchor data
                 'anchor_id': row.anchor_id,
                 'absolute_start': row.absolute_start,
