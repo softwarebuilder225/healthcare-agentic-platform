@@ -801,7 +801,7 @@ async def get_content_comments(
 async def edit_section_comment(
     user_id: UserID,
     active_org_id: ActiveOrgId,
-    protocol_id: str,
+    protocol_id: int,
     section_id: int,
     content_version_id: int,
     comment_id: int,
