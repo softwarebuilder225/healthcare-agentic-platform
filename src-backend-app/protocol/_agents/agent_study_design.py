@@ -9,12 +9,13 @@ from common.models.protocol.section_models import (
     StudyDesignSection, CompletenessAssessment, StudyType, 
     AllocationMethod, BlindingType, StudyPhase, GatheredInformation
 )
+from common.models.protocol.chat_models import ConversationResponse
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 
 
 class StudyDesignAgent(BaseSectionAgent):
     def __init__(self):
-        super().__init__("study_design", StudyDesignSection)
+        super().__init__("study_design", ConversationResponse)
     
     def _get_required_elements(self) -> List[str]:
         """Get required elements for completeness assessment"""
