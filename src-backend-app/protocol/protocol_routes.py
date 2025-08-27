@@ -49,6 +49,10 @@ from protocol.approval.workflow.handler_workflow_status_updates                 
 from protocol.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
 
 
+from protocol.knowledge_base.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
+from protocol.knowledge_base.handler_knowledge_base_agent_results_get           import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
+from protocol.knowledge_base.handler_knowledge_base_smart_search                import handler as kb_smart_search_handler, GetRelevantResultsForm
+
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
                                                                                          SendMessageForm, LoadMoreMessagesForm)
@@ -895,3 +899,80 @@ async def update_workflow_status(
     request_data.content_version_id = content_version_id
 
     return await update_workflow_status_handler(request_data, db)
+
+
+
+
+# ------------------------------------------------
+# Knowledge Base Management APIs
+# ------------------------------------------------
+@protocol_router.get("/knowledge-base/protocol/{protocol_id}")
+async def get_knowledge_base(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    db: DBSession
+):
+    """
+    Get the knowledge base entries for a given protocol.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to fetch knowledge base for
+    """
+    request_data = GetKnowledgeBaseForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id
+    )
+
+    return await get_knowledge_base_handler(request_data, db)
+
+
+@protocol_router.get("/knowledge-base/agent-results/protocol/{protocol_id}/conversation/{conversation_id}")
+async def get_knowledge_base_agent_results(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    conversation_id: int,
+    db: DBSession
+):
+    """
+    Get the knowledge base agent results for a given research agent.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to fetch results for
+    - **conversation_id**: ID of the conversation associated with the research agent
+    """
+    request_data = GetResearchAgentResultsForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id,
+        conversation_id=conversation_id
+    )
+
+    return await get_kb_agent_results_handler(request_data, db)
+
+
+@protocol_router.post("/knowledge-base/search")
+async def search_knowledge_base(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    request_data: GetRelevantResultsForm,
+    db: DBSession
+):
+    """
+    Search the knowledge base for relevant results.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to search within
+    - **request_data**: Request data containing search parameters
+    """
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+
+    return await kb_smart_search_handler(request_data, db)
