@@ -54,6 +54,7 @@ from protocol.knowledge_base.handler_knowledge_base_agent_results_get           
 from protocol.knowledge_base.handler_knowledge_base_smart_search                import handler as kb_smart_search_handler, GetRelevantResultsForm
 from protocol.knowledge_base.handler_knowledge_base_update                      import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
 from protocol.knowledge_base.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
+from protocol.knowledge_base.handler_knowledge_base_add                         import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
 
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
@@ -1030,3 +1031,29 @@ async def delete_knowledge_base(
     )
 
     return await delete_knowledge_base_handler(request_data, db)
+
+
+@protocol_router.post("/knowledge-base/add/{protocol_id}/conversation/{conversation_id}")
+async def add_knowledge_base_entry(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    conversation_id: int,
+    request_data: AddAgentResultsToKBForm,
+    db: DBSession
+):
+    """
+    Add a new entry to the knowledge base from agent results.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to add knowledge base entry to
+    - **conversation_id**: ID of the conversation associated with the agent results
+    - **request_data**: Request data containing knowledge base entry information
+    """
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.conversation_id = conversation_id
+
+    return await add_knowledge_base_handler(request_data, db)
