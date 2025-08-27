@@ -1,5 +1,5 @@
 import logging
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Union
 from pydantic import BaseModel, Field
 from sqlalchemy import select, and_, or_, desc
 from datetime import datetime, timezone
@@ -45,7 +45,7 @@ class EventLogEntry(BaseModel):
     id                  : int
     section_id          : int
     content_version_id  : Optional[int] = None
-    version_number      : Optional[int] = None
+    version_number      : Optional[Union[int, float]] = None
     version_name        : Optional[str] = None
     content_status      : Optional[str] = None
     action              : str
