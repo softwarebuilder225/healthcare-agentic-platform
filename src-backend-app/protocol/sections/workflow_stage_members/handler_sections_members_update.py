@@ -23,10 +23,12 @@ class WorkflowStageMemberUpdate(BaseModel):
 
 class UpdateWorkflowStageMembersForm(BaseModel):
     """Request model for updating workflow stage members"""
-    user_id: Optional[int] = Field(None, description="User ID making the request")
     protocol_id: int = Field(..., description="Protocol ID")
     section_id: int = Field(..., description="Section ID")
     stage_updates: List[WorkflowStageMemberUpdate] = Field(..., description="Stage member updates")
+
+    user_id : Optional[int] = Field(None, description="User ID making the request")
+    org_id  : Optional[int] = Field(None, description="Organization ID")
 
 
 async def validate_protocol_team_members(
