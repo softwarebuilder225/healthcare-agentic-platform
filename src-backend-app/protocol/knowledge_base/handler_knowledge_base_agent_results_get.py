@@ -43,6 +43,7 @@ class ConversationAgentResultResponse(BaseModel):
     title           : str
     date            : Optional[str] = None
     url             : str
+    in_kb           : bool
     is_active       : bool
 
 
@@ -91,17 +92,11 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
                 title=agent_result.title or "",
                 date=agent_result.date.isoformat() if agent_result.date else None,
                 url=agent_result.url,
+                in_kb=agent_result.in_kb,
                 is_active=kb.is_active,
             )
             agent_result_items.append(item.model_dump())
 
-        if not agent_result_items:
-            return StandardResponse(
-                status=ResponseStatus.ERROR, 
-                message="No agent results found for this protocol and conversation", 
-                data=None
-            )
-        
         return StandardResponse(
             status=ResponseStatus.SUCCESS, 
             data=agent_result_items, 
