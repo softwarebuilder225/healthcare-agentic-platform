@@ -83,6 +83,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
         query = select(KnowledgeBase).where(
             and_(
                 KnowledgeBase.protocol_id == form.protocol_id,
+                KnowledgeBase.is_active == True
             )
         )
 
@@ -120,6 +121,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
         count_query = select(func.count(KnowledgeBase.id)).where(
             and_(
                 KnowledgeBase.protocol_id == form.protocol_id,
+                KnowledgeBase.is_active == True
             )
         )
         if filters:
