@@ -8,12 +8,13 @@ from pydantic import Field
 from common.models.protocol.section_models import (
     StudyInterventionSection, CompletenessAssessment, GatheredInformation
 )
+from common.models.protocol.chat_models import ConversationResponse
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 
 
 class StudyInterventionAgent(BaseSectionAgent):
     def __init__(self):
-        super().__init__("study_intervention", StudyInterventionSection)
+        super().__init__("study_intervention", ConversationResponse)
     
     def _get_required_elements(self) -> List[str]:
         """Get required elements for completeness assessment"""

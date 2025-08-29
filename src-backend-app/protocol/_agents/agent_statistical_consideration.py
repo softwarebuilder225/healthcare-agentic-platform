@@ -9,12 +9,13 @@ import math
 from common.models.protocol.section_models import (
     StatisticalConsiderationsSection, CompletenessAssessment, GatheredInformation
 )
+from common.models.protocol.chat_models import ConversationResponse
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 
 
 class StatisticalConsiderationsAgent(BaseSectionAgent):
     def __init__(self):
-        super().__init__("statistical_considerations", StatisticalConsiderationsSection)
+        super().__init__("statistical_considerations", ConversationResponse)
     
     def _get_required_elements(self) -> List[str]:
         """Get required elements for completeness assessment"""
