@@ -49,6 +49,13 @@ from protocol.approval.workflow.handler_workflow_status_updates                 
 from protocol.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
 
 
+from protocol.knowledge_base.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
+from protocol.knowledge_base.handler_knowledge_base_agent_results_get           import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
+from protocol.knowledge_base.handler_knowledge_base_smart_search                import handler as kb_smart_search_handler, GetRelevantResultsForm
+from protocol.knowledge_base.handler_knowledge_base_update                      import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
+from protocol.knowledge_base.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
+from protocol.knowledge_base.handler_knowledge_base_add                         import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
+
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
                                                                                          SendMessageForm, LoadMoreMessagesForm)
@@ -905,3 +912,158 @@ async def update_workflow_status(
     request_data.content_version_id = content_version_id
 
     return await update_workflow_status_handler(request_data, db)
+
+
+
+
+# ------------------------------------------------
+# Knowledge Base Management APIs
+# ------------------------------------------------
+@protocol_router.get("/knowledge-base/protocol/{protocol_id}")
+async def get_knowledge_base(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    db: DBSession
+):
+    """
+    Get the knowledge base entries for a given protocol.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to fetch knowledge base for
+    """
+    request_data = GetKnowledgeBaseForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id
+    )
+
+    return await get_knowledge_base_handler(request_data, db)
+
+
+@protocol_router.get("/knowledge-base/agent-results/protocol/{protocol_id}/conversation/{conversation_id}")
+async def get_knowledge_base_agent_results(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    conversation_id: int,
+    db: DBSession
+):
+    """
+    Get the knowledge base agent results for a given research agent.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to fetch results for
+    - **conversation_id**: ID of the conversation associated with the research agent
+    """
+    request_data = GetResearchAgentResultsForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id,
+        conversation_id=conversation_id
+    )
+
+    return await get_kb_agent_results_handler(request_data, db)
+
+
+@protocol_router.post("/knowledge-base/search")
+async def search_knowledge_base(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    request_data: GetRelevantResultsForm,
+    db: DBSession
+):
+    """
+    Search the knowledge base for relevant results.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to search within
+    - **request_data**: Request data containing search parameters
+    """
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+
+    return await kb_smart_search_handler(request_data, db)
+
+
+@protocol_router.put("/knowledge-base/update/{protocol_id}/{knowledge_base_id}")
+async def update_knowledge_base(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    knowledge_base_id: int,
+    request_data: UpdateKnowledgeBaseForm,
+    db: DBSession
+):
+    """
+    Update a knowledge base entry for a given protocol.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to update knowledge base for
+    - **knowledge_base_id**: ID of the knowledge base entry to update
+    - **request_data**: Request data containing updated knowledge base information
+    """
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.knowledge_base_id = knowledge_base_id
+
+    return await update_knowledge_base_handler(request_data, db)
+
+
+@protocol_router.delete("/knowledge-base/delete/{protocol_id}/{knowledge_base_id}")
+async def delete_knowledge_base(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    knowledge_base_id: int,
+    db: DBSession
+):
+    """
+    Delete a knowledge base entry for a given protocol.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to delete knowledge base from
+    - **knowledge_base_id**: ID of the knowledge base entry to delete
+    """
+    request_data = DeleteKnowledgeBaseForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id,
+        knowledge_base_id=knowledge_base_id
+    )
+
+    return await delete_knowledge_base_handler(request_data, db)
+
+
+@protocol_router.post("/knowledge-base/add/{protocol_id}/conversation/{conversation_id}")
+async def add_knowledge_base_entry(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    conversation_id: int,
+    request_data: AddAgentResultsToKBForm,
+    db: DBSession
+):
+    """
+    Add a new entry to the knowledge base from agent results.
+
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: ID of the active organization
+    - **protocol_id**: ID of the protocol to add knowledge base entry to
+    - **conversation_id**: ID of the conversation associated with the agent results
+    - **request_data**: Request data containing knowledge base entry information
+    """
+    request_data.user_id = user_id
+    request_data.org_id = active_org_id
+    request_data.protocol_id = protocol_id
+    request_data.conversation_id = conversation_id
+
+    return await add_knowledge_base_handler(request_data, db)

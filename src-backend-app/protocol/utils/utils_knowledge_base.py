@@ -1,14 +1,19 @@
 import traceback
 import logging
-from sqlalchemy import select,text
+from sqlalchemy import select,text, func, literal, desc
 from typing import List, Dict, Any
 import traceback
 from fastapi import HTTPException
 from common.db.dependencies import DBSession
 from protocol.utils.util_embed import OpenAIEmbedder
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults,KnowledgeBaseEmbeddings
+from common.sqlalchemy_models.protocol.knowledge_base import (
+    KnowledgeBaseEmbeddings,
+    KnowledgeBaseContent,
+    KnowledgeBase
+)
 
 logger = logging.getLogger(__name__)
+
 
 class KnowledgeBaseService:
     def __init__(self, db_session: DBSession, protocol_id: int):
@@ -16,83 +21,90 @@ class KnowledgeBaseService:
         self.db_session = db_session
         self.protocol_id = protocol_id
         self.embedder = OpenAIEmbedder()
+        
 
-    async def get_knowledge_context(self, query: str, max_results: int = 5) -> Dict[str, Any]:
+    async def fetch_relevant_results(self, query: str, k: int = 3, min_similarity: int = 10) -> List[Dict[str, Any]]:
         """
-        Get knowledge context for a query by fetching similar results from the knowledge base.
-        This method is called by agents to retrieve relevant context.
+        Fetch relevant results from the knowledge base using a query.
+        min_similarity: Minimum similarity threshold as a percentage (0-100).
         """
         try:
-            similar_results = await self.fetch_similar_results(query, k=max_results)
-            
-            # Format results for agent consumption
-            context = {
-                "query": query,
-                "relevant_sources": [],
-                "total_results": len(similar_results),
-                "context_summary": ""
-            }
-            
-            if similar_results:
-                for result in similar_results:
-                    context["relevant_sources"].append({
-                        "summary": result.get("summary", ""),
-                        "similarity_score": result.get("similarity", 0.0)
-                    })
-                
-                # Create a combined context summary
-                summaries = [r.get("summary", "") for r in similar_results if r.get("summary")]
-                context["context_summary"] = " | ".join(summaries[:3])  # Top 3 most relevant
-            
-            return context
-            
-        except Exception as e:
-            logger.error(f"Error getting knowledge context: {e}")
-            return {
-                "query": query,
-                "relevant_sources": [],
-                "total_results": 0,
-                "context_summary": "",
-                "error": f"Failed to retrieve knowledge context: {str(e)}"
-            }
-
-    async def fetch_similar_results(self, query: str,k:int = 3) -> List[KnowledgeBaseAgentResults]:
-        """
-        Fetch similar results from the knowledge base using a query.
-        """
-        try:
-
+            # Get the embedding for the query text
             embedding = self.embedder.get_text_embeddings([query])[query]["embedding"]
 
+            # Convert min_similarity percentage to minimum similarity threshold (0-1 scale)
+            min_similarity_threshold = min_similarity / 100
+
+            # Build the SQL statement using cosine_distance method and similarity calculation
+            # Calculate similarity as 1 - cosine_distance, with null handling
+            similarity_expr = func.coalesce(
+                literal(1) - KnowledgeBaseEmbeddings.embeddings.cosine_distance(embedding),
+                0
+            ).label("similarity")
 
             stmt = (
                 select(
-                    KnowledgeBaseAgentResults.summary,
-                    text(f"embeddings <#> '{embedding}' AS similarity")
+                    KnowledgeBase,
+                    KnowledgeBaseContent.summary,
+                    similarity_expr
                 ).select_from(
-                    KnowledgeBaseAgentResults
+                    KnowledgeBase
+                )
+                .join(
+                    KnowledgeBaseContent,
+                    KnowledgeBase.id == KnowledgeBaseContent.knowledge_base_id
                 )
                 .join(
                     KnowledgeBaseEmbeddings,
-                    KnowledgeBaseEmbeddings.id == KnowledgeBaseAgentResults.embedding_id
+                    KnowledgeBase.id == KnowledgeBaseEmbeddings.knowledge_base_id
                 )
                 .where(
-                    KnowledgeBaseAgentResults.in_kb.is_(True),
-                    KnowledgeBaseAgentResults.protocol_id == self.protocol_id
+                    KnowledgeBase.is_active.is_(True),
+                    KnowledgeBase.protocol_id == self.protocol_id,
+                    func.coalesce(
+                        literal(1) - KnowledgeBaseEmbeddings.embeddings.cosine_distance(embedding),
+                        0
+                    ) >= min_similarity_threshold
                 )
-                .order_by(text("similarity"))
+                .order_by(desc("similarity"))
                 .limit(k)
             )
+            
             result = await self.db_session.execute(stmt)
             rows = result.fetchall()
 
-            print(f"Found {len(rows)} similar results for query: {query}")
-            similar_results = [{"summary": row[0], "similarity": row[1]} for row in rows]
-            return similar_results
+            # Convert results to the expected format
+            filtered_results = []
+            for (kb, summary, similarity_score) in rows:
+                similarity_percent = int(similarity_score * 100)
+
+                filtered_results.append({
+                    "id": kb.id,
+                    "scope": kb.scope.value if kb.scope else None,  # Convert enum to string
+                    "type": kb.type.value if kb.type else None,   # Convert enum to string
+                    "source_id": kb.source_id,
+                    "source_type": kb.source_type,
+                    "title": kb.title,
+                    "s3_url": kb.s3_url,
+                    "source_url": kb.source_url,
+                    "research_context": kb.research_context if kb.research_context else None,  # JSONB field
+                    "tags": kb.tags if kb.tags else None,
+                    "notes": kb.notes,
+                    "summary": summary,
+                    "similarity_score": similarity_score,
+                    "similarity_percent": similarity_percent
+                })
+                
+            logger.info(f"Found {len(filtered_results)} relevant results for query: {query} with min_similarity: {min_similarity}%")
+            
+            return filtered_results
+            
         except Exception as e:
-            print(f"Error fetching similar results: {e} in function {self.fetch_similar_results.__name__}")
+            logger.error(f"Error fetching relevant results: {e}")
             traceback.print_exc()
-            raise HTTPException(status_code=500, detail="Internal Server Error while fetching similar results")
+            raise HTTPException(status_code=500, detail="Internal Server Error while fetching relevant results")
+        
+
 
 
 
