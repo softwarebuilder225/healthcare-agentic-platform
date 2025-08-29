@@ -44,16 +44,17 @@ class AgentConfigManager:
     
     async def get_agent_config(
         self, 
-        protocol_id: int, 
-        section_id: int, 
-        agent_type: str
+        protocol_id: int,
+        agent_type: str,
+        section_id: int = None,
     ) -> AgentRuntimeConfig:
         """Get agent configuration from database - fail if not found"""
         
-        # Try section-specific configuration first
-        section_config = await self._get_section_agent_config(protocol_id, section_id, agent_type)
-        if section_config:
-            return section_config
+        if section_id is not None:
+            # Try section-specific configuration first
+            section_config = await self._get_section_agent_config(protocol_id, section_id, agent_type)
+            if section_config:
+                return section_config
         
         # Fallback to agent master configuration
         master_config = await self._get_agent_master_config(agent_type)
