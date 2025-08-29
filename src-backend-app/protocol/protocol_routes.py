@@ -924,7 +924,15 @@ async def get_knowledge_base(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     protocol_id: int,
-    db: DBSession
+    db: DBSession,
+    document_name: Optional[str] = Query(None, description="Search in Document name"),
+    source_type: Optional[str] = Query(None, description="Search in source type"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    notes: Optional[str] = Query(None, description="Search in notes"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(20, description="Max number of results"),
+    sort_by: str = Query("updated_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
 ):
     """
     Get the knowledge base entries for a given protocol.
@@ -936,7 +944,17 @@ async def get_knowledge_base(
     request_data = GetKnowledgeBaseForm(
         user_id=user_id,
         org_id=active_org_id,
-        protocol_id=protocol_id
+        protocol_id=protocol_id,
+        document_name=document_name,
+        source_type=source_type,
+        tags=tags,
+        notes=notes,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
     )
 
     return await get_knowledge_base_handler(request_data, db)
