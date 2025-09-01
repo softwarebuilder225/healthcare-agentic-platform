@@ -11,15 +11,23 @@ from sqlalchemy.orm import selectinload
 from fastapi import HTTPException, BackgroundTasks
 from pydantic import BaseModel
 
+from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from common.models.protocol.chat_models import SendMessageForm, ConversationResponse, GetConversationsForSectionForm, ConversationSummaryResponse
 from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
 from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentRelation
-from common.sqlalchemy_models.protocol.agent import AgentState
+from common.sqlalchemy_models.protocol.agent import AgentState, AgentMaster
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.protocol.enum import AgentType
+from common.models.protocol.knowledge_base_models  import KnowledgeSearchResult
+from common.sqlalchemy_models.protocol.knowledge_base import (
+    KnowledgeBaseAgentResults,
+    ResearchQuery
+)
 
 from protocol._agents._main import SectionAgentFactory
 from protocol._agents._base import create_agent_with_config, AgentConfigurationError
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from protocol.knowledge_base.knowledge_base_helper_functions import KnowledgeBaseHelper
 from protocol.utils.utils_protocol import estimate_appr_token_count
 from protocol.utils.agent_logger import get_agent_logger
 
@@ -71,7 +79,7 @@ class ConversationManager:
         # Convert enum to string value
         return section_type_enum.value
 
-    async def _get_configured_agent(self, section_type: str, section_id: int, conversation_id: Optional[int]=None) -> Any:
+    async def _get_configured_agent(self, section_type: str, section_id: Optional[int]=None, conversation_id: Optional[int]=None) -> Any:
         """Get an agent with strict database configuration"""
         try:
             agent_instance = self.agent_factory.get_agent_class(section_type)
@@ -160,7 +168,7 @@ class ConversationManager:
         await self._initialize_agent_state(conversation.id, section_id)
 
         # Send initial message from agent
-        await self._send_initial_agent_message(conversation.id, section_id, section_type, model_id)
+        await self._send_initial_agent_message(conversation.id, section_type, model_id, section_id)
 
         # Get the full conversation data with the single optimized query
         conversation_history = await self._get_latest_conversation_with_full_data(
@@ -511,7 +519,7 @@ class ConversationManager:
         
         return message
 
-    async def _initialize_agent_state(self, conversation_id: int, section_id: int):
+    async def _initialize_agent_state(self, conversation_id: int, section_id: Optional[int]=None):
         """Initialize agent state for a new conversation"""
         state = AgentState(
             conversation_id=conversation_id,
@@ -524,8 +532,8 @@ class ConversationManager:
 
         self.db_session.add(state)
         await self.db_session.commit()
-    
-    async def _send_initial_agent_message(self, conversation_id: int, section_id: int, section_type: str, model_id: int):
+
+    async def _send_initial_agent_message(self, conversation_id: int, section_type: str, model_id: int, section_id: Optional[int]=None):
         """Send initial greeting message from agent"""
         initial_messages = {
             "objectives_endpoints": "Hello! I'm here to help you develop the study objectives and endpoints section. Let's start by discussing your primary study objective. What are you hoping to achieve with this clinical trial?",
@@ -864,3 +872,381 @@ class ConversationManager:
         except Exception as e:
             logger.error(f"Error creating summary for conversation {conversation_id}: {str(e)}")
             return False
+        
+    # functions for knowledge base agent chat operations
+    async def _get_latest_conversation_for_research_agent(self) -> Optional[Conversation]:
+        """Get the most recent conversation for a research agent"""
+        stmt = select(Conversation).where(
+            Conversation.protocol_id == self.protocol_id,
+            Conversation.user_id == self.user_id
+        ).order_by(desc(Conversation.updated_at)).limit(1)
+        
+        result = await self.db_session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def _get_research_conversation_context(self, conversation_id: int) -> Optional[Dict[str, Any]]:
+        """
+        Get conversation context - SIMPLIFIED to just get section info
+        """
+        stmt = select(
+            Conversation.id,
+            Conversation.user_id
+        ).select_from(
+            Conversation
+        ).where(
+            Conversation.id == conversation_id
+        )
+        
+        result = await self.db_session.execute(stmt)
+        row = result.fetchone()
+        
+        if not row:
+            return None
+        
+        return {
+            "conversation_id": row.id,
+            "user_id": row.user_id
+        }
+    
+
+    async def get_research_agent_conversations_for_protocol(self) -> List[Dict[str, Any]]:
+        """Get all conversations for a specific protocol - research agent"""
+
+        conversations_stmt = select(Conversation).where(
+            Conversation.protocol_id == self.protocol_id,
+            Conversation.user_id == self.user_id,
+            Conversation.agent_id == None  # Assuming research agent has no specific section agent_id
+        ).order_by(desc(Conversation.updated_at))
+
+        results = await self.db_session.execute(conversations_stmt)
+        conversations = results.scalars().all()
+
+        conversation_list = []
+        for conv in conversations:
+            conversation_list.append({
+                "conversation_id": conv.id,
+                "title": conv.title,
+                "status": conv.status.value,
+                "last_updated": conv.updated_at.isoformat(),
+                "message_count": conv.message_count
+            })
+        
+        return conversation_list
+    
+    async def get_research_agent_conversation_history(self, conversation_id: int, limit: int = 50, before_timestamp: Optional[str] = None, include_metadata: bool = True) -> Dict[str, Any]:
+        """Get conversation history with timestamp-based pagination - OPTIMIZED VERSION"""
+        
+        # Base columns that are always selected
+        base_columns = [
+            Conversation.id.label('conversation_id'),
+            Conversation.agent_id,
+            Conversation.status,
+            Conversation.title,
+            Conversation.message_count
+        ]
+
+        # Add metadata columns conditionally
+        if include_metadata:
+            metadata_columns = [
+                AgentState.gathered_information,
+                AgentState.missing_elements,
+                AgentState.completeness_score,
+                AgentState.ready_for_finalization
+            ]
+            all_columns = base_columns + metadata_columns
+        else:
+            all_columns = base_columns
+
+        conversation_stmt = select(*all_columns).select_from(
+            Conversation
+        )
+        
+        if include_metadata:
+            conversation_stmt = conversation_stmt.outerjoin(
+                AgentState, Conversation.id == AgentState.conversation_id
+            )
+        
+        conversation_stmt = conversation_stmt.where(Conversation.id == conversation_id)
+        
+        result = await self.db_session.execute(conversation_stmt)
+        conv_row = result.fetchone()
+        
+        if not conv_row:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        
+        # Parse before_timestamp if provided
+        before_dt = None
+        if before_timestamp:
+            try:
+                before_dt = datetime.fromisoformat(before_timestamp.replace('Z', '+00:00'))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid timestamp format. Use ISO format.")
+        
+        # Get messages with timestamp-based pagination
+        messages_data = await self._get_messages_paginated(conversation_id, limit, before_dt)
+        
+        return {
+            "conversation_id": conversation_id,
+            "agent_id": conv_row.agent_id,
+            "status": conv_row.status.value,
+            "title": conv_row.title,
+            "messages": messages_data["messages"],
+            "has_more_messages": messages_data["has_more_messages"],
+            "total_message_count": conv_row.message_count,
+            "oldest_timestamp": messages_data["oldest_timestamp"],
+            "newest_timestamp": messages_data["newest_timestamp"],
+            "gathered_information": conv_row.gathered_information if include_metadata else {},
+            "missing_elements": conv_row.missing_elements if include_metadata else {},
+            "completeness_score": conv_row.completeness_score if include_metadata else 0,
+            "ready_for_finalization": conv_row.ready_for_finalization if include_metadata else False
+        }
+    
+    async def _get_latest_research_agent_conversation_with_full_data(self, message_limit: int = 50) -> Optional[Dict[str, Any]]:
+        """Get the most recent conversation with configurable message limit"""
+        
+        # Get conversation and agent state
+        conversation_stmt = select(
+            Conversation.id,
+            Conversation.agent_id,
+            Conversation.status,
+            Conversation.title,
+            Conversation.message_count,
+            AgentState.gathered_information,
+            AgentState.missing_elements,
+            AgentState.completeness_score,
+            AgentState.ready_for_finalization
+        ).select_from(
+            Conversation
+        ).outerjoin(
+            AgentState, Conversation.id == AgentState.conversation_id
+        ).where(
+            Conversation.protocol_id == self.protocol_id,
+            Conversation.user_id == self.user_id,
+            Conversation.agent_id == None,  # Assuming research agent has no specific section agent_id
+        ).order_by(desc(Conversation.updated_at)).limit(1)
+        
+        result = await self.db_session.execute(conversation_stmt)
+        conv = result.fetchone()
+        
+        if not conv:
+            return None
+        
+        # Get recent messages with timestamp-based pagination
+        messages_data = await self._get_messages_paginated(conv.id, message_limit)
+        
+        return {
+            "conversation_id": conv.id,
+            "agent_id": conv.agent_id,
+            "status": conv.status.value,
+            "title": conv.title,
+            "messages": messages_data["messages"],
+            "has_more_messages": messages_data["has_more_messages"],
+            "total_message_count": conv.message_count,
+            "oldest_timestamp": messages_data["oldest_timestamp"],
+            "newest_timestamp": messages_data["newest_timestamp"],
+            "gathered_information": conv.gathered_information or {},
+            "missing_elements": conv.missing_elements or {},
+            "completeness_score": conv.completeness_score or 0,
+            "ready_for_finalization": conv.ready_for_finalization or False
+        }
+    
+    async def get_or_create_knowledge_base_latest_conversation(self, message_limit: int = 50, force_new: bool = False, title: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Get or create the latest conversation for a knowledge base agent in a protocol
+        """
+        # Validate protocol exists (using stored protocol_id)
+        protocol = await self._get_protocol()
+        if not protocol:
+            raise HTTPException(status_code=404, detail=f"Protocol {self.protocol_id} not found")
+        
+        # Get the master agent details for the knowledge base
+        master_agent_stmt = select(AgentMaster).where(
+            AgentMaster.agent_type == AgentType.KNOWLEDGE_BASE
+        )
+
+        result = await self.db_session.execute(master_agent_stmt)
+        master_agent = result.scalar_one_or_none()
+
+        if not master_agent:
+            raise HTTPException(status_code=404, detail=f"No knowledge base master agent configured for protocol {self.protocol_id}")
+        
+
+        # If not forcing new, try to get existing conversation
+        if not force_new:
+            latest_conversation_data = await self._get_latest_research_agent_conversation_with_full_data(
+                message_limit=message_limit
+            )
+
+            if latest_conversation_data:
+                return {
+                    "conversation_id": latest_conversation_data["conversation_id"],
+                    "conversation": latest_conversation_data,
+                    "is_new": False,
+                }
+
+        # Create a new conversation
+        section_type = "knowledge_base"
+        
+        # Get configured agent to get model_id
+        # try:
+        #     agent, deps, summary_metadata = await self._get_configured_agent(
+        #         section_type=section_type
+        #     )
+        #     model_id = deps.config.model_id
+        # except AgentConfigurationError as e:
+        #     raise HTTPException(status_code=500, detail=f"Agent configuration error: {str(e)}")
+        
+        # Create new conversation with custom or default title
+        conversation_title = title or "Knowledge Base Research"
+        conversation = Conversation(
+            user_id=self.user_id,
+            protocol_id=self.protocol_id,
+            title=conversation_title
+        )
+        
+        self.db_session.add(conversation)
+        await self.db_session.commit()
+
+        # Initialize agent state
+        await self._initialize_agent_state(conversation.id, section_id=None)
+
+        # Send initial message from agent
+        await self._send_initial_agent_message(conversation.id, section_type=section_type, model_id=master_agent.default_model_id, section_id=None)
+
+        # Get the full conversation data with the single optimized query
+        conversation_history = await self._get_latest_research_agent_conversation_with_full_data(
+            message_limit=message_limit
+        )
+        return {
+            "conversation_id": conversation.id,
+            "conversation": conversation_history,
+            "is_new": True
+        }
+
+    def parse_research_agent_response(self, result) -> Dict[str, Any]:
+        """
+        Parse agent response from PydanticAI result and extract all relevant data
+        Args:
+            result: PydanticAI result object
+        Returns:
+            Dict containing parsed response data with all fields
+        """
+        try:
+            # Extract the ConversationResponse from result.output
+            if hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
+                conversation_response = result.output
+
+                # Extract all fields from ConversationResponse
+                response_data = {
+                    "message": conversation_response.message,
+                    "source_type": conversation_response.source_type,
+                    "perplexity_results": [res.model_dump() for res in conversation_response.perplexity_results] if conversation_response.perplexity_results else [],
+                }
+                
+            else:
+                # Fallback for non-ConversationResponse results
+                response_content = str(result.output) if hasattr(result, 'output') else str(result)
+
+                response_data = {
+                    "message": response_content,
+                    "source_type": "unknown",
+                    "perplexity_results": []
+                }
+                
+            return response_data
+                
+        except Exception as e:
+            logger.error(f"Error parsing agent response: {e}")
+            error_response = {
+                "message": f"Error processing agent response: {str(e)}"
+            }
+            
+            return error_response
+            
+              
+    async def send_research_agent_message(self, request: SendMessageForm) -> KnowledgeSearchResult:
+        """
+        Send a message and get agent response - UPDATED TO USE agent.run() with logging
+        """
+        # Get conversation context to derive section info
+        conversation_context = await self._get_research_conversation_context(request.conversation_id)
+        if not conversation_context:
+            raise HTTPException(status_code=404, detail=f"Conversation {request.conversation_id} not found")
+        
+        print("Conversation context:", conversation_context)
+        # Validate user has access
+        if conversation_context["user_id"] != request.user_id:
+            raise HTTPException(status_code=403, detail="Access denied to this conversation")
+        
+        try:
+            # Get configured agent using derived context
+            agent, deps, summary_metadata = await self._get_configured_agent(
+                section_type="knowledge_base",
+                section_id=None,
+                conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
+            )
+
+            # Log user message to agent logger
+            agent_logger = get_agent_logger()
+            agent_logger.log_agent_message("knowledge_base", request.message, is_user=True)
+
+            # Save user message with model ID from config
+            await self._save_message(
+                conversation_id=request.conversation_id,
+                role="user",
+                content=request.message,
+                model_id=deps.config.model_id,
+                additional_metadata=request.additional_metadata
+            )
+            
+            # Run agent with message using correct PydanticAI method
+            response = await agent.run(request.message, deps=deps)
+
+            # Parse agent response
+            parsed_response = self.parse_research_agent_response(response)
+
+            # Log agent response
+            agent_logger.log_agent_message("knowledge_base", parsed_response.get('message', 'No message'), is_user=False)
+
+            # Save agent response
+            await self._save_message(
+                conversation_id=request.conversation_id,
+                role="agent",
+                content=parsed_response.get('message', 'No message'),
+                model_id=deps.config.model_id
+            )
+
+            # Save search results to database if we have a valid KnowledgeSearchResult
+            if parsed_response.get('perplexity_results'):
+                try:
+
+                    knowledge_base_service = KnowledgeBaseHelper(
+                        self.db_session, KnowledgeBaseDeps(user_id=self.user_id, protocol_id=self.protocol_id)
+                    )
+                    
+                    # Save the search results to database
+                    await knowledge_base_service._save_research_results(request.message, parsed_response, request.conversation_id)
+
+                except Exception as save_error:
+                    logger.error(f"Error saving search results for conversation {request.conversation_id}: {save_error}")
+                    # Don't fail the whole request if saving results fails
+                    pass
+
+            parsed_response["conversation_id"] = request.conversation_id
+
+            # Create background task directly
+            asyncio.create_task(
+                self._background_check_and_create_summary(
+                    conversation_id=request.conversation_id
+                )
+            )
+
+            return parsed_response
+            
+        except AgentConfigurationError as e:
+            logger.error(f"Agent configuration error: {e}")
+            raise HTTPException(status_code=500, detail=f"Agent configuration error: {str(e)}")
+        except Exception as e:
+            logger.error(f"Error sending message: {e}")
+            raise HTTPException(status_code=500, detail=f"Failed to send message: {str(e)}")
+

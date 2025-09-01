@@ -431,7 +431,7 @@ async def create_agent_with_config(
     agent_instance: BaseSectionAgent,
     db_session: AsyncSession,
     protocol_id: int,
-    section_id: int,
+    section_id: int = None,
     conversation_id: int = None,
     knowledge_base_service: 'KnowledgeBaseService' = None  # Added optional knowledge_base_service parameter
 ) -> tuple[Agent, SectionAgentDeps, Dict[str, Any]]:
