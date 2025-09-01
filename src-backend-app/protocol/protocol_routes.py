@@ -56,9 +56,14 @@ from protocol.knowledge_base.handler_knowledge_base_update                      
 from protocol.knowledge_base.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
 from protocol.knowledge_base.handler_knowledge_base_add                         import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
 
+from protocol.knowledge_base.handler_protocol_research_agent_chat               import (handler_enter_protocol_research_agent_chat,
+                                                                                        handler_get_research_agent_conversations_for_protocol, 
+                                                                                        handler_get_research_agent_conversation_history, 
+                                                                                        handler_research_agent_send_message)
+
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                                                         SendMessageForm, LoadMoreMessagesForm)
+                                                                                         SendMessageForm, LoadMoreMessagesForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm)
 
 
 protocol_router = APIRouter()
@@ -1085,3 +1090,97 @@ async def add_knowledge_base_entry(
     request_data.conversation_id = conversation_id
 
     return await add_knowledge_base_handler(request_data, db)
+
+
+@protocol_router.get("/knowledge-base/chat/enter/{protocol_id}")
+async def enter_research_agent_chat(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: str,
+    db: DBSession
+):
+    """Enter knowledge base research agent chat"""
+    form = EnterResearchAgentChatForm(
+        user_id=user_id,
+        active_org_id=active_org_id,
+        protocol_id=protocol_id
+    )
+
+    return await handler_enter_protocol_research_agent_chat(form, db)
+
+
+@protocol_router.get("/knowledge-base/chat/history/{protocol_id}")
+async def get_research_agent_conversations(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: int,
+    db: DBSession
+):
+    """Get conversations for protocol knowledge base"""
+    form = GetResearchAgentConversationsForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        protocol_id=protocol_id
+    )
+    
+    return await handler_get_research_agent_conversations_for_protocol(form, db)
+
+
+@protocol_router.post("/knowledge-base/chat/start/{protocol_id}")
+async def start_research_agent_conversation(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    protocol_id: str,
+    db: DBSession,
+    force_new: bool = True,
+    title: Optional[str] = None,
+    message_limit: Optional[int] = 50
+):
+    """Start a new conversation for knowledge base research agent"""
+    form = EnterResearchAgentChatForm(
+        user_id=user_id,
+        active_org_id=active_org_id,
+        protocol_id=protocol_id,
+        message_limit=message_limit,
+        force_new=force_new,
+        title=title
+    )
+
+    return await handler_enter_protocol_research_agent_chat(form, db)
+
+
+@protocol_router.post("/knowledge-base/chat/send/{conversation_id}")
+async def send_research_agent_message(
+    user_id: UserID,
+    conversation_id: int,
+    request_data: SendMessageForm,
+    db: DBSession
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    request_data.user_id = user_id
+    request_data.conversation_id = conversation_id
+
+    return await handler_research_agent_send_message(request_data, db)
+
+
+@protocol_router.get("/knowledge-base/chat/detail/{protocol_id}/{conversation_id}")
+async def get_research_agent_conversation_history(
+    protocol_id: int,
+    conversation_id: int,
+    user_id: UserID,
+    db: DBSession,
+    limit: Optional[int] = 50,
+    before_timestamp: Optional[str] = None,
+    include_metadata: Optional[bool] = True
+):
+    """Get conversation history with timestamp-based pagination support"""
+    form = GetConversationHistoryForm(
+        user_id=user_id,
+        protocol_id=protocol_id,
+        conversation_id=conversation_id,
+        limit=limit,
+        before_timestamp=before_timestamp,
+        include_metadata=include_metadata
+    )
+
+    return await handler_get_research_agent_conversation_history(form, db)
