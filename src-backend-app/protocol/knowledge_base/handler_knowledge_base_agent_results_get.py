@@ -71,15 +71,16 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
         logger.info(f"Fetching agent results for protocol {form.protocol_id} and conversation {form.conversation_id}")
         stmt = (
             select(KnowledgeBaseAgentResults, KnowledgeBase)
-            .join(
+            .outerjoin(
                 KnowledgeBase,
-                KnowledgeBase.source_url == KnowledgeBaseAgentResults.url,
+                KnowledgeBase.source_url == KnowledgeBaseAgentResults.url
             )
             .where(
                 KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
                 KnowledgeBaseAgentResults.conversation_id == form.conversation_id
             )
         )
+
         result = await db.execute(stmt)
         records = result.fetchall()
 
@@ -87,13 +88,13 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
         agent_result_items = []
         for agent_result, kb in records:
             item = ConversationAgentResultResponse(
-                id=kb.id,
-                protocol_id=kb.protocol_id,
+                id=agent_result.id,
+                protocol_id=form.protocol_id,
                 title=agent_result.title or "",
                 date=agent_result.date.isoformat() if agent_result.date else None,
                 url=agent_result.url,
                 in_kb=agent_result.in_kb,
-                is_active=kb.is_active,
+                is_active=kb.is_active if kb else False,
             )
             agent_result_items.append(item.model_dump())
 
