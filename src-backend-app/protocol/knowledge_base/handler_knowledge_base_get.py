@@ -52,6 +52,7 @@ class KnowledgeBaseItemResponse(BaseModel):
     protocol_id     : int
     document_name   : str
     source_type     : str
+    source_url      : str
     tags            : Optional[List[str]] = None
     notes           : Optional[str] = None
     is_active       : bool
@@ -167,6 +168,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 protocol_id=kb.protocol_id,
                 document_name=kb.title or "",
                 source_type=kb.source_type,
+                source_url=kb.source_url,
                 tags=kb.tags if kb.tags else None,
                 notes=kb.notes,
                 is_active=kb.is_active,
