@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, Cookie
 from fastapi.responses import StreamingResponse
 from typing import Annotated, Optional, AsyncGenerator, List
 import os
@@ -61,6 +61,7 @@ from protocol.knowledge_base.handler_protocol_research_agent_chat               
                                                                                         handler_get_research_agent_conversation_history, 
                                                                                         handler_research_agent_send_message)
 
+from protocol.utils.utils_websocket                                             import websocket_manager
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
                                                                                          SendMessageForm, LoadMoreMessagesForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm)
@@ -86,7 +87,8 @@ async def get_protocols(
     page: int = Query(0, description="Page number (0-based)"),
     limit: int = Query(20, description="Max number of results"),
     sort_by: str = Query("updated_at", description="Sort field"),
-    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)"),
+    access_token: Optional[str] = Cookie(None),
 ):
     """Get protocols for an organization with optional filtering"""
     form = ProtocolListForm(
@@ -504,6 +506,30 @@ async def start_conversation(
     )
     
     return await handler_enter_section_chat(form, db)
+
+
+@protocol_router.websocket("/{protocol_id}/ws/{conversation_id}")
+async def send_message(
+    protocol_id: int,
+    conversation_id: int,
+    websocket: WebSocket,
+    db: DBSession,
+    access_token: Optional[str] = Cookie(None),
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    # request_data.user_id = user_id
+    # request_data.conversation_id = conversation_id
+    
+    # return await handler_send_message(request_data, db)
+    await websocket_manager.connect(websocket)
+
+    try:
+        while True:
+            data = await websocket.receive_text()
+            print(data)
+            await websocket_manager.broadcast(f'Client says: {data}')
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(websocket)
 
 
 @protocol_router.post("/chat/send/{conversation_id}")
@@ -1161,6 +1187,25 @@ async def send_research_agent_message(
     request_data.conversation_id = conversation_id
 
     return await handler_research_agent_send_message(request_data, db)
+
+
+@protocol_router.websocket("/knowledge-base/ws/{conversation_id}")
+async def research_agent_socket(
+    user_id: UserID,
+    conversation_id: int,
+    websocket: WebSocket,
+    db: DBSession
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    await websocket_manager.connect(websocket)
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            print(data)
+            await websocket_manager.broadcast(f'Client says: {data}')
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(websocket)
 
 
 @protocol_router.get("/knowledge-base/chat/detail/{protocol_id}/{conversation_id}")
