@@ -1,13 +1,18 @@
+import os
+import json
+import uuid
+import asyncio
+from typing import Annotated, Optional, AsyncGenerator, List
+
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, Cookie
 from fastapi.responses import StreamingResponse
-from typing import Annotated, Optional, AsyncGenerator, List
-import os
+
 
 # Set default TYPE for protocol routes
 os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
+from common.auth.dependencies import make_current_user_id, get_current_user_id, get_optional_user_active_org_id
 
 # Import handlers
 from protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
@@ -27,8 +32,10 @@ from protocol.sections.operations.handler_protocol_section_detail               
 from protocol.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
 from protocol.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
 
-from protocol.sections.chat.handler_protocol_sections_chat                      import ( handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
-                                                                                handler_send_message, handler_send_message_stream, handler_load_more_messages)
+from protocol.sections.chat.handler_protocol_sections_chat                      import (
+    handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
+    handler_send_message, handler_send_message_stream, handler_load_more_messages, handler_send_message_websocket
+)
 
 from protocol.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
 from protocol.approval.comments.handler_comment_reply_add                       import handler as add_reply_comment_handler, AddReplyCommentForm
@@ -61,7 +68,7 @@ from protocol.knowledge_base.handler_protocol_research_agent_chat               
                                                                                         handler_get_research_agent_conversation_history, 
                                                                                         handler_research_agent_send_message)
 
-from protocol.utils.utils_websocket                                             import websocket_manager
+from protocol.utils.utils_websocket                                             import websocket_manager, Message
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
                                                                                          SendMessageForm, LoadMoreMessagesForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm)
@@ -508,28 +515,74 @@ async def start_conversation(
     return await handler_enter_section_chat(form, db)
 
 
-@protocol_router.websocket("/{protocol_id}/ws/{conversation_id}")
+@protocol_router.websocket("/{protocol_id}/ws")
 async def send_message(
     protocol_id: int,
-    conversation_id: int,
     websocket: WebSocket,
     db: DBSession,
     access_token: Optional[str] = Cookie(None),
 ):
     """Send a message - MODERNIZED with simplified parameters"""
-    # request_data.user_id = user_id
-    # request_data.conversation_id = conversation_id
+    connection_id = uuid.uuid4().hex
     
-    # return await handler_send_message(request_data, db)
-    await websocket_manager.connect(websocket)
-
     try:
+        # Connect the WebSocket
+        await websocket_manager.connect(websocket, connection_id)
+
+        if not access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = await make_current_user_id(db, access_token)
+
+        if not current_user or not current_user.get('user_id'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        # Listen for messages
         while True:
-            data = await websocket.receive_text()
-            print(data)
-            await websocket_manager.broadcast(f'Client says: {data}')
+            # Receive message from client
+            client_message = json.loads(await websocket.receive_text())
+
+            if not isinstance(client_message.get('conversation_id'), int):
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
+                    )
+                )
+                continue
+
+            form_data = SendMessageForm(
+                protocol_id=protocol_id,
+                conversation_id=client_message['conversation_id'],
+                message=client_message.get('message'),
+                user_id = current_user['user_id']
+            )
+
+            # Process the message (this creates a background task)
+            asyncio.create_task(handler_send_message_websocket(
+                form_data, db,
+                connection_id
+            ))
+
     except WebSocketDisconnect:
-        websocket_manager.disconnect(websocket)
+        websocket_manager.disconnect(connection_id)
+        print(f"Client {connection_id} disconnected")
+        
+    except Exception as e:
+        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
+        websocket_manager.disconnect(connection_id)
+        await websocket.close()
 
 
 @protocol_router.post("/chat/send/{conversation_id}")
@@ -1187,25 +1240,6 @@ async def send_research_agent_message(
     request_data.conversation_id = conversation_id
 
     return await handler_research_agent_send_message(request_data, db)
-
-
-@protocol_router.websocket("/knowledge-base/ws/{conversation_id}")
-async def research_agent_socket(
-    user_id: UserID,
-    conversation_id: int,
-    websocket: WebSocket,
-    db: DBSession
-):
-    """Send a message - MODERNIZED with simplified parameters"""
-    await websocket_manager.connect(websocket)
-
-    try:
-        while True:
-            data = await websocket.receive_json()
-            print(data)
-            await websocket_manager.broadcast(f'Client says: {data}')
-    except WebSocketDisconnect:
-        websocket_manager.disconnect(websocket)
 
 
 @protocol_router.get("/knowledge-base/chat/detail/{protocol_id}/{conversation_id}")
