@@ -1,22 +1,20 @@
-from fastapi import APIRouter, Query, Depends
-from typing import Dict, Any, Optional, List, Annotated
+from fastapi import APIRouter, Query
+from typing import Optional
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
+from common.auth.dependencies   import CurrentUserContext
 
 # Import handlers
 from general.filter_values.handler_general_filter_values import handler as handler_general_filter_values, GeneralFilterValuesForm
 
 general_router = APIRouter()
 
-UserID          = Annotated[int, Depends(get_current_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
 # Filter Values Route
 @general_router.get("/filter_values", summary="Get filter values for various modules")
 async def get_filter_values(
     db: DBSession,
-    active_org_id: ActiveOrgId,
+    user_context: CurrentUserContext,
     module: str = Query(..., description="Module name to get filter values for"),
     protocol_id: Optional[int] = Query(None, description="Protocol ID to get filter values for"),
 ):
@@ -37,7 +35,7 @@ async def get_filter_values(
     # Create the form object from query parameters
     form = GeneralFilterValuesForm(
         module=module,
-        active_org_id=active_org_id,
+        active_org_id=user_context['active_org_id'],
         protocol_id=protocol_id
     )
     
