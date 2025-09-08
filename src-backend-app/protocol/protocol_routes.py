@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext
+from common.auth.dependencies import CurrentUserContext, decode_token
 
 # Import handlers
 from protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
@@ -499,7 +499,7 @@ async def send_message(
     protocol_id: int,
     websocket: WebSocket,
     db: DBSession,
-    user_context: CurrentUserContext,
+    kitsa_access_token: Optional[str] = Cookie(None),
 ):
     """Send a message - MODERNIZED with simplified parameters"""
     connection_id = uuid.uuid4().hex
@@ -508,7 +508,17 @@ async def send_message(
         # Connect the WebSocket
         await websocket_manager.connect(websocket, connection_id)
 
-        if not user_context.get('user_id'):
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = decode_token(kitsa_access_token)
+
+        if not current_user or not current_user.get('sub'):
             await websocket_manager.send_message(
                 connection_id,
                 Message(type='error', message='expired')
@@ -535,7 +545,7 @@ async def send_message(
                 protocol_id=protocol_id,
                 conversation_id=client_message['conversation_id'],
                 message=client_message.get('message'),
-                user_id = user_context['user_id']
+                user_id = current_user['sub']
             )
 
             # Process the message (this creates a background task)
