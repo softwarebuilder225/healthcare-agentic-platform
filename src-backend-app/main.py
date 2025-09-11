@@ -13,8 +13,9 @@ from manage.manage_routes               import manage_router
 from common.db.lifecycle import lifespan as db_lifespan
 from common.models.api_models import StandardResponse, ErrorResponse
 from common.llm.config import initialize_llm_config
-from common.utils.utils_sentry import initialize_fastapi_backend_sentry
+from common.utils.utils_sentry import initialize_fastapi_agentic_platform_sentry
 from common.utils.config_settings import get_settings
+from common.auth.config import get_auto_refresh_config, is_auto_refresh_enabled
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -23,28 +24,32 @@ logger = logging.getLogger(__name__)
 # Get application settings
 settings = get_settings()
 
-# Initialize Sentry
+# Initialize Sentry with environment from settings only if not running locally
 if not settings.RUN_LOCAL:
     logger.info(f"Initializing Sentry in {settings.STAGE} environment")
-    initialize_fastapi_backend_sentry(
+    initialize_fastapi_agentic_platform_sentry(
         env=settings.STAGE, 
         traces_sample_rate=1.0 if settings.STAGE == "development" else 0.2
     )
 else:
     logger.info("Skipping Sentry initialization in local development mode")
 
-# Lifespan manager
+# Combined lifespan manager
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
+    # Startup: Initialize LLM configuration
     try:
         logger.info("Initializing LLM configuration")
         initialize_llm_config()
         logger.info("LLM configuration initialized successfully")
     except Exception as e:
         logger.error(f"Error initializing LLM configuration: {e}")
+        # Don't raise - allow app to start even if LLM config fails
     
+    # Use the existing database lifespan manager
+    # This properly handles DB init and cleanup without duplication
     async with db_lifespan(app):
+        # Store Redis availability in the app state
         try:
             from common.cache.redis_config import get_redis_client
             redis = await get_redis_client()
@@ -53,14 +58,15 @@ async def lifespan(app: FastAPI):
             logger.info("Redis is available")
         except Exception as e:
             app.state.redis_available = False
-            logger.warning(f"Redis is not available: {str(e)}")
+            logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
             
         logger.info("Application startup complete")
-        yield
+        yield  # This yields control to FastAPI
     
+    # This runs after FastAPI is shutting down and after db_lifespan has cleaned up
     logger.info("Application shutdown complete")
 
-# Create FastAPI application
+# Create FastAPI application with combined lifespan
 app = FastAPI(
     title="Kitsa Agentic Platform API",
     description="Backend API for Kitsa Agentic Platform",
@@ -75,17 +81,55 @@ app = FastAPI(
     }
 )
 
-# Add middleware
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+# Add GZIP middleware - should be added before other middleware
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    GZipMiddleware,
+    minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
 
-# Include production routes
+# Add Auto Token Refresh Middleware - should be added early in the middleware stack
+# Only add if auto refresh is enabled
+if is_auto_refresh_enabled():
+    from common.auth.middleware import AutoTokenRefreshMiddleware
+    auto_refresh_config = get_auto_refresh_config(environment=settings.STAGE)
+    app.add_middleware(
+        AutoTokenRefreshMiddleware,
+        refresh_window_seconds=auto_refresh_config["refresh_window_seconds"],
+        excluded_paths=auto_refresh_config["excluded_paths"]
+    )
+    logger.info(f"Auto token refresh middleware enabled for {settings.STAGE} environment")
+else:
+    logger.info("Auto token refresh middleware disabled")
+
+# Add CORS middleware with environment-specific origins
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,  # Environment-specific allowed origins
+    allow_credentials=True,               # Required for cookie-based auth
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=[
+        "Authorization", 
+        "Content-Type", 
+        "Accept", 
+        "Origin", 
+        "User-Agent",
+        "X-Requested-With",
+        "X-CSRF-Token",
+        # Add headers for real client forwarding
+        "X-Forwarded-For",
+        "X-Real-IP", 
+        "X-Client-IP",
+        "X-Forwarded-Proto",
+        "X-Forwarded-Host",
+        "X-User-Agent"
+    ],
+    expose_headers=["Set-Cookie"],        # Allow frontend to see cookies
+    max_age=600,                         # Cache preflight requests for 10 minutes
+)
+
+# ------------------------------------
+# INCLUDE ALL ROUTERS HERE
+# ------------------------------------
 app.include_router(general_router       , prefix="/general"         , tags=["general"])
 app.include_router(protocol_router      , prefix="/protocol"        , tags=["protocol"])
 app.include_router(manage_router        , prefix="/manage"          , tags=["manage"])
@@ -111,7 +155,7 @@ if __name__ == "__main__":
         host="0.0.0.0", 
         port=8000, 
         reload=True,
-        timeout_keep_alive=30,
-        limit_concurrency=150,
-        backlog=200
+        timeout_keep_alive=30,  # Increased from default 5s to allow longer queries
+        limit_concurrency=150,  # Limit concurrent connections to prevent overloading DB
+        backlog=200             # Connection queue size
     )
