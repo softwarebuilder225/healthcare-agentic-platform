@@ -5,8 +5,8 @@ import asyncio
 from typing import Annotated, Optional, AsyncGenerator, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, Cookie
-from fastapi.responses import StreamingResponse
-
+from fastapi.responses import StreamingResponse, Response
+from common.models.api_models import StandardResponse, ResponseStatus
 
 # Set default TYPE for protocol routes
 os.environ.setdefault("TYPE", "portal")
@@ -67,6 +67,8 @@ from protocol.knowledge_base.handler_protocol_research_agent_chat               
                                                                                         handler_get_research_agent_conversations_for_protocol, 
                                                                                         handler_get_research_agent_conversation_history, 
                                                                                         handler_research_agent_send_message)
+
+from protocol.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
 
 from protocol.utils.utils_websocket                                             import websocket_manager, Message
 # Import models
@@ -1220,3 +1222,43 @@ async def get_research_agent_conversation_history(
     )
 
     return await handler_get_research_agent_conversation_history(form, db)
+
+# ------------------------------------------------
+# Protocol Document Generation API
+# ------------------------------------------------
+@protocol_router.post("/generate/{protocol_id}")
+async def generate_protocol_document(
+    user_context: CurrentUserContext,
+    protocol_id: int,
+    db: DBSession,
+    form: GenerateProtocolDocumentForm
+):
+    """Generate and return protocol document"""
+    try:
+        form.user_id = user_context['user_id']
+        form.org_id = user_context['active_org_id']
+        form.protocol_id = protocol_id
+        # Call your handler
+        response = await generate_protocol_handler(form, db)
+
+        if response.status != ResponseStatus.SUCCESS:
+            raise HTTPException(status_code=400, detail=response.message)
+        
+        # Extract the document data
+        document_data = response.data
+        file_content = document_data["generated_content"]
+        filename = document_data["filename"]
+        content_type = document_data["content_type"]
+        
+        # Return the file as a response
+        return Response(
+            content=file_content,
+            media_type=content_type,
+            headers={
+                "Content-Disposition": f"attachment; filename={filename}",
+                "Content-Length": str(len(file_content))
+            }
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
