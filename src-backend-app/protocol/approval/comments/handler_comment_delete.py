@@ -68,9 +68,9 @@ async def soft_delete_comment_and_replies(db: DBSession, comment: SectionContent
             SectionCommentAnchor.comment_id == comment.id
         )
         anchor_result = await db.execute(anchor_query)
-        anchor = anchor_result.scalar_one_or_none()
+        anchors = anchor_result.scalars().all()
         
-        if anchor:
+        for anchor in anchors:
             # Mark anchor as deleted by updating status
             anchor.status = 'deleted'
     

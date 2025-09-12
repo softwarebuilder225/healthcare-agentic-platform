@@ -199,7 +199,8 @@ async def _copy_comment_anchors(
         ).where(
             and_(
                 SectionCommentAnchor.content_version_id == from_version_id,
-                SectionContentComment.comment_type == CommentType.COMMENT  # Only copy comment anchors, not feedback anchors
+                # NOTE: why don't we have to copy feedbacks but comments only?
+                # SectionContentComment.comment_type == CommentType.COMMENT  # Only copy comment anchors, not feedback anchors
             )
         )
 
