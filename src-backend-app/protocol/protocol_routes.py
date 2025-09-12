@@ -911,13 +911,13 @@ async def get_workflow_details(
     return await get_workflow_detail_handler(request_data, db)
 
 
-@protocol_router.get("/workflow/event-logs/{protocol_id}/{section_id}/{content_version_id}")
+@protocol_router.get("/workflow/event-logs/{protocol_id}/{section_id}")
 async def get_section_event_logs(
     user_context: CurrentUserContext,
     protocol_id: int,
     section_id: int,
-    content_version_id: int,
-    db: DBSession
+    db: DBSession,
+    content_version_id: Optional[int] = Query(None, description="Search by content_version_id"),
 ):
     """
     Get workflow event logs for a protocol section
