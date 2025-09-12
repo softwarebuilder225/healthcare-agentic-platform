@@ -20,7 +20,13 @@
           "is_required": true,
           "can_skip": false,
           "min_approvers": 1,
-          "max_approvers": 5
+          "max_approvers": 5,
+          "workflow_actions": {
+            "forward_stage": {
+              "stage_name": "Review",
+              "label": "Send for Review"
+            }
+          }
         },
         {
           "stage_name": "Review",
@@ -30,7 +36,17 @@
           "is_required": true,
           "can_skip": false,
           "min_approvers": 1,
-          "max_approvers": 5
+          "max_approvers": 5,
+          "workflow_actions": {
+            "backward_stage": {
+              "stage_name": "Author",
+              "label": "Send Back to Author"
+            },
+            "forward_stage": {
+              "stage_name": "Approve",
+              "label": "Send for Approval"
+            }
+          }          
         },
         {
           "stage_name": "Approve",
@@ -40,7 +56,13 @@
           "is_required": true,
           "can_skip": false,
           "min_approvers": 1,
-          "max_approvers": 5
+          "max_approvers": 5,
+          "workflow_actions": {
+            "backward_stage": {
+              "stage_name": "Review",
+              "label": "Send Back to Review"
+            }
+          }              
         }
       ]
     }
