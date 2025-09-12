@@ -33,3 +33,4 @@ geoalchemy2
 markdownify
 torch
 scikit-learn
+python-docx
