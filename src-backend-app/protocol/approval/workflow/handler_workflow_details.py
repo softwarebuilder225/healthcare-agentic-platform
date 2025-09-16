@@ -42,8 +42,8 @@ class WorkflowStageDetail(BaseModel):
     stage_type: str
     stage_order: int
     description: Optional[str] = None
-    is_current: bool
-    is_editable: bool
+    is_current: Optional[bool] = False
+    is_editable: Optional[bool] = False
     status: str
     member_ids: List[int]
     user_is_assigned: bool  # Whether the requesting user is assigned to this stage
