@@ -90,7 +90,7 @@ class ContentCommentEntry(BaseModel):
 
 
 class ContentCommentsResponse(BaseModel):
-    """Response model for content version comments - separated by type"""
+    """Response model for content version comments - comments only"""
     content_version_id: int
     section_id: int
     
@@ -101,22 +101,10 @@ class ContentCommentsResponse(BaseModel):
     resolved_comments: int
     pending_comments: int
     max_depth: int
+    root_comments_count: int
     
-    # Comments (inline comments) statistics and data
-    comments_count: int
-    comments_active: int
-    comments_resolved: int
-    comments_pending: int
-    comments_root_count: int
+    # Comments data
     comments: List[ContentCommentEntry]  # Root comments with nested replies
-    
-    # Feedback statistics and data
-    feedback_count: int
-    feedback_active: int
-    feedback_resolved: int
-    feedback_pending: int
-    feedback_root_count: int
-    feedback: List[ContentCommentEntry]  # Root feedback with nested replies
 
 
 # Update the model to allow forward references
@@ -317,22 +305,9 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
     )
 
 
-def _calculate_type_statistics(comments_data: List[Dict], comment_type: str) -> Dict[str, int]:
-    """Calculate statistics for a specific comment type"""
-    type_comments = [c for c in comments_data if c['comment_type'] == comment_type]
-    
-    return {
-        'total': len(type_comments),
-        'active': len([c for c in type_comments if not c['is_deleted']]),
-        'resolved': len([c for c in type_comments if c['is_resolved'] and not c['is_deleted']]),
-        'pending': len([c for c in type_comments if not c['is_resolved'] and not c['is_deleted']]),
-        'root_count': len([c for c in type_comments if c['depth_level'] == 0])
-    }
-
-
 # Main handler function
 async def handler(form: GetContentCommentsForm, db: DBSession):
-    """Get all comments for a content version with threaded structure, separated by type"""
+    """Get only comments (not feedback) for a content version with threaded structure"""
     try:
         # Validate protocol, section, and content version
         protocol, section, content_version, error = await _validate_protocol_section_content(
@@ -345,8 +320,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 data=None
             )
 
-        # Build query for all comments linked to this content version through anchors
-        # This includes both root comments and replies
+        # Build query for comments only (filter out feedback)
         query = select(
             SectionContentComment,
             SectionCommentAnchor.id.label('anchor_id'),
@@ -362,7 +336,10 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
             SectionCommentAnchor,
             SectionContentComment.id == SectionCommentAnchor.comment_id
         ).where(
-            SectionCommentAnchor.content_version_id == form.content_version_id
+            and_(
+                SectionCommentAnchor.content_version_id == form.content_version_id,
+                SectionContentComment.comment_type == CommentType.COMMENT  # Only comments, not feedback
+            )
         )
         
         # Filter deleted comments unless explicitly requested
@@ -390,18 +367,8 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 resolved_comments=0,
                 pending_comments=0,
                 max_depth=0,
-                comments_count=0,
-                comments_active=0,
-                comments_resolved=0,
-                comments_pending=0,
-                comments_root_count=0,
-                comments=[],
-                feedback_count=0,
-                feedback_active=0,
-                feedback_resolved=0,
-                feedback_pending=0,
-                feedback_root_count=0,
-                feedback=[]
+                root_comments_count=0,
+                comments=[]
             )
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -462,25 +429,17 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
         
         user_details = await _get_user_details(db, list(all_user_ids))
 
-        # Separate comments by type
-        comments_only = [c for c in comments_data if c['comment_type'] == CommentType.COMMENT.value]
-        feedback_only = [c for c in comments_data if c['comment_type'] == CommentType.FEEDBACK.value]
+        # Build threaded comment structure
+        threaded_comments = _build_comment_tree(comments_data, user_details)
 
-        # Build threaded comment structures separately
-        threaded_comments = _build_comment_tree(comments_only, user_details)
-        threaded_feedback = _build_comment_tree(feedback_only, user_details)
-
-        # Calculate overall statistics
+        # Calculate statistics
         total_comments = len(comments_data)
         active_comments = len([c for c in comments_data if not c['is_deleted']])
         deleted_comments = len([c for c in comments_data if c['is_deleted']])
         resolved_comments = len([c for c in comments_data if c['is_resolved'] and not c['is_deleted']])
         pending_comments = len([c for c in comments_data if not c['is_resolved'] and not c['is_deleted']])
         max_depth = max([c['depth_level'] for c in comments_data]) if comments_data else 0
-
-        # Calculate type-specific statistics
-        comments_stats = _calculate_type_statistics(comments_data, 'comment')
-        feedback_stats = _calculate_type_statistics(comments_data, 'feedback')
+        root_comments_count = len([c for c in comments_data if c['depth_level'] == 0])
 
         # Create response
         response = ContentCommentsResponse(
@@ -492,27 +451,13 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
             resolved_comments=resolved_comments,
             pending_comments=pending_comments,
             max_depth=max_depth,
-            
-            # Comments statistics and data
-            comments_count=comments_stats['total'],
-            comments_active=comments_stats['active'],
-            comments_resolved=comments_stats['resolved'],
-            comments_pending=comments_stats['pending'],
-            comments_root_count=comments_stats['root_count'],
-            comments=threaded_comments,
-            
-            # Feedback statistics and data
-            feedback_count=feedback_stats['total'],
-            feedback_active=feedback_stats['active'],
-            feedback_resolved=feedback_stats['resolved'],
-            feedback_pending=feedback_stats['pending'],
-            feedback_root_count=feedback_stats['root_count'],
-            feedback=threaded_feedback
+            root_comments_count=root_comments_count,
+            comments=threaded_comments
         )
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {total_comments} total entries ({comments_stats['total']} comments, {feedback_stats['total']} feedback) for content version",
+            message=f"Retrieved {total_comments} comments for content version",
             data=response.model_dump()
         )
 
@@ -530,26 +475,26 @@ if __name__ == "__main__":
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # Test 1: Get all active comments for a content version
-    print("=== Test 1: Get Active Comments for Content Version ===")
-    comments_request = GetContentCommentsForm(
+    # Test: Get all active comments (not feedback) for a content version
+    # print("=== Test: Get Active Comments Only for Content Version ===")
+    # comments_request = GetContentCommentsForm(
+    #     org_id=1,
+    #     protocol_id=2,
+    #     section_id=14,
+    #     content_version_id=7,
+    #     include_deleted=False
+    # )
+    # result = test_handler(handler, comments_request, stage='dev')
+    # print("Active comments result:", result)
+
+    # Test 2: Get all comments including deleted ones
+    print("\n=== Test 2: Get All Comments Including Deleted ===")
+    all_comments_request = GetContentCommentsForm(
         org_id=1,
         protocol_id=2,
-        section_id=10,
-        content_version_id=2,
-        include_deleted=False
+        section_id=14,
+        content_version_id=7,
+        include_deleted=True
     )
-    result = test_handler(handler, comments_request, stage='dev')
-    print("Active comments result:", result)
-    
-    # Test 2: Get all comments including deleted ones
-    # print("\n=== Test 2: Get All Comments Including Deleted ===")
-    # all_comments_request = GetContentCommentsForm(
-    #     org_id=1,
-    #     protocol_id=4,
-    #     section_id=1,
-    #     content_version_id=1,
-    #     include_deleted=True
-    # )
-    # result = test_handler(handler, all_comments_request, stage='dev')
-    # print("All comments result:", result)
+    result = test_handler(handler, all_comments_request, stage='dev')
+    print("All comments result:", result)

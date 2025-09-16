@@ -42,6 +42,7 @@ from protocol.approval.comments.handler_comment_reply_add                       
 from protocol.approval.comments.handler_comment_delete                          import handler as delete_comment_handler, DeleteSectionCommentForm
 from protocol.approval.comments.handler_comment_details                         import handler as get_comment_detail_handler, GetContentCommentsForm
 from protocol.approval.comments.handler_comment_edit                            import handler as edit_comment_handler, EditSectionCommentForm
+from protocol.approval.comments.handler_feedback_details                        import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
 
 
 from protocol.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
@@ -884,6 +885,29 @@ async def edit_section_comment(
     request_data.comment_id = comment_id
 
     return await edit_comment_handler(request_data, db)
+
+
+@protocol_router.get("/feedback/detail/{protocol_id}/{section_id}")
+async def get_section_feedbacks(
+    user_context: CurrentUserContext,
+    protocol_id: str,
+    section_id: int,
+    db: DBSession
+):
+    """
+    Get feedbacks for a specific protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    """
+    request_data = GetSectionFeedbacksForm(
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        protocol_id=protocol_id,
+        section_id=section_id
+    )
+
+    return await get_feedback_detail_handler(request_data, db)
 
 # ------------------------------------------------
 # Approval Workflow Management APIs
