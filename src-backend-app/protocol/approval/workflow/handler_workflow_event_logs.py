@@ -238,7 +238,7 @@ async def handler(form: GetSectionEventLogs, db: DBSession):
                 version_number=row.version_number,
                 version_name=row.version_name,
                 content_status=row.content_status.value if row.content_status else None,
-                action=row.action.value,
+                action=row.action,
                 user_id=row.user_id,
                 user_name=user_info["name"],
                 user_email=user_info["email"],
