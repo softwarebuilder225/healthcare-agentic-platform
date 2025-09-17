@@ -67,6 +67,54 @@ async def check_workflow_exists(db: DBSession, name: str, workflow_type: str) ->
     return existing_workflow is not None
 
 
+async def update_workflow_actions_with_stage_ids(
+    db: DBSession, 
+    workflow_stages: List[WorkflowStage], 
+    stages_config: List[Dict[str, Any]]
+) -> None:
+    """Update workflow_actions in stages with actual stage IDs"""
+    
+    # Create a mapping of stage_name to stage_id
+    stage_name_to_id = {stage.stage_name: stage.id for stage in workflow_stages}
+    
+    # Update each stage's workflow_actions
+    for i, stage in enumerate(workflow_stages):
+        stage_config = stages_config[i]
+        workflow_actions = stage_config.get("workflow_actions", {})
+        
+        if not workflow_actions:
+            continue
+        
+        # Create a deep copy of workflow_actions to avoid modifying the original config
+        updated_actions = {}
+        
+        for action_type, action_config in workflow_actions.items():
+            updated_action = action_config.copy()
+            
+            # Get the target stage name
+            target_stage_name = action_config.get("stage_name")
+            
+            if target_stage_name and target_stage_name in stage_name_to_id:
+                # Update the stage_id with the actual database ID
+                updated_action["stage_id"] = stage_name_to_id[target_stage_name]
+                logger.info(f"Updated {action_type} action for stage '{stage.stage_name}': "
+                          f"stage_name='{target_stage_name}' -> stage_id={stage_name_to_id[target_stage_name]}")
+            else:
+                logger.warning(f"Could not find stage ID for stage_name '{target_stage_name}' "
+                             f"in {action_type} action of stage '{stage.stage_name}'")
+            
+            updated_actions[action_type] = updated_action
+        
+        # Update the stage's workflow_actions in the database
+        stage.workflow_actions = updated_actions
+        
+        # Mark the stage as modified for SQLAlchemy
+        db.add(stage)
+    
+    # Flush to ensure the updates are persisted
+    await db.flush()
+
+
 async def create_workflow_from_config(
     db: DBSession, 
     workflow_config: Dict[str, Any]
@@ -105,11 +153,12 @@ async def create_workflow_from_config(
     )
     
     db.add(new_workflow)
-    await db.flush()  # Flush to get the ID
+    await db.flush()  # Flush to get the workflow ID
     
-    # Create stages
+    # Create stages first without workflow_actions
     stages_created = 0
     stages_config = workflow_config.get("stages", [])
+    created_stages = []
     
     for stage_config in stages_config:
         try:
@@ -117,6 +166,7 @@ async def create_workflow_from_config(
         except ValueError:
             raise ValueError(f"Invalid stage_type: {stage_config['stage_type']}")
         
+        # Create stage without workflow_actions initially
         new_stage = WorkflowStage(
             workflow_definition_id=new_workflow.id,
             stage_name=stage_config["stage_name"],
@@ -126,13 +176,21 @@ async def create_workflow_from_config(
             is_required=stage_config.get("is_required", True),
             can_skip=stage_config.get("can_skip", False),
             min_approvers=stage_config.get("min_approvers", 1),
-            max_approvers=stage_config.get("max_approvers", 1)
+            max_approvers=stage_config.get("max_approvers", 1),
+            workflow_actions={}  # Initialize as empty dict
         )
         
         db.add(new_stage)
+        created_stages.append(new_stage)
         stages_created += 1
     
-    logger.info(f"Created workflow '{workflow_name}' with {stages_created} stages")
+    # Flush to get all stage IDs
+    await db.flush()
+    
+    # Now update workflow_actions with actual stage IDs
+    await update_workflow_actions_with_stage_ids(db, created_stages, stages_config)
+    
+    logger.info(f"Created workflow '{workflow_name}' with {stages_created} stages and updated workflow_actions")
     
     return {
         "name": workflow_name,
