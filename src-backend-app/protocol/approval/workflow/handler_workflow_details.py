@@ -1,5 +1,5 @@
 import logging
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
@@ -50,6 +50,7 @@ class WorkflowStageDetail(BaseModel):
     min_approvers: Optional[int] = None
     max_approvers: Optional[int] = None
     can_skip: Optional[bool] = None
+    workflow_actions: Optional[Dict[str, Any]] = None
 
 
 class WorkflowDetailsResponse(BaseModel):
@@ -188,7 +189,8 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
                 user_is_assigned=user_is_assigned,
                 min_approvers=workflow_stage.min_approvers,
                 max_approvers=workflow_stage.max_approvers,
-                can_skip=workflow_stage.can_skip
+                can_skip=workflow_stage.can_skip,
+                workflow_actions=workflow_stage.workflow_actions
             )
             
             stage_details.append(stage_detail)

@@ -61,6 +61,10 @@
             "backward_stage": {
               "stage_name": "Review",
               "label": "Send Back to Review"
+            },
+            "current_stage": {
+              "stage_name": "Approve",
+              "label": "Approve"
             }
           }              
         }
