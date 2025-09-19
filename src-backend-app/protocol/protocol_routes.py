@@ -1234,31 +1234,10 @@ async def generate_protocol_document(
     form: GenerateProtocolDocumentForm
 ):
     """Generate and return protocol document"""
-    try:
-        form.user_id = user_context['user_id']
-        form.org_id = user_context['active_org_id']
-        form.protocol_id = protocol_id
-        # Call your handler
-        response = await generate_protocol_handler(form, db)
+    
+    form.user_id = user_context['user_id']
+    form.org_id = user_context['active_org_id']
+    form.protocol_id = protocol_id
+        
 
-        if response.status != ResponseStatus.SUCCESS:
-            raise HTTPException(status_code=400, detail=response.message)
-        
-        # Extract the document data
-        document_data = response.data
-        file_content = document_data["generated_content"]
-        filename = document_data["filename"]
-        content_type = document_data["content_type"]
-        
-        # Return the file as a response
-        return Response(
-            content=file_content,
-            media_type=content_type,
-            headers={
-                "Content-Disposition": f"attachment; filename={filename}",
-                "Content-Length": str(len(file_content))
-            }
-        )
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return await generate_protocol_handler(form, db)
