@@ -2,7 +2,7 @@ from botocore.exceptions import ClientError
 from typing import Dict, Optional
 import openai
 
-from protocol.generate.system_prompt import system_prompt
+from protocol.generate.prompts.main_system_prompt import system_prompt
 
 
 OPENAI_MODEL_NAME    = "gpt-5-mini-2025-08-07"

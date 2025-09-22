@@ -122,7 +122,7 @@ def setup_document_styles(doc):
     try:
         normal_style = styles['Normal']
         normal_font = normal_style.font
-        normal_font.name = 'Times New Roman'
+        normal_font.name = 'Arial'
         normal_font.size = Pt(12)
     except:
         pass
@@ -139,7 +139,7 @@ def setup_document_styles(doc):
         try:
             heading_style = styles[style_name]
             heading_font = heading_style.font
-            heading_font.name = 'Times New Roman'
+            heading_font.name = 'Arial'
             heading_font.size = Pt(size)
             heading_font.bold = bold
         except:
@@ -150,6 +150,9 @@ def add_heading(doc, text, level):
     """Add a heading to the document"""
     heading = doc.add_heading(text, level)
     heading.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    # Ensure Arial font for headings
+    for run in heading.runs:
+        run.font.name = 'Arial'
     return heading
 
 
@@ -165,14 +168,17 @@ def add_formatted_paragraph(doc, text):
             # Bold text
             run = paragraph.add_run(part[2:-2])
             run.bold = True
+            run.font.name = 'Arial'
         elif part.startswith('*') and part.endswith('*'):
             # Italic text
             run = paragraph.add_run(part[1:-1])
             run.italic = True
+            run.font.name = 'Arial'
         else:
             # Normal text
             if part:  # Only add non-empty parts
-                paragraph.add_run(part)
+                run = paragraph.add_run(part)
+                run.font.name = 'Arial'
     
     return paragraph
 
@@ -200,12 +206,15 @@ def add_formatted_text_to_paragraph(paragraph, text):
         if part.startswith('**') and part.endswith('**'):
             run = paragraph.add_run(part[2:-2])
             run.bold = True
+            run.font.name = 'Arial'
         elif part.startswith('*') and part.endswith('*'):
             run = paragraph.add_run(part[1:-1])
             run.italic = True
+            run.font.name = 'Arial'
         else:
             if part:
-                paragraph.add_run(part)
+                run = paragraph.add_run(part)
+                run.font.name = 'Arial'
 
 
 def add_table_from_markdown(doc, table_lines):
@@ -237,17 +246,23 @@ def add_table_from_markdown(doc, table_lines):
         if i < len(header_row.cells):
             cell = header_row.cells[i]
             cell.text = header_text
-            # Make header bold
+            # Make header bold - Ensure Arial font
             for paragraph in cell.paragraphs:
                 for run in paragraph.runs:
                     run.font.bold = True
-    
-    # Add data rows
+                    run.font.name = 'Arial'
+
+    # Add data rows - Ensure Arial font for table data
     for row_idx, row_data in enumerate(data_rows):
         table_row = table.rows[row_idx + 1]
         for col_idx, cell_text in enumerate(row_data):
             if col_idx < len(table_row.cells):
-                table_row.cells[col_idx].text = cell_text
+                cell = table_row.cells[col_idx]
+                cell.text = cell_text
+                # Ensure Arial font for table data
+                for paragraph in cell.paragraphs:
+                    for run in paragraph.runs:
+                        run.font.name = 'Arial'
     
     # Add paragraph after table
     doc.add_paragraph()
