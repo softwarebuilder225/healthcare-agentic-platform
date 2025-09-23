@@ -34,3 +34,4 @@ markdownify
 torch
 scikit-learn
 pydantic_settings
+python-docx

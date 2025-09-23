@@ -22,6 +22,7 @@ from protocol._agents.agent_study_intervention import StudyInterventionAgent
 from protocol._agents.agent_schedule_activities import ScheduleActivitiesAgent
 from protocol._agents.agent_statistical_consideration import StatisticalConsiderationsAgent
 from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent
+from protocol._agents.agent_protocol_generation import ProtocolGenerationAgent
 
 
 class SectionAgentFactory:
@@ -38,7 +39,8 @@ class SectionAgentFactory:
             "schedule_activities": ScheduleActivitiesAgent,
             "statistical_considerations": StatisticalConsiderationsAgent,
             "knowledge_base": KnowledgeBaseAgent,
-            "conversation_summary": ConversationSummaryAgent
+            "conversation_summary": ConversationSummaryAgent,
+            "generate_protocol": ProtocolGenerationAgent
         }
         
         agent_class = agents.get(section_type)
@@ -58,6 +60,11 @@ class SectionAgentFactory:
         return KnowledgeBaseAgent()
     
     @staticmethod
+    def create_protocol_generation_agent() -> ProtocolGenerationAgent:
+        """Create a dedicated protocol generation agent"""
+        return ProtocolGenerationAgent()
+
+    @staticmethod
     def get_all_section_types() -> list[str]:
         """Get all available section types"""
         return [
@@ -68,7 +75,8 @@ class SectionAgentFactory:
             "schedule_activities",
             "statistical_considerations",
             "knowledge_base",
-            "conversation_summary"
+            "conversation_summary",
+            "generate_protocol"
         ]
     
     @staticmethod
