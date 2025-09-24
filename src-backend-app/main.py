@@ -8,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from protocol.protocol_routes           import protocol_router
 from general.general_routes             import general_router
 from manage.manage_routes               import manage_router
+from site_finder.site_finder_routes     import site_finder_router
 
 
 from common.db.lifecycle import lifespan as db_lifespan
@@ -133,6 +134,7 @@ app.add_middleware(
 app.include_router(general_router       , prefix="/general"         , tags=["general"])
 app.include_router(protocol_router      , prefix="/protocol"        , tags=["protocol"])
 app.include_router(manage_router        , prefix="/manage"          , tags=["manage"])
+app.include_router(site_finder_router   , prefix="/site-finder"     , tags=["site-finder"])
 
 # Include local routes only in local environment
 if settings.RUN_LOCAL:
