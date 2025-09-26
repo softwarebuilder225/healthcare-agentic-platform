@@ -7,35 +7,34 @@ from sqlalchemy.orm import selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_finder.my_site_finder import MySiteFinder, SiteFinderTrialInfo, MySiteFinderSites
-from common.sqlalchemy_models.site_finder.enum import SiteFinderStatus, SiteStatus
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-
-class SiteFinderDetailForm(BaseModel):
-    """Request model for retrieving site finder details"""
+class SiteSelectionDetailForm(BaseModel):
+    """Request model for retrieving site selection details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
     org_id: int = Field(..., description="Organization ID")
-    site_finder_id: int = Field(..., description="Site Finder ID to retrieve")
-    
+    site_selection_id: int = Field(..., description="Site Selection ID to retrieve")
+
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "site_finder_id": 1
+                "site_selection_id": 1
             }
         }
     }
 
 
-class SiteFinderDetailResponse(BaseModel):
-    """Response model for site finder details"""
+class SiteSelectionDetailResponse(BaseModel):
+    """Response model for site selection details"""
     id: int
-    site_finder_uq_id: str
+    site_selection_uq_id: str
     org_id: int
     trial_id: str
     version_name: str
@@ -60,14 +59,14 @@ class SiteFinderDetailResponse(BaseModel):
     study_design: Optional[Dict[str, Any]] = None
 
 
-async def handler(form: SiteFinderDetailForm, db: DBSession):
+async def handler(form: SiteSelectionDetailForm, db: DBSession):
     try:
-        # Single query with LEFT JOIN to get site finder and trial info
-        query = select(MySiteFinder, SiteFinderTrialInfo).outerjoin(
-            SiteFinderTrialInfo, MySiteFinder.id == SiteFinderTrialInfo.site_finder_id
+        # Single query with LEFT JOIN to get site selection and trial info
+        query = select(MySiteSelection, SiteSelectionTrialInfo).outerjoin(
+            SiteSelectionTrialInfo, MySiteSelection.id == SiteSelectionTrialInfo.site_selection_id
         ).where(
-            MySiteFinder.id == form.site_finder_id,
-            MySiteFinder.org_id == form.org_id
+            MySiteSelection.id == form.site_selection_id,
+            MySiteSelection.org_id == form.org_id
         )
         
         result = await db.execute(query)
@@ -76,11 +75,11 @@ async def handler(form: SiteFinderDetailForm, db: DBSession):
         if not row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Site finder not found or access denied",
+                message="Site selection not found or access denied",
                 data=None
             )
         
-        site_finder, trial_info = row
+        site_selection, trial_info = row
         
         # Get trial info fields if they exist
         trial_fields = {}
@@ -101,31 +100,31 @@ async def handler(form: SiteFinderDetailForm, db: DBSession):
             }
         
         # Prepare response
-        response = SiteFinderDetailResponse(
-            id=site_finder.id,
-            site_finder_uq_id=site_finder.site_finder_uq_id,
-            org_id=site_finder.org_id,
-            trial_id=site_finder.trial_id,
-            version_name=site_finder.version_name,
-            status=site_finder.status.value,
-            tags=site_finder.tags or [],
-            notes=site_finder.notes,
-            created_at=site_finder.created_at.isoformat(),
-            updated_at=site_finder.updated_at.isoformat(),
+        response = SiteSelectionDetailResponse(
+            id=site_selection.id,
+            site_selection_uq_id=site_selection.site_selection_uq_id,
+            org_id=site_selection.org_id,
+            trial_id=site_selection.trial_id,
+            version_name=site_selection.version_name,
+            status=site_selection.status.value,
+            tags=site_selection.tags or [],
+            notes=site_selection.notes,
+            created_at=site_selection.created_at.isoformat(),
+            updated_at=site_selection.updated_at.isoformat(),
             **trial_fields
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Site finder details retrieved successfully",
+            message="Site selection details retrieved successfully",
             data=response.model_dump()
         )
         
     except Exception as e:
-        logger.error(f"Error retrieving site finder details: {str(e)}")
+        logger.error(f"Error retrieving site selection details: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving site finder details: {str(e)}",
+            message=f"Error retrieving site selection details: {str(e)}",
             data=None
         )
 
@@ -134,11 +133,11 @@ if __name__ == "__main__":
     import os
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
-    
-    request = SiteFinderDetailForm(
+
+    request = SiteSelectionDetailForm(
         user_id=1,
         org_id=1,
-        site_finder_id=2
+        site_selection_id=2
     )
     
     result = test_handler(handler, request, stage='dev')

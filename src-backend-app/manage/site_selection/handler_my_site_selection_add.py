@@ -7,20 +7,21 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_finder.my_site_finder import MySiteFinder, SiteFinderTrialInfo, MySiteFinderSites
-from common.sqlalchemy_models.site_finder.enum import SiteFinderStatus, SiteStatus
+
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class CreateSiteFinderForm(BaseModel):
-    """Request model for creating a new site finder"""
+class CreateSiteSelectionForm(BaseModel):
+    """Request model for creating a new site selection"""
 
     org_id                  : int = Field(..., description="Organization ID")
-    trial_id                : str = Field(..., description="Trial ID associated with this site finder")
-    version_name            : str = Field(..., description="Version name for the site finder")
+    trial_id                : str = Field(..., description="Trial ID associated with this site selection")
+    version_name            : str = Field(..., description="Version name for the site selection")
 
     tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
     notes                   : Optional[str] = Field(None, description="Additional notes")
@@ -68,16 +69,16 @@ class CreateSiteFinderForm(BaseModel):
                     "endpoint_classification": "Efficacy Study"
                 },
                 "tags": ["oncology", "breast-cancer", "phase-3"],
-                "notes": "Initial site finder draft"
+                "notes": "Initial site selection draft"
             }
         }
     }
 
 
-class SiteFinderResponse(BaseModel):
-    """Response model for a site finder"""
+class SiteSelectionResponse(BaseModel):
+    """Response model for a site selection"""
     id                      : int
-    site_finder_uq_id       : str
+    site_selection_uq_id    : str
     org_id                  : int
     trial_id                : str
     version_name            : str
@@ -88,26 +89,26 @@ class SiteFinderResponse(BaseModel):
     trial_info              : Optional[Dict[str, Any]] = None
 
 
-async def handler(form: CreateSiteFinderForm, db: DBSession):
+async def handler(form: CreateSiteSelectionForm, db: DBSession):
     try:
-        # Generate unique site finder ID
-        site_finder_uq_id = MySiteFinder.generate_site_finder_id()
-        
+        # Generate unique site selection ID
+        site_selection_uq_id = MySiteSelection.generate_site_selection_id()
+
         # Convert lists to sets to remove duplicates, then back to lists
         unique_tags = list(set(form.tags)) if form.tags else []
         
-        # Create the site finder
-        new_site_finder = MySiteFinder(
-            site_finder_uq_id       =   site_finder_uq_id,
-            org_id                  =   form.org_id,
-            trial_id                =   form.trial_id,
-            version_name            =   form.version_name,
-            status                  =   SiteFinderStatus.IN_PROGRESS,
-            tags                    =   unique_tags,
-            notes                   =   form.notes,
+        # Create the site selection
+        new_site_selection = MySiteSelection(
+            site_selection_uq_id        =   site_selection_uq_id,
+            org_id                      =   form.org_id,
+            trial_id                    =   form.trial_id,
+            version_name                =   form.version_name,
+            status                      =   SiteSelectionStatus.IN_PROGRESS,
+            tags                        =   unique_tags,
+            notes                       =   form.notes,
         )
-        
-        db.add(new_site_finder)
+
+        db.add(new_site_selection)
         await db.flush()  # Flush to get the ID
         
         # Create trial info if provided
@@ -116,8 +117,8 @@ async def handler(form: CreateSiteFinderForm, db: DBSession):
             # Convert conditions list to set to remove duplicates, then back to list
             unique_conditions = list(set(form.conditions)) if form.conditions else []
             
-            trial_info = SiteFinderTrialInfo(
-                site_finder_id          = new_site_finder.id,
+            trial_info = SiteSelectionTrialInfo(
+                site_selection_id       = new_site_selection.id,
                 trial_title             = form.trial_title,
                 conditions              = unique_conditions,
                 background_scientific   = form.background_scientific,
@@ -154,29 +155,29 @@ async def handler(form: CreateSiteFinderForm, db: DBSession):
         await db.commit()
         
         # Prepare response
-        response = SiteFinderResponse(
-            id=new_site_finder.id,
-            site_finder_uq_id=new_site_finder.site_finder_uq_id,
-            org_id=new_site_finder.org_id,
-            trial_id=new_site_finder.trial_id,
-            version_name=new_site_finder.version_name,
-            status=new_site_finder.status,
-            created_at=new_site_finder.created_at.isoformat(),
+        response = SiteSelectionResponse(
+            id=new_site_selection.id,
+            site_selection_uq_id=new_site_selection.site_selection_uq_id,
+            org_id=new_site_selection.org_id,
+            trial_id=new_site_selection.trial_id,
+            version_name=new_site_selection.version_name,
+            status=new_site_selection.status,
+            created_at=new_site_selection.created_at.isoformat(),
             trial_info=trial_info_dict
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Site finder created successfully",
+            message="Site Selection created successfully",
             data=response.model_dump()
         )
         
     except Exception as e:
-        logger.error(f"Error creating site finder: {str(e)}")
+        logger.error(f"Error creating site selection: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error creating site finder: {str(e)}",
+            message=f"Error creating site selection: {str(e)}",
             data=None
         )
 
@@ -185,8 +186,8 @@ if __name__ == "__main__":
     import os
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
-    
-    request = CreateSiteFinderForm(
+
+    request = CreateSiteSelectionForm(
         org_id=1,
         trial_id="test_trial_123",
         version_name="Version 1.0",

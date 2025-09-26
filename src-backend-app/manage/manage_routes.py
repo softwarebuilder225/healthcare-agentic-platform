@@ -12,10 +12,10 @@ from manage.protocol.handler_my_protocols_delete                                
 from manage.protocol.handler_my_protocols_list                                          import handler as list_protocols_handler, ProtocolListForm
 
 
-# Site Finder Handlers
-from manage.site_finder.handler_my_site_finder_add                                      import handler as add_site_finder_handler, CreateSiteFinderForm
-from manage.site_finder.handler_my_site_finder_delete                                   import handler as delete_site_finder_handler, DeleteSiteFinderForm
-from manage.site_finder.handler_my_site_finder_list                                     import handler as list_site_finder_handler, SiteFinderListForm
+# Site Selection Handlers
+from manage.site_selection.handler_my_site_selection_add                                      import handler as add_site_selection_handler, CreateSiteSelectionForm
+from manage.site_selection.handler_my_site_selection_delete                                   import handler as delete_site_selection_handler, DeleteSiteSelectionForm
+from manage.site_selection.handler_my_site_selection_list                                     import handler as list_site_selection_handler, SiteSelectionListForm
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -86,44 +86,44 @@ async def list_protocols(
 
 
 # ------------------------------------------------
-# Site Finder Management APIs
+# Site Selection Management APIs
 # ------------------------------------------------
-@manage_router.post("/site-finder/add")
-async def add_site_finder(
-    site_finder_data: CreateSiteFinderForm,
+@manage_router.post("/site-selection/add")
+async def add_site_selection(
+    site_selection_data: CreateSiteSelectionForm,
     user_context: CurrentUserContext,
     db: DBSession
 ):
-    """Create a new site finder"""
+    """Create a new site selection"""
     # Set the org_id in the form if not already set
-    if not site_finder_data.org_id:
-        site_finder_data.org_id = user_context['active_org_id']
+    if not site_selection_data.org_id:
+        site_selection_data.org_id = user_context['active_org_id']
     
-    return await add_site_finder_handler(site_finder_data, db)
+    return await add_site_selection_handler(site_selection_data, db)
 
 
-@manage_router.delete("/site-finder/delete/{site_finder_id}")
-async def delete_site_finder(
-    site_finder_id: int,
+@manage_router.delete("/site-selection/delete/{site_selection_id}")
+async def delete_site_selection(
+    site_selection_id: int,
     user_context: CurrentUserContext,
     db: DBSession
 ):
-    """Delete a site finder by its ID"""
-    form = DeleteSiteFinderForm(
-        site_finder_id=site_finder_id,
+    """Delete a site selection by its ID"""
+    form = DeleteSiteSelectionForm(
+        site_selection_id=site_selection_id,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id']
     )
-    return await delete_site_finder_handler(form, db)
+    return await delete_site_selection_handler(form, db)
 
 
-@manage_router.get("/site-finder/list")
-async def list_site_finders(
+@manage_router.get("/site-selection/list")
+async def list_site_selections(
     user_context: CurrentUserContext,
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
-    status: Optional[List[str]] = Query(None, description="Filter by site finder statuses", alias="status[]"),
+    status: Optional[List[str]] = Query(None, description="Filter by site selection statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     notes: Optional[str] = Query(None, description="Search in notes"),
     page: int = Query(0, description="Page number (0-based)"),
@@ -131,8 +131,8 @@ async def list_site_finders(
     sort_by: str = Query("created_at", description="Sort field"),
     sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
 ):
-    """Get site finders with optional filtering and pagination"""
-    form = SiteFinderListForm(
+    """Get site selections with optional filtering and pagination"""
+    form = SiteSelectionListForm(
         user_id=user_context['user_id'],
         org_id=org_id,
         trial_id=trial_id,
@@ -146,4 +146,4 @@ async def list_site_finders(
             "sort_dir": sort_dir
         }
     )
-    return await list_site_finder_handler(form, db)
+    return await list_site_selection_handler(form, db)
