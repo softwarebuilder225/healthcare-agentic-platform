@@ -8,19 +8,18 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 
-
-from common.sqlalchemy_models.site_finder.my_site_finder import MySiteFinder, SiteFinderTrialInfo, MySiteFinderSites
-from common.sqlalchemy_models.site_finder.enum import SiteFinderStatus, SiteStatus
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class SiteFinderListForm(BaseModel):
-    """Request model for retrieving a list of site finders"""
+class SiteSelectionListForm(BaseModel):
+    """Request model for retrieving a list of site selections"""
     org_id      : int                   = Field(None, description="Organization ID")
-    status      : Optional[List[str]]   = Field(None, description="List of site finder statuses to filter by")
+    status      : Optional[List[str]]   = Field(None, description="List of site selection statuses to filter by")
     tags        : Optional[List[str]]   = Field(None, description="List of tags to filter by")
     notes       : Optional[str]         = Field(None, description="Search notes field")
     trial_id    : Optional[str]         = Field(None, description="Filter by trial ID")
@@ -45,10 +44,10 @@ class SiteFinderListForm(BaseModel):
     }
 
 
-class SiteFinderListItemResponse(BaseModel):
-    """Response model for a site finder list item"""
+class SiteSelectionListItemResponse(BaseModel):
+    """Response model for a site selection list item"""
     id: int
-    site_finder_uq_id: str
+    site_selection_uq_id: str
     org_id: int
     trial_id: str
     version_name: str
@@ -61,12 +60,12 @@ class SiteFinderListItemResponse(BaseModel):
     updated_at: str
     
 
-async def handler(form: SiteFinderListForm, db: DBSession):
+async def handler(form: SiteSelectionListForm, db: DBSession):
     try:
         # Build base query with required org_id filter
-        query = select(MySiteFinder, SiteFinderTrialInfo).outerjoin(
-            SiteFinderTrialInfo, MySiteFinder.id == SiteFinderTrialInfo.site_finder_id
-        ).where(MySiteFinder.org_id == form.org_id)
+        query = select(MySiteSelection, SiteSelectionTrialInfo).outerjoin(
+            SiteSelectionTrialInfo, MySiteSelection.id == SiteSelectionTrialInfo.site_selection_id
+        ).where(MySiteSelection.org_id == form.org_id)
         
         # Apply additional filters
         filters = []
@@ -74,8 +73,8 @@ async def handler(form: SiteFinderListForm, db: DBSession):
         # Status filter
         if form.status:
             try:
-                status_enums = [SiteFinderStatus(status) for status in form.status]
-                filters.append(MySiteFinder.status.in_(status_enums))
+                status_enums = [SiteSelectionStatus(status) for status in form.status]
+                filters.append(MySiteSelection.status.in_(status_enums))
             except ValueError as e:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
@@ -85,7 +84,7 @@ async def handler(form: SiteFinderListForm, db: DBSession):
         
         # Trial ID filter
         if form.trial_id:
-            filters.append(MySiteFinder.trial_id.ilike(f'%{form.trial_id.lower()}%'))
+            filters.append(MySiteSelection.trial_id.ilike(f'%{form.trial_id.lower()}%'))
 
         # Tags filter
         if form.tags:
@@ -94,7 +93,7 @@ async def handler(form: SiteFinderListForm, db: DBSession):
                 # Use array_to_string and ILIKE for case-insensitive matching
                 # This avoids set-returning functions in WHERE clause
                 tag_conditions.append(
-                    func.array_to_string(MySiteFinder.tags, ',').ilike(f'%{tag.lower()}%')
+                    func.array_to_string(MySiteSelection.tags, ',').ilike(f'%{tag.lower()}%')
                 )
             if tag_conditions:
                 filters.append(or_(*tag_conditions))
@@ -102,7 +101,7 @@ async def handler(form: SiteFinderListForm, db: DBSession):
         # Search query filter (search in notes)
         if form.notes:
             filters.append(
-                MySiteFinder.notes.ilike(f"%{form.notes}%")
+                MySiteSelection.notes.ilike(f"%{form.notes}%")
             )
         
         # Apply all filters
@@ -110,12 +109,12 @@ async def handler(form: SiteFinderListForm, db: DBSession):
             query = query.where(and_(*filters))
         
         # Get total count for pagination
-        count_query = select(func.count(MySiteFinder.id)).where(MySiteFinder.org_id == form.org_id)
+        count_query = select(func.count(MySiteSelection.id)).where(MySiteSelection.org_id == form.org_id)
         if filters:
             count_query = count_query.where(and_(*filters))
         
         total_result = await db.execute(count_query)
-        total_site_finders = total_result.scalar() or 0
+        total_site_selections = total_result.scalar() or 0
         
         # Apply sorting
         sort_by = form.pagination.sort_by
@@ -123,20 +122,20 @@ async def handler(form: SiteFinderListForm, db: DBSession):
 
 
         if sort_by == "trial_id":
-            sort_column = MySiteFinder.trial_id
+            sort_column = MySiteSelection.trial_id
         elif sort_by == "version_name":
-            sort_column = MySiteFinder.version_name
+            sort_column = MySiteSelection.version_name
         elif sort_by == "status":
-            sort_column = MySiteFinder.status
+            sort_column = MySiteSelection.status
         elif sort_by == "org_id":
-            sort_column = MySiteFinder.org_id
+            sort_column = MySiteSelection.org_id
         elif sort_by == "created_at":
-            sort_column = MySiteFinder.created_at
+            sort_column = MySiteSelection.created_at
         elif sort_by == "updated_at":
-            sort_column = MySiteFinder.updated_at
+            sort_column = MySiteSelection.updated_at
         else:
-            sort_column = MySiteFinder.created_at  # Default sort by created_at
-        
+            sort_column = MySiteSelection.created_at  # Default sort by created_at
+
         if sort_dir.lower() == "desc":
             sort_column = desc(sort_column)
         
@@ -149,34 +148,34 @@ async def handler(form: SiteFinderListForm, db: DBSession):
         
         # Execute query
         result = await db.execute(query)
-        site_finders = result.all()
-        
-        # Get site finder IDs for counting related records
-        site_finder_ids = [sf.id for sf, _ in site_finders]
-        
+        site_selections = result.all()
+
+        # Get site selection IDs for counting related records
+        site_selection_ids = [ss.id for ss in site_selections]
+
         # Get counts for related sites
         sites_count_query = select(
-            MySiteFinderSites.site_finder_id,
-            func.count(MySiteFinderSites.id).label('sites_count')
+            MySiteSelectionSites.site_selection_id,
+            func.count(MySiteSelectionSites.id).label('sites_count')
         ).where(
-            MySiteFinderSites.site_finder_id.in_(site_finder_ids)
-        ).group_by(MySiteFinderSites.site_finder_id)
-        
+            MySiteSelectionSites.site_selection_id.in_(site_selection_ids)
+        ).group_by(MySiteSelectionSites.site_selection_id)
+
         sites_count_result = await db.execute(sites_count_query)
-        sites_counts = {row.site_finder_id: row.sites_count for row in sites_count_result}
-        
+        sites_counts = {row.site_selection_id: row.sites_count for row in sites_count_result}
+
         # Build response
-        site_finder_responses = []
-        for site_finder, trial_info in site_finders:
-            site_finder_item = SiteFinderListItemResponse(
-                id=site_finder.id,
-                site_finder_uq_id=site_finder.site_finder_uq_id,
-                org_id=site_finder.org_id,
-                trial_id=site_finder.trial_id,
-                version_name=site_finder.version_name,
-                status=site_finder.status.value,
-                tags=site_finder.tags or [],
-                notes=site_finder.notes,
+        site_selection_responses = []
+        for site_selection, trial_info in site_selections:
+            site_selection_item = SiteSelectionListItemResponse(
+                id=site_selection.id,
+                site_selection_uq_id=site_selection.site_selection_uq_id,
+                org_id=site_selection.org_id,
+                trial_id=site_selection.trial_id,
+                version_name=site_selection.version_name,
+                status=site_selection.status.value,
+                tags=site_selection.tags or [],
+                notes=site_selection.notes,
                 trial_info={
                     "trial_title": trial_info.trial_title,
                     "conditions": trial_info.conditions,
@@ -191,34 +190,34 @@ async def handler(form: SiteFinderListForm, db: DBSession):
                     "primary_purpose": trial_info.primary_purpose,
                     "study_design": trial_info.study_design,
                 } if trial_info else {},
-                sites_count=sites_counts.get(site_finder.id, 0),
-                created_at=site_finder.created_at.isoformat(),
-                updated_at=site_finder.updated_at.isoformat(),
+                sites_count=sites_counts.get(site_selection.id, 0),
+                created_at=site_selection.created_at.isoformat(),
+                updated_at=site_selection.updated_at.isoformat(),
             )
-            
-            site_finder_responses.append(site_finder_item.model_dump())
-        
+
+            site_selection_responses.append(site_selection_item.model_dump())
+
         # Get pagination metadata
         pagination = get_pagination_dict(
-            total_count=total_site_finders,
+            total_count=total_site_selections,
             page=page,
             limit=limit
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Site finders retrieved successfully",
+            message="Site selections retrieved successfully",
             data={
-                "site_finders": site_finder_responses,
+                "site_selections": site_selection_responses,
                 "pagination": pagination
             }
         )
         
     except Exception as e:
-        logger.error(f"Error retrieving site finder list: {str(e)}")
+        logger.error(f"Error retrieving site selection list: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving site finder list: {str(e)}",
+            message=f"Error retrieving site selection list: {str(e)}",
             data=None
         )
 
@@ -227,8 +226,8 @@ if __name__ == "__main__":
     import os
     os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
-    
-    request = SiteFinderListForm(
+
+    request = SiteSelectionListForm(
         org_id=1,
         status=["in_progress", "completed"],
         notes="cancer",

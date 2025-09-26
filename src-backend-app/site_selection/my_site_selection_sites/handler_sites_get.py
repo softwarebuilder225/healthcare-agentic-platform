@@ -8,8 +8,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 
-from common.sqlalchemy_models.site_finder.my_site_finder import MySiteFinder, MySiteFinderSites
-from common.sqlalchemy_models.site_finder.enum import SiteStatus
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
@@ -18,29 +18,28 @@ from common.sqlalchemy_models.sites.metrics import SiteStatistics
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
+class SiteSelectionSitesListForm(BaseModel):
+    """Request model for retrieving sites for a site selection"""
+    user_id                 : int                           = Field(..., description="User ID")
+    org_id                  : int                           = Field(..., description="Organization ID")
+    site_selection_id       : int                           = Field(..., description="Site Selection ID")
+    status                  : Optional[List[str]]           = Field(None, description="List of site statuses to filter by")
+    tags                    : Optional[List[str]]           = Field(None, description="List of tags to filter by")
+    notes                   : Optional[str]                 = Field(None, description="Search notes field")
+    city                    : Optional[str]                 = Field(None, description="Filter by city")
+    state                   : Optional[str]                 = Field(None, description="Filter by state")
+    country                 : Optional[str]                 = Field(None, description="Filter by country")
+    conditions              : Optional[List[str]]           = Field(None, description="Filter by medical conditions")
+    sponsors                : Optional[List[str]]           = Field(None, description="Filter by sponsors")
+    facility_name           : Optional[str]                 = Field(None, description="Filter by facility name")
+    pagination              : PaginationRequest             = Field(default_factory=PaginationRequest, description="Pagination parameters")
 
-class SiteFinderSitesListForm(BaseModel):
-    """Request model for retrieving sites for a site finder"""
-    user_id         : int                           = Field(..., description="User ID")
-    org_id          : int                           = Field(..., description="Organization ID")
-    site_finder_id  : int                           = Field(..., description="Site Finder ID")
-    status          : Optional[List[str]]           = Field(None, description="List of site statuses to filter by")
-    tags            : Optional[List[str]]           = Field(None, description="List of tags to filter by")
-    notes           : Optional[str]                 = Field(None, description="Search notes field")
-    city            : Optional[str]                 = Field(None, description="Filter by city")
-    state           : Optional[str]                 = Field(None, description="Filter by state")
-    country         : Optional[str]                 = Field(None, description="Filter by country")
-    conditions      : Optional[List[str]]           = Field(None, description="Filter by medical conditions")
-    sponsors        : Optional[List[str]]           = Field(None, description="Filter by sponsors")
-    facility_name   : Optional[str]                 = Field(None, description="Filter by facility name")
-    pagination      : PaginationRequest             = Field(default_factory=PaginationRequest, description="Pagination parameters")
-    
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "site_finder_id": 789,
+                "site_selection_id": 789,
                 "status": ["active"],
                 "tags": ["oncology"],
                 "notes": "research center",
@@ -92,8 +91,8 @@ class SiteResponse(BaseModel):
     statistics: SiteStatisticsResponse
 
 
-class SiteFinderSiteResponse(BaseModel):
-    """Response model for site finder site item"""
+class SiteSelectionSiteResponse(BaseModel):
+    """Response model for site selection site item"""
     id: int
     site_id: int
     site: SiteResponse
@@ -103,37 +102,37 @@ class SiteFinderSiteResponse(BaseModel):
     updated_at: str
 
 
-async def handler(form: SiteFinderSitesListForm, db: DBSession):
+async def handler(form: SiteSelectionSitesListForm, db: DBSession):
     try:
-        # First verify site finder exists and belongs to organization
-        site_finder_query = select(MySiteFinder).where(
-            MySiteFinder.id == form.site_finder_id,
-            MySiteFinder.org_id == form.org_id
+        # First verify site selection exists and belongs to organization
+        site_selection_query = select(MySiteSelection).where(
+            MySiteSelection.id == form.site_selection_id,
+            MySiteSelection.org_id == form.org_id
         )
-        site_finder_result = await db.execute(site_finder_query)
-        site_finder = site_finder_result.scalar_one_or_none()
-        
-        if not site_finder:
+        site_selection_result = await db.execute(site_selection_query)
+        site_selection = site_selection_result.scalar_one_or_none()
+
+        if not site_selection:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Site finder not found or access denied",
+                message="Site selection not found or access denied",
                 data=None
             )
         
-        # Build base query for site finder sites with joins
+        # Build base query for site selection sites with joins
         query = select(
-            MySiteFinderSites,
+            MySiteSelectionSites,
             KitsaSite,
             KitsaSiteNameLocation,
             SiteStatistics
         ).join(
-            KitsaSite, MySiteFinderSites.site_id == KitsaSite.id
+            KitsaSite, MySiteSelectionSites.site_id == KitsaSite.id
         ).join(
             KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id
         ).outerjoin(
             SiteStatistics, KitsaSite.id == SiteStatistics.site_id
         ).where(
-            MySiteFinderSites.site_finder_id == form.site_finder_id
+            MySiteSelectionSites.site_selection_id == form.site_selection_id
         )
         
         # Apply additional filters
@@ -143,7 +142,7 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
         if form.status:
             try:
                 status_enums = [SiteStatus(status) for status in form.status]
-                filters.append(MySiteFinderSites.status.in_(status_enums))
+                filters.append(MySiteSelectionSites.status.in_(status_enums))
             except ValueError as e:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
@@ -156,7 +155,7 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
             tag_conditions = []
             for tag in form.tags:
                 tag_conditions.append(
-                    func.array_to_string(MySiteFinderSites.tags, ',').ilike(f'%{tag.lower()}%')
+                    func.array_to_string(MySiteSelectionSites.tags, ',').ilike(f'%{tag.lower()}%')
                 )
             if tag_conditions:
                 filters.append(or_(*tag_conditions))
@@ -164,7 +163,7 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
         # Search query filter (search in notes)
         if form.notes:
             filters.append(
-                MySiteFinderSites.notes.ilike(f"%{form.notes}%")
+                MySiteSelectionSites.notes.ilike(f"%{form.notes}%")
             )
         
         # Location filters
@@ -227,14 +226,14 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
         elif sort_by == "country":
             sort_column = KitsaSiteNameLocation.country
         elif sort_by == "status":
-            sort_column = MySiteFinderSites.status
+            sort_column = MySiteSelectionSites.status
         elif sort_by == "created_at":
-            sort_column = MySiteFinderSites.created_at
+            sort_column = MySiteSelectionSites.created_at
         elif sort_by == "updated_at":
-            sort_column = MySiteFinderSites.updated_at
+            sort_column = MySiteSelectionSites.updated_at
         else:
-            sort_column = MySiteFinderSites.created_at  # Default sort by created_at
-        
+            sort_column = MySiteSelectionSites.created_at  # Default sort by created_at
+
         if sort_dir.lower() == "desc":
             sort_column = desc(sort_column)
         
@@ -252,8 +251,8 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
         # Build response
         site_responses = []
         for row in site_rows:
-            site_finder_site, kitsa_site, site_location, site_statistics = row
-            
+            site_selection_site, kitsa_site, site_location, site_statistics = row
+
             # Build location response
             location_response = SiteLocationResponse(
                 name=site_location.name,
@@ -286,20 +285,20 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
                 location=location_response,
                 statistics=statistics_response
             )
-            
-            # Build site finder site response
-            site_finder_site_response = SiteFinderSiteResponse(
-                id=site_finder_site.id,
-                site_id=site_finder_site.site_id,
+
+            # Build site selection site response
+            site_selection_site_response = SiteSelectionSiteResponse(
+                id=site_selection_site.id,
+                site_id=site_selection_site.site_id,
                 site=site_response,
-                tags=site_finder_site.tags or [],
-                notes=site_finder_site.notes,
-                created_at=site_finder_site.created_at.isoformat(),
-                updated_at=site_finder_site.updated_at.isoformat()
+                tags=site_selection_site.tags or [],
+                notes=site_selection_site.notes,
+                created_at=site_selection_site.created_at.isoformat(),
+                updated_at=site_selection_site.updated_at.isoformat()
             )
-            
-            site_responses.append(site_finder_site_response.model_dump())
-        
+
+            site_responses.append(site_selection_site_response.model_dump())
+
         # Get pagination metadata
         pagination = get_pagination_dict(
             total_count=total_sites,
@@ -318,10 +317,10 @@ async def handler(form: SiteFinderSitesListForm, db: DBSession):
         )
         
     except Exception as e:
-        logger.error(f"Error retrieving site finder sites: {str(e)}")
+        logger.error(f"Error retrieving site selection sites: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving site finder sites: {str(e)}",
+            message=f"Error retrieving site selection sites: {str(e)}",
             data=None
         )
 
@@ -332,10 +331,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test handler
-    request = SiteFinderSitesListForm(
+    request = SiteSelectionSitesListForm(
         user_id=1,
         org_id=1,
-        site_finder_id=2,
+        site_selection_id=2,
         # status=["active"],
         # city="New York",
         pagination={
@@ -347,4 +346,4 @@ if __name__ == "__main__":
     )
     
     result = test_handler(handler, request, stage='dev')
-    print("Site finder sites result:", result)
+    print("Site selection sites result:", result)
