@@ -6,7 +6,7 @@ from datetime import datetime
 import os
 
 # Set default TYPE for protocol routes
-os.environ.setdefault("TYPE", "portal")
+# os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
 
