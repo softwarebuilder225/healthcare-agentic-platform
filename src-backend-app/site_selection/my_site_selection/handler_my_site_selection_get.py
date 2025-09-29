@@ -149,9 +149,9 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
         # Execute query
         result = await db.execute(query)
         site_selections = result.all()
-
+        
         # Get site selection IDs for counting related records
-        site_selection_ids = [ss.id for ss in site_selections]
+        site_selection_ids = [site_selection.id for site_selection, trial_info in site_selections]
 
         # Get counts for related sites
         sites_count_query = select(
@@ -224,13 +224,13 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
     request = SiteSelectionListForm(
         org_id=1,
         status=["in_progress", "completed"],
-        notes="cancer",
+        # notes="cancer",
         pagination={
             "page": 0,
             "limit": 20,
