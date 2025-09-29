@@ -114,7 +114,7 @@ async def handler(form: AddSiteToSiteSelectionForm, db: DBSession):
             )
         
         # Validate status if provided
-        status_enum = SiteStatus.ACTIVE  # Default status
+        status_enum = SiteStatus.IN_PROGRESS  # Default status
         if form.status:
             try:
                 status_enum = SiteStatus(form.status)
@@ -175,17 +175,17 @@ async def handler(form: AddSiteToSiteSelectionForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
     # Test adding site to site selection
     request = AddSiteToSiteSelectionForm(
-        user_id=1,
+        user_id=19,
         org_id=1,
-        site_selection_id=2,
-        site_id=3197,
-        status="active",
-        tags=["oncology", "phase-3"],
+        site_selection_id=1,
+        site_id=4082,
+        status="in_progress",
+        # tags=["oncology", "phase-3"],
         notes="Potential site for enrollment"
     )
     

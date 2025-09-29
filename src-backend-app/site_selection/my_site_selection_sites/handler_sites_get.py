@@ -1,7 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, and_, or_, desc
+from sqlalchemy import select, func, and_, or_, desc, case
 from sqlalchemy.orm import joinedload, selectinload
 
 from common.db.dependencies import DBSession
@@ -96,10 +96,19 @@ class SiteSelectionSiteResponse(BaseModel):
     id: int
     site_id: int
     site: SiteResponse
+    status: Optional[str] = None
     tags: List[str]
     notes: Optional[str] = None
     created_at: str
     updated_at: str
+
+
+class SiteSelectionStatisticsResponse(BaseModel):
+    """Response model for site selection statistics"""
+    total_sites: int = 0
+    inprogress_sites: int = 0
+    qualified_sites: int = 0
+    disqualified_sites: int = 0
 
 
 async def handler(form: SiteSelectionSitesListForm, db: DBSession):
@@ -176,7 +185,6 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
         if form.country:
             filters.append(KitsaSiteNameLocation.country.ilike(f"%{form.country}%"))
 
-
         # Facility name filter (search in site name)
         if form.facility_name:
             filters.append(KitsaSiteNameLocation.name.ilike(f"%{form.facility_name}%"))
@@ -207,11 +215,42 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
         if filters:
             query = query.where(and_(*filters))
 
-
-         # Get total count for pagination
-        count_query = select(func.count()).select_from(query.subquery())
-        total_result = await db.execute(count_query)
-        total_sites = total_result.scalar() or 0
+        # Get total count and statistics for all sites in site selection (before pagination)
+        stats_subquery = query.subquery()
+        
+        stats_query = select(
+            func.count(func.distinct(stats_subquery.c.id)).label('total_sites'),
+            func.count(func.distinct(
+                case(
+                    (stats_subquery.c.status == SiteStatus.IN_PROGRESS, stats_subquery.c.id),
+                    else_=None
+                )
+            )).label('inprogress_sites'),
+            func.count(func.distinct(
+                case(
+                    (stats_subquery.c.status == SiteStatus.QUALIFIED, stats_subquery.c.id),
+                    else_=None
+                )
+            )).label('qualified_sites'),
+            func.count(func.distinct(
+                case(
+                    (stats_subquery.c.status == SiteStatus.DISQUALIFIED, stats_subquery.c.id),
+                    else_=None
+                )
+            )).label('disqualified_sites')
+        )
+        
+        stats_result = await db.execute(stats_query)
+        stats_row = stats_result.first()
+        
+        # Build statistics response
+        total_sites = stats_row.total_sites or 0
+        selection_statistics = SiteSelectionStatisticsResponse(
+            total_sites=total_sites,
+            inprogress_sites=stats_row.inprogress_sites or 0,
+            qualified_sites=stats_row.qualified_sites or 0,
+            disqualified_sites=stats_row.disqualified_sites or 0
+        )
         
         # Apply sorting
         sort_by = form.pagination.sort_by
@@ -286,11 +325,12 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
                 statistics=statistics_response
             )
 
-            # Build site selection site response
+            # Build site selection site response with status
             site_selection_site_response = SiteSelectionSiteResponse(
                 id=site_selection_site.id,
                 site_id=site_selection_site.site_id,
                 site=site_response,
+                status=site_selection_site.status.value if site_selection_site.status else None,
                 tags=site_selection_site.tags or [],
                 notes=site_selection_site.notes,
                 created_at=site_selection_site.created_at.isoformat(),
@@ -301,7 +341,7 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
 
         # Get pagination metadata
         pagination = get_pagination_dict(
-            total_count=total_sites,
+            total_count=selection_statistics.total_sites,
             page=page,
             limit=limit
         )
@@ -312,6 +352,7 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
             data={
                 "sites": site_responses,
                 "filters": {},  # Can be enhanced to return applied filters
+                "statistics": selection_statistics.model_dump(),
                 "pagination": pagination
             }
         )
@@ -327,14 +368,14 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test handler
     request = SiteSelectionSitesListForm(
-        user_id=1,
+        user_id=19,
         org_id=1,
-        site_selection_id=2,
+        site_selection_id=1,
         # status=["active"],
         # city="New York",
         pagination={
