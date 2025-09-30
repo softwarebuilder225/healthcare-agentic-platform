@@ -1,5 +1,5 @@
 import logging
-from typing import Optional
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
 
@@ -14,12 +14,12 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class DeleteSiteSelectionSiteForm(BaseModel):
-    """Request model for deleting a site selection site"""
-    user_id                 : int = Field(..., description="ID of the user requesting the deletion")
-    org_id                  : int = Field(..., description="Organization ID")
-    site_selection_id       : int = Field(..., description="Site Selection ID")
-    site_selection_site_id  : int = Field(..., description="Site Selection Site ID to delete")
+class DeleteSiteSelectionSitesForm(BaseModel):
+    """Request model for deleting site selection sites"""
+    user_id                     : int = Field(..., description="ID of the user requesting the deletion")
+    org_id                      : int = Field(..., description="Organization ID")
+    site_selection_id           : int = Field(..., description="Site Selection ID")
+    site_selection_site_ids     : List[int] = Field(..., description="List of Site Selection Site IDs to delete", min_length=1)
 
     model_config = {
         "json_schema_extra": {
@@ -27,13 +27,28 @@ class DeleteSiteSelectionSiteForm(BaseModel):
                 "user_id": 123,
                 "org_id": 456,
                 "site_selection_id": 789,
-                "site_selection_site_id": 101
+                "site_selection_site_ids": [101, 102, 103]
             }
         }
     }
 
 
-async def handler(form: DeleteSiteSelectionSiteForm, db: DBSession):
+class DeletedSiteInfo(BaseModel):
+    """Information about a deleted site"""
+    site_selection_site_id: int
+    site_id: int
+    site_name: str
+    site_status: str
+
+
+class DeleteSiteSelectionSitesResponse(BaseModel):
+    """Response model for bulk site deletion"""
+    deleted_sites: List[DeletedSiteInfo]
+    total_deleted: int
+    not_found_ids: List[int] = Field(default_factory=list, description="IDs that were not found")
+
+
+async def handler(form: DeleteSiteSelectionSitesForm, db: DBSession):
     try:
         # First, verify the site selection exists and belongs to the organization
         site_selection_query = select(MySiteSelection).where(
@@ -51,8 +66,8 @@ async def handler(form: DeleteSiteSelectionSiteForm, db: DBSession):
                 data=None
             )
 
-        # Find the site selection site by ID and site_selection_id, with site details for response
-        site_selection_site_query = select(
+        # Find all site selection sites by IDs, with site details for response
+        site_selection_sites_query = select(
             MySiteSelectionSites,
             KitsaSiteNameLocation.name
         ).join(
@@ -61,68 +76,87 @@ async def handler(form: DeleteSiteSelectionSiteForm, db: DBSession):
             KitsaSiteNameLocation, 
             KitsaSite.id == KitsaSiteNameLocation.site_id
         ).where(
-            MySiteSelectionSites.id == form.site_selection_site_id,
+            MySiteSelectionSites.id.in_(form.site_selection_site_ids),
             MySiteSelectionSites.site_selection_id == form.site_selection_id
         )
 
-        site_selection_site_result = await db.execute(site_selection_site_query)
-        site_result = site_selection_site_result.first()
+        site_selection_sites_result = await db.execute(site_selection_sites_query)
+        site_results = site_selection_sites_result.all()
         
-        if not site_result: 
+        if not site_results: 
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Site selection site not found or access denied",
+                message="No site selection sites found with the provided IDs",
                 data=None
             )
 
-        site_selection_site, site_name = site_result
+        # Collect information about sites to be deleted
+        deleted_sites_info = []
+        found_ids = set()
+        
+        for site_selection_site, site_name in site_results:
+            found_ids.add(site_selection_site.id)
+            site_status = site_selection_site.status.value if hasattr(site_selection_site.status, 'value') else str(site_selection_site.status)
+            
+            deleted_sites_info.append(DeletedSiteInfo(
+                site_selection_site_id=site_selection_site.id,
+                site_id=site_selection_site.site_id,
+                site_name=site_name,
+                site_status=site_status
+            ))
 
-        # Store site info for response
-        site_status = site_selection_site.status.value if hasattr(site_selection_site.status, 'value') else str(site_selection_site.status)
-        site_id = site_selection_site.site_id
+        # Identify IDs that were not found
+        not_found_ids = [sid for sid in form.site_selection_site_ids if sid not in found_ids]
 
-        # Delete the site selection site directly without relying on cascade
-        # This avoids issues with missing related tables
-        delete_site_selection_site_stmt = delete(MySiteSelectionSites).where(
-            MySiteSelectionSites.id == form.site_selection_site_id,
+        # Delete all site selection sites in bulk
+        delete_site_selection_sites_stmt = delete(MySiteSelectionSites).where(
+            MySiteSelectionSites.id.in_(list(found_ids)),
             MySiteSelectionSites.site_selection_id == form.site_selection_id
         )
 
-        await db.execute(delete_site_selection_site_stmt)
+        await db.execute(delete_site_selection_sites_stmt)
         await db.commit()
+        
+        response_data = DeleteSiteSelectionSitesResponse(
+            deleted_sites=deleted_sites_info,
+            total_deleted=len(deleted_sites_info),
+            not_found_ids=not_found_ids
+        )
+        
+        # Create appropriate message
+        if not_found_ids:
+            message = f"Successfully deleted {len(deleted_sites_info)} site(s) from site selection. {len(not_found_ids)} ID(s) were not found."
+        else:
+            message = f"Successfully deleted {len(deleted_sites_info)} site(s) from site selection"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Site '{site_name}' ({site_status}) removed from site selection successfully",
-            data={
-                "deleted_site_selection_site_id": form.site_selection_site_id,
-                "deleted_site_id": site_id,
-                "deleted_site_name": site_name,
-                "deleted_site_status": site_status
-            }
+            message=message,
+            data=response_data.model_dump()
         )
         
     except Exception as e:
-        logger.error(f"Error deleting site selection site: {str(e)}")
+        logger.error(f"Error deleting site selection sites: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error deleting site selection site: {str(e)}",
+            message=f"Error deleting site selection sites: {str(e)}",
             data=None
         )
 
+
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
-    # Test deletion by site selection site ID
-    request = DeleteSiteSelectionSiteForm(
+    # Test bulk deletion by site selection site IDs
+    request = DeleteSiteSelectionSitesForm(
         user_id=1,
         org_id=1,
-        site_selection_id=2,
-        site_selection_site_id=1
+        site_selection_id=1,
+        site_selection_site_ids=[3, 4]
     )
     
     result = test_handler(handler, request, stage='dev')
-    print("Delete site selection site result:", result)
+    print("Delete site selection sites result:", result)
