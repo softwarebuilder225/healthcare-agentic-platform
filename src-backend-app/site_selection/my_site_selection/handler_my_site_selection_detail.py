@@ -1,5 +1,6 @@
 import logging
 from typing import Optional, Dict, Any, List
+from datetime import date
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -7,12 +8,14 @@ from sqlalchemy.orm import selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites, SiteSelectionTeamMember
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
+from site_selection.utils.utils_site_selection import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+
 
 class SiteSelectionDetailForm(BaseModel):
     """Request model for retrieving site selection details"""
@@ -29,6 +32,34 @@ class SiteSelectionDetailForm(BaseModel):
             }
         }
     }
+
+
+class UserDetail(BaseModel):
+    """Basic user information"""
+    email: str
+    name: str
+    profile_photo_original_url: Optional[str] = None
+    profile_photo_thumbnail_url: Optional[str] = None
+    profile_photo_medium_url: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    company_name: Optional[str] = None
+    phone_primary: Optional[str] = None
+    address_line1: Optional[str] = None
+    address_line2: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    postal_code: Optional[str] = None
+    country: Optional[str] = None
+
+
+class TeamMemberDetail(BaseModel):
+    """Team member details in site selection response"""
+    user_id: int
+    details: UserDetail
+    role: str
+    can_edit: bool
+    can_manage_team: bool
+    created_at: str
 
 
 class SiteSelectionDetailResponse(BaseModel):
@@ -57,6 +88,19 @@ class SiteSelectionDetailResponse(BaseModel):
     intervention_model: Optional[str] = None
     primary_purpose: Optional[str] = None
     study_design: Optional[Dict[str, Any]] = None
+    
+    # Team members
+    team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Site selection team members")
+
+
+async def get_site_selection_team_members(db_session: DBSession, site_selection_id: int) -> List[SiteSelectionTeamMember]:
+    """Get all team members for a site selection"""
+    stmt = select(SiteSelectionTeamMember).where(
+        SiteSelectionTeamMember.site_selection_id == site_selection_id
+    ).order_by(SiteSelectionTeamMember.created_at)
+    
+    result = await db_session.execute(stmt)
+    return result.scalars().all()
 
 
 async def handler(form: SiteSelectionDetailForm, db: DBSession):
@@ -99,6 +143,26 @@ async def handler(form: SiteSelectionDetailForm, db: DBSession):
                 "study_design": trial_info.study_design
             }
         
+        # Get team members
+        team_members = await get_site_selection_team_members(db, form.site_selection_id)
+        
+        # Get user details for all team members
+        user_ids = [member.user_id for member in team_members]
+        user_details = await _get_user_details(db, user_ids)
+        
+        # Build team member details with user information
+        team_member_details = [
+            TeamMemberDetail(
+                user_id=member.user_id,
+                details=user_details.get(member.user_id),
+                role=member.role,
+                can_edit=member.can_edit,
+                can_manage_team=member.can_manage_team,
+                created_at=member.created_at.isoformat()
+            )
+            for member in team_members
+        ]
+        
         # Prepare response
         response = SiteSelectionDetailResponse(
             id=site_selection.id,
@@ -111,6 +175,7 @@ async def handler(form: SiteSelectionDetailForm, db: DBSession):
             notes=site_selection.notes,
             created_at=site_selection.created_at.isoformat(),
             updated_at=site_selection.updated_at.isoformat(),
+            team_members=team_member_details,
             **trial_fields
         )
         
