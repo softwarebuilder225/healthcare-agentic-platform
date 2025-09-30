@@ -346,17 +346,17 @@ async def handler(form: InitializeSectionForm, db: DBSession):
 
 if __name__ == "__main__":
     if not os.environ.get('TYPE'):
-        os.environ['TYPE'] = 'portal'
+        os.environ['TYPE'] = 'website'
     from common.utils.utils_test import test_handler
     
     # Test section creation
     request = InitializeSectionForm(
-        user_id=1,
+        user_id=55,
         org_id=1,
-        protocol_id=2,
+        protocol_id=1,
         section_type="objectives_endpoints",
         additional_background="This section will establish primary and secondary objectives and endpoints.",
-        tags=["oncology", "phase-3"],
+        tags=["diabetes", "phase-2"],
         notes="Objectives and endpoints definition"
     )
     

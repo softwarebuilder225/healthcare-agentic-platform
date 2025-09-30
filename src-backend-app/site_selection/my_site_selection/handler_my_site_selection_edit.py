@@ -193,26 +193,26 @@ async def handler(form: EditSiteSelectionForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
     request = EditSiteSelectionForm(
         org_id=1,
-        site_selection_id=2,
-        trial_id="NCT04567890",
-        version_name="Version 1.0",
+        site_selection_id=1,
+        # trial_id="NCT04567890",
+        version_name="Version 2.0",
         status="in_progress",
-        background_scientific="Updated background scientific statement.",
-        trial_rationale="Updated trial rationale.",
-        trial_constraints="Updated trial constraints.",
-        trial_title="Updated Phase III Study of Drug X",
-        conditions=["Breast Cancer", "Updated"],
-        study_phase="Phase III",
-        study_type="Interventional",
-        study_design={
-            "allocation": "Randomized",
-            "masking": "Double Blind"
-        },
+        # background_scientific="Updated background scientific statement.",
+        # trial_rationale="Updated trial rationale with more details.",
+        # trial_constraints="Updated trial constraints information.",
+        # trial_title="Updated Phase III Study of Drug X",
+        # conditions=["Breast Cancer", "Updated"],
+        # study_phase="Phase III",
+        # study_type="Interventional",
+        # study_design={
+        #     "allocation": "Randomized",
+        #     "masking": "Double Blind"
+        # },
         tags=["oncology", "phase-3", "updated"]
     )
     
