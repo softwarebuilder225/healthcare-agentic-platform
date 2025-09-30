@@ -274,7 +274,7 @@ async def handler(form: InitializeProtocolForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test initialization

@@ -184,18 +184,18 @@ async def handler(form: CreateSiteSelectionForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
     request = CreateSiteSelectionForm(
         org_id=1,
-        trial_id="test_trial_123",
+        trial_id="NCT06797869",
         version_name="Version 1.0",
-        background_scientific="This is a background scientific statement.",
+        background_scientific="This study will look at the effects of CagriSema in people with both type 2 diabetes and painful diabetic peripheral neuropathy, compared to placebo. Participants will either get an active medicine or a dummy medicine (placebo). Which treatment participants get is decided by chance. In this study the active, investigational medicine is called CagriSema. Doctors cannot yet prescribe CagriSema. For each participant, the study will last for about 10 months.",
         trial_rationale="This is a trial rationale.",
         trial_constraints="These are trial constraints.",
-        trial_title="A Phase III Study of Drug X",
-        conditions=["Breast Cancer"],
+        trial_title="Efficacy and Safety of co Administered Cagrilintide and Semaglutide (CagriSema) Once Weekly Versus Placebo in Participants With Type 2 Diabetes and Painful Diabetic Peripheral Neuropathy",
+        conditions=["Diabetic Peripheral Neuropathy", "Diabetes Mellitus, Type 2"],
         study_phase="Phase III",
         study_type="Interventional",
         study_design={
