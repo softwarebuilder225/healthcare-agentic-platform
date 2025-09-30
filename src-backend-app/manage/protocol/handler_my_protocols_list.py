@@ -1,5 +1,6 @@
 import logging
 from typing import List, Dict, Any, Optional
+from datetime import date
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, and_, or_, desc
 from sqlalchemy.orm import joinedload, selectinload
@@ -7,8 +8,11 @@ from sqlalchemy.orm import joinedload, selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
+
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo, ProtocolTeamMember
 from common.sqlalchemy_models.protocol.my_protocol import ProtocolStatus
+
+from protocol.utils.utils_protocol import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -46,9 +50,28 @@ class ProtocolListForm(BaseModel):
     }
 
 
+class UserDetail(BaseModel):
+    """Basic user information"""
+    email: str
+    name: str
+    profile_photo_original_url: Optional[str] = None
+    profile_photo_thumbnail_url: Optional[str] = None
+    profile_photo_medium_url: Optional[str] = None
+    date_of_birth: Optional[date] = None
+    company_name: Optional[str] = None
+    phone_primary: Optional[str] = None
+    address_line1: Optional[str] = None
+    address_line2: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    postal_code: Optional[str] = None
+    country: Optional[str] = None
+
+
 class TeamMemberDetail(BaseModel):
     """Team member details in protocol response"""
     user_id: int
+    details: UserDetail
     role: str
     can_edit: bool
     can_manage_team: bool
@@ -211,6 +234,15 @@ async def handler(form: ProtocolListForm, db: DBSession):
         protocol_ids = [row[0].id for row in protocol_rows]  # row[0] is the MyProtocol object
         protocol_teams = await get_protocol_team_members(db, protocol_ids)
         
+        # Collect all unique user IDs from all team members
+        all_user_ids = set()
+        for team_members in protocol_teams.values():
+            for member in team_members:
+                all_user_ids.add(member.user_id)
+        
+        # Get user details for all team members at once
+        user_details = await _get_user_details(db, list(all_user_ids))
+        
         # Build response
         protocol_responses = []
         for row in protocol_rows:
@@ -235,11 +267,12 @@ async def handler(form: ProtocolListForm, db: DBSession):
                     "study_design": trial_info.study_design,
                 }
             
-            # Build team members list
+            # Build team members list with user details
             team_members = protocol_teams.get(protocol.id, [])
             team_member_details = [
                 TeamMemberDetail(
                     user_id=member.user_id,
+                    details=user_details.get(member.user_id),
                     role=member.role,
                     can_edit=member.can_edit,
                     can_manage_team=member.can_manage_team,
@@ -297,7 +330,7 @@ if __name__ == "__main__":
     
     # Test full featured handler
     request = ProtocolListForm(
-        user_id=1,
+        user_id=55,
         org_id=1,
         status=["draft","in_progress"],
         # trial_id="NCT04567890",
