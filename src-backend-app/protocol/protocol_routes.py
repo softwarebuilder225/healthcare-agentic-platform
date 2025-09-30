@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse, Response
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Set default TYPE for protocol routes
-os.environ.setdefault("TYPE", "portal")
+# os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, decode_token
