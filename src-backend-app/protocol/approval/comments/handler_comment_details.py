@@ -14,9 +14,13 @@ from common.sqlalchemy_models.protocol.approval import (
     SectionCommentAnchor
 )
 from common.sqlalchemy_models.protocol.enum import CommentType
+from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
+from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
 
+# Get application settings
+settings = get_settings()
 
 # Request Model
 class GetContentCommentsForm(BaseModel):
@@ -53,8 +57,7 @@ class ContentCommentEntry(BaseModel):
     thread_position: int
     
     commenter_id: int
-    commenter_name: str
-    commenter_email: Optional[str] = None
+    commenter_details: Optional[Dict[str, Any]] = None
     
     comment_text: str
     
@@ -62,18 +65,17 @@ class ContentCommentEntry(BaseModel):
     is_resolved: bool
     resolution_note: Optional[str] = None
     resolved_by: Optional[int] = None
-    resolved_by_name: Optional[str] = None
-    resolved_by_email: Optional[str] = None
+    resolved_by_details: Optional[Dict[str, Any]] = None
     resolved_at: Optional[str] = None
     
     is_edited: bool
     edited_by: Optional[int] = None
-    edited_by_name: Optional[str] = None
+    edited_by_details: Optional[Dict[str, Any]] = None
     edited_at: Optional[str] = None
     
     is_deleted: bool
     deleted_by: Optional[int] = None
-    deleted_by_name: Optional[str] = None
+    deleted_by_details: Optional[Dict[str, Any]] = None
     deleted_at: Optional[str] = None
     
     additional_metadata: Optional[Dict[str, Any]] = None
@@ -148,18 +150,82 @@ async def _validate_protocol_section_content(db: DBSession, org_id: int, protoco
 
 async def _get_user_details(db: DBSession, user_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     """
-    Get user details for the given user IDs
-    Note: This is a placeholder - replace with your actual user table query
+    Get user details for the given user IDs including profile and contact information
     """
-    # TODO: Replace this with actual user table query
-    # Example:
-    # query = select(User.id, User.name, User.email).where(User.id.in_(user_ids))
-    # result = await db.execute(query)
-    # users = result.all()
-    # return {user.id: {"name": user.name, "email": user.email} for user in users}
+    if not user_ids:
+        return {}
     
-    # Placeholder return
-    return {user_id: {"name": f"User {user_id}", "email": f"user{user_id}@example.com"} for user_id in user_ids}
+    # Fetch all users, profiles, and contacts at once
+    users_query = select(User).where(User.id.in_(user_ids))
+    profiles_query = select(UserProfile).where(UserProfile.user_id.in_(user_ids))
+    contacts_query = select(UserContact).where(UserContact.user_id.in_(user_ids))
+    
+    users_result = await db.execute(users_query)
+    profiles_result = await db.execute(profiles_query)
+    contacts_result = await db.execute(contacts_query)
+    
+    users = users_result.scalars().all()
+    profiles = profiles_result.scalars().all()
+    contacts = contacts_result.scalars().all()
+    
+    # Create mappings for quick lookup
+    user_map = {user.id: user for user in users}
+    profile_map = {profile.user_id: profile for profile in profiles}
+    contact_map = {contact.user_id: contact for contact in contacts}
+    
+    # Build detailed user information dictionary
+    user_details = {}
+    for user_id in user_ids:
+        user = user_map.get(user_id)
+        profile = profile_map.get(user_id)
+        contact = contact_map.get(user_id)
+        
+        if user:
+            user_details[user_id] = {
+                "name": user.name,
+                "email": user.email,
+                "profile_photo_original_url": (
+                    settings.s3_key_to_datastore_url(user.profile_photo_original_url)
+                    if user.profile_photo_original_url else None
+                ),
+                "profile_photo_thumbnail_url": (
+                    settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
+                    if user.profile_photo_thumbnail_url else None
+                ),
+                "profile_photo_medium_url": (
+                    settings.s3_key_to_datastore_url(user.profile_photo_medium_url)
+                    if user.profile_photo_medium_url else None
+                ),
+                "date_of_birth": profile.date_of_birth.isoformat() if profile and profile.date_of_birth else None,
+                "company_name": profile.company_name if profile else None,
+                "phone_primary": contact.phone_primary if contact else None,
+                "address_line1": contact.address_line1 if contact else None,
+                "address_line2": contact.address_line2 if contact else None,
+                "city": contact.city if contact else None,
+                "state": contact.state if contact else None,
+                "postal_code": contact.postal_code if contact else None,
+                "country": contact.country if contact else None
+            }
+        else:
+            # Provide fallback for missing users
+            user_details[user_id] = {
+                "name": f"Unknown User ({user_id})",
+                "email": None,
+                "profile_photo_original_url": None,
+                "profile_photo_thumbnail_url": None,
+                "profile_photo_medium_url": None,
+                "date_of_birth": None,
+                "company_name": None,
+                "phone_primary": None,
+                "address_line1": None,
+                "address_line2": None,
+                "city": None,
+                "state": None,
+                "postal_code": None,
+                "country": None
+            }
+    
+    return user_details
 
 
 def _format_timestamp(timestamp: datetime) -> str:
@@ -215,39 +281,82 @@ def _build_comment_tree(comments: List[Dict], user_details: Dict) -> List[Conten
 def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEntry:
     """Build a single comment entry with user details"""
     # Get commenter info
-    commenter_info = user_details.get(comment['commenter_id'], {
+    commenter_details = user_details.get(comment['commenter_id'], {
         "name": f"Unknown User ({comment['commenter_id']})",
-        "email": None
+        "email": None,
+        "profile_photo_original_url": None,
+        "profile_photo_thumbnail_url": None,
+        "profile_photo_medium_url": None,
+        "date_of_birth": None,
+        "company_name": None,
+        "phone_primary": None,
+        "address_line1": None,
+        "address_line2": None,
+        "city": None,
+        "state": None,
+        "postal_code": None,
+        "country": None
     })
 
     # Get resolver info if comment is resolved
-    resolved_by_name = None
-    resolved_by_email = None
+    resolved_by_details = None
     if comment['resolved_by']:
-        resolver_info = user_details.get(comment['resolved_by'], {
+        resolved_by_details = user_details.get(comment['resolved_by'], {
             "name": f"Unknown User ({comment['resolved_by']})",
-            "email": None
+            "email": None,
+            "profile_photo_original_url": None,
+            "profile_photo_thumbnail_url": None,
+            "profile_photo_medium_url": None,
+            "date_of_birth": None,
+            "company_name": None,
+            "phone_primary": None,
+            "address_line1": None,
+            "address_line2": None,
+            "city": None,
+            "state": None,
+            "postal_code": None,
+            "country": None
         })
-        resolved_by_name = resolver_info["name"]
-        resolved_by_email = resolver_info["email"]
 
     # Get editor info if comment is edited
-    edited_by_name = None
+    edited_by_details = None
     if comment['edited_by']:
-        editor_info = user_details.get(comment['edited_by'], {
+        edited_by_details = user_details.get(comment['edited_by'], {
             "name": f"Unknown User ({comment['edited_by']})",
-            "email": None
+            "email": None,
+            "profile_photo_original_url": None,
+            "profile_photo_thumbnail_url": None,
+            "profile_photo_medium_url": None,
+            "date_of_birth": None,
+            "company_name": None,
+            "phone_primary": None,
+            "address_line1": None,
+            "address_line2": None,
+            "city": None,
+            "state": None,
+            "postal_code": None,
+            "country": None
         })
-        edited_by_name = editor_info["name"]
 
     # Get deleter info if comment is deleted
-    deleted_by_name = None
+    deleted_by_details = None
     if comment['deleted_by']:
-        deleter_info = user_details.get(comment['deleted_by'], {
+        deleted_by_details = user_details.get(comment['deleted_by'], {
             "name": f"Unknown User ({comment['deleted_by']})",
-            "email": None
+            "email": None,
+            "profile_photo_original_url": None,
+            "profile_photo_thumbnail_url": None,
+            "profile_photo_medium_url": None,
+            "date_of_birth": None,
+            "company_name": None,
+            "phone_primary": None,
+            "address_line1": None,
+            "address_line2": None,
+            "city": None,
+            "state": None,
+            "postal_code": None,
+            "country": None
         })
-        deleted_by_name = deleter_info["name"]
 
     # Build anchor data
     anchor_data = None
@@ -271,8 +380,7 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         thread_position=comment['thread_position'],
         
         commenter_id=comment['commenter_id'],
-        commenter_name=commenter_info["name"],
-        commenter_email=commenter_info["email"],
+        commenter_details=commenter_details,
         
         comment_text=comment['comment_text'],
         
@@ -280,18 +388,17 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         is_resolved=comment['is_resolved'],
         resolution_note=comment['resolution_note'],
         resolved_by=comment['resolved_by'],
-        resolved_by_name=resolved_by_name,
-        resolved_by_email=resolved_by_email,
+        resolved_by_details=resolved_by_details,
         resolved_at=comment['resolved_at'].isoformat() if comment['resolved_at'] else None,
         
         is_edited=comment['is_edited'],
         edited_by=comment['edited_by'],
-        edited_by_name=edited_by_name,
+        edited_by_details=edited_by_details,
         edited_at=comment['edited_at'].isoformat() if comment['edited_at'] else None,
         
         is_deleted=comment['is_deleted'],
         deleted_by=comment['deleted_by'],
-        deleted_by_name=deleted_by_name,
+        deleted_by_details=deleted_by_details,
         deleted_at=comment['deleted_at'].isoformat() if comment['deleted_at'] else None,
         
         additional_metadata=comment['additional_metadata'],
@@ -472,7 +579,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test: Get all active comments (not feedback) for a content version
@@ -491,10 +598,10 @@ if __name__ == "__main__":
     print("\n=== Test 2: Get All Comments Including Deleted ===")
     all_comments_request = GetContentCommentsForm(
         org_id=1,
-        protocol_id=2,
-        section_id=14,
-        content_version_id=7,
-        include_deleted=True
+        protocol_id=1,
+        section_id=1,
+        content_version_id=2,
+        include_deleted=False
     )
     result = test_handler(handler, all_comments_request, stage='dev')
     print("All comments result:", result)

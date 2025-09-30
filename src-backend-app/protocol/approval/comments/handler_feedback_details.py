@@ -14,9 +14,13 @@ from common.sqlalchemy_models.protocol.approval import (
     SectionCommentAnchor
 )
 from common.sqlalchemy_models.protocol.enum import CommentType
+from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
+from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
 
+# Get application settings
+settings = get_settings()
 
 # Request Model
 class GetSectionFeedbacksForm(BaseModel):
@@ -54,8 +58,7 @@ class FeedbackEntry(BaseModel):
     content_version_name: Optional[str] = None
     
     commenter_id: int
-    commenter_name: str
-    commenter_email: Optional[str] = None
+    commenter_details: Optional[Dict[str, Any]] = None
     
     comment_text: str
     
@@ -63,18 +66,17 @@ class FeedbackEntry(BaseModel):
     is_resolved: bool
     resolution_note: Optional[str] = None
     resolved_by: Optional[int] = None
-    resolved_by_name: Optional[str] = None
-    resolved_by_email: Optional[str] = None
+    resolved_by_details: Optional[Dict[str, Any]] = None
     resolved_at: Optional[str] = None
     
     is_edited: bool
     edited_by: Optional[int] = None
-    edited_by_name: Optional[str] = None
+    edited_by_details: Optional[Dict[str, Any]] = None
     edited_at: Optional[str] = None
     
     is_deleted: bool
     deleted_by: Optional[int] = None
-    deleted_by_name: Optional[str] = None
+    deleted_by_details: Optional[Dict[str, Any]] = None
     deleted_at: Optional[str] = None
     
     additional_metadata: Optional[Dict[str, Any]] = None
@@ -180,18 +182,82 @@ async def _get_section_content_versions(db: DBSession, section_id: int):
 
 async def _get_user_details(db: DBSession, user_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     """
-    Get user details for the given user IDs
-    Note: This is a placeholder - replace with your actual user table query
+    Get user details for the given user IDs including profile and contact information
     """
-    # TODO: Replace this with actual user table query
-    # Example:
-    # query = select(User.id, User.name, User.email).where(User.id.in_(user_ids))
-    # result = await db.execute(query)
-    # users = result.all()
-    # return {user.id: {"name": user.name, "email": user.email} for user in users}
+    if not user_ids:
+        return {}
     
-    # Placeholder return
-    return {user_id: {"name": f"User {user_id}", "email": f"user{user_id}@example.com"} for user_id in user_ids}
+    # Fetch all users, profiles, and contacts at once
+    users_query = select(User).where(User.id.in_(user_ids))
+    profiles_query = select(UserProfile).where(UserProfile.user_id.in_(user_ids))
+    contacts_query = select(UserContact).where(UserContact.user_id.in_(user_ids))
+    
+    users_result = await db.execute(users_query)
+    profiles_result = await db.execute(profiles_query)
+    contacts_result = await db.execute(contacts_query)
+    
+    users = users_result.scalars().all()
+    profiles = profiles_result.scalars().all()
+    contacts = contacts_result.scalars().all()
+    
+    # Create mappings for quick lookup
+    user_map = {user.id: user for user in users}
+    profile_map = {profile.user_id: profile for profile in profiles}
+    contact_map = {contact.user_id: contact for contact in contacts}
+    
+    # Build detailed user information dictionary
+    user_details = {}
+    for user_id in user_ids:
+        user = user_map.get(user_id)
+        profile = profile_map.get(user_id)
+        contact = contact_map.get(user_id)
+        
+        if user:
+            user_details[user_id] = {
+                "name": user.name,
+                "email": user.email,
+                "profile_photo_original_url": (
+                    settings.s3_key_to_datastore_url(user.profile_photo_original_url)
+                    if user.profile_photo_original_url else None
+                ),
+                "profile_photo_thumbnail_url": (
+                    settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
+                    if user.profile_photo_thumbnail_url else None
+                ),
+                "profile_photo_medium_url": (
+                    settings.s3_key_to_datastore_url(user.profile_photo_medium_url)
+                    if user.profile_photo_medium_url else None
+                ),
+                "date_of_birth": profile.date_of_birth.isoformat() if profile and profile.date_of_birth else None,
+                "company_name": profile.company_name if profile else None,
+                "phone_primary": contact.phone_primary if contact else None,
+                "address_line1": contact.address_line1 if contact else None,
+                "address_line2": contact.address_line2 if contact else None,
+                "city": contact.city if contact else None,
+                "state": contact.state if contact else None,
+                "postal_code": contact.postal_code if contact else None,
+                "country": contact.country if contact else None
+            }
+        else:
+            # Provide fallback for missing users
+            user_details[user_id] = {
+                "name": f"Unknown User ({user_id})",
+                "email": None,
+                "profile_photo_original_url": None,
+                "profile_photo_thumbnail_url": None,
+                "profile_photo_medium_url": None,
+                "date_of_birth": None,
+                "company_name": None,
+                "phone_primary": None,
+                "address_line1": None,
+                "address_line2": None,
+                "city": None,
+                "state": None,
+                "postal_code": None,
+                "country": None
+            }
+    
+    return user_details
 
 
 def _format_timestamp(timestamp: datetime) -> str:
@@ -247,39 +313,82 @@ def _build_feedback_tree(feedbacks: List[Dict], user_details: Dict, content_vers
 def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_info: Dict) -> FeedbackEntry:
     """Build a single feedback entry with user details"""
     # Get commenter info
-    commenter_info = user_details.get(feedback['commenter_id'], {
+    commenter_details = user_details.get(feedback['commenter_id'], {
         "name": f"Unknown User ({feedback['commenter_id']})",
-        "email": None
+        "email": None,
+        "profile_photo_original_url": None,
+        "profile_photo_thumbnail_url": None,
+        "profile_photo_medium_url": None,
+        "date_of_birth": None,
+        "company_name": None,
+        "phone_primary": None,
+        "address_line1": None,
+        "address_line2": None,
+        "city": None,
+        "state": None,
+        "postal_code": None,
+        "country": None
     })
 
     # Get resolver info if feedback is resolved
-    resolved_by_name = None
-    resolved_by_email = None
+    resolved_by_details = None
     if feedback['resolved_by']:
-        resolver_info = user_details.get(feedback['resolved_by'], {
+        resolved_by_details = user_details.get(feedback['resolved_by'], {
             "name": f"Unknown User ({feedback['resolved_by']})",
-            "email": None
+            "email": None,
+            "profile_photo_original_url": None,
+            "profile_photo_thumbnail_url": None,
+            "profile_photo_medium_url": None,
+            "date_of_birth": None,
+            "company_name": None,
+            "phone_primary": None,
+            "address_line1": None,
+            "address_line2": None,
+            "city": None,
+            "state": None,
+            "postal_code": None,
+            "country": None
         })
-        resolved_by_name = resolver_info["name"]
-        resolved_by_email = resolver_info["email"]
 
     # Get editor info if feedback is edited
-    edited_by_name = None
+    edited_by_details = None
     if feedback['edited_by']:
-        editor_info = user_details.get(feedback['edited_by'], {
+        edited_by_details = user_details.get(feedback['edited_by'], {
             "name": f"Unknown User ({feedback['edited_by']})",
-            "email": None
+            "email": None,
+            "profile_photo_original_url": None,
+            "profile_photo_thumbnail_url": None,
+            "profile_photo_medium_url": None,
+            "date_of_birth": None,
+            "company_name": None,
+            "phone_primary": None,
+            "address_line1": None,
+            "address_line2": None,
+            "city": None,
+            "state": None,
+            "postal_code": None,
+            "country": None
         })
-        edited_by_name = editor_info["name"]
 
     # Get deleter info if feedback is deleted
-    deleted_by_name = None
+    deleted_by_details = None
     if feedback['deleted_by']:
-        deleter_info = user_details.get(feedback['deleted_by'], {
+        deleted_by_details = user_details.get(feedback['deleted_by'], {
             "name": f"Unknown User ({feedback['deleted_by']})",
-            "email": None
+            "email": None,
+            "profile_photo_original_url": None,
+            "profile_photo_thumbnail_url": None,
+            "profile_photo_medium_url": None,
+            "date_of_birth": None,
+            "company_name": None,
+            "phone_primary": None,
+            "address_line1": None,
+            "address_line2": None,
+            "city": None,
+            "state": None,
+            "postal_code": None,
+            "country": None
         })
-        deleted_by_name = deleter_info["name"]
 
     # Get content version info
     content_version_info = content_versions_info.get(feedback['content_version_id'], {})
@@ -310,8 +419,7 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
         content_version_name=content_version_name,
         
         commenter_id=feedback['commenter_id'],
-        commenter_name=commenter_info["name"],
-        commenter_email=commenter_info["email"],
+        commenter_details=commenter_details,
         
         comment_text=feedback['comment_text'],
         
@@ -319,18 +427,17 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
         is_resolved=feedback['is_resolved'],
         resolution_note=feedback['resolution_note'],
         resolved_by=feedback['resolved_by'],
-        resolved_by_name=resolved_by_name,
-        resolved_by_email=resolved_by_email,
+        resolved_by_details=resolved_by_details,
         resolved_at=feedback['resolved_at'].isoformat() if feedback['resolved_at'] else None,
         
         is_edited=feedback['is_edited'],
         edited_by=feedback['edited_by'],
-        edited_by_name=edited_by_name,
+        edited_by_details=edited_by_details,
         edited_at=feedback['edited_at'].isoformat() if feedback['edited_at'] else None,
         
         is_deleted=feedback['is_deleted'],
         deleted_by=feedback['deleted_by'],
-        deleted_by_name=deleted_by_name,
+        deleted_by_details=deleted_by_details,
         deleted_at=feedback['deleted_at'].isoformat() if feedback['deleted_at'] else None,
         
         additional_metadata=feedback['additional_metadata'],
@@ -582,18 +689,17 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test: Get all active feedbacks for a section across all conversations
     print("=== Test: Get Section Feedbacks Across All Conversations ===")
     feedbacks_request = GetSectionFeedbacksForm(
         org_id=1,
-        protocol_id=2,
-        section_id=14,
+        protocol_id=1,
+        section_id=1,
         include_deleted=False
     )
-
 
     result = test_handler(handler, feedbacks_request, stage='dev')
     print("Section feedbacks result:", result)

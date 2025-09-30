@@ -86,12 +86,12 @@ async def handler(form: UpdateSiteSelectionForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
     request = UpdateSiteSelectionForm(
         org_id=1,
-        site_selection_id=2,
+        site_selection_id=1,
         tags=["oncology", "phase-3"],
         status="in_progress",
         notes="Updated site selection with additional requirements"

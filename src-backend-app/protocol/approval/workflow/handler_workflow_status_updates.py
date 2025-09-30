@@ -693,27 +693,27 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # print("\n=== Test: Forward Stage Action ===")
-    # forward_request = WorkflowStatusUpdateForm(
-    #     org_id=1,
-    #     protocol_id=2,
-    #     section_id=19,
-    #     content_version_id=58,
-    #     user_id=3,
-    #     workflow_action={
-    #         "forward_stage": {
-    #             "stage_id": 3,
-    #             "stage_name": "Approve",
-    #             "label": "Send for Approval"
-    #         }
-    #     },
-    #     comments="Submitting for approval"
-    # )
-    # result = test_handler(handler, forward_request, stage='dev')
-    # print("Forward stage result:", result)
+    forward_request = WorkflowStatusUpdateForm(
+        org_id=1,
+        protocol_id=1,
+        section_id=1,
+        content_version_id=1,
+        user_id=55,
+        workflow_action={
+            "forward_stage": {
+                "stage_id": 2,
+                "stage_name": "Review",
+                "label": "Send for Review"
+            }
+        },
+        comments="Submitting for review"
+    )
+    result = test_handler(handler, forward_request, stage='dev')
+    print("Forward stage result:", result)
 
 
     # print("\n=== Test: Backward Stage Action ===")

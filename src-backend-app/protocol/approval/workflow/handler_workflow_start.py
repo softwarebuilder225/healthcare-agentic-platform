@@ -301,15 +301,15 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test copy message to section content
     request = StartApprovalWorkflowForm(
-        user_id=1,
+        user_id=55,
         org_id=1,
-        protocol_id=2,
-        section_id=10,
+        protocol_id=1,
+        section_id=1,
         # conversation_id=2,
         # message_id=57,
         # version_number=None,  # Auto-increment

@@ -133,12 +133,12 @@ async def handler(form: DeleteTeamMembersForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     request = DeleteTeamMembersForm(
-        protocol_id=2,
-        user_ids=[10, 11, 12, 999]  # 999 is a non-existent user to test not_found handling
+        protocol_id=1,
+        user_ids=[200]  # 999 is a non-existent user to test not_found handling
     )
     
     result = test_handler(handler, request, stage='dev')

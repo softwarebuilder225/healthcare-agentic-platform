@@ -189,26 +189,28 @@ async def handler(form: CreateProtocolForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     request = CreateProtocolForm(
         org_id=1,
-        trial_id="test-trial-123",
+        trial_id="NCT06797869",
         protocol_version_name="Version 1.0",
         workflow_definition_id=1,
-        background_scientific="This is a background scientific statement.",
-        trial_rationale="This is a trial rationale.",
-        trial_constraints="These are trial constraints.",
-        trial_title="A Phase III Study of Drug X",
-        conditions=["Breast Cancer"],
-        study_phase="Phase III",
+        background_scientific="This study will look at the effects of CagriSema in people with both type 2 diabetes and painful diabetic peripheral neuropathy, compared to placebo. Participants will either get an active medicine or a 'dummy' medicine (placebo). Which treatment participants get is decided by chance. In this study the active, investigational medicine is called CagriSema. Doctors cannot yet prescribe CagriSema. For each participant, the study will last for about 10 months.",
+        # trial_rationale="This is a trial rationale.",
+        # trial_constraints="These are trial constraints.",
+        trial_title="Efficacy and Safety of co Administered Cagrilintide and Semaglutide (CagriSema) Once Weekly Versus Placebo in Participants With Type 2 Diabetes and Painful Diabetic Peripheral Neuropathy",
+        conditions=["Diabetic Peripheral Neuropathy", "Diabetes Mellitus, Type 2"],
+        study_phase="Phase II",
         study_type="Interventional",
         study_design={
+            "Primary Purpose": "Treatment",
             "allocation": "Randomized",
-            "masking": "Double Blind"
+            "Interventional Model": "Parallel Assignment",
+            "masking": "Quadruple"
         },
-        tags=["oncology", "phase-3"]
+        tags=["phase-2", "diabetes"],
     )
     
     result = test_handler(handler, request, stage='dev')

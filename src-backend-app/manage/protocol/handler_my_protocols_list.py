@@ -292,7 +292,7 @@ async def handler(form: ProtocolListForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test full featured handler
@@ -300,8 +300,8 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         status=["draft","in_progress"],
-        trial_id="NCT04567890",
-        tags=["oncology"],
+        # trial_id="NCT04567890",
+        tags=["diabetes"],
         # notes="primary endpoint",
         pagination={
             "page": 0,
