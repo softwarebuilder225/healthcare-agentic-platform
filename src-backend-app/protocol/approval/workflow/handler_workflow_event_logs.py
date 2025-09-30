@@ -13,8 +13,7 @@ from common.sqlalchemy_models.protocol.approval import (
     SectionEventLog,
     WorkflowStage
 )
-
-from protocol.utils.utils_protocol import _get_user_details
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 

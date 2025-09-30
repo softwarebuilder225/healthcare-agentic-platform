@@ -14,8 +14,7 @@ from common.sqlalchemy_models.protocol.approval import (
     SectionCommentAnchor
 )
 from common.sqlalchemy_models.protocol.enum import CommentType
-
-from protocol.utils.utils_protocol import _get_user_details
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 
