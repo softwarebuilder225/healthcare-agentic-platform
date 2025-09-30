@@ -86,6 +86,7 @@ class SiteResponse(BaseModel):
     """Response model for site details"""
     id: int
     name: str
+    kitsa_id: str
     profile_id: str
     location: SiteLocationResponse
     statistics: SiteStatisticsResponse
@@ -320,6 +321,7 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
             site_response = SiteResponse(
                 id=kitsa_site.id,
                 name=site_location.name,
+                kitsa_id=kitsa_site.kitsa_id,
                 profile_id=kitsa_site.profile_id,
                 location=location_response,
                 statistics=statistics_response

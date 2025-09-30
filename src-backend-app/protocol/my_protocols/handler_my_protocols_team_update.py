@@ -8,6 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTeamMember
 )
+from common.sqlalchemy_models.user.user import User
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -64,15 +65,17 @@ class TeamMemberDetail(BaseModel):
     can_edit: bool
     can_manage_team: bool
     created_at: str
-
+    updated_at: str
 
 class UpdateTeamMembersResponse(BaseModel):
     """Response model for adding team members"""
     protocol_id: int
     updated_members: List[TeamMemberDetail] = Field(default_factory=list, description="Successfully updated team members")
-    skipped_members: List[Dict[str, Any]] = Field(default_factory=list, description="Members that were skipped (already exist)")
+    not_found_members: List[Dict[str, Any]] = Field(default_factory=list, description="Members that don't exist in the team")
+    invalid_members: List[Dict[str, Any]] = Field(default_factory=list, description="Members that don't exist in the system")
     total_updated: int = Field(description="Total number of members updated")
-    total_skipped: int = Field(description="Total number of members skipped")
+    total_not_found: int = Field(description="Total number of members not found in team")
+    total_invalid: int = Field(description="Total number of invalid members")
 
 
 async def handler(form: UpdateTeamMembersForm, db: DBSession):
@@ -89,6 +92,14 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
                 data=None
             )
         
+         # Get all user IDs from the request
+        requested_user_ids = [member.user_id for member in form.team_members]
+        
+        # Verify all users exist in the User table
+        users_query = select(User.id).where(User.id.in_(requested_user_ids))
+        users_result = await db.execute(users_query)
+        valid_user_ids = {user_id for (user_id,) in users_result.fetchall()}
+
         # Get existing team members to avoid duplicates
         existing_members_query = select(ProtocolTeamMember).where(
             ProtocolTeamMember.protocol_id == form.protocol_id
@@ -98,27 +109,39 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
         existing_user_ids = {member.user_id: member for member in existing_members}
         
         updated_members = []
-        skipped_members = []
+        not_found_members = []
+        invalid_members = []
         
         # Process each team member
         for member_input in form.team_members:
-            # Skip if user is already a team member
-            if member_input.user_id in existing_user_ids:
-                member = existing_user_ids[member_input.user_id]
-                member.role = member_input.role
-                member.can_edit = member_input.can_edit
-                member.can_manage_team = member_input.can_manage_team
-
-                updated_members.append(member)
-                logger.info(f"Updating user {member_input.user_id} with role '{member_input.role}' to protocol {form.protocol_id}")
-            else:
-                skipped_members.append({
+             # Check if user exists in User table
+            if member_input.user_id not in valid_user_ids:
+                invalid_members.append({
                     "user_id": member_input.user_id,
-                    "reason": "User doesn't exist"
+                    "reason": "User does not exist in the system"
                 })
-                logger.info(f"Skipping user {member_input.user_id} - doesn't exist")
+                logger.warning(f"User {member_input.user_id} does not exist - cannot update in Protocol {form.protocol_id}")
                 continue
 
+            # Check if user is a team member
+            if member_input.user_id not in existing_user_ids:
+                not_found_members.append({
+                    "user_id": member_input.user_id,
+                    "reason": "User is not a team member of this Protocol"
+                })
+                logger.info(f"User {member_input.user_id} is not a team member of Protocol {form.protocol_id}")
+                continue
+
+            # Update existing team member
+            member = existing_user_ids[member_input.user_id]
+            member.role = member_input.role
+            member.can_edit = member_input.can_edit
+            member.can_manage_team = member_input.can_manage_team
+
+            updated_members.append(member)
+            logger.info(f"Updating user {member_input.user_id} with role '{member_input.role}' to protocol {form.protocol_id}")
+
+        # Commit changes if any updates were made
         if updated_members:
             await db.commit()
         
@@ -129,7 +152,8 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
                 role=member.role,
                 can_edit=member.can_edit,
                 can_manage_team=member.can_manage_team,
-                created_at=member.created_at.isoformat()
+                created_at=member.created_at.isoformat(),
+                updated_at=member.updated_at.isoformat()
             )
             for member in updated_members
         ]
@@ -137,12 +161,14 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
         response = UpdateTeamMembersResponse(
             protocol_id=form.protocol_id,
             updated_members=updated_member_details,
-            skipped_members=skipped_members,
+            not_found_members=not_found_members,
+            invalid_members=invalid_members,
             total_updated=len(updated_members),
-            total_skipped=len(skipped_members)
+            total_not_found=len(not_found_members),
+            total_invalid=len(invalid_members)
         )
-        
-        message = f"Successfully processed team members for protocol {form.protocol_id}. Added: {len(updated_members)}, Skipped: {len(skipped_members)}"
+
+        message = f"Successfully processed team members for protocol {form.protocol_id}. Updated: {len(updated_members)}, Not Found: {len(not_found_members)}, Invalid: {len(invalid_members)}"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -162,27 +188,27 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     request = UpdateTeamMembersForm(
-        protocol_id=2,
+        protocol_id=1,
         team_members=[
             {
-                "user_id": 10,
-                "role": "reviewer",
+                "user_id": 1,
+                "role": "Admin",
+                "can_edit": True,
+                "can_manage_team": True
+            },
+            {
+                "user_id": 55,
+                "role": "Editor",
                 "can_edit": True,
                 "can_manage_team": False
             },
             {
-                "user_id": 11,
-                "role": "contributor",
-                "can_edit": True,
-                "can_manage_team": False
-            },
-            {
-                "user_id": 12,
-                "role": "observer",
+                "user_id": 5,
+                "role": "Reviewer",
                 "can_edit": False,
                 "can_manage_team": False
             }

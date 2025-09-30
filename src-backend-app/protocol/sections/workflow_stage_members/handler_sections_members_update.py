@@ -230,18 +230,18 @@ async def handler(form: UpdateWorkflowStageMembersForm, db: DBSession):
 
 if __name__ == "__main__":
     if not os.environ.get('TYPE'):
-        os.environ['TYPE'] = 'portal'
+        os.environ['TYPE'] = 'website'
     from common.utils.utils_test import test_handler
     
     # API JSON format
     api_request_json = {
-        "user_id": 1,
-        "protocol_id": 2,
-        "section_id": 4,
+        "user_id": 55,
+        "protocol_id": 1,
+        "section_id": 1,
         "stage_updates": {
-            "1": [1, 5],
-            "2": [2, 4],
-            "3": [1, 3]
+            "1": [55],
+            "2": [55, 5],
+            "3": [55, 1]
         }
     }
     

@@ -233,16 +233,16 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test add reply to existing comment
     request = AddReplyCommentForm(
         org_id=1,
-        protocol_id=2,
-        section_id=10,
-        parent_comment_id=2,  # ID of existing comment to reply to
-        user_id=8,
+        protocol_id=1,
+        section_id=1,
+        parent_comment_id=3,  # ID of existing comment to reply to
+        user_id=55,
         comment_text="sure, I can provide more details on the methodology used for the primary endpoint.",
     )
     

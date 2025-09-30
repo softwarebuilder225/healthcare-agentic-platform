@@ -240,21 +240,21 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test add new inline comment
     # inline_request = AddSectionCommentForm(
     #     org_id=1,
-    #     protocol_id=2,
-    #     section_id=10,
+    #     protocol_id=1,
+    #     section_id=1,
     #     content_version_id=2,
-    #     user_id=9,
+    #     user_id=5,
     #     comment_text="This section needs more detail on the primary endpoint measurement methodology.",
     #     comment_type="comment",
     #     content_reference={
-    #         "start_pos": 10,
-    #         "end_pos": 20,
+    #         "start_pos": 1,
+    #         "end_pos": 5,
     #         "highlighted_text": "primary endpoint"
     #     }
     # )
@@ -264,13 +264,13 @@ if __name__ == "__main__":
     # print("Inline comment result:", result1)
     
     
-    # # Test add general feedback
+    # Test add general feedback
     feedback_request = AddSectionCommentForm(
         org_id=1,
-        protocol_id=2,
-        section_id=10,
+        protocol_id=1,
+        section_id=1,
         content_version_id=2,
-        user_id=8,
+        user_id=5,
         comment_text="Overall methodology looks good but needs some refinement.",
         comment_type="feedback"
     )

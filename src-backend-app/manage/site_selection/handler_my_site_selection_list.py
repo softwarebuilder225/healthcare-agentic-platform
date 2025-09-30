@@ -260,7 +260,7 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     request = SiteSelectionListForm(

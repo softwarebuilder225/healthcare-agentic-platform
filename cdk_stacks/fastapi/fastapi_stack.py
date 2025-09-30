@@ -26,7 +26,7 @@ class fastapi_stack(Stack):
         env_account = Stack.of(self).account
         env_region = Stack.of(self).region
         type = 'agent'
-        db_type = 'portal'
+        db_type = 'website'
         github_token_secret = _secretsmanager.Secret.from_secret_name_v2(self, f"{project_name}-github-access-token-{type}-{stage}", "GITHUB_ACCESS_TOKEN")
 
         # -------------------------------------------------------------
