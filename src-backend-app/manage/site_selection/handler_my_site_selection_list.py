@@ -11,8 +11,7 @@ from common.utils.pagination import get_pagination_dict
 
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites, SiteSelectionTeamMember
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
-
-from site_selection.utils.utils_site_selection import _get_user_details
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

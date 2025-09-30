@@ -11,8 +11,7 @@ from common.utils.pagination import get_pagination_dict
 
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo, ProtocolTeamMember
 from common.sqlalchemy_models.protocol.my_protocol import ProtocolStatus
-
-from protocol.utils.utils_protocol import _get_user_details
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
