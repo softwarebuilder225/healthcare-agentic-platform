@@ -28,7 +28,7 @@ from site_selection.my_site_selection.handler_my_site_selection_team_delete     
 
 from site_selection.my_site_selection_sites.handler_sites_get                           import handler as get_site_selection_sites_handler, SiteSelectionSitesListForm
 from site_selection.my_site_selection_sites.handler_sites_update                        import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
-from site_selection.my_site_selection_sites.handler_sites_delete                        import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSiteForm
+from site_selection.my_site_selection_sites.handler_sites_delete                        import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSitesForm
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 
 from protocol.utils.utils_websocket                                                     import websocket_manager, Message
@@ -319,10 +319,10 @@ async def update_site_selection_site(
     return await update_site_selection_sites_handler(update_data, db)
 
 
-@site_selection_router.delete("/delete/{site_selection_id}/{site_selection_site_id}")
-async def delete_site_from_site_selection(
+@site_selection_router.delete("/delete/{site_selection_id}")
+async def delete_sites_from_site_selection(
     site_selection_id: int,
-    site_selection_site_id: int,
+    delete_data: DeleteSiteSelectionSitesForm,
     user_context: CurrentUserContext,
     db: DBSession
 ):
@@ -331,13 +331,12 @@ async def delete_site_from_site_selection(
     
     - **org_id**: Organization ID
     - **site_selection_id**: Site Selection ID
-    - **site_selection_site_id**: Site Selection Site ID to delete
+    - **site_selection_site_ids**: Site Selection Site IDs to delete
     """
-    form = DeleteSiteSelectionSiteForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        site_selection_id=site_selection_id,
-        site_selection_site_id=site_selection_site_id
-    )
-    return await delete_site_selection_sites_handler(form, db)
+
+    delete_data.org_id = user_context['active_org_id']
+    delete_data.user_id = user_context['user_id']
+    delete_data.site_selection_id = site_selection_id
+
+    return await delete_site_selection_sites_handler(delete_data, db)
 

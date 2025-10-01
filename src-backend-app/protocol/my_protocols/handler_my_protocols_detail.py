@@ -1,5 +1,6 @@
 import logging
 from typing import Optional, Dict, Any, List
+from datetime import date
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -7,10 +8,10 @@ from sqlalchemy.orm import selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo, ProtocolTeamMember
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
-
 
 class ProtocolDetailForm(BaseModel):
     """Request model for retrieving protocol details"""
@@ -29,9 +30,17 @@ class ProtocolDetailForm(BaseModel):
     }
 
 
+class UserDetail(BaseModel):
+    """Basic user information"""
+    email: str
+    name: str
+    profile_photo_thumbnail_url: Optional[str] = None
+
+
 class TeamMemberDetail(BaseModel):
     """Team member details in protocol response"""
     user_id: int
+    details: UserDetail
     role: str
     can_edit: bool
     can_manage_team: bool
@@ -121,9 +130,16 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
         
         # Get team members
         team_members = await get_protocol_team_members(db, form.protocol_id)
+        
+        # Get user details for all team members
+        user_ids = [member.user_id for member in team_members]
+        user_details = await _get_user_details(db, user_ids)
+        
+        # Build team member details with user information
         team_member_details = [
             TeamMemberDetail(
                 user_id=member.user_id,
+                details=user_details.get(member.user_id),
                 role=member.role,
                 can_edit=member.can_edit,
                 can_manage_team=member.can_manage_team,
@@ -165,13 +181,13 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     request = ProtocolDetailForm(
-        user_id=1,
+        user_id=55,
         org_id=1,
-        protocol_id=2
+        protocol_id=1
     )
     
     result = test_handler(handler, request, stage='dev')

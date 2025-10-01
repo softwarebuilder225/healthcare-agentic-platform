@@ -1,5 +1,6 @@
 import logging
 from typing import List, Dict, Any, Optional
+from datetime import date
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, and_, or_, desc, any_
 from sqlalchemy.orm import joinedload, selectinload
@@ -8,10 +9,9 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 
-
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites, SiteSelectionTeamMember
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
-
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -48,6 +48,23 @@ class SiteSelectionListForm(BaseModel):
     }
 
 
+class UserDetail(BaseModel):
+    """Basic user information"""
+    email: str
+    name: str
+    profile_photo_thumbnail_url: Optional[str] = None
+
+
+class TeamMemberDetail(BaseModel):
+    """Team member details in site selection response"""
+    user_id: int
+    details: UserDetail
+    role: str
+    can_edit: bool
+    can_manage_team: bool
+    created_at: str
+
+
 class SiteSelectionListItemResponse(BaseModel):
     """Response model for a site selection list item"""
     id: int
@@ -67,6 +84,37 @@ class SiteSelectionListItemResponse(BaseModel):
     # Related counts
     sites_count             : int = 0
     
+    # Team members
+    team_members            : List[TeamMemberDetail] = Field(default_factory=list, description="Site selection team members")
+
+
+async def get_site_selection_team_members(db: DBSession, site_selection_ids: List[int]) -> Dict[int, List[SiteSelectionTeamMember]]:
+    """Get team members for site selections"""
+    if not site_selection_ids:
+        return {}
+    
+    # Query to get all team members for the site selections
+    team_query = select(SiteSelectionTeamMember).where(
+        SiteSelectionTeamMember.site_selection_id.in_(site_selection_ids)
+    ).order_by(SiteSelectionTeamMember.created_at)
+    
+    result = await db.execute(team_query)
+    team_members = result.scalars().all()
+    
+    # Group by site_selection_id
+    site_selection_teams = {}
+    for member in team_members:
+        if member.site_selection_id not in site_selection_teams:
+            site_selection_teams[member.site_selection_id] = []
+        site_selection_teams[member.site_selection_id].append(member)
+    
+    # Ensure all site selection IDs have lists (even if empty)
+    for site_selection_id in site_selection_ids:
+        if site_selection_id not in site_selection_teams:
+            site_selection_teams[site_selection_id] = []
+    
+    return site_selection_teams
+
 
 async def handler(form: SiteSelectionListForm, db: DBSession):
     try:
@@ -98,7 +146,6 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
         if form.trial_id:
             filters.append(MySiteSelection.trial_id.ilike(f'%{form.trial_id.lower()}%'))
 
-
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
             tag_conditions = []
@@ -118,7 +165,6 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
         if filters:
             query = query.where(and_(*filters))
 
-
         # Get total count for pagination
         count_query = select(func.count()).select_from(query.subquery())
         total_result = await db.execute(count_query)
@@ -127,7 +173,6 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
         # Apply sorting
         sort_by = form.pagination.sort_by
         sort_dir = form.pagination.sort_dir
-
 
         if sort_by == "trial_id":
             sort_column = MySiteSelection.trial_id
@@ -157,7 +202,6 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
         # Execute query
         result = await db.execute(query)
         site_selections = result.all()
-
 
         if not site_selections:
             # Get pagination metadata for empty results
@@ -190,6 +234,17 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
         sites_count_result = await db.execute(sites_count_query)
         sites_counts = {row.site_selection_id: row.sites_count for row in sites_count_result}
 
+        # Get team members for all site selections
+        site_selection_teams = await get_site_selection_team_members(db, site_selection_ids)
+        
+        # Collect all unique user IDs from all team members
+        all_user_ids = set()
+        for team_members in site_selection_teams.values():
+            for member in team_members:
+                all_user_ids.add(member.user_id)
+        
+        # Get user details for all team members at once
+        user_details = await _get_user_details(db, list(all_user_ids))
 
         # Build response
         site_selection_responses = []
@@ -215,6 +270,19 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
                     "study_design": trial_info.study_design,
                 }
 
+            # Build team members list with user details
+            team_members = site_selection_teams.get(site_selection.id, [])
+            team_member_details = [
+                TeamMemberDetail(
+                    user_id=member.user_id,
+                    details=user_details.get(member.user_id),
+                    role=member.role,
+                    can_edit=member.can_edit,
+                    can_manage_team=member.can_manage_team,
+                    created_at=member.created_at.isoformat()
+                )
+                for member in team_members
+            ]
 
             site_selection_item = SiteSelectionListItemResponse(
                 id=site_selection.id,
@@ -228,7 +296,8 @@ async def handler(form: SiteSelectionListForm, db: DBSession):
                 created_at=site_selection.created_at.isoformat(),
                 updated_at=site_selection.updated_at.isoformat(),
                 trial_info=trial_info_dict,
-                sites_count=sites_counts.get(site_selection.id, 0)
+                sites_count=sites_counts.get(site_selection.id, 0),
+                team_members=team_member_details
             )
 
             site_selection_responses.append(site_selection_item.model_dump())
@@ -267,7 +336,7 @@ if __name__ == "__main__":
         org_id=1,
         status=["in_progress", "completed"],
         # trial_id="NCT04567890",
-        tags=["oncology"],
+        # tags=["oncology"],
         pagination={
             "page": 0,
             "limit": 20,
