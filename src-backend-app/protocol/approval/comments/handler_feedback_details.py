@@ -232,18 +232,7 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
     commenter_details = user_details.get(feedback['commenter_id'], {
         "name": f"Unknown User ({feedback['commenter_id']})",
         "email": None,
-        "profile_photo_original_url": None,
-        "profile_photo_thumbnail_url": None,
-        "profile_photo_medium_url": None,
-        "date_of_birth": None,
-        "company_name": None,
-        "phone_primary": None,
-        "address_line1": None,
-        "address_line2": None,
-        "city": None,
-        "state": None,
-        "postal_code": None,
-        "country": None
+        "profile_photo_thumbnail_url": None
     })
 
     # Get resolver info if feedback is resolved
@@ -252,18 +241,7 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
         resolved_by_details = user_details.get(feedback['resolved_by'], {
             "name": f"Unknown User ({feedback['resolved_by']})",
             "email": None,
-            "profile_photo_original_url": None,
-            "profile_photo_thumbnail_url": None,
-            "profile_photo_medium_url": None,
-            "date_of_birth": None,
-            "company_name": None,
-            "phone_primary": None,
-            "address_line1": None,
-            "address_line2": None,
-            "city": None,
-            "state": None,
-            "postal_code": None,
-            "country": None
+            "profile_photo_thumbnail_url": None
         })
 
     # Get editor info if feedback is edited
@@ -272,18 +250,7 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
         edited_by_details = user_details.get(feedback['edited_by'], {
             "name": f"Unknown User ({feedback['edited_by']})",
             "email": None,
-            "profile_photo_original_url": None,
-            "profile_photo_thumbnail_url": None,
-            "profile_photo_medium_url": None,
-            "date_of_birth": None,
-            "company_name": None,
-            "phone_primary": None,
-            "address_line1": None,
-            "address_line2": None,
-            "city": None,
-            "state": None,
-            "postal_code": None,
-            "country": None
+            "profile_photo_thumbnail_url": None
         })
 
     # Get deleter info if feedback is deleted
@@ -292,18 +259,7 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
         deleted_by_details = user_details.get(feedback['deleted_by'], {
             "name": f"Unknown User ({feedback['deleted_by']})",
             "email": None,
-            "profile_photo_original_url": None,
-            "profile_photo_thumbnail_url": None,
-            "profile_photo_medium_url": None,
-            "date_of_birth": None,
-            "company_name": None,
-            "phone_primary": None,
-            "address_line1": None,
-            "address_line2": None,
-            "city": None,
-            "state": None,
-            "postal_code": None,
-            "country": None
+            "profile_photo_thumbnail_url": None
         })
 
     # Get content version info
