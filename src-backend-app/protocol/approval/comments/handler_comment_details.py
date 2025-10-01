@@ -200,18 +200,7 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
     commenter_details = user_details.get(comment['commenter_id'], {
         "name": f"Unknown User ({comment['commenter_id']})",
         "email": None,
-        "profile_photo_original_url": None,
-        "profile_photo_thumbnail_url": None,
-        "profile_photo_medium_url": None,
-        "date_of_birth": None,
-        "company_name": None,
-        "phone_primary": None,
-        "address_line1": None,
-        "address_line2": None,
-        "city": None,
-        "state": None,
-        "postal_code": None,
-        "country": None
+        "profile_photo_thumbnail_url": None
     })
 
     # Get resolver info if comment is resolved
@@ -220,18 +209,7 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         resolved_by_details = user_details.get(comment['resolved_by'], {
             "name": f"Unknown User ({comment['resolved_by']})",
             "email": None,
-            "profile_photo_original_url": None,
-            "profile_photo_thumbnail_url": None,
-            "profile_photo_medium_url": None,
-            "date_of_birth": None,
-            "company_name": None,
-            "phone_primary": None,
-            "address_line1": None,
-            "address_line2": None,
-            "city": None,
-            "state": None,
-            "postal_code": None,
-            "country": None
+            "profile_photo_thumbnail_url": None
         })
 
     # Get editor info if comment is edited
@@ -240,18 +218,7 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         edited_by_details = user_details.get(comment['edited_by'], {
             "name": f"Unknown User ({comment['edited_by']})",
             "email": None,
-            "profile_photo_original_url": None,
-            "profile_photo_thumbnail_url": None,
-            "profile_photo_medium_url": None,
-            "date_of_birth": None,
-            "company_name": None,
-            "phone_primary": None,
-            "address_line1": None,
-            "address_line2": None,
-            "city": None,
-            "state": None,
-            "postal_code": None,
-            "country": None
+            "profile_photo_thumbnail_url": None
         })
 
     # Get deleter info if comment is deleted
@@ -260,18 +227,7 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
         deleted_by_details = user_details.get(comment['deleted_by'], {
             "name": f"Unknown User ({comment['deleted_by']})",
             "email": None,
-            "profile_photo_original_url": None,
-            "profile_photo_thumbnail_url": None,
-            "profile_photo_medium_url": None,
-            "date_of_birth": None,
-            "company_name": None,
-            "phone_primary": None,
-            "address_line1": None,
-            "address_line2": None,
-            "city": None,
-            "state": None,
-            "postal_code": None,
-            "country": None
+            "profile_photo_thumbnail_url": None
         })
 
     # Build anchor data
@@ -516,7 +472,7 @@ if __name__ == "__main__":
         org_id=1,
         protocol_id=1,
         section_id=1,
-        content_version_id=2,
+        content_version_id=1,
         include_deleted=False
     )
     result = test_handler(handler, all_comments_request, stage='dev')

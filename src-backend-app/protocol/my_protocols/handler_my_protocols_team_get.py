@@ -30,18 +30,7 @@ class UserDetail(BaseModel):
     """Basic user information"""
     email: str
     name: str
-    profile_photo_original_url: Optional[str] = None
     profile_photo_thumbnail_url: Optional[str] = None
-    profile_photo_medium_url: Optional[str] = None
-    date_of_birth: Optional[date] = None
-    company_name: Optional[str] = None
-    phone_primary: Optional[str] = None
-    address_line1: Optional[str] = None
-    address_line2: Optional[str] = None
-    city: Optional[str] = None
-    state: Optional[str] = None
-    postal_code: Optional[str] = None
-    country: Optional[str] = None
 
 
 class TeamMemberDetail(BaseModel):

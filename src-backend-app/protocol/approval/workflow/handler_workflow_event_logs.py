@@ -210,18 +210,7 @@ async def handler(form: GetSectionEventLogs, db: DBSession):
             user_info = user_details.get(row.user_id, {
                 "name": f"Unknown User ({row.user_id})",
                 "email": None,
-                "profile_photo_original_url": None,
-                "profile_photo_thumbnail_url": None,
-                "profile_photo_medium_url": None,
-                "date_of_birth": None,
-                "company_name": None,
-                "phone_primary": None,
-                "address_line1": None,
-                "address_line2": None,
-                "city": None,
-                "state": None,
-                "postal_code": None,
-                "country": None
+                "profile_photo_thumbnail_url": None
             })
 
             # Get stage info
