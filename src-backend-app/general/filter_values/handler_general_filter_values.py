@@ -7,8 +7,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.enum import SectionStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection
-from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 ]
             }
 
-        elif module == 'site_selection_dashboard':
+        elif module == 'site_selection':
             # Get unique tags from site selections for the organization
             tags_query = select(
                 func.lower(func.unnest(func.string_to_array(
@@ -78,6 +78,32 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SiteSelectionStatus
+                ]
+            }
+
+        elif module == 'site_selection_dashboard':
+            # Get unique tags from site selection sites for the organization
+            # Join with MySiteSelection to filter by org_id
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(MySiteSelectionSites.tags, ','), 
+                    ','
+                )))
+            ).select_from(
+                MySiteSelectionSites.__table__.join(
+                    MySiteSelection.__table__, 
+                    MySiteSelectionSites.site_selection_id == MySiteSelection.id
+                )
+            ).where(MySiteSelection.org_id == org_id).distinct()
+            
+            tags_result = await db.execute(tags_query)
+            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+            
+            output = {
+                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'status': [
+                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
+                    for status in SiteStatus
                 ]
             }
 
@@ -135,8 +161,14 @@ if __name__ == "__main__":
         active_org_id=1,
     )
     
-    # Test site_selection_dashboard  
+    # Test site_selection (for site selections)
     request_site_selection = GeneralFilterValuesForm(
+        module="site_selection",
+        active_org_id=1,
+    )
+    
+    # Test site_selection_dashboard (for sites within site selections)
+    request_site_selection_dashboard = GeneralFilterValuesForm(
         module="site_selection_dashboard",
         active_org_id=1,
     )
@@ -145,6 +177,10 @@ if __name__ == "__main__":
     result = test_handler(handler, request_protocol, stage='dev')
     print(result)
     
-    print("\nTesting site_selection_dashboard:")
+    print("\nTesting site_selection:")
     result = test_handler(handler, request_site_selection, stage='dev')
+    print(result)
+    
+    print("\nTesting site_selection_dashboard:")
+    result = test_handler(handler, request_site_selection_dashboard, stage='dev')
     print(result)
