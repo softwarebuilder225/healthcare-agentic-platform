@@ -144,6 +144,9 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
         # Commit changes if any updates were made
         if updated_members:
             await db.commit()
+            # Refresh all updated members to ensure we have latest data
+            for member in updated_members:
+                await db.refresh(member)
         
         # Prepare response data
         updated_member_details = [
