@@ -30,6 +30,7 @@ from site_selection.my_site_selection_sites.handler_sites_get                   
 from site_selection.my_site_selection_sites.handler_sites_update                        import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
 from site_selection.my_site_selection_sites.handler_sites_delete                        import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSitesForm
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
+from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
 from protocol.utils.utils_websocket                                                     import websocket_manager, Message
 
@@ -340,3 +341,19 @@ async def delete_sites_from_site_selection(
 
     return await delete_site_selection_sites_handler(delete_data, db)
 
+
+@site_selection_router.get("/statistics/{site_selection_id}")
+async def get_site_selection_statistics(
+    site_selection_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get statistics for a specific site selection.
+    """
+    form = SiteSelectionStatisticsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        site_selection_id=site_selection_id
+    )
+    return await site_selection_statistics_handler(form, db)
