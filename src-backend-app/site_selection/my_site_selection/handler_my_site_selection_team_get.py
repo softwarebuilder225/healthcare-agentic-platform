@@ -7,15 +7,10 @@ from datetime import date
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTeamMember
-from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
-from common.utils.config_settings import get_settings
-
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
-
-# Get application settings
-settings = get_settings()
 
 
 class GetTeamMembersForm(BaseModel):
@@ -35,18 +30,7 @@ class UserDetail(BaseModel):
     """Basic user information"""
     email: str
     name: str
-    profile_photo_original_url: Optional[str] = None
     profile_photo_thumbnail_url: Optional[str] = None
-    profile_photo_medium_url: Optional[str] = None
-    date_of_birth: Optional[date] = None
-    company_name: Optional[str] = None
-    phone_primary: Optional[str] = None
-    address_line1: Optional[str] = None
-    address_line2: Optional[str] = None
-    city: Optional[str] = None
-    state: Optional[str] = None
-    postal_code: Optional[str] = None
-    country: Optional[str] = None
 
 
 class TeamMemberDetail(BaseModel):
@@ -93,66 +77,23 @@ async def handler(form: GetTeamMembersForm, db: DBSession):
         # Get unique user IDs from team members
         user_ids = [member.user_id for member in team_members]
         
-        # Fetch all users, profiles, and contacts at once
-        users_query = select(User).where(User.id.in_(user_ids))
-        profiles_query = select(UserProfile).where(UserProfile.user_id.in_(user_ids))
-        contacts_query = select(UserContact).where(UserContact.user_id.in_(user_ids))
-        
-        users_result = await db.execute(users_query)
-        profiles_result = await db.execute(profiles_query)
-        contacts_result = await db.execute(contacts_query)
-        
-        users = users_result.scalars().all()
-        profiles = profiles_result.scalars().all()
-        contacts = contacts_result.scalars().all()
-        
-        # Create mappings for quick lookup
-        user_map = {user.id: user for user in users}
-        profile_map = {profile.user_id: profile for profile in profiles}
-        contact_map = {contact.user_id: contact for contact in contacts}
+        # Get user details using the utility function
+        user_details = await _get_user_details(db, user_ids)
         
         # Prepare response data with full user details
         team_member_details = []
         for member in team_members:
-            user = user_map.get(member.user_id)
-            profile = profile_map.get(member.user_id)
-            contact = contact_map.get(member.user_id)
+            user_detail_dict = user_details.get(member.user_id)
             
-            if not user:
+            if not user_detail_dict:
                 logger.warning(f"User {member.user_id} not found for team member {member.id}")
                 continue
-            
-            user_detail = UserDetail(
-                email=user.email,
-                name=user.name,
-                profile_photo_original_url=(
-                    settings.s3_key_to_datastore_url(user.profile_photo_original_url)
-                    if user.profile_photo_original_url else None
-                ),
-                profile_photo_thumbnail_url=(
-                    settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
-                    if user.profile_photo_thumbnail_url else None
-                ),
-                profile_photo_medium_url=(
-                    settings.s3_key_to_datastore_url(user.profile_photo_medium_url)
-                    if user.profile_photo_medium_url else None
-                ),
-                date_of_birth=profile.date_of_birth if profile else None,
-                company_name=profile.company_name if profile else None,
-                phone_primary=contact.phone_primary if contact else None,
-                address_line1=contact.address_line1 if contact else None,
-                address_line2=contact.address_line2 if contact else None,
-                city=contact.city if contact else None,
-                state=contact.state if contact else None,
-                postal_code=contact.postal_code if contact else None,
-                country=contact.country if contact else None
-            )
             
             team_member_details.append(
                 TeamMemberDetail(
                     id=member.id,
                     user_id=member.user_id,
-                    details=user_detail,
+                    details=user_detail_dict,
                     role=member.role,
                     can_edit=member.can_edit,
                     can_manage_team=member.can_manage_team,
@@ -188,7 +129,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = GetTeamMembersForm(
-        site_selection_id=1
+        site_selection_id=2
     )
     
     result = test_handler(handler, request, stage='dev')
