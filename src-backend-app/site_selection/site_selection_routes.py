@@ -36,7 +36,7 @@ from site_selection.site_feasibility.activity.handler_site_activity_add         
 from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
 from site_selection.site_feasibility.activity.handler_site_activity_get                 import handler as list_site_selection_activities_handler, GetSiteSelectionActivitiesForm
 from site_selection.site_feasibility.activity.handler_site_activity_update              import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
-
+from site_selection.site_feasibility.activity.handler_site_activity_edit                import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm
 
 from protocol.utils.utils_websocket                                                     import websocket_manager, Message
 
@@ -463,3 +463,26 @@ async def update_site_selection_activity(
     update_data.activity_id = activity_id
 
     return await update_site_selection_activity_handler(update_data, db)
+
+@site_selection_router.patch("/activity/edit/{site_selection_site_id}/{activity_id}")
+async def edit_site_selection_activity(
+    site_selection_site_id: int,
+    activity_id: int,
+    edit_data: EditSiteSelectionActivityForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Edit an activity for a site within a site selection
+
+    - **org_id**: Organization ID
+    - **site_selection_site_id**: Site Selection Site ID
+    - **activity_id**: Activity ID to edit
+    - **user_id**: User ID performing the edit
+    """
+    edit_data.org_id = user_context['active_org_id']
+    edit_data.user_id = user_context['user_id']
+    edit_data.site_selection_site_id = site_selection_site_id
+    edit_data.activity_id = activity_id
+
+    return await edit_site_selection_activity_handler(edit_data, db)
