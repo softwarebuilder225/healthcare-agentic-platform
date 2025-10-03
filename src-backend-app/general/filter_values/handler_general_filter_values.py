@@ -7,8 +7,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.enum import SectionStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites
-from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
+from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +107,39 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 ]
             }
 
+        elif module == 'site_feasibility_dashboard':
+            # Get unique tags from site feasibility for the organization
+            # Join with MySiteSelection to filter by org_id
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(SiteSelectionActivity.tags, ','), 
+                    ','
+                )))
+            ).select_from(
+                SiteSelectionActivity.__table__.join(
+                    MySiteSelectionSites.__table__, 
+                    SiteSelectionActivity.site_selection_site_id == MySiteSelectionSites.id
+                    ).join(
+                    MySiteSelection.__table__, 
+                    MySiteSelectionSites.site_selection_id == MySiteSelection.id
+                )
+            ).where(MySiteSelection.org_id == org_id).distinct()
+            
+            tags_result = await db.execute(tags_query)
+            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+            
+            output = {
+                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'activity_type': [
+                    {'value': activity.value, 'label': activity.value.replace('_', ' ').title()}
+                    for activity in ActivityType
+                ],
+                'priority': [
+                    {'value': priority.value, 'label': priority.value.replace('_', ' ').title()}
+                    for priority in PriorityType
+                ],
+            }
+
         elif module == 'sections_dashboard':
             if not form.protocol_id:
                 return StandardResponse(
@@ -172,6 +205,13 @@ if __name__ == "__main__":
         module="site_selection_dashboard",
         active_org_id=1,
     )
+
+    # Test site_feasibility_dashboard (for sites within site selections)
+    request_site_feasibility_dashboard = GeneralFilterValuesForm(
+        module="site_feasibility_dashboard",
+        active_org_id=1,
+    )
+    
     
     print("Testing my_protocol_dashboard:")
     result = test_handler(handler, request_protocol, stage='dev')
@@ -183,4 +223,8 @@ if __name__ == "__main__":
     
     print("\nTesting site_selection_dashboard:")
     result = test_handler(handler, request_site_selection_dashboard, stage='dev')
+    print(result)
+
+    print("\nTesting site_feasibility_dashboard:")
+    result = test_handler(handler, request_site_feasibility_dashboard, stage='dev')
     print(result)
