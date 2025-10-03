@@ -8,8 +8,11 @@ from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.site_selection.my_site_selection import (
     MySiteSelectionSites,
-    SiteSelectionActivity
+    SiteSelectionActivity,
+    SiteSelectionActivityDocument
 )
+from common.utils.utils_documents import list_document_objects, delete_s3_objects, get_site_activity_prefix
+from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -69,6 +72,41 @@ async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
                 data=None
             )
         
+        # check if the activity type is document upload and delete associated documents if any
+        if activity.activity_type == ActivityType.DOCUMENT_UPLOAD:
+            doc_query = select(SiteSelectionActivityDocument).where(
+                SiteSelectionActivityDocument.activity_id == activity.id
+            )
+            doc_result = await db.execute(doc_query)
+            documents = doc_result.scalars().all()
+            
+            # Delete files from S3 if any documents exist
+            if documents:
+                logger.info(f"Found {len(documents)} documents to delete from S3 for activity {form.activity_id}")
+                
+                # Get S3 prefix for this activity
+                s3_prefix = get_site_activity_prefix(
+                    site_selection=site_selection_site.site_selection_id,
+                    site_id=site_selection_site.site_id,
+                    activity_id=form.activity_id
+                )
+                
+                logger.info(f"Listing objects with prefix: {s3_prefix}")
+                
+                # List all objects with this prefix
+                s3_objects = list_document_objects(s3_prefix)
+                
+                if s3_objects:
+                    logger.info(f"Deleting {len(s3_objects)} objects from S3")
+                    # Delete all S3 objects
+                    delete_s3_objects(s3_objects)
+                    logger.info("S3 objects deleted successfully")
+                else:
+                    logger.info("No S3 objects found to delete")
+            else:
+                logger.info(f"No documents found for activity {form.activity_id}")
+
+        
         # Delete the activity directly
         delete_stmt = delete(SiteSelectionActivity).where(
             SiteSelectionActivity.id == form.activity_id,
@@ -104,7 +142,7 @@ if __name__ == "__main__":
         user_id=55,
         org_id=1,
         site_selection_site_id=1,
-        activity_id=2
+        activity_id=6
     )
     
     result = test_handler(handler, request, stage='dev')
