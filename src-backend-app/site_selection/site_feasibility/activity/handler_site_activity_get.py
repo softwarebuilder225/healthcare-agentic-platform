@@ -1,0 +1,320 @@
+import logging
+from typing import List, Dict, Any, Optional
+from pydantic import BaseModel, Field
+from sqlalchemy import select, or_, func, and_, desc, any_
+from sqlalchemy.orm import joinedload
+
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+from common.utils.pagination import get_pagination_dict
+
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity, SiteSelectionActivityDocument
+from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
+
+
+class DocumentInfoResponse(BaseModel):
+    """Information about a document"""
+    document_id: int
+    document_type: str
+    file_name: str
+    file_path: str
+    file_size: Optional[int] = None
+    mime_type: Optional[str] = None
+    description: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+
+class ActivityResponse(BaseModel):
+    """Response model for a single activity"""
+    id: int
+    site_selection_site_id: int
+    activity_type: str
+    activity_detail: Optional[str] = None
+    activity_info: Dict[str, Any] = {}
+    priority: str
+    tags: List[str] = []
+    notes: Optional[str] = None
+    created_at: str
+    updated_at: str
+    documents: List[DocumentInfoResponse] = []
+
+
+class GetSiteSelectionActivitiesForm(BaseModel):
+    """Request model for getting activities for a site selection site"""
+    site_selection_site_id  : int = Field(..., description="Site Selection Site ID")
+
+    user_id                 : Optional[int] = Field(None, description="ID of the user requesting the activities")
+    org_id                  : Optional[int] = Field(None, description="Organization ID")
+
+    # Optional filters
+    activity_type           : Optional[List[str]] = Field(None, description="List of activity types to filter by")
+    priority                : Optional[List[str]] = Field(None, description="List of priorities to filter by")
+    tags                    : Optional[List[str]] = Field(None, description="List of tags to filter by (activities with any of these tags)")
+    notes                   : Optional[str] = Field(None, description="Search notes field (case-insensitive partial match)")
+    pagination              : PaginationRequest     = Field(default_factory=PaginationRequest, description="Pagination parameters")
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "user_id": 123,
+                "org_id": 456,
+                "site_selection_site_id": 789,
+                "activity_type": ["document_upload"],
+                "priority": ["high"],
+                "tags": ["qualification"],
+                "notes": "review"
+            }
+        }
+    }
+
+
+async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
+    """Main handler for getting site selection activities"""
+    try:
+        # Verify the site selection site exists and get site details
+        site_selection_site_query = select(
+            MySiteSelectionSites,
+            KitsaSite,
+            KitsaSiteNameLocation.name
+        ).join(
+            KitsaSite, MySiteSelectionSites.site_id == KitsaSite.id
+        ).join(
+            KitsaSiteNameLocation, 
+            KitsaSite.id == KitsaSiteNameLocation.site_id
+        ).where(
+            MySiteSelectionSites.id == form.site_selection_site_id
+        )
+        
+        site_selection_result = await db.execute(site_selection_site_query)
+        site_data = site_selection_result.first()
+        
+        if not site_data:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Site selection site not found",
+                data=None
+            )
+        
+        site_selection_site, kitsa_site, site_name = site_data
+        
+        # Build query for activities with eager loading of documents
+        activities_query = select(SiteSelectionActivity).where(
+            SiteSelectionActivity.site_selection_site_id == form.site_selection_site_id
+        ).options(
+            joinedload(SiteSelectionActivity.documents)
+        )
+        
+        # Apply additional filters
+        filters = []
+        
+        # Apply filters if provided
+        if form.activity_type:
+            try:
+                activity_type_enums = [ActivityType(activity_type) for activity_type in form.activity_type]
+                filters.append(SiteSelectionActivity.activity_type.in_(activity_type_enums))
+            except ValueError as e:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Invalid activity type provided: {str(e)}",
+                    data=None
+                )
+        
+        if form.priority:
+            try:
+                priority_enums = [PriorityType(priority) for priority in form.priority]
+                filters.append(SiteSelectionActivity.priority.in_(priority_enums))
+            except ValueError as e:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Invalid priority type provided: {str(e)}",
+                    data=None
+                )
+
+        # Tags filter
+        if form.tags:
+            tag_conditions = []
+            for tag in form.tags:
+                # Use array_to_string and ILIKE for case-insensitive matching
+                # This avoids set-returning functions in WHERE clause
+                tag_conditions.append(
+                    func.array_to_string(SiteSelectionActivity.tags, ',').ilike(f'%{tag.lower()}%')
+                )
+            if tag_conditions:
+                filters.append(or_(*tag_conditions))
+        
+        # Search query filter (search in notes)
+        if form.notes:
+            filters.append(
+                SiteSelectionActivity.notes.ilike(f"%{form.notes}%")
+            )
+
+        # Apply all filters
+        if filters:
+            activities_query = activities_query.where(and_(*filters))
+
+        # Get total count for pagination
+        count_query = select(func.count(SiteSelectionActivity.id)).where(SiteSelectionActivity.site_selection_site_id == form.site_selection_site_id)
+        if filters:
+            count_query = count_query.where(and_(*filters))
+        
+        total_result = await db.execute(count_query)
+        total_activities = total_result.scalar() or 0
+
+        # Apply sorting
+        sort_by = form.pagination.sort_by
+        sort_dir = form.pagination.sort_dir
+
+
+        if sort_by == "priority":
+            sort_column = SiteSelectionActivity.priority
+        elif sort_by == "created_at":
+            sort_column = SiteSelectionActivity.created_at
+        elif sort_by == "updated_at":
+            sort_column = SiteSelectionActivity.updated_at
+        else:
+            sort_column = SiteSelectionActivity.created_at  # Default sort by created_at
+
+        if sort_dir.lower() == "desc":
+            sort_column = desc(sort_column)
+        
+        activities_query = activities_query.order_by(sort_column)
+        
+        # Apply pagination
+        page = form.pagination.page
+        limit = form.pagination.limit
+        activities_query = activities_query.offset(page * limit).limit(limit)
+        
+        # Execute query
+        result = await db.execute(activities_query)
+        activities = result.scalars().unique().all()
+        
+        # Build response
+        activities_list = []
+        for activity in activities:
+            # Build documents list
+            documents_list = [
+                DocumentInfoResponse(
+                    document_id=doc.id,
+                    document_type=doc.document_type,
+                    file_name=doc.file_name,
+                    file_path=doc.file_path,
+                    file_size=doc.file_size,
+                    mime_type=doc.mime_type,
+                    description=doc.description,
+                    created_at=doc.created_at.isoformat(),
+                    updated_at=doc.updated_at.isoformat()
+                )
+                for doc in activity.documents
+            ]
+            
+            activity_response = ActivityResponse(
+                id=activity.id,
+                site_selection_site_id=activity.site_selection_site_id,
+                activity_type=activity.activity_type.value,
+                activity_detail=activity.activity_detail,
+                activity_info=activity.activity_info or {},
+                priority=activity.priority.value,
+                tags=activity.tags or [],
+                notes=activity.notes,
+                created_at=activity.created_at.isoformat(),
+                updated_at=activity.updated_at.isoformat(),
+                documents=documents_list
+            )
+            activities_list.append(activity_response)
+
+        # Get pagination metadata
+        pagination = get_pagination_dict(
+            total_count=total_activities,
+            page=page,
+            limit=limit
+        )
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Site activities retrieved successfully",
+            data={
+                "site_activities": activities_list,
+                "pagination": pagination
+            }
+        )
+    
+    except Exception as e:
+        logger.error(f"Error retrieving site selection activities: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message=f"Error retrieving site selection activities: {str(e)}",
+            data=None
+        )
+
+
+if __name__ == "__main__":
+    import os
+    # os.environ['TYPE'] = 'portal'
+    from common.utils.utils_test import test_handler
+    
+    # Test 1: Get all activities for a site
+    request_all = GetSiteSelectionActivitiesForm(
+        user_id=55,
+        org_id=1,
+        site_selection_site_id=1
+    )
+    
+    print("Testing get all activities:")
+    result1 = test_handler(handler, request_all, stage='dev')
+    print(result1)
+    
+    # Test 2: Get activities filtered by type and priority
+    # request_filtered = GetSiteSelectionActivitiesForm(
+    #     user_id=1,
+    #     org_id=1,
+    #     site_selection_site_id=2,
+    #     activity_type="document_upload",
+    #     priority="high"
+    # )
+    
+    # print("\nTesting filtered activities:")
+    # result2 = test_handler(handler, request_filtered, stage='dev')
+    # print(result2)
+    
+    # # Test 3: Get activities filtered by tags
+    # request_tags = GetSiteSelectionActivitiesForm(
+    #     user_id=1,
+    #     org_id=1,
+    #     site_selection_site_id=2,
+    #     tags=["qualification", "assessment"]
+    # )
+    
+    # print("\nTesting activities filtered by tags:")
+    # result3 = test_handler(handler, request_tags, stage='dev')
+    # print(result3)
+    
+    # # Test 4: Get activities filtered by notes search
+    # request_notes = GetSiteSelectionActivitiesForm(
+    #     user_id=1,
+    #     org_id=1,
+    #     site_selection_site_id=2,
+    #     notes="review"
+    # )
+    
+    # print("\nTesting activities filtered by notes:")
+    # result4 = test_handler(handler, request_notes, stage='dev')
+    # print(result4)
+    
+    # # Test 5: Combined filters
+    # request_combined = GetSiteSelectionActivitiesForm(
+    #     user_id=1,
+    #     org_id=1,
+    #     site_selection_site_id=2,
+    #     priority="high",
+    #     tags=["qualification"],
+    #     notes="medical team"
+    # )
+    
+    # print("\nTesting combined filters:")
+    # result5 = test_handler(handler, request_combined, stage='dev')
+    # print(result5)
