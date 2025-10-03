@@ -32,6 +32,12 @@ from site_selection.my_site_selection_sites.handler_sites_delete                
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
+from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm
+from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
+from site_selection.site_feasibility.activity.handler_site_activity_get                 import handler as list_site_selection_activities_handler, GetSiteSelectionActivitiesForm
+from site_selection.site_feasibility.activity.handler_site_activity_update              import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
+
+
 from protocol.utils.utils_websocket                                                     import websocket_manager, Message
 
 site_selection_router = APIRouter()
@@ -357,3 +363,103 @@ async def get_site_selection_statistics(
         site_selection_id=site_selection_id
     )
     return await site_selection_statistics_handler(form, db)
+
+
+# ------------------------------------------------
+# Site Feasibility Management APIs
+# ------------------------------------------------
+@site_selection_router.post("/activity/add")
+async def add_site_selection_activity(
+    activity_data: AddSiteSelectionActivityForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Add an activity to a site within a site selection
+
+    - **org_id**: Organization ID
+    - **site_selection_site_id**: Site Selection Site ID to add the activity to
+    - **activity_type**: Type of activity (note, document_upload, status_update, meeting_scheduled, task_assigned, follow_up_request)
+    - **activity_detail**: Brief description of the activity
+    - **activity_info**: Optional structured JSON info about the activity
+    - **priority**: Optional priority level (low, medium, high, urgent) - default is medium
+    - **tags**: Optional list of tags
+    - **notes**: Optional notes
+    - **documents**: Optional list of documents (required if activity_type is document_upload)
+    """
+
+    activity_data.org_id = user_context['active_org_id']
+    activity_data.user_id = user_context['user_id']
+
+    return await add_site_selection_activity_handler(activity_data, db)
+
+
+@site_selection_router.delete("/activity/delete/{site_selection_site_id}/{activity_id}")
+async def delete_site_selection_activity(
+    site_selection_site_id: int,
+    activity_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete an activity from a site within a site selection
+
+    - **org_id**: Organization ID
+    - **user_id**: User ID performing the deletion
+    - **site_selection_site_id**: Site Selection Site ID
+    - **activity_id**: Activity ID to delete
+    """
+    delete_data = DeleteSiteSelectionActivityForm(
+        site_selection_site_id=site_selection_site_id,
+        activity_id=activity_id,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id']
+    )
+
+    return await delete_site_selection_activity_handler(delete_data, db)
+
+
+@site_selection_router.get("/activity/list/{site_selection_site_id}")
+async def list_site_selection_activities(
+    site_selection_site_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    List all activities for a site within a site selection
+
+    - **org_id**: Organization ID
+    - **site_selection_site_id**: Site Selection Site ID
+    - **user_id**: User ID requesting the list
+    """
+    form = GetSiteSelectionActivitiesForm(
+        site_selection_site_id=site_selection_site_id,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id']
+    )
+
+    return await list_site_selection_activities_handler(form, db)
+
+
+@site_selection_router.put("/activity/update/{site_selection_site_id}/{activity_id}")
+async def update_site_selection_activity(
+    site_selection_site_id: int,
+    activity_id: int,
+    update_data: UpdateSiteSelectionActivityForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update an activity for a site within a site selection
+
+    - **org_id**: Organization ID
+    - **site_selection_site_id**: Site Selection Site ID
+    - **activity_id**: Activity ID to update
+    - **user_id**: User ID performing the update
+    """
+    update_data.org_id = user_context['active_org_id']
+    update_data.user_id = user_context['user_id']
+    update_data.site_selection_site_id = site_selection_site_id
+    update_data.activity_id = activity_id
+
+    return await update_site_selection_activity_handler(update_data, db)
