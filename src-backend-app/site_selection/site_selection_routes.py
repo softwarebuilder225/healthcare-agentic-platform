@@ -300,7 +300,7 @@ async def get_site_selection_sites(
     return await get_site_selection_sites_handler(form, db)
 
 
-@site_selection_router.patch("/update/{site_selection_id}/{site_selection_site_id}")
+@site_selection_router.patch("/sites/update/{site_selection_id}/{site_selection_site_id}")
 async def update_site_selection_site(
     site_selection_id: int,
     site_selection_site_id: int,

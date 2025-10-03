@@ -21,16 +21,22 @@ async def get_filter_values(
     """
     Get filter values for different modules based on organization and module type
     
-    - **module**: Module name to get filter values for (required) - e.g., "my_protocol_dashboard"
+    - **module**: Module name to get filter values for (required) - e.g., "my_protocol_dashboard", "site_selection", "site_selection_dashboard"
     - **org_id**: Organization ID (optional)
     - **active_org_id**: Currently active organization ID (optional)
     - **active_org_type**: Type of the active organization (optional) - e.g., "kitsa", "sponsor", "site"
     
     Returns different filter values based on the module:
-    - **my_protocol_dashboard**: Returns unique tags and statuses
+    - **my_protocol_dashboard**: Returns unique tags and statuses for protocols
+    - **site_selection**: Returns unique tags and statuses for site selections
+    - **site_selection_dashboard**: Returns unique tags and statuses for sites within site selections
+    - **sections_dashboard**: Returns unique tags and statuses for protocol sections (requires protocol_id)
     
     Example usage:
     - GET /filter_values?module=my_protocol_dashboard
+    - GET /filter_values?module=site_selection
+    - GET /filter_values?module=site_selection_dashboard
+    - GET /filter_values?module=sections_dashboard&protocol_id=123
     """
     # Create the form object from query parameters
     form = GeneralFilterValuesForm(
