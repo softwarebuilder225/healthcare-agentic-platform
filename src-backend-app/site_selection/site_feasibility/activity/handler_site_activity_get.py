@@ -11,10 +11,13 @@ from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity, SiteSelectionActivityDocument
 from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
+# Get application settings
+settings = get_settings()
 
 class DocumentInfoResponse(BaseModel):
     """Information about a document"""
@@ -202,7 +205,7 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
                     document_id=doc.id,
                     document_type=doc.document_type,
                     file_name=doc.file_name,
-                    file_path=doc.file_path,
+                    file_path=settings.s3_key_to_datastore_url(doc.file_path) if doc.file_path else None,
                     file_size=doc.file_size,
                     mime_type=doc.mime_type,
                     description=doc.description,
