@@ -379,8 +379,8 @@ if __name__ == "__main__":
         user_id=55,
         org_id=1,
         site_selection_site_id=1,
-        activity_type="note",
-        activity_detail="Initial site assessment notes",
+        activity_type="document_upload",
+        activity_detail="Uploaded preliminary site assessment documents",
         activity_info={
             "assessment_type": "preliminary",
             "reviewer": "Dr. Smith"
@@ -388,20 +388,20 @@ if __name__ == "__main__":
         priority="medium",
         tags=["assessment", "preliminary"],
         notes="Site shows good potential for the study",
-        # documents=[
-        #     DocumentUploadInfo(
-        #         file=mock_file_1,
-        #         description="Site CV"
-        #     ),
-        #     DocumentUploadInfo(
-        #         file=mock_file_2,
-        #         description="Facility Overview"
-        #     ),
-        #     DocumentUploadInfo(
-        #         file=mock_file_3,
-        #         description="Regulatory Documents"
-        #     )
-        # ]
+        documents=[
+            DocumentUploadInfo(
+                file=mock_file_1,
+                description="Site CV"
+            ),
+            DocumentUploadInfo(
+                file=mock_file_2,
+                description="Facility Overview"
+            ),
+            DocumentUploadInfo(
+                file=mock_file_3,
+                description="Regulatory Documents"
+            )
+        ]
     )
     
     print("Testing regular activity:")
