@@ -228,7 +228,7 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
                 updated_at=activity.updated_at.isoformat(),
                 documents=documents_list
             )
-            activities_list.append(activity_response)
+            activities_list.append(activity_response.model_dump())
 
         # Get pagination metadata
         pagination = get_pagination_dict(
