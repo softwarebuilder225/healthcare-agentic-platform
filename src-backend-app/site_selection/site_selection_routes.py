@@ -1,18 +1,9 @@
-import os
+from typing import Optional, List
 import json
-import uuid
-import asyncio
-from typing import Annotated, Optional, AsyncGenerator, List
-
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, Cookie
-from fastapi.responses import StreamingResponse, Response
-from common.models.api_models import StandardResponse, ResponseStatus
-
-# Set default TYPE for site selection routes
-# os.environ.setdefault("TYPE", "portal")
+from fastapi import APIRouter, Query, UploadFile, File, Form
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, decode_token
+from common.auth.dependencies import CurrentUserContext
 
 
 # Import handlers
@@ -32,7 +23,7 @@ from site_selection.my_site_selection_sites.handler_sites_delete                
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
-from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm
+from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo
 from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
 from site_selection.site_feasibility.activity.handler_site_activity_get                 import handler as list_site_selection_activities_handler, GetSiteSelectionActivitiesForm
 from site_selection.site_feasibility.activity.handler_site_activity_update              import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
@@ -370,28 +361,116 @@ async def get_site_selection_statistics(
 # ------------------------------------------------
 @site_selection_router.post("/activity/add")
 async def add_site_selection_activity(
-    activity_data: AddSiteSelectionActivityForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    site_selection_site_id: int = Form(...),
+    activity_type: str = Form(...),
+    activity_detail: Optional[str] = Form(None),
+    activity_info: Optional[str] = Form(None),
+    priority: Optional[str] = Form("medium"),
+    tags: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    files: Optional[List[UploadFile]] = File(None),
+    file_descriptions: Optional[str] = Form(None)
 ):
     """
-    Add an activity to a site within a site selection
-
-    - **org_id**: Organization ID
-    - **site_selection_site_id**: Site Selection Site ID to add the activity to
-    - **activity_type**: Type of activity (note, document_upload, status_update, meeting_scheduled, task_assigned, follow_up_request)
-    - **activity_detail**: Brief description of the activity
-    - **activity_info**: Optional structured JSON info about the activity
-    - **priority**: Optional priority level (low, medium, high, urgent) - default is medium
-    - **tags**: Optional list of tags
-    - **notes**: Optional notes
-    - **documents**: Optional list of documents (required if activity_type is document_upload)
+    Add an activity to a site within a site selection.
+    
+    - **site_selection_site_id**: Site Selection Site ID
+    - **activity_type**: Type of activity
+    - **activity_detail**: Brief description
+    - **activity_info**: JSON string with structured data
+    - **priority**: Priority level (low, medium, high, urgent)
+    - **tags**: Tags as JSON array string or comma-separated
+    - **notes**: Additional notes
+    - **files**: Multiple files to upload
+    - **file_descriptions**: JSON array of file descriptions
     """
-
-    activity_data.org_id = user_context['active_org_id']
-    activity_data.user_id = user_context['user_id']
-
-    return await add_site_selection_activity_handler(activity_data, db)
+    # Parse JSON fields
+    parsed_activity_info = None
+    parsed_tags = None
+    parsed_file_descriptions = None
+    parse_error = None
+    
+    try:
+        if activity_info:
+            try:
+                parsed_activity_info = json.loads(activity_info)
+            except json.JSONDecodeError as e:
+                parse_error = f"Invalid JSON format for activity_info: {str(e)}"
+        
+        if not parse_error and tags:
+            try:
+                parsed_tags = json.loads(tags)
+                if not isinstance(parsed_tags, list):
+                    parsed_tags = [str(parsed_tags)]
+            except json.JSONDecodeError:
+                parsed_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
+        
+        if not parse_error and file_descriptions:
+            try:
+                parsed_file_descriptions = json.loads(file_descriptions)
+                if not isinstance(parsed_file_descriptions, list):
+                    parsed_file_descriptions = [str(parsed_file_descriptions)]
+            except json.JSONDecodeError as e:
+                parse_error = f"Invalid JSON format for file_descriptions: {str(e)}"
+        
+        # Build documents list
+        documents = None
+        if not parse_error and files:
+            if len(files) > 10:
+                parse_error = "Maximum of 10 files allowed per activity"
+            else:
+                documents = []
+                for idx, file in enumerate(files):
+                    if not file.filename:
+                        parse_error = f"File at index {idx} has no filename"
+                        break
+                    
+                    description = None
+                    if parsed_file_descriptions and idx < len(parsed_file_descriptions):
+                        description = parsed_file_descriptions[idx]
+                    
+                    documents.append(DocumentUploadInfo(
+                        file=file,
+                        description=description
+                    ))
+        
+        # Validate document upload requirements
+        if not parse_error and activity_type == "document_upload":
+            if not documents or len(documents) == 0:
+                parse_error = "At least one file is required when activity_type is 'document_upload'"
+        
+        # If there's a parse error, pass it to handler
+        if parse_error:
+            return await add_site_selection_activity_handler(
+                form=None,
+                db=db,
+                error=parse_error
+            )
+        
+        # Create form object
+        activity_data = AddSiteSelectionActivityForm(
+            site_selection_site_id=site_selection_site_id,
+            user_id=user_context['user_id'],
+            org_id=user_context['active_org_id'],
+            activity_type=activity_type,
+            activity_detail=activity_detail,
+            activity_info=parsed_activity_info,
+            priority=priority,
+            tags=parsed_tags,
+            notes=notes,
+            documents=documents
+        )
+        
+        return await add_site_selection_activity_handler(activity_data, db)
+        
+    except Exception as e:
+        return await add_site_selection_activity_handler(
+            form=None,
+            db=db,
+            error=f"Error processing request: {str(e)}"
+        )
 
 
 @site_selection_router.delete("/activity/delete/{site_selection_site_id}/{activity_id}")
