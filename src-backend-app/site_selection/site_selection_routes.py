@@ -1,6 +1,6 @@
 from typing import Optional, List
 import json
-from fastapi import APIRouter, Query, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, Cookie, File, Form, UploadFile
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
@@ -548,7 +548,7 @@ async def list_site_selection_activities(
     return await list_site_selection_activities_handler(form, db)
 
 
-@site_selection_router.put("/activity/update/{site_selection_site_id}/{activity_id}")
+@site_selection_router.patch("/activity/update/{site_selection_site_id}/{activity_id}")
 async def update_site_selection_activity(
     site_selection_site_id: int,
     activity_id: int,
@@ -571,25 +571,112 @@ async def update_site_selection_activity(
 
     return await update_site_selection_activity_handler(update_data, db)
 
-@site_selection_router.patch("/activity/edit/{site_selection_site_id}/{activity_id}")
+@site_selection_router.put("/activity/edit/{site_selection_site_id}/{activity_id}")
 async def edit_site_selection_activity(
     site_selection_site_id: int,
     activity_id: int,
-    edit_data: EditSiteSelectionActivityForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    activity_detail: Optional[str] = Form(None),
+    activity_info: Optional[str] = Form(None),
+    priority: Optional[str] = Form(None),
+    tags: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    files: Optional[List[UploadFile]] = File(None),
+    file_descriptions: Optional[str] = Form(None)
 ):
     """
-    Edit an activity for a site within a site selection
-
-    - **org_id**: Organization ID
+    Edit an activity for a site within a site selection.
+    
     - **site_selection_site_id**: Site Selection Site ID
     - **activity_id**: Activity ID to edit
-    - **user_id**: User ID performing the edit
+    - **activity_detail**: Brief description
+    - **activity_info**: JSON string with structured data
+    - **priority**: Priority level (low, medium, high, urgent)
+    - **tags**: Tags as JSON array string or comma-separated
+    - **notes**: Additional notes
+    - **files**: Multiple files to upload (REPLACES existing files if provided)
+    - **file_descriptions**: JSON array of file descriptions
     """
-    edit_data.org_id = user_context['active_org_id']
-    edit_data.user_id = user_context['user_id']
-    edit_data.site_selection_site_id = site_selection_site_id
-    edit_data.activity_id = activity_id
-
-    return await edit_site_selection_activity_handler(edit_data, db)
+    # Parse JSON fields
+    parsed_activity_info = None
+    parsed_tags = None
+    parsed_file_descriptions = None
+    parse_error = None
+    
+    try:
+        if activity_info:
+            try:
+                parsed_activity_info = json.loads(activity_info)
+            except json.JSONDecodeError as e:
+                parse_error = f"Invalid JSON format for activity_info: {str(e)}"
+        
+        if not parse_error and tags:
+            try:
+                parsed_tags = json.loads(tags)
+                if not isinstance(parsed_tags, list):
+                    parsed_tags = [str(parsed_tags)]
+            except json.JSONDecodeError:
+                parsed_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
+        
+        if not parse_error and file_descriptions:
+            try:
+                parsed_file_descriptions = json.loads(file_descriptions)
+                if not isinstance(parsed_file_descriptions, list):
+                    parsed_file_descriptions = [str(parsed_file_descriptions)]
+            except json.JSONDecodeError as e:
+                parse_error = f"Invalid JSON format for file_descriptions: {str(e)}"
+        
+        # Build documents list
+        documents = None
+        if not parse_error and files:
+            if len(files) > 10:
+                parse_error = "Maximum of 10 files allowed per activity"
+            else:
+                documents = []
+                for idx, file in enumerate(files):
+                    if not file.filename:
+                        parse_error = f"File at index {idx} has no filename"
+                        break
+                    
+                    description = None
+                    if parsed_file_descriptions and idx < len(parsed_file_descriptions):
+                        description = parsed_file_descriptions[idx]
+                    
+                    from site_selection.site_feasibility.activity.handler_site_activity_edit import DocumentUploadInfo
+                    documents.append(DocumentUploadInfo(
+                        file=file,
+                        description=description
+                    ))
+        
+        # If there's a parse error, pass it to handler
+        if parse_error:
+            return await edit_site_selection_activity_handler(
+                form=None,
+                db=db,
+                error=parse_error
+            )
+        
+        # Create form object
+        from site_selection.site_feasibility.activity.handler_site_activity_edit import EditSiteSelectionActivityForm
+        activity_data = EditSiteSelectionActivityForm(
+            site_selection_site_id=site_selection_site_id,
+            activity_id=activity_id,
+            user_id=user_context['user_id'],
+            org_id=user_context['active_org_id'],
+            activity_detail=activity_detail,
+            activity_info=parsed_activity_info,
+            priority=priority,
+            tags=parsed_tags,
+            notes=notes,
+            documents=documents
+        )
+        
+        return await edit_site_selection_activity_handler(activity_data, db)
+        
+    except Exception as e:
+        return await edit_site_selection_activity_handler(
+            form=None,
+            db=db,
+            error=f"Error processing request: {str(e)}"
+        )
