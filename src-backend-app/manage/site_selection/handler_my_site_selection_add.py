@@ -19,7 +19,7 @@ logging.basicConfig(level=logging.INFO)
 class CreateSiteSelectionForm(BaseModel):
     """Request model for creating a new site selection"""
 
-    org_id                  : int = Field(..., description="Organization ID")
+    org_id                  : Optional[int] = Field(None, description="Organization ID")
     trial_id                : str = Field(..., description="Trial ID associated with this site selection")
     version_name            : str = Field(..., description="Version name for the site selection")
 
