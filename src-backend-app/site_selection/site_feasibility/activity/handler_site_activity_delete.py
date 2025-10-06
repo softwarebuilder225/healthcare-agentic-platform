@@ -41,6 +41,13 @@ class DeleteSiteSelectionActivityForm(BaseModel):
 
 async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
     try:
+        if not form.org_id:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Organization ID is required",
+                data=None
+            )
+        
         # Verify the site selection site exists
         site_query = select(MySiteSelectionSites).where(
             MySiteSelectionSites.id == form.site_selection_site_id
@@ -86,6 +93,7 @@ async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
                 
                 # Get S3 prefix for this activity
                 s3_prefix = get_site_activity_prefix(
+                    org_id=form.org_id,
                     site_selection=site_selection_site.site_selection_id,
                     site_id=site_selection_site.site_id,
                     activity_id=form.activity_id
@@ -142,7 +150,7 @@ if __name__ == "__main__":
         user_id=55,
         org_id=1,
         site_selection_site_id=1,
-        activity_id=6
+        activity_id=17
     )
     
     result = test_handler(handler, request, stage='dev')

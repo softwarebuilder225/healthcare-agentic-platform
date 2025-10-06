@@ -156,6 +156,13 @@ async def handler(
                 message="Invalid request data",
                 data=None
             )
+        
+        if not form.org_id:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Organization ID is required",
+                data=None
+            )
 
         # Verify the site selection site exists and get site details
         site_selection_site_query = select(
@@ -248,6 +255,7 @@ async def handler(
 
                 # Get S3 prefix for this activity
                 s3_prefix = get_site_activity_prefix(
+                    org_id=form.org_id,
                     site_selection=site_selection_site.site_selection_id,
                     site_id=site_selection_site.site_id,
                     activity_id=form.activity_id
@@ -278,6 +286,7 @@ async def handler(
                 try:
                     # upload the file to s3 and add an entry in the documents table
                     s3_prefix = get_site_activity_prefix(
+                        org_id=form.org_id,
                         site_selection=site_selection_site.site_selection_id,
                         site_id=site_selection_site.site_id,
                         activity_id=activity.id
