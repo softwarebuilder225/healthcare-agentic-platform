@@ -423,19 +423,47 @@ async def delete_site_selection_activity(
 async def list_site_selection_activities(
     site_selection_site_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    # Pagination parameters
+    page: int = 0,
+    page_size: int = 25,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
+    # Filter parameters
+    activity_type: Optional[List[str]] = Query(None),  # No alias - frontend sends without brackets
+    priority: Optional[List[str]] = Query(None),  # No alias - frontend sends without brackets
+    tags: Optional[List[str]] = Query(None, alias="tags[]"),  # With alias - frontend uses brackets
+    notes: Optional[str] = None
 ):
     """
     List all activities for a site within a site selection
 
-    - **org_id**: Organization ID
     - **site_selection_site_id**: Site Selection Site ID
-    - **user_id**: User ID requesting the list
+    - **page**: Page number (0-indexed)
+    - **page_size**: Number of items per page
+    - **sort_by**: Sort field (created_at, updated_at, priority)
+    - **sort_dir**: Sort direction (asc, desc)
+    - **activity_type**: Filter by activity types (repeated: ?activity_type=val1&activity_type=val2)
+    - **priority**: Filter by priorities (repeated: ?priority=val1&priority=val2)
+    - **tags[]**: Filter by tags (brackets: ?tags[]=val1&tags[]=val2)
+    - **notes**: Search in notes field
     """
+    from common.models.api_models import PaginationRequest
+    
     form = GetSiteSelectionActivitiesForm(
         site_selection_site_id=site_selection_site_id,
         org_id=user_context['active_org_id'],
-        user_id=user_context['user_id']
+        user_id=user_context['user_id'],
+        activity_type=activity_type,
+        priority=priority,
+        tags=tags,
+        notes=notes,
+        pagination=PaginationRequest(
+            page=page,
+            limit=page_size,
+            sort_by=sort_by,
+            sort_dir=sort_dir
+        )
     )
 
     return await list_site_selection_activities_handler(form, db)
