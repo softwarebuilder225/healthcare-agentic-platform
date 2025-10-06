@@ -135,9 +135,28 @@ class EditedActivityResponse(BaseModel):
     documents               : List[DocumentInfo] = []
 
 
-async def handler(form: EditSiteSelectionActivityForm, db: DBSession = None):
+async def handler(
+    form: Optional[EditSiteSelectionActivityForm], 
+    db: DBSession,
+    error: Optional[str] = None
+):
     """Main handler for editing site selection activities"""
     try:
+        if error:
+            logger.error(f"Request parsing error: {error}")
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=error,
+                data=None
+            )
+        
+        if form is None:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Invalid request data",
+                data=None
+            )
+
         # Verify the site selection site exists and get site details
         site_selection_site_query = select(
             MySiteSelectionSites,
