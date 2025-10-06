@@ -1,12 +1,8 @@
 import logging
-import uuid
-import hashlib
-import boto3
 from typing import List, Dict, Any, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from fastapi import UploadFile
-from botocore.exceptions import ClientError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -16,143 +12,104 @@ from common.sqlalchemy_models.site_selection.my_site_selection import (
     SiteSelectionActivityDocument
 )
 from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.sites.site import KitsaSite
 from common.utils.config_settings import get_settings
-
 from common.utils.utils_documents import (
-    validate_document_file, upload_document_to_s3, 
-    list_document_objects, delete_s3_objects, generate_random_key,
-    get_site_activity_prefix
+    validate_document_file, upload_document_to_s3,
+    generate_random_key, get_site_activity_prefix
 )
 
-
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO)
-
-# Get application settings
 settings = get_settings()
 
 
-# Define document upload info model
+# ============================================
+# PYDANTIC MODELS
+# ============================================
+
 class DocumentUploadInfo(BaseModel):
     """Individual document information"""
     file: UploadFile
     description: Optional[str] = Field(None, description="Document description")
+    
+    model_config = {
+        "arbitrary_types_allowed": True
+    }
 
 
 class AddSiteSelectionActivityForm(BaseModel):
-    """Request model for adding an activity to a site selection site"""
-    site_selection_site_id  : int = Field(..., description="Site Selection Site ID")
-
-    user_id                 : Optional[int] = Field(None, description="ID of the user creating the activity")
-    org_id                  : Optional[int] = Field(None, description="Organization ID")
-
-    # Activity details
-    activity_type           : str = Field(..., description="Type of activity")
-    activity_detail         : Optional[str] = Field(None, description="Brief description of the activity")
-    activity_info           : Optional[Dict[str, Any]] = Field(None, description="Additional structured information about the activity")
-
-    # Priority and organization
-    priority                : Optional[str] = Field("medium", description="Activity priority level")
-    tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
-    notes                   : Optional[str] = Field(None, description="Additional notes")
-
-    # documents to upload if any
-    documents               : Optional[List[DocumentUploadInfo]] = Field(None, description="List of documents to upload")
-
-    @field_validator('documents')
-    @classmethod
-    def validate_documents(cls, v, info):
-        # If activity_type is document_upload, documents are required
-        if info.data.get('activity_type') == ActivityType.DOCUMENT_UPLOAD.value:
-            if not v or len(v) == 0:
-                raise ValueError("At least one document is required when activity_type is 'document_upload'")
-        
-        # If documents are provided, validate them
-        if v:
-            # Check max documents (e.g., 10)
-            if len(v) > 10:
-                raise ValueError("Maximum of 10 documents allowed per activity")
-            
-            # Validate each document
-            for idx, doc in enumerate(v):
-                print(doc.file.filename)
-                if not doc.file:
-                    raise ValueError(f"Document at index {idx} is missing file")
-                
-                if not doc.file.filename:
-                    raise ValueError(f"Document at index {idx} has no filename")
-                
-                # Validate file extension
-                file_extension = '.' + doc.file.filename.split('.')[-1].lower() if '.' in doc.file.filename else ''
-                
-                if file_extension not in settings.DOCUMENT_ALLOWED_EXTENSIONS:
-                    raise ValueError(
-                        f"Document '{doc.file.filename}' has invalid file type '{file_extension}'. "
-                        f"Allowed types: {', '.join(settings.DOCUMENT_ALLOWED_EXTENSIONS)}"
-                    )
-        
-        return v
-
+    """Request model for adding an activity"""
+    site_selection_site_id: int
+    user_id: Optional[int] = None
+    org_id: Optional[int] = None
+    activity_type: str
+    activity_detail: Optional[str] = None
+    activity_info: Optional[Dict[str, Any]] = None
+    priority: Optional[str] = "medium"
+    tags: Optional[List[str]] = None
+    notes: Optional[str] = None
+    documents: Optional[List[DocumentUploadInfo]] = None
+    
     model_config = {
-        "json_schema_extra": {
-            "example": {
-                "user_id": 123,
-                "org_id": 456,
-                "site_selection_site_id": 789,
-                "activity_type": "document_upload",
-                "activity_detail": "Site qualification documents uploaded",
-                "activity_info": {
-                    "upload_reason": "Initial site assessment",
-                    "reviewer": "Dr. Smith"
-                },
-                "priority": "high",
-                "tags": ["qualification", "documents"],
-                "notes": "Documents require review by medical team",
-                "documents": [
-                    {
-                        "file": UploadFile(...),  # Placeholder for actual file upload
-                        "description": "Site CV and facility information"
-                    }
-                ]
-            }
-        }
+        "arbitrary_types_allowed": True
     }
 
 
 class DocumentInfo(BaseModel):
     """Information about uploaded document"""
-    document_id             : int
-    document_type           : str
-    file_name               : str
-    file_path               : str
-    file_size               : Optional[int] = None
-    mime_type               : Optional[str] = None
-    description             : Optional[str] = None
+    document_id: int
+    document_type: str
+    file_name: str
+    file_path: str
+    file_size: Optional[int] = None
+    mime_type: Optional[str] = None
+    description: Optional[str] = None
 
 
 class AddedActivityResponse(BaseModel):
     """Response model for added activity"""
-    id                      : int
-    site_selection_site_id  : int
-    activity_type           : str
-    activity_detail         : Optional[str] = None
-    activity_info           : Dict[str, Any] = {}
-    priority                : str
-    tags                    : List[str] = []
-    notes                   : Optional[str] = None
-    created_at              : str
-    updated_at              : str
-
-    # Document information (if activity_type is document_upload)
-    uploaded_documents      : List[DocumentInfo] = []
+    id: int
+    site_selection_site_id: int
+    activity_type: str
+    activity_detail: Optional[str] = None
+    activity_info: Dict[str, Any] = {}
+    priority: str
+    tags: List[str] = []
+    notes: Optional[str] = None
+    created_at: str
+    updated_at: str
+    uploaded_documents: List[DocumentInfo] = []
 
 
-async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
+# ============================================
+# HANDLER
+# ============================================
+
+async def handler(
+    form: Optional[AddSiteSelectionActivityForm], 
+    db: DBSession,
+    error: Optional[str] = None
+):
     """Main handler for adding site selection activities"""
     try:
-        # Verify the site selection site exists and get site details
-        site_selection_site_query = select(
+        # Handle parsing errors from route
+        if error:
+            logger.error(f"Request parsing error: {error}")
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=error,
+                data=None
+            )
+        
+        if form is None:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Invalid request data",
+                data=None
+            )
+        
+        # Verify site exists
+        site_query = select(
             MySiteSelectionSites,
             KitsaSite
         ).join(
@@ -161,8 +118,8 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
             MySiteSelectionSites.id == form.site_selection_site_id
         )
         
-        site_selection_result = await db.execute(site_selection_site_query)
-        site_data = site_selection_result.first()
+        result = await db.execute(site_query)
+        site_data = result.first()
         
         if not site_data:
             return StandardResponse(
@@ -170,40 +127,49 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
                 message="Site selection site not found",
                 data=None
             )
-
+        
         site_selection_site, kitsa_site = site_data
         
         # Validate activity type
         try:
             activity_type_enum = ActivityType(form.activity_type)
         except ValueError:
+            valid_types = [e.value for e in ActivityType]
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Invalid activity type: {form.activity_type}. Valid types: {[e.value for e in ActivityType]}",
+                message=f"Invalid activity type: '{form.activity_type}'. Valid types: {', '.join(valid_types)}",
                 data=None
             )
         
         # Validate priority
-        priority_enum = PriorityType.MEDIUM  # Default
+        priority_enum = PriorityType.MEDIUM
         if form.priority:
             try:
-                priority_enum = PriorityType(form.priority)
+                priority_enum = PriorityType(form.priority.lower())
             except ValueError:
+                valid_priorities = [e.value for e in PriorityType]
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Invalid priority: {form.priority}. Valid priorities: {[e.value for e in PriorityType]}",
+                    message=f"Invalid priority: '{form.priority}'. Valid priorities: {', '.join(valid_priorities)}",
                     data=None
                 )
         
-        print("validation done")
-        print(settings.DOCUMENT_ALLOWED_EXTENSIONS)
-        print(settings.DOCUMENT_MAX_FILE_SIZE)
-        print(settings.MEDIALIBRARY_BUCKET)
-
-        # Remove duplicate tags if provided
+        # Validate documents if provided
+        if form.documents:
+            for doc in form.documents:
+                try:
+                    validate_document_file(doc.file)
+                except ValueError as e:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Invalid file '{doc.file.filename}': {str(e)}",
+                        data=None
+                    )
+        
+        # Remove duplicate tags
         unique_tags = list(set(form.tags)) if form.tags else []
         
-        # Create new site selection activity
+        # Create activity
         new_activity = SiteSelectionActivity(
             site_selection_site_id=form.site_selection_site_id,
             activity_type=activity_type_enum,
@@ -215,48 +181,46 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
         )
         
         db.add(new_activity)
-        await db.flush()  # Flush to get the ID
+        await db.flush()
         
-        print("activity created")
-        # Handle document uploads if activity type is document_upload
+        logger.info(f"Created activity {new_activity.id}")
+        
+        # Handle document uploads
         uploaded_documents = []
-        if activity_type_enum == ActivityType.DOCUMENT_UPLOAD and form.documents:
+        if form.documents:
             for document in form.documents:
-                print(f"Processing document: {document.file.filename}")
-
-                file = document.file
-                description = document.description or f"Site document {file.filename}"
-
-                # Validate file
-                validate_document_file(file)
-                
-                # Read file data
-                file_data = await file.read()
-                file_size = len(file_data)
-
-                # Generate unique filename base (temp variable, not stored in metadata)
-                upload_key = generate_random_key()
-
                 try:
-                    # upload the file to s3 and add an entry in the documents table
+                    file = document.file
+                    description = document.description or f"Site document {file.filename}"
+                    
+                    file_data = await file.read()
+                    file_size = len(file_data)
+                    await file.seek(0)
+                    
+                    if file_size == 0:
+                        raise ValueError(f"File '{file.filename}' is empty")
+                    
+                    if file_size > settings.DOCUMENT_MAX_FILE_SIZE:
+                        max_mb = settings.DOCUMENT_MAX_FILE_SIZE / (1024 * 1024)
+                        raise ValueError(f"File exceeds {max_mb:.1f}MB limit")
+                    
+                    upload_key = generate_random_key()
                     s3_prefix = get_site_activity_prefix(
                         site_selection=site_selection_site.site_selection_id,
                         site_id=site_selection_site.site_id,
                         activity_id=new_activity.id
                     )
                     s3_key = f"{s3_prefix}{upload_key}_{file.filename}"
-
-                    # Upload to S3
+                    
                     upload_success = upload_document_to_s3(
                         file_data=file_data,
                         key=s3_key,
                         content_type=file.content_type or "application/octet-stream"
                     )
-
-                    if not upload_success:
-                        raise Exception("Failed to upload document to storage")
                     
-                    # Create document record
+                    if not upload_success:
+                        raise Exception("Failed to upload to S3")
+                    
                     new_document = SiteSelectionActivityDocument(
                         activity_id=new_activity.id,
                         document_type="site_document",
@@ -267,9 +231,8 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
                         description=description
                     )
                     db.add(new_document)
-                    await db.flush()  # Flush to get the ID
-
-                    # Add to response list
+                    await db.flush()
+                    
                     uploaded_documents.append(DocumentInfo(
                         document_id=new_document.id,
                         document_type=new_document.document_type,
@@ -279,24 +242,20 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
                         mime_type=new_document.mime_type,
                         description=new_document.description
                     ))
-
-
                     
-                    logger.info(f"Successfully uploaded document {file.filename} for activity {new_activity.id}")
+                    logger.info(f"Uploaded {file.filename} (ID: {new_document.id})")
                     
                 except Exception as e:
-                    logger.error(f"Error processing file {file.filename}: {str(e)}")
+                    logger.error(f"Error uploading {document.file.filename}: {str(e)}", exc_info=True)
                     await db.rollback()
                     return StandardResponse(
                         status=ResponseStatus.ERROR,
-                        message=f"Error uploading document {file.filename}: {str(e)}",
+                        message=f"Error uploading '{document.file.filename}': {str(e)}",
                         data=None
                     )
         
-        # Commit all changes
         await db.commit()
         
-        # Prepare response
         response = AddedActivityResponse(
             id=new_activity.id,
             site_selection_site_id=new_activity.site_selection_site_id,
@@ -311,12 +270,9 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
             uploaded_documents=uploaded_documents
         )
         
-        # Construct success message
         success_message = f"Activity '{form.activity_type}' added successfully"
         if uploaded_documents:
-            success_message += f" with {len(uploaded_documents)} document(s) uploaded"
-        
-        logger.info(f"Successfully created activity {new_activity.id} for site selection site {form.site_selection_site_id}")
+            success_message += f" with {len(uploaded_documents)} document(s)"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -325,24 +281,28 @@ async def handler(form: AddSiteSelectionActivityForm, db: DBSession):
         )
         
     except Exception as e:
-        logger.error(f"Error adding site selection activity: {str(e)}")
+        logger.error(f"Error adding activity: {str(e)}", exc_info=True)
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error adding site selection activity: {str(e)}",
+            message=f"Error adding activity: {str(e)}",
             data=None
         )
 
 
+# ============================================
+# TESTING
+# ============================================
+
 if __name__ == "__main__":
     import os
-    # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     from fastapi import UploadFile as FastAPIUploadFile
     from io import BytesIO
     from PIL import Image
 
     class MockUploadFile(FastAPIUploadFile):
+        """Mock UploadFile for testing"""
         def __init__(self, filename: str = "test.jpg"):
             # Create a valid test image programmatically
             test_image = Image.new('RGB', (100, 100), color='blue')
@@ -365,17 +325,15 @@ if __name__ == "__main__":
         
         async def read(self) -> bytes:
             return self._content
-        
-    # Create test form data
-    mock_file = MockUploadFile("site_test.jpg")
     
-    # Test photo upload
+    # Create test files
     mock_file_1 = MockUploadFile("test_1.jpg")
     mock_file_2 = MockUploadFile("test_2.jpg")
     mock_file_3 = MockUploadFile("test_3.jpg")
     
-    # Test 1: Regular activity without documents
-    request_regular = AddSiteSelectionActivityForm(
+    # Test 1: Activity with document uploads
+    print("\n=== Test 1: Document Upload Activity ===")
+    request_with_docs = AddSiteSelectionActivityForm(
         user_id=55,
         org_id=1,
         site_selection_site_id=1,
@@ -385,7 +343,7 @@ if __name__ == "__main__":
             "assessment_type": "preliminary",
             "reviewer": "Dr. Smith"
         },
-        priority="medium",
+        priority="high",
         tags=["assessment", "preliminary"],
         notes="Site shows good potential for the study",
         documents=[
@@ -404,6 +362,38 @@ if __name__ == "__main__":
         ]
     )
     
-    print("Testing regular activity:")
-    result1 = test_handler(handler, request_regular, stage='dev')
+    result1 = test_handler(handler, request_with_docs, stage='dev')
     print(result1)
+    
+    # Test 2: Activity without documents (note type)
+    print("\n=== Test 2: Note Activity (No Documents) ===")
+    request_note = AddSiteSelectionActivityForm(
+        user_id=55,
+        org_id=1,
+        site_selection_site_id=1,
+        activity_type="note",
+        activity_detail="Initial site screening call completed",
+        activity_info={
+            "contact_person": "Dr. Johnson",
+            "call_duration": "30 minutes"
+        },
+        priority="medium",
+        tags=["screening", "initial_contact"],
+        notes="Site is interested and meets basic criteria"
+    )
+    
+    result2 = test_handler(handler, request_note, stage='dev')
+    print(result2)
+    
+    # Test 3: Activity with minimal fields
+    print("\n=== Test 3: Minimal Activity ===")
+    request_minimal = AddSiteSelectionActivityForm(
+        user_id=55,
+        org_id=1,
+        site_selection_site_id=1,
+        activity_type="status_update",
+        activity_detail="Status changed to under review"
+    )
+    
+    result3 = test_handler(handler, request_minimal, stage='dev')
+    print(result3)
