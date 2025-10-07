@@ -10,6 +10,7 @@ from common.sqlalchemy_models.protocol.my_protocol import (
     MyProtocol, ProtocolTeamMember
 )
 from common.sqlalchemy_models.user.user import User
+from common.utils.utils_user_details    import _get_user_details
 
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,7 @@ class TeamMemberDetail(BaseModel):
     can_edit: bool
     can_manage_team: bool
     created_at: str
+    details: Dict[str, str]
 
 
 class AddTeamMembersResponse(BaseModel):
@@ -97,9 +99,7 @@ async def handler(form: AddTeamMembersForm, db: DBSession):
         requested_user_ids = [member.user_id for member in form.team_members]
 
         # Verify all users exist in the User table
-        users_query = select(User.id).where(User.id.in_(requested_user_ids))
-        users_result = await db.execute(users_query)
-        valid_user_ids = {user_id for (user_id,) in users_result.fetchall()}
+        user_details = await _get_user_details(db, requested_user_ids)
         
         # Get existing team members to avoid duplicates
         existing_members_query = select(ProtocolTeamMember).where(
@@ -116,7 +116,7 @@ async def handler(form: AddTeamMembersForm, db: DBSession):
         # Process each team member
         for member_input in form.team_members:
             # Check if user exists in User table
-            if member_input.user_id not in valid_user_ids:
+            if member_input.user_id not in user_details:
                 invalid_users.append({
                     "user_id": member_input.user_id,
                     "reason": "User does not exist in the system"
@@ -160,11 +160,12 @@ async def handler(form: AddTeamMembersForm, db: DBSession):
                 role=member.role,
                 can_edit=member.can_edit,
                 can_manage_team=member.can_manage_team,
-                created_at=member.created_at.isoformat()
+                created_at=member.created_at.isoformat(),
+                details=user_details[member.user_id]
             )
             for member in added_members
         ]
-        
+
         response = AddTeamMembersResponse(
             protocol_id=form.protocol_id,
             added_members=added_member_details,
