@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults, KnowledgeBase
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -48,19 +48,19 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
         logger.info(f"Soft deleting knowledge base {form.knowledge_base_id} for protocol {form.protocol_id}")
         
         # First verify protocol exists and belongs to organization
-        # protocol_query = select(MyProtocol).where(
-        #     MyProtocol.id == form.protocol_id,
-        #     MyProtocol.org_id == form.org_id
-        # )
-        # protocol_result = await db.execute(protocol_query)
-        # protocol = protocol_result.scalar_one_or_none()
+        protocol_query = select(MyProtocol).where(
+            MyProtocol.id == form.protocol_id,
+            MyProtocol.org_id == form.org_id
+        )
+        protocol_result = await db.execute(protocol_query)
+        protocol = protocol_result.scalar_one_or_none()
         
-        # if not protocol:
-        #     return StandardResponse(
-        #         status=ResponseStatus.ERROR,
-        #         message="Protocol not found or access denied",
-        #         data=None
-        #     )
+        if not protocol:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Protocol not found or access denied",
+                data=None
+            )
         
         # Find the knowledge base entry by ID and protocol_id
         kb_query = select(KnowledgeBase).where(
@@ -70,14 +70,15 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
         
         result = await db.execute(kb_query)
         knowledge_base = result.scalar_one_or_none()
-        
+
+
         if not knowledge_base:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Knowledge base entry not found or access denied",
                 data=None
             )
-        
+
         # Check if already deactivated
         was_active = knowledge_base.is_active
         if not was_active:
@@ -86,9 +87,18 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 message="Knowledge base entry is already inactive",
                 data=None
             )
-        
+        kbar_query = select(KnowledgeBaseAgentResults).where(
+            KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
+            KnowledgeBaseAgentResults.url == knowledge_base.source_url
+        )
+
+        result = await db.execute(kbar_query)
+        knowledge_base_agent_results = result.scalars().all()
         # Soft delete by setting is_active to False
+
         knowledge_base.is_active = False
+        for result in knowledge_base_agent_results:
+            result.in_kb = False
         
         # Commit changes
         await db.commit()
@@ -121,13 +131,13 @@ if __name__ == "__main__":
     import os
     from common.utils.utils_test import test_handler
     
-    os.environ['TYPE'] = 'portal'
+    os.environ['TYPE'] = 'website'
     os.environ['STAGE'] = 'dev'
     
     request = DeleteKnowledgeBaseForm(
-        knowledge_base_id=124,
+        knowledge_base_id=40,
         protocol_id=1,
-        user_id=1,
+        user_id=43,
         org_id=1
     )
     
