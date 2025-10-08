@@ -583,7 +583,8 @@ async def edit_site_selection_activity(
     tags: Optional[str] = Form(None),
     notes: Optional[str] = Form(None),
     files: Optional[List[UploadFile]] = File(None),
-    file_descriptions: Optional[str] = Form(None)
+    file_descriptions: Optional[str] = Form(None),
+    delete_document_ids: Optional[str] = Form(None)
 ):
     """
     Edit an activity for a site within a site selection.
@@ -595,13 +596,15 @@ async def edit_site_selection_activity(
     - **priority**: Priority level (low, medium, high, urgent)
     - **tags**: Tags as JSON array string or comma-separated
     - **notes**: Additional notes
-    - **files**: Multiple files to upload (REPLACES existing files if provided)
+    - **files**: Multiple files to upload (ADDS to existing files if provided)
     - **file_descriptions**: JSON array of file descriptions
+    - **delete_document_ids**: JSON array of document IDs to delete
     """
     # Parse JSON fields
     parsed_activity_info = None
     parsed_tags = None
     parsed_file_descriptions = None
+    parsed_delete_document_ids = None
     parse_error = None
     
     try:
@@ -626,6 +629,16 @@ async def edit_site_selection_activity(
                     parsed_file_descriptions = [str(parsed_file_descriptions)]
             except json.JSONDecodeError as e:
                 parse_error = f"Invalid JSON format for file_descriptions: {str(e)}"
+        
+        if not parse_error and delete_document_ids:
+            try:
+                parsed_delete_document_ids = json.loads(delete_document_ids)
+                if not isinstance(parsed_delete_document_ids, list):
+                    parsed_delete_document_ids = [int(parsed_delete_document_ids)]
+                else:
+                    parsed_delete_document_ids = [int(doc_id) for doc_id in parsed_delete_document_ids]
+            except (json.JSONDecodeError, ValueError) as e:
+                parse_error = f"Invalid JSON format for delete_document_ids: {str(e)}"
         
         # Build documents list
         documents = None
@@ -669,7 +682,8 @@ async def edit_site_selection_activity(
             priority=priority,
             tags=parsed_tags,
             notes=notes,
-            documents=documents
+            documents=documents,
+            delete_document_ids=parsed_delete_document_ids
         )
         
         return await edit_site_selection_activity_handler(activity_data, db)
