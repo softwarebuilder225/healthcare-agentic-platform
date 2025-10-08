@@ -18,6 +18,7 @@ logging.basicConfig(level=logging.INFO)
 class ProtocolListForm(BaseModel):
     """Request model for retrieving a list of protocols"""
     org_id      : int                   = Field(None, description="Organization ID")
+    trial_id    : Optional[str]         = Field(None, description="Search with trial ID")
     status      : Optional[List[str]]   = Field(None, description="List of protocol statuses to filter by")
     tags        : Optional[List[str]]   = Field(None, description="List of tags to filter by")
     notes       : Optional[str]         = Field(None, description="Search notes field")
@@ -82,6 +83,12 @@ async def handler(form: ProtocolListForm, db: DBSession):
                 )
             if tag_conditions:
                 filters.append(or_(*tag_conditions))
+
+        # Search query filter (search in notes)
+        if form.trial_id:
+            filters.append(
+                MyProtocol.trial_id.ilike(f"%{form.trial_id}%")
+            )
         
         # Search query filter (search in notes)
         if form.notes:
