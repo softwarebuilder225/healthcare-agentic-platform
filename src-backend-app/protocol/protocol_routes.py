@@ -87,6 +87,7 @@ protocol_router = APIRouter()
 async def get_protocols(
     user_context: CurrentUserContext,
     db: DBSession,
+    trial_id: Optional[str] = Query(None, description="Filter by trial ID"),
     status: Optional[List[str]] = Query(None, description="Filter by protocol statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     notes: Optional[str] = Query(None, description="Search in notes"),
@@ -99,6 +100,7 @@ async def get_protocols(
     form = ProtocolListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
         status=status,
         tags=tags,
         notes=notes,
