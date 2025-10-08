@@ -68,7 +68,7 @@ class TeamMemberDetail(BaseModel):
     can_edit: bool
     can_manage_team: bool
     created_at: str
-    details: Dict[str, str]
+    details: Dict[str, Optional[str]]
 
 
 class AddTeamMembersResponse(BaseModel):
