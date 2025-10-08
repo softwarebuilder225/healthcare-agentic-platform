@@ -52,7 +52,8 @@ class EditSiteSelectionActivityForm(BaseModel):
     notes                   : Optional[str] = Field(None, description="Additional notes")
 
     # Document management
-    documents               : Optional[List[DocumentUploadInfo]] = Field(None, description="List of documents to update")
+    documents               : Optional[List[DocumentUploadInfo]] = Field(None, description="List of new documents to add")
+    delete_document_ids     : Optional[List[int]] = Field(None, description="List of document IDs to delete")
 
     @field_validator('documents')
     @classmethod
@@ -240,31 +241,39 @@ async def handler(
 
         await db.flush() # Ensure activity.id is available
 
-        if activity.activity_type == ActivityType.DOCUMENT_UPLOAD and form.documents:
-            # first list the existing documents for this activity
-            existing_docs_query = select(SiteSelectionActivityDocument).where(
-                SiteSelectionActivityDocument.activity_id == form.activity_id
+        # Handle document deletions if specified
+        if activity.activity_type == ActivityType.DOCUMENT_UPLOAD and form.delete_document_ids:
+            logger.info(f"Processing deletion of {len(form.delete_document_ids)} documents")
+            
+            # Get the documents to delete
+            docs_to_delete_query = select(SiteSelectionActivityDocument).where(
+                SiteSelectionActivityDocument.activity_id == form.activity_id,
+                SiteSelectionActivityDocument.id.in_(form.delete_document_ids)
             )
-
-            existing_docs_result = await db.execute(existing_docs_query)
-            existing_documents = existing_docs_result.scalars().all()
-            existing_document_ids = {doc.id for doc in existing_documents}
-
-            if existing_documents:
-                logger.info(f"Found {len(existing_documents)} existing documents for activity {form.activity_id}")
-
-                # Get S3 prefix for this activity
-                s3_prefix = get_site_activity_prefix(
-                    site_selection=site_selection_site.site_selection_id,
-                    site_id=site_selection_site.site_id,
-                    activity_id=form.activity_id
+            
+            docs_to_delete_result = await db.execute(docs_to_delete_query)
+            docs_to_delete = docs_to_delete_result.scalars().all()
+            
+            if docs_to_delete:
+                # Delete from S3
+                s3_keys_to_delete = [doc.file_path for doc in docs_to_delete]
+                if s3_keys_to_delete:
+                    logger.info(f"Deleting {len(s3_keys_to_delete)} documents from S3")
+                    delete_s3_objects(s3_keys_to_delete)
+                    logger.info("S3 documents deleted successfully")
+                
+                # Delete from database
+                delete_stmt = delete(SiteSelectionActivityDocument).where(
+                    SiteSelectionActivityDocument.activity_id == form.activity_id,
+                    SiteSelectionActivityDocument.id.in_(form.delete_document_ids)
                 )
-                
-                logger.info(f"Listing objects with prefix: {s3_prefix}")
-                
-                # List all objects with this prefix
-                s3_objects = list_document_objects(s3_prefix)
+                await db.execute(delete_stmt)
+                logger.info(f"Deleted {len(docs_to_delete)} document records from database")
 
+        # Handle document additions if specified
+        if activity.activity_type == ActivityType.DOCUMENT_UPLOAD and form.documents:
+            logger.info(f"Processing addition of {len(form.documents)} new documents")
+            
             # Validate and upload new documents
             for document in form.documents:
                 print(f"Processing document: {document.file.filename}")
@@ -285,6 +294,7 @@ async def handler(
                 try:
                     # upload the file to s3 and add an entry in the documents table
                     s3_prefix = get_site_activity_prefix(
+                        org_id=form.org_id,
                         site_selection=site_selection_site.site_selection_id,
                         site_id=site_selection_site.site_id,
                         activity_id=activity.id
@@ -324,22 +334,6 @@ async def handler(
                         message=f"Error uploading document {file.filename}: {str(e)}",
                         data=None
                     )
-
-            # remove previously existing documents that are not in the new upload list
-            if s3_objects:
-                logger.info(f"Deleting {len(s3_objects)} objects from S3")
-                # Delete all S3 objects
-                delete_s3_objects(s3_objects)
-                logger.info("S3 objects deleted successfully")
-
-                # delete the previously existing document records from the database
-                delete_stmt = delete(SiteSelectionActivityDocument).where(
-                    SiteSelectionActivityDocument.activity_id == form.activity_id,
-                    SiteSelectionActivityDocument.id.in_(existing_document_ids)
-                )
-                await db.execute(delete_stmt)                  
-
-                logger.info(f"Deleted {len(existing_document_ids)} existing document records from database")
         
         # Commit all changes
         await db.commit()
