@@ -3,19 +3,33 @@ from typing import List, Optional
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import CurrentUserContext
+from common.auth.dependencies   import KitsaAdminContext
 
 
 # Protocol Handlers
-from manage.protocol.handler_my_protocols_add                                           import handler as add_protocol_handler, CreateProtocolForm
-from manage.protocol.handler_my_protocols_delete                                        import handler as delete_protocol_handler, DeleteProtocolForm
-from manage.protocol.handler_my_protocols_list                                          import handler as list_protocols_handler, ProtocolListForm
+from manage.protocol.handler_my_protocols_add                       import handler as add_protocol_handler, CreateProtocolForm
+from manage.protocol.handler_my_protocols_delete                    import handler as delete_protocol_handler, DeleteProtocolForm
+from manage.protocol.handler_my_protocols_list                      import handler as list_protocols_handler, ProtocolListForm
 
+from protocol.my_protocols.handler_my_protocols_detail              import handler as get_protocol_detail_handler, ProtocolDetailForm
+from protocol.my_protocols.handler_my_protocols_update              import handler as update_protocol_handler, UpdateProtocolForm
+from protocol.my_protocols.handler_my_protocols_team_get            import handler as get_team_members_handler, GetTeamMembersForm as GetProtocolTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_add            import handler as add_team_members_handler, AddTeamMembersForm as AddProtocolTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_update         import handler as update_team_members_handler, UpdateTeamMembersForm as UpdateProtocolTeamMembersForm
+from protocol.my_protocols.handler_my_protocols_team_delete         import handler as delete_team_members_handler, DeleteTeamMembersForm as DeleteProtocolTeamMembersForm
 
 # Site Selection Handlers
-from manage.site_selection.handler_my_site_selection_add                                      import handler as add_site_selection_handler, CreateSiteSelectionForm
-from manage.site_selection.handler_my_site_selection_delete                                   import handler as delete_site_selection_handler, DeleteSiteSelectionForm
-from manage.site_selection.handler_my_site_selection_list                                     import handler as list_site_selection_handler, SiteSelectionListForm
+from manage.site_selection.handler_my_site_selection_add                                import handler as add_site_selection_handler, CreateSiteSelectionForm
+from manage.site_selection.handler_my_site_selection_delete                             import handler as delete_site_selection_handler, DeleteSiteSelectionForm
+from manage.site_selection.handler_my_site_selection_list                               import handler as list_site_selection_handler, SiteSelectionListForm
+
+from site_selection.my_site_selection.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
+from site_selection.my_site_selection.handler_my_site_selection_update                  import handler as update_site_selection_handler, UpdateSiteSelectionForm
+from site_selection.my_site_selection.handler_my_site_selection_team_get                import handler as get_site_selection_team_members_handler, GetTeamMembersForm as GetSiteSelectionTeamMembersForm
+from site_selection.my_site_selection.handler_my_site_selection_team_add                import handler as add_site_selection_team_members_handler, AddTeamMembersForm as AddSiteSelectionTeamMembersForm
+from site_selection.my_site_selection.handler_my_site_selection_team_update             import handler as update_site_selection_team_members_handler, UpdateTeamMembersForm as UpdateSiteSelectionTeamMembersForm
+from site_selection.my_site_selection.handler_my_site_selection_team_delete             import handler as delete_site_selection_team_members_handler, DeleteTeamMembersForm as DeleteSiteSelectionTeamMembersForm
+
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -27,7 +41,7 @@ manage_router = APIRouter()
 @manage_router.post("/protocols/add")
 async def add_protocol(
     protocol_data: CreateProtocolForm,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession
 ):
     """Create a new protocol"""
@@ -38,16 +52,17 @@ async def add_protocol(
     return await add_protocol_handler(protocol_data, db)
 
 
-@manage_router.delete("/protocols/delete/{protocol_id}")
+@manage_router.delete("/protocols/delete/{org_id}/{protocol_id}")
 async def delete_protocol(
+    org_id: int,
     protocol_id: int,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession
 ):
     """Delete a protocol by its ID"""
     form = DeleteProtocolForm(
         protocol_id=protocol_id,
-        org_id=user_context['active_org_id'],
+        org_id=org_id,
         user_id=user_context['user_id']
     )
     return await delete_protocol_handler(form, db)
@@ -55,7 +70,7 @@ async def delete_protocol(
 
 @manage_router.get("/protocols/list")
 async def list_protocols(
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
@@ -85,13 +100,124 @@ async def list_protocols(
     return await list_protocols_handler(form, db)
 
 
+@manage_router.get("/protocols/detail/{org_id}/{protocol_id}")
+async def get_protocol_detail(
+    org_id: int,
+    protocol_id: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """
+    Get detailed information for a specific protocol
+    
+    - **org_id**: Organization ID
+    - **protocol_id**: Protocol ID to retrieve details for
+    """
+    
+    # Create the form object with the request parameters
+    form = ProtocolDetailForm(
+        user_id=user_context['user_id'],
+        org_id=org_id,
+        protocol_id=protocol_id
+    )
+    
+    return await get_protocol_detail_handler(form, db)
+
+
+@manage_router.put("/protocols/update/{org_id}/{protocol_id}")
+async def update_protocol(
+    update_data: UpdateProtocolForm,
+    org_id: int,
+    protocol_id: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """
+    Update a protocol's tags, status, and/or notes
+    
+    - **org_id**: Organization ID
+    - **protocol_id**: Protocol ID to update
+    - **tags**: Optional list of tags to update
+    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
+    - **notes**: Optional notes to update
+    """
+    update_data.protocol_id = protocol_id
+    update_data.org_id = org_id
+    
+    return await update_protocol_handler(update_data, db)
+
+
+# ------------------------------------------------
+# Protocol Team Management APIs
+# ------------------------------------------------
+@manage_router.get("/protocols/team/{org_id}/{protocol_id}")
+async def get_protocol_team_members(
+    org_id: int,
+    protocol_id: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Get team members for a protocol"""
+    form = GetProtocolTeamMembersForm(protocol_id=protocol_id)
+    return await get_team_members_handler(form, db)
+
+
+@manage_router.post("/protocols/team/{org_id}/{protocol_id}/add")
+async def add_protocol_team_members(
+    org_id: int,
+    protocol_id: int,
+    team_data: AddProtocolTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Add team members to a protocol"""
+    # Override the protocol_id from the URL path
+    team_data.protocol_id = protocol_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = org_id
+
+    return await add_team_members_handler(team_data, db)
+
+
+@manage_router.put("/protocols/team/{org_id}/{protocol_id}/update")
+async def add_protocol_team_members(
+    org_id: int,
+    protocol_id: int,
+    team_data: UpdateProtocolTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Add team members to a protocol"""
+    # Override the protocol_id from the URL path
+    team_data.protocol_id = protocol_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = org_id
+
+    return await update_team_members_handler(team_data, db)
+
+
+@manage_router.put("/protocols/team/{org_id}/{protocol_id}/delete")
+async def delete_protocol_team_members(
+    org_id: int,
+    protocol_id: int,
+    team_data: DeleteProtocolTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Remove team members from a protocol"""
+    # Override the protocol_id from the URL path
+    team_data.protocol_id = protocol_id
+    
+    return await delete_team_members_handler(team_data, db)
+
+
 # ------------------------------------------------
 # Site Selection Management APIs
 # ------------------------------------------------
 @manage_router.post("/site-selection/add")
 async def add_site_selection(
     site_selection_data: CreateSiteSelectionForm,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession
 ):
     """Create a new site selection"""
@@ -105,7 +231,7 @@ async def add_site_selection(
 @manage_router.delete("/site-selection/delete/{site_selection_id}")
 async def delete_site_selection(
     site_selection_id: int,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession
 ):
     """Delete a site selection by its ID"""
@@ -119,7 +245,7 @@ async def delete_site_selection(
 
 @manage_router.get("/site-selection/list")
 async def list_site_selections(
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
@@ -147,3 +273,122 @@ async def list_site_selections(
         }
     )
     return await list_site_selection_handler(form, db)
+
+@manage_router.get("/site-selection/detail/{org_id}/{site_selection_id}")
+async def get_site_selection_detail(
+    org_id: int,
+    site_selection_id: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Get detailed information about a specific site selection"""
+    form = SiteSelectionDetailForm(
+        user_id=user_context['user_id'],
+        org_id=org_id,
+        site_selection_id=site_selection_id
+    )
+    return await detail_site_selection_handler(form, db)
+
+
+@manage_router.patch("/site-selection/update/{org_id}/{site_selection_id}")
+async def update_site_selection(
+    org_id: int,
+    site_selection_id: int,
+    update_data: UpdateSiteSelectionForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """
+    Update a site selection's tags, status, and/or notes
+    
+    - **org_id**: Organization ID
+    - **site_selection_id**: Site Selection ID to update
+    - **tags**: Optional list of tags to update
+    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
+    - **notes**: Optional notes to update
+    """
+    # Set the org_id in the form if not already set
+    update_data.site_selection_id = site_selection_id
+    update_data.org_id = org_id
+
+    return await update_site_selection_handler(update_data, db)
+
+
+# ------------------------------------------------
+# Site Selection Team Management APIs
+# ------------------------------------------------
+@manage_router.get("/site-selection/team/{org_id}/{site_selection_id}")
+async def get_site_selection_team_members(
+    org_id: int,
+    site_selection_id: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Get team members for a site selection"""
+    form = GetSiteSelectionTeamMembersForm(site_selection_id=site_selection_id)
+    return await get_site_selection_team_members_handler(form, db)
+
+
+@manage_router.post("/site-selection/team/{org_id}/{site_selection_id}/add")
+async def add_site_selection_team_members(
+    org_id: int,
+    site_selection_id: int,
+    team_data: AddSiteSelectionTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Add team members to a site selection"""
+    # Override the site_selection_id from the URL path
+    team_data.site_selection_id = site_selection_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = org_id
+
+    return await add_site_selection_team_members_handler(team_data, db)
+
+@manage_router.put("/site-selection/team/{org_id}/{site_selection_id}/update")
+async def update_site_selection_team_members(
+    org_id: int,
+    site_selection_id: int,
+    team_data: UpdateSiteSelectionTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Update team members for a site selection"""
+    # Override the site_selection_id from the URL path
+    team_data.site_selection_id = site_selection_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = org_id
+
+    return await update_site_selection_team_members_handler(team_data, db)
+
+
+@manage_router.put("/site-selection/team/{org_id}/{site_selection_id}/delete")
+async def delete_site_selection_team_members(
+    org_id: int,
+    site_selection_id: int,
+    team_data: DeleteSiteSelectionTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Remove team members from a site selection"""
+    # Override the site_selection_id from the URL path
+    team_data.site_selection_id = site_selection_id
+
+    return await delete_site_selection_team_members_handler(team_data, db)
+
+
+@manage_router.delete("/site-selection/team/{org_id}/{site_selection_id}/members/{user_id_to_delete}")
+async def delete_single_site_selection_team_member(
+    org_id: int,
+    site_selection_id: int,
+    user_id_to_delete: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Remove a single team member from a site selection"""
+    form = DeleteSiteSelectionTeamMembersForm(
+        site_selection_id=site_selection_id,
+        user_ids=[user_id_to_delete]
+    )
+    
+    return await delete_site_selection_team_members_handler(form, db)
