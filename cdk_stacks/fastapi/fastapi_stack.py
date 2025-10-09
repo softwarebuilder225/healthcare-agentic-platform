@@ -168,6 +168,16 @@ class fastapi_stack(Stack):
                 f'arn:aws:iam::{env_account}:role/kitsa-*'
             ]
         )
+        
+        # S3 access policy for document upload operations
+        policy_s3_access = _iam.PolicyStatement(
+            actions=["s3:*"],
+            effect=_iam.Effect.ALLOW,
+            resources=[
+                f"arn:aws:s3:::*",  # Access to all S3 buckets
+                f"arn:aws:s3:::*/*"  # Access to all objects in all S3 buckets
+            ]
+        )
 
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
@@ -175,6 +185,7 @@ class fastapi_stack(Stack):
         fastapi_fargate_task.add_to_task_role_policy(policy_ses_email_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_iam_pass_role_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_s3_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
