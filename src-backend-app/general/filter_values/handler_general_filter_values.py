@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.enum import SectionStatus
+from common.sqlalchemy_models.protocol.enum import SectionStatus, SectionType
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
@@ -167,6 +167,10 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SectionStatus
+                ],
+                'section_types': [
+                    {'value': section_type.value, 'label': section_type.value.replace('_', ' '.title())}
+                    for section_type in SectionType
                 ]
             }
 
