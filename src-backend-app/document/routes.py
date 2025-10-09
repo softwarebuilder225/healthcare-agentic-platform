@@ -1,5 +1,5 @@
 """
-Authenticated Document Routes for Site Selection Activity Documents
+Document Routes for Site Selection Activity Documents
 
 This module provides secure document access endpoints for site selection activity documents.
 Documents are stored in MEDIALIBRARY_BUCKET with org-scoped paths.
@@ -39,8 +39,8 @@ except (NoCredentialsError, Exception) as e:
     logger.error(f"Failed to initialize S3 client: {str(e)}")
     s3_client = None
 
-# Create router for authenticated documents
-authenticated_document_router = APIRouter()
+# Create router for documents
+document_router = APIRouter()
 
 
 def check_s3_client() -> None:
@@ -244,7 +244,7 @@ def handle_s3_error(e: ClientError, s3_key: str) -> HTTPException:
         )
 
 
-@authenticated_document_router.get("/{file_path:path}")
+@document_router.get("/{file_path:path}")
 async def get_document(
     file_path: str,
     user_context: CurrentUserContext
@@ -287,7 +287,7 @@ async def get_document(
                 detail="Organization context required for this resource"
             )
         
-        # Extract S3 key from URL if needed (retains access-level prefix: org/, authenticated/, etc.)
+        # Extract S3 key from URL if needed (retains access-level prefix: org/)
         extracted_path = extract_file_path_from_url(file_path)
         logger.debug(f"Extracted S3 key: {extracted_path}")
         
