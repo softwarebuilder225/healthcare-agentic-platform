@@ -31,6 +31,7 @@ from protocol.sections.operations.handler_protocol_section_update               
 from protocol.sections.operations.handler_protocol_section_detail               import handler as get_section_detail_handler, SectionDetailForm
 from protocol.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
 from protocol.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
+from protocol.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
 
 from protocol.sections.chat.handler_protocol_sections_chat                      import (
     handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
@@ -434,6 +435,32 @@ async def update_section_members(
     update_data.user_id = user_context['user_id']
     
     return await update_section_members_handler(update_data, db)
+
+
+@protocol_router.put("/section/update-workflow-stage-instance/{protocol_id}/{section_id}/{workflow_stage_id}")
+async def update_workflow_stage_instance(
+    update_data: UpdateWorkflowStageInstanceForm,
+    protocol_id: int,
+    section_id: int,
+    workflow_stage_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update workflow stage instance properties such as editability
+    
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID
+    - **workflow_stage_id**: Workflow Stage ID
+    - **is_editable**: Boolean to set if the stage is editable
+    """
+    update_data.protocol_id = protocol_id
+    update_data.section_id = section_id
+    update_data.workflow_stage_id = workflow_stage_id
+    update_data.org_id = user_context['active_org_id']
+    update_data.user_id = user_context['user_id']
+    
+    return await update_workflow_stage_instance_handler(update_data, db)
 
 # ------------------------------------------------
 # Agent Chat APIs
