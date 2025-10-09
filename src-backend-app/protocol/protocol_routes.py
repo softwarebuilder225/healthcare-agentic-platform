@@ -1227,6 +1227,76 @@ async def send_research_agent_message(
     return await handler_research_agent_send_message(request_data, db)
 
 
+@protocol_router.websocket("/knowledge-base/{protocol_id}/ws")
+async def send_message(
+    protocol_id: int,
+    websocket: WebSocket,
+    db: DBSession,
+    kitsa_access_token: Optional[str] = Cookie(None),
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    connection_id = uuid.uuid4().hex
+    
+    try:
+        # Connect the WebSocket
+        await websocket_manager.connect(websocket, connection_id)
+
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = decode_token(kitsa_access_token)
+
+        if not current_user or not current_user.get('sub'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        # Listen for messages
+        while True:
+            # Receive message from client
+            client_message = json.loads(await websocket.receive_text())
+
+            if not isinstance(client_message.get('conversation_id'), int):
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
+                    )
+                )
+                continue
+
+            form_data = SendMessageForm(
+                protocol_id=protocol_id,
+                conversation_id=client_message['conversation_id'],
+                message=client_message.get('message'),
+                user_id = current_user['sub']
+            )
+
+            # Process the message (this creates a background task)
+            asyncio.create_task(handler_research_agent_send_message(
+                form_data, db,
+                connection_id
+            ))
+
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(connection_id)
+        print(f"Client {connection_id} disconnected")
+        
+    except Exception as e:
+        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
+        websocket_manager.disconnect(connection_id)
+        await websocket.close()
+
+
 @protocol_router.get("/knowledge-base/chat/detail/{protocol_id}/{conversation_id}")
 async def get_research_agent_conversation_history(
     protocol_id: int,
