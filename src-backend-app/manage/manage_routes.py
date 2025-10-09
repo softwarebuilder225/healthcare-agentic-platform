@@ -12,6 +12,7 @@ from manage.protocol.handler_my_protocols_delete                    import handl
 from manage.protocol.handler_my_protocols_list                      import handler as list_protocols_handler, ProtocolListForm
 
 from protocol.my_protocols.handler_my_protocols_detail              import handler as get_protocol_detail_handler, ProtocolDetailForm
+from protocol.my_protocols.handler_my_protocols_edit                import handler as edit_protocol_handler, EditProtocolForm
 from protocol.my_protocols.handler_my_protocols_update              import handler as update_protocol_handler, UpdateProtocolForm
 from protocol.my_protocols.handler_my_protocols_team_get            import handler as get_team_members_handler, GetTeamMembersForm as GetProtocolTeamMembersForm
 from protocol.my_protocols.handler_my_protocols_team_add            import handler as add_team_members_handler, AddTeamMembersForm as AddProtocolTeamMembersForm
@@ -23,6 +24,7 @@ from manage.site_selection.handler_my_site_selection_add                        
 from manage.site_selection.handler_my_site_selection_delete                             import handler as delete_site_selection_handler, DeleteSiteSelectionForm
 from manage.site_selection.handler_my_site_selection_list                               import handler as list_site_selection_handler, SiteSelectionListForm
 
+from site_selection.my_site_selection.handler_my_site_selection_edit                    import handler as edit_site_selection_handler, EditSiteSelectionForm
 from site_selection.my_site_selection.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
 from site_selection.my_site_selection.handler_my_site_selection_update                  import handler as update_site_selection_handler, UpdateSiteSelectionForm
 from site_selection.my_site_selection.handler_my_site_selection_team_get                import handler as get_site_selection_team_members_handler, GetTeamMembersForm as GetSiteSelectionTeamMembersForm
@@ -122,6 +124,44 @@ async def get_protocol_detail(
     )
     
     return await get_protocol_detail_handler(form, db)
+
+
+@manage_router.put("/protocols/edit/{org_id}/{protocol_id}")
+async def edit_protocol(
+    org_id: int,
+    protocol_id: int,
+    edit_data: EditProtocolForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """
+    Edit a protocol with comprehensive updates including trial information
+    
+    - **org_id**: Organization ID  
+    - **protocol_id**: Protocol ID to edit
+    - **trial_id**: Optional trial ID to update
+    - **protocol_version_name**: Optional version name to update
+    - **status**: Optional status to update
+    - **tags**: Optional tags to update
+    - **notes**: Optional notes to update
+    - **trial_title**: Optional trial title to update
+    - **conditions**: Optional conditions to update
+    - **background_scientific**: Optional background to update
+    - **trial_rationale**: Optional rationale to update
+    - **trial_constraints**: Optional constraints to update
+    - **target_demographic**: Optional demographic to update
+    - **primary_indication**: Optional indication to update
+    - **study_phase**: Optional study phase to update
+    - **study_type**: Optional study type to update
+    - **intervention_model**: Optional intervention model to update
+    - **primary_purpose**: Optional primary purpose to update
+    - **study_design**: Optional study design to update
+    """
+
+    edit_data.protocol_id = protocol_id
+    edit_data.org_id = org_id
+    
+    return await edit_protocol_handler(edit_data, db)
 
 
 @manage_router.put("/protocols/update/{org_id}/{protocol_id}")
@@ -288,6 +328,44 @@ async def get_site_selection_detail(
         site_selection_id=site_selection_id
     )
     return await detail_site_selection_handler(form, db)
+
+
+@manage_router.put("/protocols/edit/{org_id}/{site_selection_id}")
+async def edit_site_selection(
+    org_id: int,
+    site_selection_id: int,
+    edit_data: EditSiteSelectionForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """
+    Edit a site selection with comprehensive updates including trial information
+
+    - **org_id**: Organization ID
+    - **site_selection_id**: Site Selection ID to edit
+    - **trial_id**: Optional trial ID to update
+    - **protocol_version_name**: Optional version name to update
+    - **status**: Optional status to update
+    - **tags**: Optional tags to update
+    - **notes**: Optional notes to update
+    - **trial_title**: Optional trial title to update
+    - **conditions**: Optional conditions to update
+    - **background_scientific**: Optional background to update
+    - **trial_rationale**: Optional rationale to update
+    - **trial_constraints**: Optional constraints to update
+    - **target_demographic**: Optional demographic to update
+    - **primary_indication**: Optional indication to update
+    - **study_phase**: Optional study phase to update
+    - **study_type**: Optional study type to update
+    - **intervention_model**: Optional intervention model to update
+    - **primary_purpose**: Optional primary purpose to update
+    - **study_design**: Optional study design to update
+    """
+
+    edit_data.site_selection_id = site_selection_id
+    edit_data.org_id = org_id
+
+    return await edit_site_selection_handler(edit_data, db)
 
 
 @manage_router.patch("/site-selection/update/{org_id}/{site_selection_id}")
