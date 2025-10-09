@@ -7,7 +7,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 # Import routers
 from protocol.protocol_routes               import protocol_router
 from general.general_routes                 import general_router
-from document.authenticated_document_routes import authenticated_document_router
+from document.routes                        import document_router
 from manage.manage_routes                   import manage_router
 from site_selection.site_selection_routes   import site_selection_router
 
@@ -133,7 +133,7 @@ app.add_middleware(
 # INCLUDE ALL ROUTERS HERE
 # ------------------------------------
 app.include_router(general_router                   , prefix="/general"         , tags=["general"])
-app.include_router(authenticated_document_router    , prefix="/document"        , tags=["document"])
+app.include_router(document_router                  , prefix="/document"        , tags=["document"])
 app.include_router(protocol_router                  , prefix="/protocol"        , tags=["protocol"])
 app.include_router(manage_router                    , prefix="/manage"          , tags=["manage"])
 app.include_router(site_selection_router            , prefix="/site-selection"  , tags=["site-selection"])
