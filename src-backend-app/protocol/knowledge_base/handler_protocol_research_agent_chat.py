@@ -15,6 +15,7 @@ from common.models.protocol.chat_models     import (SendMessageForm, EnterResear
                                                     GetConversationHistoryForm, LoadMoreMessagesForm)
 
 from protocol.utils.utils_chat              import ConversationManager
+from protocol.utils.utils_websocket         import websocket_manager, Message
 from protocol._agents._base                 import AgentConfigurationError
 
 logger = logging.getLogger(__name__)
@@ -132,34 +133,41 @@ async def handler_get_research_agent_conversation_history(
 ### Send Message Handler
 async def handler_research_agent_send_message(
     form: SendMessageForm, 
-    db: DBSession
+    db: DBSession,
+    connection_id: str,
 ) -> Dict[str, Any]:
     """
     Handler for sending a message
     """
+    await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
     try:
         manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
         
         response = await manager.send_research_agent_message(form)
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Message sent successfully",
-            data=response
-        )
+        await websocket_manager.send_message(connection_id, Message(type='data', message=json.dumps(response)))
 
     except AgentConfigurationError as e:
         logger.error(f"Agent configuration error: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type='error',
+                message=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
+            )
         )
+
     except Exception as e:
         logger.error(f"Failed to send message: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Failed to send message: {str(e)}"
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type='error',
+                message=f"Failed to send message: {str(e)}"
+            )
         )
+
+    await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
 
 def setup_agent_logging():
