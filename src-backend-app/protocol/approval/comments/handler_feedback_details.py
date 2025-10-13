@@ -21,10 +21,11 @@ logger = logging.getLogger(__name__)
 # Request Model
 class GetSectionFeedbacksForm(BaseModel):
     """Get all feedbacks for a protocol section across all conversations"""
-    org_id          : int = Field(..., description="Organization ID")
     protocol_id     : int = Field(..., description="Protocol ID")
     section_id      : int = Field(..., description="Section ID")
     include_deleted : bool = Field(default=False, description="Whether to include soft-deleted feedbacks")
+
+    org_id          : Optional[int] = Field(None, description="Organization ID")
     user_id         : Optional[int] = Field(None, description="User ID for context")
 
     model_config = {
