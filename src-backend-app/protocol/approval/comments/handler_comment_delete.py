@@ -6,8 +6,12 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.protocol.enum     import CommentType
 from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+
+from protocol.approval.comments.section_comment_helpers import soft_delete_comment_and_replies
+
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -34,47 +38,6 @@ class DeleteSectionCommentForm(BaseModel):
             }
         }
     }
-
-
-async def soft_delete_comment_and_replies(db: DBSession, comment: SectionContentComment, deleter_id: int) -> int:
-    """
-    Recursively soft delete a comment and all its replies
-    Returns the number of comments deleted
-    """
-    deleted_count = 0
-    
-    # Get all direct replies to this comment
-    replies_query = select(SectionContentComment).where(
-        SectionContentComment.parent_comment_id == comment.id,
-        SectionContentComment.is_deleted == False
-    )
-    replies_result = await db.execute(replies_query)
-    replies = replies_result.scalars().all()
-    
-    # Recursively delete all replies first
-    for reply in replies:
-        deleted_count += await soft_delete_comment_and_replies(db, reply, deleter_id)
-    
-    # Now soft delete this comment
-    if not comment.is_deleted:
-        comment.is_deleted = True
-        comment.deleted_by = deleter_id
-        comment.deleted_at = datetime.now(timezone.utc)
-        comment.comment_text = "[Comment deleted]"
-        deleted_count += 1
-        
-        # Also soft delete the anchor entry for this comment
-        anchor_query = select(SectionCommentAnchor).where(
-            SectionCommentAnchor.comment_id == comment.id
-        )
-        anchor_result = await db.execute(anchor_query)
-        anchors = anchor_result.scalars().all()
-        
-        for anchor in anchors:
-            # Mark anchor as deleted by updating status
-            anchor.status = 'deleted'
-    
-    return deleted_count
 
 
 async def handler(form: DeleteSectionCommentForm, db: DBSession):
@@ -131,6 +94,7 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
         ).where(
             SectionContentComment.id == form.comment_id,
+            SectionContentComment.comment_type == CommentType.COMMENT.value,
             SectionCommentAnchor.content_version_id == form.content_version_id
         )
         
@@ -155,12 +119,13 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             )
 
         # Permission check: Only original commenter can delete their comment
-        if comment.commenter_id != form.user_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Only the original commenter can delete this comment",
-                data=None
-            )
+        # We changed the reuqirements as https://kitsa.atlassian.net/browse/KCB-100 so anyone can delete comments
+        # if comment.commenter_id != form.user_id:
+        #     return StandardResponse(
+        #         status=ResponseStatus.ERROR,
+        #         message="Only the feedback author can delete the feedback",
+        #         data=None
+        #     )
 
         # Store comment details for response before deletion
         comment_details = {
