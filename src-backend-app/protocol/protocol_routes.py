@@ -43,8 +43,10 @@ from protocol.approval.comments.handler_comment_reply_add                       
 from protocol.approval.comments.handler_comment_delete                          import handler as delete_comment_handler, DeleteSectionCommentForm
 from protocol.approval.comments.handler_comment_details                         import handler as get_comment_detail_handler, GetContentCommentsForm
 from protocol.approval.comments.handler_comment_edit                            import handler as edit_comment_handler, EditSectionCommentForm
-from protocol.approval.comments.handler_feedback_details                        import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
 
+from protocol.approval.comments.handler_feedback_details                        import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
+from protocol.approval.comments.handler_feedback_update                         import handler as update_feedback_handler, UpdateSectionFeedbackForm
+from protocol.approval.comments.handler_feedback_delete                         import handler as delete_feedback_handler, DeleteSectionFeedbackForm
 
 from protocol.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
 from protocol.approval.contents.handler_content_details                         import handler as get_content_handler, GetContentForm
@@ -939,6 +941,57 @@ async def get_section_feedbacks(
     )
 
     return await get_feedback_detail_handler(request_data, db)
+
+@protocol_router.patch("/feedback/update/{protocol_id}/{section_id}/{feedback_id}")
+async def updated_section_feedback(
+    user_context: CurrentUserContext,
+    protocol_id: int,
+    section_id: int,
+    feedback_id: int,
+    request_data: UpdateSectionFeedbackForm,
+    db: DBSession
+):
+    """
+    Edit a comment in a protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    - **content_version_id**: Content version ID to edit the comment in
+    - **feedback_id**: Comment ID to edit
+    """
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.protocol_id = protocol_id
+    request_data.section_id = section_id
+    request_data.feedback_id = feedback_id
+
+    return await update_feedback_handler(request_data, db)
+
+@protocol_router.delete("/feedback/delete/{protocol_id}/{section_id}/{feedback_id}")
+async def delete_section_feedback(
+    user_context: CurrentUserContext,
+    protocol_id: str,
+    section_id: int,
+    feedback_id: int,
+    db: DBSession
+):
+    """
+    Delete a feedback from a protocol section
+
+    - **protocol_id**: Protocol ID
+    - **section_id**: Section ID within the protocol
+    - **feedback_id**: Comment ID to delete
+    """
+
+    request_data = DeleteSectionFeedbackForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        protocol_id=protocol_id,
+        section_id=section_id,
+        feedback_id=feedback_id
+    )
+
+    return await delete_feedback_handler(request_data, db)
 
 # ------------------------------------------------
 # Approval Workflow Management APIs
