@@ -45,6 +45,7 @@ class EditSiteSelectionActivityForm(BaseModel):
     org_id                  : Optional[int] = Field(None, description="Organization ID")
 
     # Fields that can be updated
+    activity_type           : Optional[str] = Field(None, description="Type of activity")
     activity_detail         : Optional[str] = Field(None, description="Brief description of the activity")
     activity_info           : Optional[Dict[str, Any]] = Field(None, description="Additional structured information about the activity")
     priority                : Optional[str] = Field(None, description="Activity priority level")
@@ -203,13 +204,10 @@ async def handler(
                 data=None
             )
         
-        if activity.activity_type != ActivityType.DOCUMENT_UPLOAD and form.documents:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Documents can only be added to activities of type 'document_upload'",
-                data=None
-            )
-        
+        # Update activity type if provided
+        if form.activity_type is not None:
+            activity.activity_type = form.activity_type
+
         # Update activity detail if provided
         if form.activity_detail is not None:
             activity.activity_detail = form.activity_detail
@@ -242,7 +240,7 @@ async def handler(
         await db.flush() # Ensure activity.id is available
 
         # Handle document deletions if specified
-        if activity.activity_type == ActivityType.DOCUMENT_UPLOAD and form.delete_document_ids:
+        if form.delete_document_ids:
             logger.info(f"Processing deletion of {len(form.delete_document_ids)} documents")
             
             # Get the documents to delete
@@ -271,7 +269,7 @@ async def handler(
                 logger.info(f"Deleted {len(docs_to_delete)} document records from database")
 
         # Handle document additions if specified
-        if activity.activity_type == ActivityType.DOCUMENT_UPLOAD and form.documents:
+        if form.documents:
             logger.info(f"Processing addition of {len(form.documents)} new documents")
             
             # Validate and upload new documents
@@ -363,7 +361,7 @@ async def handler(
         response = EditedActivityResponse(
             id=activity.id,
             site_selection_site_id=activity.site_selection_site_id,
-            activity_type=activity.activity_type.value,
+            activity_type=activity.activity_type,
             activity_detail=activity.activity_detail,
             activity_info=activity.activity_info or {},
             priority=activity.priority.value,
@@ -432,8 +430,8 @@ if __name__ == "__main__":
     # request_add_docs = EditSiteSelectionActivityForm(
     #     user_id=55,
     #     org_id=1,
-    #     site_selection_site_id=1,
-    #     activity_id=7,
+    #     site_selection_site_id=23,
+    #     activity_id=35,
     #     activity_detail="Updated preliminary site assessment documents",
     #     priority="high",
     #     tags=["assessment", "comprehensive", "updated"],
@@ -443,7 +441,9 @@ if __name__ == "__main__":
     #             file=mock_file_new,
     #             description="Updated regulatory compliance document"
     #         )
-    #     ]
+    #     ],
+    #     delete_document_ids=[51]  # Example document IDs to delete
+
     # )
 
     # print("Testing edit activity with document updates:")
@@ -454,8 +454,10 @@ if __name__ == "__main__":
     request_remove_docs = EditSiteSelectionActivityForm(
         user_id=55,
         org_id=1,
-        site_selection_site_id=1,
-        activity_id=7,
+        site_selection_site_id=9,
+        activity_id=37,
+        activity_type="note",
+        activity_detail="Updated notes for testing",
         notes="updated notes for testing"
     )
 

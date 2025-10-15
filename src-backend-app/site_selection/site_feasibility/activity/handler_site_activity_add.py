@@ -11,7 +11,7 @@ from common.sqlalchemy_models.site_selection.my_site_selection import (
     SiteSelectionActivity,
     SiteSelectionActivityDocument
 )
-from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
+from common.sqlalchemy_models.site_selection.enum import PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite
 from common.utils.config_settings import get_settings
 from common.utils.utils_documents import (
@@ -137,17 +137,6 @@ async def handler(
         
         site_selection_site, kitsa_site = site_data
         
-        # Validate activity type
-        try:
-            activity_type_enum = ActivityType(form.activity_type)
-        except ValueError:
-            valid_types = [e.value for e in ActivityType]
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Invalid activity type: '{form.activity_type}'. Valid types: {', '.join(valid_types)}",
-                data=None
-            )
-        
         # Validate priority
         priority_enum = PriorityType.MEDIUM
         if form.priority:
@@ -179,7 +168,7 @@ async def handler(
         # Create activity
         new_activity = SiteSelectionActivity(
             site_selection_site_id=form.site_selection_site_id,
-            activity_type=activity_type_enum,
+            activity_type=form.activity_type,
             activity_detail=form.activity_detail,
             activity_info=form.activity_info or {},
             priority=priority_enum,
@@ -267,7 +256,7 @@ async def handler(
         response = AddedActivityResponse(
             id=new_activity.id,
             site_selection_site_id=new_activity.site_selection_site_id,
-            activity_type=new_activity.activity_type.value,
+            activity_type=new_activity.activity_type,
             activity_detail=new_activity.activity_detail,
             activity_info=new_activity.activity_info or {},
             priority=new_activity.priority.value,
@@ -340,66 +329,66 @@ if __name__ == "__main__":
     mock_file_3 = MockUploadFile("test_3.jpg")
     
     # Test 1: Activity with document uploads
-    print("\n=== Test 1: Document Upload Activity ===")
-    request_with_docs = AddSiteSelectionActivityForm(
-        user_id=55,
-        org_id=1,
-        site_selection_site_id=1,
-        activity_type="document_upload",
-        activity_detail="Uploaded preliminary site assessment documents",
-        activity_info={
-            "assessment_type": "preliminary",
-            "reviewer": "Dr. Smith"
-        },
-        priority="high",
-        tags=["assessment", "preliminary"],
-        notes="Site shows good potential for the study",
-        documents=[
-            DocumentUploadInfo(
-                file=mock_file_1,
-                description="Site CV"
-            ),
-            DocumentUploadInfo(
-                file=mock_file_2,
-                description="Facility Overview"
-            ),
-            DocumentUploadInfo(
-                file=mock_file_3,
-                description="Regulatory Documents"
-            )
-        ]
-    )
+    # print("\n=== Test 1: Document Upload Activity ===")
+    # request_with_docs = AddSiteSelectionActivityForm(
+    #     user_id=55,
+    #     org_id=1,
+    #     site_selection_site_id=23,
+    #     activity_type="document_upload",
+    #     activity_detail="Uploaded preliminary site assessment documents",
+    #     activity_info={
+    #         "assessment_type": "preliminary",
+    #         "reviewer": "Dr. Smith"
+    #     },
+    #     priority="high",
+    #     tags=["assessment", "preliminary"],
+    #     notes="Site shows good potential for the study",
+    #     documents=[
+    #         DocumentUploadInfo(
+    #             file=mock_file_1,
+    #             description="Site CV"
+    #         ),
+    #         DocumentUploadInfo(
+    #             file=mock_file_2,
+    #             description="Facility Overview"
+    #         ),
+    #         DocumentUploadInfo(
+    #             file=mock_file_3,
+    #             description="Regulatory Documents"
+    #         )
+    #     ]
+    # )
     
-    result1 = test_handler(handler, request_with_docs, stage='dev')
-    print(result1)
+    # result1 = test_handler(handler, request_with_docs, stage='dev')
+    # print(result1)
     
     # Test 2: Activity without documents (note type)
-    print("\n=== Test 2: Note Activity (No Documents) ===")
-    request_note = AddSiteSelectionActivityForm(
-        user_id=55,
-        org_id=1,
-        site_selection_site_id=1,
-        activity_type="note",
-        activity_detail="Initial site screening call completed",
-        activity_info={
-            "contact_person": "Dr. Johnson",
-            "call_duration": "30 minutes"
-        },
-        priority="medium",
-        tags=["screening", "initial_contact"],
-        notes="Site is interested and meets basic criteria"
-    )
+    # print("\n=== Test 2: Note Activity (No Documents) ===")
+    # request_note = AddSiteSelectionActivityForm(
+    #     user_id=55,
+    #     org_id=1,
+    #     site_selection_site_id=10,
+    #     activity_type="note",
+    #     activity_detail="Initial site screening call completed",
+    #     activity_info={
+    #         "contact_person": "Dr. Johnson",
+    #         "call_duration": "30 minutes"
+    #     },
+    #     priority="medium",
+    #     tags=["screening", "initial_contact"],
+    #     notes="Site is interested and meets basic criteria"
+    # )
     
-    result2 = test_handler(handler, request_note, stage='dev')
-    print(result2)
+    # result2 = test_handler(handler, request_note, stage='dev')
+    # print(result2)
     
     # Test 3: Activity with minimal fields
     print("\n=== Test 3: Minimal Activity ===")
     request_minimal = AddSiteSelectionActivityForm(
         user_id=55,
         org_id=1,
-        site_selection_site_id=1,
-        activity_type="status_update",
+        site_selection_site_id=9,
+        activity_type="custom activity",
         activity_detail="Status changed to under review"
     )
     
