@@ -35,6 +35,8 @@ class SiteSelectionStatisticsResponse(BaseModel):
     inprogress_sites: int = 0
     qualified_sites: int = 0
     disqualified_sites: int = 0
+    shortlisted_sites: int = 0
+    archived_sites: int = 0
 
 
 async def handler(form: SiteSelectionStatisticsForm, db: DBSession):
@@ -78,7 +80,19 @@ async def handler(form: SiteSelectionStatisticsForm, db: DBSession):
                     (MySiteSelectionSites.status == SiteStatus.DISQUALIFIED, MySiteSelectionSites.id),
                     else_=None
                 )
-            ).label('disqualified_sites')
+            ).label('disqualified_sites'),
+            func.count(
+                case(
+                    (MySiteSelectionSites.status == SiteStatus.SHORTLISTED, MySiteSelectionSites.id),
+                    else_=None
+                )
+            ).label('shortlisted_sites'),
+            func.count(
+                case(
+                    (MySiteSelectionSites.status == SiteStatus.ARCHIVED, MySiteSelectionSites.id),
+                    else_=None
+                )
+            ).label('archived_sites')
         ).where(
             MySiteSelectionSites.site_selection_id == form.site_selection_id
         )
@@ -92,7 +106,9 @@ async def handler(form: SiteSelectionStatisticsForm, db: DBSession):
             total_sites=stats_row.total_sites or 0,
             inprogress_sites=stats_row.inprogress_sites or 0,
             qualified_sites=stats_row.qualified_sites or 0,
-            disqualified_sites=stats_row.disqualified_sites or 0
+            disqualified_sites=stats_row.disqualified_sites or 0,
+            shortlisted_sites=stats_row.shortlisted_sites or 0,
+            archived_sites=stats_row.archived_sites or 0
         )
 
         return StandardResponse(
@@ -119,7 +135,7 @@ if __name__ == "__main__":
     request = SiteSelectionStatisticsForm(
         user_id=19,
         org_id=1,
-        site_selection_id=1
+        site_selection_id=2
     )
 
     result = test_handler(handler, request, stage='dev')
