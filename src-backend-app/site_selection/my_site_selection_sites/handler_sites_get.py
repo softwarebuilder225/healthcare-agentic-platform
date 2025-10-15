@@ -110,6 +110,8 @@ class SiteSelectionStatisticsResponse(BaseModel):
     inprogress_sites: int = 0
     qualified_sites: int = 0
     disqualified_sites: int = 0
+    shortlisted_sites: int = 0
+    archived_sites: int = 0
 
 
 async def handler(form: SiteSelectionSitesListForm, db: DBSession):
@@ -238,7 +240,19 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
                     (stats_subquery.c.status == SiteStatus.DISQUALIFIED, stats_subquery.c.id),
                     else_=None
                 )
-            )).label('disqualified_sites')
+            )).label('disqualified_sites'),
+            func.count(func.distinct(
+                case(
+                    (stats_subquery.c.status == SiteStatus.SHORTLISTED, stats_subquery.c.id),
+                    else_=None
+                )
+            )).label('shortlisted_sites'),
+            func.count(func.distinct(
+                case(
+                    (stats_subquery.c.status == SiteStatus.ARCHIVED, stats_subquery.c.id),
+                    else_=None
+                )
+            )).label('archived_sites')
         )
         
         stats_result = await db.execute(stats_query)
@@ -250,7 +264,9 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
             total_sites=total_sites,
             inprogress_sites=stats_row.inprogress_sites or 0,
             qualified_sites=stats_row.qualified_sites or 0,
-            disqualified_sites=stats_row.disqualified_sites or 0
+            disqualified_sites=stats_row.disqualified_sites or 0,
+            shortlisted_sites=stats_row.shortlisted_sites or 0,
+            archived_sites=stats_row.archived_sites or 0
         )
         
         # Apply sorting
@@ -377,7 +393,7 @@ if __name__ == "__main__":
     request = SiteSelectionSitesListForm(
         user_id=19,
         org_id=1,
-        site_selection_id=1,
+        site_selection_id=2,
         # status=["active"],
         # city="New York",
         pagination={
