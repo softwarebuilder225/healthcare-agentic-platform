@@ -112,7 +112,8 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         ).where(
             WorkflowStageInstance.section_id == form.section_id,
             WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-            WorkflowStageInstance.is_editable == True  # Only editable stages can lock/unlock content
+            WorkflowStageInstance.is_editable == True,
+            WorkflowStageInstance.is_current == True  # Only editable stages can lock/unlock content
         )
         
         workflow_permission_result = await db.execute(workflow_permission_query)
@@ -216,16 +217,16 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
+    os.environ['TYPE'] = 'website'
     from common.utils.utils_test import test_handler
     
     # Test lock content
     lock_request = LockUnlockContentForm(
         org_id=1,
-        protocol_id=2,
-        section_id=10,
-        content_version_id=2,
-        user_id=1,
+        protocol_id=9,
+        section_id=16,
+        content_version_id=76,
+        user_id=33,
         action="unlock"
     )
     
