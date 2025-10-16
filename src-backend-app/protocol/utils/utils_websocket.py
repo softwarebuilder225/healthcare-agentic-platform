@@ -101,111 +101,47 @@ class ConnectionManager:
             agent_response = ""
             async with agent.iter(request.message, deps=deps) as run:
                 async for node in run:
-                    if Agent.is_user_prompt_node(node):
-                        yield self.send_message(
-                            connection_id,
-                            Message(type="user_prompt", message=node.user_prompt)
-                        )
-
-                    elif Agent.is_model_request_node(node):
-                        yield self.send_message(
-                            connection_id,
-                            Message(type="model_request_start", message="Model is processing request...")
-                        )
-                        
+                    if Agent.is_model_request_node(node): 
                         async with node.stream(run.ctx) as request_stream:
                             final_result_found = False
                             async for event in request_stream:
 
                                 if isinstance(event, PartStartEvent):
-                                    yield self.send_message(
-                                        connection_id,
-                                        Message(type="part_start", message=str(event.part))
-                                    )
-
-                                elif isinstance(event, PartDeltaEvent):
-                                    if isinstance(event.delta, TextPartDelta):
-                                        yield self.send_message(
-                                            connection_id,
-                                            Message(type="text_delta", message=event.delta.content_delta)
-                                        )
-                                    elif isinstance(event.delta, ThinkingPartDelta):
-                                        yield self.send_message(
-                                            connection_id,
-                                            Message(type="thinking_delta", message=event.delta.content_delta)
-                                        )   
-                                    elif isinstance(event.delta, ToolCallPartDelta):
-                                        yield self.send_message(
-                                            connection_id,
-                                            Message(type="tool_args_delta", message=event.delta.args_delta)
-                                        )
-                                
+                                    if isinstance(event, PartDeltaEvent):
+                                        if isinstance(event.delta, ThinkingPartDelta):
+                                            yield self.send_message(
+                                                connection_id,
+                                                Message(type="thinking_delta", message=event.delta.content_delta)
+                                            )   
                                 elif isinstance(event, FinalResultEvent):
-                                    yield self.send_message(
-                                        connection_id,
-                                        Message(type="final_result_start", message=event.tool_name)
-                                    )
                                     final_result_found = True
                                     break
                             
                             if final_result_found:
                                 # Stream the final text output
-                                async for output in request_stream.stream_responses():
-                                    if isinstance(output, TextPart):
-                                        yield self.send_message(
-                                            connection_id,
-                                            Message(type="output", message=output.parts[-1].content)
-                                        )
-                                    elif isinstance(output, ModelResponse):
-                                        output_parts = output.parts[0]
-                                        if isinstance(output_parts, ToolCallPart):
-                                            yield self.send_message(
-                                                connection_id,
-                                                Message(type="tool_call", message=f'Tool: {output_parts.tool_name}, Args: {output_parts.args}')
-                                            )
-                                    else:
-                                        yield self.send_message(
-                                            connection_id,
-                                            Message(type="output", message=output)
-                                        )
+                                async for output in request_stream.stream_output():
+                                    yield self.send_message(
+                                        connection_id,
+                                        Message(type="output", message=output.message)
+                                    )
 
                     elif Agent.is_call_tools_node(node):
                         yield self.send_message(
                             connection_id,
-                            Message(type="call_tools_start", message="Processing tool calls...")
+                            Message(type="call_tools_start", message="Taking help from our Tools...")
                         )
                         
                         async with node.stream(run.ctx) as handle_stream:
                             async for event in handle_stream:
-                                logger.info(f"Received event: {event}")
                                 if isinstance(event, FunctionToolCallEvent):
-                                    # yield {
-                                    #     'type': 'tool_call',
-                                    #     'tool_name': event.part.tool_name,
-                                    #     'args': event.part.args,
-                                    #     'tool_call_id': event.part.tool_call_id
-                                    # }
                                     yield self.send_message(connection_id,Message(type="tool_call", message=event.part.tool_name))
 
-                                elif isinstance(event, FunctionToolResultEvent):
-                                    # yield {
-                                    #     'type': 'tool_result',
-                                    #     'tool_call_id': event.tool_call_id,
-                                    #     'result': event.result.content
-                                    # }
-                                    yield self.send_message(
-                                        connection_id,Message(type="tool_result", message=event.result.content))
                     
                     elif Agent.is_end_node(node):
                         assert run.result is not None
-                        # yield {
-                        #     'type': 'final_output',
-                        #     'content': run.result.output
-                        # } 
-                        yield self.send_message(
-                            connection_id,Message(type="final_output", message=run.result.output.message))
-                        agent_response = run.result
+                        agent_response = run.result.output
             # Parse agent response - serialize all fields
+            logger.info(f"Agent run completed with response: {agent_response}")
             response = conv_manager.parse_agent_response(agent_response)
             agent_logger.log_agent_message(conversation_context["section_type"], response.get('message', 'No message'), is_user=False)
             # Save agent response

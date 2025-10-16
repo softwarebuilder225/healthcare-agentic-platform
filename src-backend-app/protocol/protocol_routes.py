@@ -35,7 +35,7 @@ from protocol.sections.workflow_stage_instances.handler_workflow_stage_instance_
 
 from protocol.sections.chat.handler_protocol_sections_chat                      import (
     handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
-    handler_send_message, handler_send_message_stream, handler_load_more_messages, handler_send_message_websocket
+    handler_send_message, handler_send_message_stream, handler_load_more_messages, handler_send_message_websocket,handler_send_message_websocket_tool
 )
 
 from protocol.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
@@ -584,6 +584,75 @@ async def send_message(
 
             # Process the message (this creates a background task)
             asyncio.create_task(handler_send_message_websocket(
+                form_data, db,
+                connection_id
+            ))
+
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(connection_id)
+        print(f"Client {connection_id} disconnected")
+        
+    except Exception as e:
+        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
+        websocket_manager.disconnect(connection_id)
+        await websocket.close()
+
+@protocol_router.websocket("/{protocol_id}/ws/tool")
+async def send_message(
+    protocol_id: int,
+    websocket: WebSocket,
+    db: DBSession,
+    kitsa_access_token: Optional[str] = Cookie(None),
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    connection_id = uuid.uuid4().hex
+    
+    try:
+        # Connect the WebSocket
+        await websocket_manager.connect(websocket, connection_id)
+
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = decode_token(kitsa_access_token)
+
+        if not current_user or not current_user.get('sub'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        # Listen for messages
+        while True:
+            # Receive message from client
+            client_message = json.loads(await websocket.receive_text())
+
+            if not isinstance(client_message.get('conversation_id'), int):
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
+                    )
+                )
+                continue
+
+            form_data = SendMessageForm(
+                protocol_id=protocol_id,
+                conversation_id=client_message['conversation_id'],
+                message=client_message.get('message'),
+                user_id = current_user['sub']
+            )
+
+            # Process the message (this creates a background task)
+            asyncio.create_task(handler_send_message_websocket_tool(
                 form_data, db,
                 connection_id
             ))
