@@ -1,3 +1,4 @@
+
 import traceback
 import logging
 from sqlalchemy import select,text, func, literal, desc
@@ -23,7 +24,7 @@ class KnowledgeBaseService:
         self.embedder = OpenAIEmbedder()
         
 
-    async def fetch_relevant_results(self, query: str, k: int = 3, min_similarity: int = 10) -> List[Dict[str, Any]]:
+    async def get_knowledge_context(self, query: str, k: int = 3, min_similarity: int = 10) -> List[Dict[str, Any]]:
         """
         Fetch relevant results from the knowledge base using a query.
         min_similarity: Minimum similarity threshold as a percentage (0-100).
@@ -106,5 +107,15 @@ class KnowledgeBaseService:
         
 
 
+if __name__ == "__main__":
+    import asyncio
+    from common.db.dependencies import DBSession
+    from common.db.direct_async_db_connect import get_db_session
+        
 
-
+    async def main():
+        async with get_db_session() as db:
+            k = KnowledgeBaseService(db, protocol_id=6)
+            results  = await k.get_knowledge_context("techniques for managing type 2 diabetes", min_similarity=20)
+            print(results)  
+    asyncio.run(main())
