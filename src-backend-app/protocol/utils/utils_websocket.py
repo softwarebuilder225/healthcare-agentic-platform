@@ -23,7 +23,7 @@ from pydantic_ai import (
 import traceback
 from fastapi import WebSocket
 from protocol.utils.agent_logger import get_agent_logger
-from fastapi import HTTPException, BackgroundTasks
+from fastapi import HTTPException
 logger = logging.getLogger(__name__)
 
 
@@ -139,9 +139,8 @@ class ConnectionManager:
                     
                     elif Agent.is_end_node(node):
                         assert run.result is not None
-                        agent_response = run.result.output
+                        agent_response = run.result
             # Parse agent response - serialize all fields
-            logger.info(f"Agent run completed with response: {agent_response}")
             response = conv_manager.parse_agent_response(agent_response)
             agent_logger.log_agent_message(conversation_context["section_type"], response.get('message', 'No message'), is_user=False)
             # Save agent response
@@ -165,7 +164,7 @@ class ConnectionManager:
             logger.error(f"Error sending personal message to {connection_id}: {e}")
             traceback.print_exc()
             # Remove dead connection
-            # await self._remove_dead_connection(connection_id)
+            await self._remove_dead_connection(connection_id)
 
     async def _remove_dead_connection(self, connection_id: str):
         """Remove a dead connection from all tracking"""
