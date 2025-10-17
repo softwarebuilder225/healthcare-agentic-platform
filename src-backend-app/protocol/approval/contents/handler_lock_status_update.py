@@ -14,6 +14,7 @@ from common.sqlalchemy_models.protocol.approval import (
     WorkflowDefinition
 )
 from common.sqlalchemy_models.protocol.enum import WorkflowStageType
+from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -129,6 +130,13 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         # Check current lock status
         current_is_locked = content_version.is_locked
         current_locked_by = content_version.locked_by
+        user_details = await _get_user_details(db, [current_locked_by])
+
+        user_info = user_details.get(current_locked_by, {
+                "name": f"Unknown User ({current_locked_by})",
+                "email": None,
+                "profile_photo_thumbnail_url": None
+        })
 
         # Perform the requested action
         if target_action == "lock":
@@ -149,7 +157,8 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
                         message=f"Content is already locked by user {current_locked_by}",
                         data={
                             "is_locked": current_is_locked,
-                            "locked_by": current_locked_by
+                            "locked_by": current_locked_by,
+                            "user_info": user_info
                         }
                     )
             
@@ -177,7 +186,8 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
                     message=f"Content was locked by user {current_locked_by}. Only the locking user can unlock it.",
                     data={
                         "is_locked": current_is_locked,
-                        "locked_by": current_locked_by
+                        "locked_by": current_locked_by,
+                        "user_info": user_info
                     }
                 )
             
@@ -200,6 +210,7 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
                 "section_id": form.section_id,
                 "is_locked": content_version.is_locked,
                 "locked_by": content_version.locked_by,
+                "user_info": user_info,
                 "action_performed": action_performed,
                 "performed_by": form.user_id
             }
@@ -223,9 +234,9 @@ if __name__ == "__main__":
     # Test lock content
     lock_request = LockUnlockContentForm(
         org_id=1,
-        protocol_id=9,
-        section_id=16,
-        content_version_id=76,
+        protocol_id=6,
+        section_id=8,
+        content_version_id=113,
         user_id=33,
         action="unlock"
     )
