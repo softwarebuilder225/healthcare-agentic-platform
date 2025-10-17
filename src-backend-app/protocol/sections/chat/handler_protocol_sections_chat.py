@@ -197,6 +197,36 @@ async def handler_send_message_websocket(form: SendMessageForm, db: DBSession, c
 
     await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
+async def handler_send_message_websocket_tool(form: SendMessageForm, db: DBSession, connection_id: str):
+    await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
+
+    try:
+        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        
+        # Iterate through the async generator and await each yielded coroutine
+        async for message_coroutine in websocket_manager.send_message_with_tool_call(manager, connection_id, form):
+            await message_coroutine
+
+    except AgentConfigurationError as e:
+        logger.error(f"Agent configuration error: {str(e)}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type='error',
+                message=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
+            )
+        )
+    except Exception as e:
+        logger.error(f"Failed to send message: {str(e)}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type='error',
+                message=f"Failed to send message: {str(e)}"
+            )
+        )
+
+    await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
 async def handler_send_message_stream(
     form: SendMessageForm, 
@@ -271,7 +301,7 @@ def setup_agent_logging():
 
 if __name__ == "__main__":
     # Setup environment and logging
-    os.environ['TYPE'] = 'portal'
+    os.environ['TYPE'] = 'website'
     os.environ["AGENT_LOG_LEVEL"] = "FULL"  # Set your desired level here
     
     # Initialize components
@@ -324,10 +354,10 @@ if __name__ == "__main__":
 
     # Test 5: Send message (with tool logging)
     request = SendMessageForm(
-        user_id=34,
+        user_id=43,
         protocol_id=6,
-        conversation_id=5,
-        message="What are the best endpoint types for an oncology trial testing a new drug?",
+        conversation_id=36,
+        message="Which endpoint — HbA1c or fasting glucose — is more accepted as a primary outcome in diabetes drug approval?",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')

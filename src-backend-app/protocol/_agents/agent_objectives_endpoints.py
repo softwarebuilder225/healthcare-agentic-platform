@@ -50,34 +50,61 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
                 "objective_count": len(objectives),
                 "endpoint_count": len(endpoints)
             }
+        async def get_knowledge_context(ctx: RunContext[SectionAgentDeps], query: str , max_results: int = 3) -> List:
+            """   Searches the knowledge base for documents and information relevant to the query and returns 
+                    ranked results based on similarity. Use this when you need evidence-based information to 
+                    inform endpoint recommendations.
+    
+                Args:
+                    query (str): Search query describing the topic, indication, endpoint type, or regulatory context needed.
+                    max_results (int, optional): Maximum number of results to return. Defaults to 3.
+                
+                Returns:
+                    List: Relevant context documents ranked by relevance. Empty list if no results found.
+                
+                When to Call:
+                    - Need evidence or precedent for endpoint recommendations
+                    - Questions about endpoint validation or feasibility for a specific indication
+                    - Require regulatory or methodological context for endpoint design"""
+            try:
+                context = await ctx.deps.knowledge_base_service.get_knowledge_context(
+                    query=query,
+                    k=max_results,
+                    min_similarity=20  # Minimum similarity threshold of 50%
+                )
+                return context
+            except Exception as e:
+                print(e)
+                return []
 
-        async def suggest_endpoint_types(
-            ctx: RunContext[SectionAgentDeps],
-            indication: str = Field(description="Target disease or condition"),
-            intervention_type: str = Field(description="Type of intervention being studied")
-        ) -> Dict[str, Any]:
-            """Suggest appropriate endpoint types based on indication and intervention"""
-            # This would integrate with knowledge base for regulatory guidance
-            return {
-                "suggested_primary_endpoints": [
-                    "Overall survival",
-                    "Progression-free survival", 
-                    "Objective response rate"
-                ],
-                "suggested_secondary_endpoints": [
-                    "Safety and tolerability",
-                    "Quality of life measures",
-                    "Biomarker analysis"
-                ],
-                "regulatory_considerations": [
-                    "FDA guidance on clinical trial endpoints",
-                    "EMA recommendations for oncology trials"
-                ]
-            }
+        # async def suggest_endpoint_types(
+        #     ctx: RunContext[SectionAgentDeps],
+        #     indication: str = Field(description="Target disease or condition"),
+        #     intervention_type: str = Field(description="Type of intervention being studied")
+        # ) -> Dict[str, Any]:
+        #     """Suggest appropriate endpoint types based on indication and intervention"""
+        #     # This would integrate with knowledge base for regulatory guidance
+        #     return {
+        #         "suggested_primary_endpoints": [
+        #             "Overall survival",
+        #             "Progression-free survival", 
+        #             "Objective response rate"
+        #         ],
+        #         "suggested_secondary_endpoints": [
+        #             "Safety and tolerability",
+        #             "Quality of life measures",
+        #             "Biomarker analysis"
+        #         ],
+        #         "regulatory_considerations": [
+        #             "FDA guidance on clinical trial endpoints",
+        #             "EMA recommendations for oncology trials"
+        #         ]
+        #     }
 
         # Register tools with automatic logging
         self._register_tool_with_logging(validate_objective_endpoint_alignment)
-        self._register_tool_with_logging(suggest_endpoint_types)
+        self._register_tool_with_logging(get_knowledge_context)
+        # self._register_tool_with_logging(suggest_endpoint_types)
 
     async def assess_completeness(self, content: str) -> CompletenessAssessment:
         """Assess completeness of objectives and endpoints content"""
