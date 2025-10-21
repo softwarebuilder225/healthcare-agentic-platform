@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity
-from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
+from common.sqlalchemy_models.site_selection.enum import PriorityType
 
 
 logger = logging.getLogger(__name__)
@@ -120,10 +120,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = UpdateSiteSelectionActivityForm(
-        activity_id=2,
-        site_selection_site_id=1,
+        activity_id=36,
+        site_selection_site_id=10,
         org_id=1,
-        user_id=1,
+        user_id=55,
         priority="high",
         tags=["updated", "important"],
         notes="Activity has been updated with new information"
