@@ -99,6 +99,8 @@ class ConnectionManager:
                 additional_metadata=request.additional_metadata
             )
             agent_response = ""
+            full_response_text = ""
+            
             async with agent.iter(request.message, deps=deps) as run:
                 async for node in run:
                     if Agent.is_model_request_node(node): 
@@ -118,12 +120,45 @@ class ConnectionManager:
                                     break
                             
                             if final_result_found:
-                                # Stream the final text output
-                                async for output in request_stream.stream_output():
+                                try:
+                                    # Stream the final text output with validation error handling
+                                    async for output in request_stream.stream_output():
+                                        full_response_text += output.message
+                                        yield self.send_message(
+                                            connection_id,
+                                            Message(type="output", message=output.message)
+                                        )
+                                except Exception as validation_error:
+                                    # Handle Pydantic validation errors
+                                    logger.error(f"Validation error during streaming: {validation_error}")
+                                    
+                                    # Send error message to user
+                                    error_message = (
+                                        "I encountered an issue formatting my response. "
+                                        "Let me try to provide you with a simplified answer instead."
+                                    )
                                     yield self.send_message(
                                         connection_id,
-                                        Message(type="output", message=output.message)
+                                        Message(type="error", message=error_message)
                                     )
+                                    
+                                    # Try to extract any text content that was generated
+                                    # before validation failed
+                                    if full_response_text:
+                                        yield self.send_message(
+                                            connection_id,
+                                            Message(type="output", message=full_response_text)
+                                        )
+                                    
+                                    # Save a simplified response
+                                    await conv_manager._save_message(
+                                        conversation_id=request.conversation_id,
+                                        role="agent",
+                                        content=full_response_text or "I apologize, but I encountered an error processing that request.",
+                                        model_id=deps.config.model_id,
+                                        additional_metadata={"validation_error": str(validation_error)}
+                                    )
+                                    return
 
                     elif Agent.is_call_tools_node(node):
                         yield self.send_message(
@@ -134,15 +169,23 @@ class ConnectionManager:
                         async with node.stream(run.ctx) as handle_stream:
                             async for event in handle_stream:
                                 if isinstance(event, FunctionToolCallEvent):
-                                    yield self.send_message(connection_id,Message(type="tool_call", message=event.part.tool_name))
-
+                                    yield self.send_message(
+                                        connection_id,
+                                        Message(type="tool_call", message=event.part.tool_name)
+                                    )
                     
                     elif Agent.is_end_node(node):
                         assert run.result is not None
                         agent_response = run.result
+            
             # Parse agent response - serialize all fields
             response = conv_manager.parse_agent_response(agent_response)
-            agent_logger.log_agent_message(conversation_context["section_type"], response.get('message', 'No message'), is_user=False)
+            agent_logger.log_agent_message(
+                conversation_context["section_type"], 
+                response.get('message', 'No message'), 
+                is_user=False
+            )
+            
             # Save agent response
             await conv_manager._save_message(
                 conversation_id=request.conversation_id,
@@ -151,6 +194,7 @@ class ConnectionManager:
                 model_id=deps.config.model_id,
                 additional_metadata=response.get('section_data', {})
             )
+            
             response["conversation_id"] = request.conversation_id
 
             # Create background task directly
@@ -160,11 +204,19 @@ class ConnectionManager:
                 )
             )
 
+        except AgentConfigurationError as e:
+            logger.error(f"Agent configuration error: {e}")
+            yield self.send_message(
+                connection_id,
+                Message(type="error", message=f"Agent configuration error: {str(e)}")
+            )
         except Exception as e:
             logger.error(f"Error sending personal message to {connection_id}: {e}")
             traceback.print_exc()
-            # Remove dead connection
-            await self._remove_dead_connection(connection_id)
+            yield self.send_message(
+                connection_id,
+                Message(type="error", message=f"An error occurred: {str(e)}")
+            )
 
     async def _remove_dead_connection(self, connection_id: str):
         """Remove a dead connection from all tracking"""
