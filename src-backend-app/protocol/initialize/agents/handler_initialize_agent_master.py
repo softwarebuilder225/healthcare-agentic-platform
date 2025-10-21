@@ -33,7 +33,7 @@ async def load_agent_master_config() -> Dict[str, Any]:
         current_dir = Path(__file__).parent
         config_file = current_dir / "agent_master_init.json"
         
-        with open(config_file, 'r') as f:
+        with open(config_file, 'r', encoding='utf-8') as f:
             config_data = json.load(f)
         
         logger.info(f"Loaded agent master configuration from {config_file}")
@@ -69,16 +69,16 @@ async def create_agent_from_config(
     
     # Create new agent master
     new_agent_dict = {
-    "agent_type": agent_type_enum,
-    "agent_name": agent_config["agent_name"],
-    "agent_description": agent_config.get("agent_description"),
-    "default_system_prompt": agent_config.get("default_system_prompt"),
-    "default_model_id": None,  # Will be set later when models are created
-    "default_temperature": agent_config.get("default_temperature", 0.0),
-    "default_max_tokens": agent_config.get("default_max_tokens", 100000),
-    "is_active": agent_config.get("is_active", True),
-    "agent_config": agent_config.get("agent_config", {})
-}
+        "agent_type": agent_type_enum,
+        "agent_name": agent_config["agent_name"],
+        "agent_description": agent_config.get("agent_description"),
+        "default_system_prompt": agent_config.get("default_system_prompt"),
+        "default_model_id": None,  # Will be set later when models are created
+        "default_temperature": agent_config.get("default_temperature", 0.0),
+        "default_max_tokens": agent_config.get("default_max_tokens", 100000),
+        "is_active": agent_config.get("is_active", True),
+        "agent_config": agent_config.get("agent_config", {})
+    }
 
     insert_stmt = insert(AgentMaster).values(new_agent_dict).on_conflict_do_update(
         index_elements=['agent_name'],
@@ -87,12 +87,9 @@ async def create_agent_from_config(
     await db.execute(insert_stmt)
     await db.flush()  # Flush to get the ID
 
-
-
-
     logger.info(f"Created agent master '{agent_name}' ({agent_type_str})")
     
-    return 
+    return new_agent_dict
 
 
 async def handler(form: InitializeAgentMasterForm, db: DBSession):

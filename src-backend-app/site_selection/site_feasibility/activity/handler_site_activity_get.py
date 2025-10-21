@@ -9,7 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus, Paginatio
 from common.utils.pagination import get_pagination_dict
 
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity, SiteSelectionActivityDocument
-from common.sqlalchemy_models.site_selection.enum import ActivityType, PriorityType
+from common.sqlalchemy_models.site_selection.enum import PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.utils.config_settings import get_settings
 
@@ -117,15 +117,7 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
         
         # Apply filters if provided
         if form.activity_type:
-            try:
-                activity_type_enums = [ActivityType(activity_type) for activity_type in form.activity_type]
-                filters.append(SiteSelectionActivity.activity_type.in_(activity_type_enums))
-            except ValueError as e:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Invalid activity type provided: {str(e)}",
-                    data=None
-                )
+            filters.append(SiteSelectionActivity.activity_type.in_(form.activity_type))
         
         if form.priority:
             try:
@@ -218,7 +210,7 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
             activity_response = ActivityResponse(
                 id=activity.id,
                 site_selection_site_id=activity.site_selection_site_id,
-                activity_type=activity.activity_type.value,
+                activity_type=activity.activity_type,
                 activity_detail=activity.activity_detail,
                 activity_info=activity.activity_info or {},
                 priority=activity.priority.value,
@@ -264,7 +256,7 @@ if __name__ == "__main__":
     request_all = GetSiteSelectionActivitiesForm(
         user_id=55,
         org_id=1,
-        site_selection_site_id=1
+        site_selection_site_id=23
     )
     
     print("Testing get all activities:")

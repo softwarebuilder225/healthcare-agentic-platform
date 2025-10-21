@@ -29,6 +29,11 @@ from site_selection.site_feasibility.activity.handler_site_activity_get         
 from site_selection.site_feasibility.activity.handler_site_activity_update              import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
 from site_selection.site_feasibility.activity.handler_site_activity_edit                import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm
 
+from site_selection.site_feasibility.documents.handler_site_document_add                import handler as add_site_selection_document_handler, AddSiteSelectionDocumentsForm, DocumentUploadInfo
+from site_selection.site_feasibility.documents.handler_site_document_delete             import handler as delete_site_selection_document_handler, DeleteSiteSelectionDocumentForm
+from site_selection.site_feasibility.documents.handler_site_document_edit               import handler as edit_site_selection_document_handler, EditSiteSelectionDocumentForm
+from site_selection.site_feasibility.documents.handler_site_document_get                import handler as list_site_selection_documents_handler, GetSiteSelectionDocumentsForm
+
 from protocol.utils.utils_websocket                                                     import websocket_manager, Message
 
 site_selection_router = APIRouter()
@@ -690,6 +695,230 @@ async def edit_site_selection_activity(
         
     except Exception as e:
         return await edit_site_selection_activity_handler(
+            form=None,
+            db=db,
+            error=f"Error processing request: {str(e)}"
+        )
+
+
+# ------------------------------------------------
+# Site Feasibility Document Management APIs
+# ------------------------------------------------
+@site_selection_router.post("/documents/add")
+async def add_site_selection_documents(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    site_selection_id: int = Form(...),
+    documents: List[UploadFile] = File(...),
+    titles: Optional[str] = Form(None),
+    version_numbers: Optional[str] = Form(None),
+    document_types: Optional[str] = Form(None),
+    descriptions: Optional[str] = Form(None),
+):
+    """
+    Add one or more documents to a site selection.
+
+    - **site_selection_id**: ID of the site selection
+    - **documents**: Files to upload (multiple allowed)
+    - **titles**: JSON array or comma-separated list of titles
+    - **version_numbers**: JSON array or comma-separated list of version numbers
+    - **document_types**: JSON array or comma-separated list of document types
+    - **descriptions**: JSON array or comma-separated list of descriptions
+    """
+    try:
+        parse_error = None
+        parsed_titles, parsed_versions, parsed_types, parsed_descriptions = [], [], [], []
+
+        # Helper to parse either JSON array or comma-separated string
+        def parse_field(field_str):
+            if not field_str:
+                return []
+            try:
+                data = json.loads(field_str)
+                return data if isinstance(data, list) else [str(data)]
+            except json.JSONDecodeError:
+                return [x.strip() for x in field_str.split(",") if x.strip()]
+
+        parsed_titles = parse_field(titles)
+        parsed_versions = parse_field(version_numbers)
+        parsed_types = parse_field(document_types)
+        parsed_descriptions = parse_field(descriptions)
+
+        if not documents or len(documents) == 0:
+            parse_error = "At least one file is required"
+
+        if not parse_error and any(len(lst) not in (0, len(documents)) for lst in [parsed_titles, parsed_versions, parsed_types]):
+            parse_error = (
+                "Each of titles, version_numbers, and document_types"
+                "must match the number of uploaded documents."
+            )
+
+        if parse_error:
+            return await add_site_selection_document_handler(form=None, db=db, error=parse_error)
+
+        # Build document info list
+        document_items = []
+        for idx, file in enumerate(documents):
+            title = parsed_titles[idx] if idx < len(parsed_titles) else file.filename
+            version_number = float(parsed_versions[idx]) if idx < len(parsed_versions) else 1.0
+            document_type = parsed_types[idx] if idx < len(parsed_types) else "general"
+            description = parsed_descriptions[idx] if idx < len(parsed_descriptions) else None
+
+            document_items.append(
+                DocumentUploadInfo(
+                    file=file,
+                    title=title,
+                    version_number=version_number,
+                    document_type=document_type,
+                    description=description,
+                )
+            )
+
+        # Construct form object
+        form_data = AddSiteSelectionDocumentsForm(
+            site_selection_id=site_selection_id,
+            user_id=user_context["user_id"],
+            org_id=user_context["active_org_id"],
+            documents=document_items,
+        )
+
+        return await add_site_selection_document_handler(form_data, db)
+
+    except Exception as e:
+        return await add_site_selection_document_handler(
+            form=None,
+            db=db,
+            error=f"Error processing request: {str(e)}",
+        )
+    
+
+@site_selection_router.delete("/document/delete/{site_selection_id}/{document_id}")
+async def delete_site_selection_document(
+    site_selection_id: int,
+    document_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete a document from a site within a site selection
+
+    - **org_id**: Organization ID
+    - **user_id**: User ID performing the deletion
+    - **site_selection_id**: Site Selection ID
+    - **document_id**: Document ID to delete
+    """
+    delete_data = DeleteSiteSelectionDocumentForm(
+        site_selection_id=site_selection_id,
+        document_id=document_id,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id']
+    )
+
+    return await delete_site_selection_document_handler(delete_data, db)
+
+
+@site_selection_router.get("/document/list/{site_selection_id}")
+async def list_site_selection_documents(
+    site_selection_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    # Pagination parameters
+    page: int = 0,
+    page_size: int = 25,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
+    # Filter parameters
+    document_type: Optional[List[str]] = Query(None),  # No alias - frontend sends without brackets
+    version_number: Optional[float] = Query(None),  # No alias - frontend sends without brackets
+    search_query: Optional[str] = None
+):
+    """
+    List all documents for a site within a site selection
+
+    - **site_selection_id**: Site Selection ID
+    - **page**: Page number (0-indexed)
+    - **page_size**: Number of items per page
+    - **sort_by**: Sort field (created_at, updated_at, priority)
+    - **sort_dir**: Sort direction (asc, desc)
+    - **document_type**: Filter by document types (repeated: ?document_type=val1&document_type=val2)
+    - **version_number**: Filter by version numbers (repeated: ?version_number=val1&version_number=val2)
+    - **search_query**: Search in document content
+    """
+    from common.models.api_models import PaginationRequest
+
+    form = GetSiteSelectionDocumentsForm(
+        site_selection_id=site_selection_id,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        document_type=document_type,
+        version_number=version_number,
+        search_query=search_query,
+        pagination=PaginationRequest(
+            page=page,
+            limit=page_size,
+            sort_by=sort_by,
+            sort_dir=sort_dir
+        )
+    )
+
+    return await list_site_selection_documents_handler(form, db)
+
+
+@site_selection_router.put("/document/edit/{site_selection_id}/{document_id}")
+async def edit_site_selection_document(
+    site_selection_id: int,
+    document_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    title: Optional[str] = Form(None),
+    version_number: Optional[float] = Form(None),
+    document_type: Optional[str] = Form(None),
+    file: Optional[UploadFile] = File(None),
+    description: Optional[str] = Form(None)
+):
+    """
+    Edit a document for a site within a site selection.
+
+    - **site_selection_id**: Site Selection ID
+    - **document_id**: Document ID to edit
+    - **title**: Document title
+    - **version_number**: Document version number
+    - **document_type**: Document type
+    - **file**: Document file
+    - **description**: Document description
+    """
+    # Parse JSON fields
+    parse_error = None
+    
+    try:
+        if not parse_error and file:
+            if not file.filename:
+                parse_error = f"File has no filename"
+        
+        # If there's a parse error, pass it to handler
+        if parse_error:
+            return await edit_site_selection_document_handler(
+                form=None,
+                db=db,
+                error=parse_error
+            )
+        
+        activity_data = EditSiteSelectionDocumentForm(
+            site_selection_id=site_selection_id,
+            document_id=document_id,
+            user_id=user_context['user_id'],
+            org_id=user_context['active_org_id'],
+            title=title,
+            version_number=version_number,
+            document_type=document_type,
+            description=description,
+            replace_file=file
+        )
+
+        return await edit_site_selection_document_handler(activity_data, db)
+
+    except Exception as e:
+        return await edit_site_selection_document_handler(
             form=None,
             db=db,
             error=f"Error processing request: {str(e)}"
