@@ -567,7 +567,13 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             if target_stage.stage_type == WorkflowStageType.AUTHOR:
                 # If returning to author, set status to DRAFT
                 new_status = ContentVersionStatus.DRAFT
-            else:
+            elif target_stage.stage_type == WorkflowStageType.REVIEW:
+                if content_version.status == ContentVersionStatus.APPROVED:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Cannot return approved content to review stage",
+                        data=None
+                    )
                 new_status = ContentVersionStatus.SUBMITTED
                 
             # Create new content version for revision
@@ -697,60 +703,60 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # print("\n=== Test: Forward Stage Action ===")
-    forward_request = WorkflowStatusUpdateForm(
-        org_id=1,
-        protocol_id=1,
-        section_id=1,
-        content_version_id=1,
-        user_id=55,
-        workflow_action={
-            "forward_stage": {
-                "stage_id": 2,
-                "stage_name": "Review",
-                "label": "Send for Review"
-            }
-        },
-        comments="Submitting for review"
-    )
-    result = test_handler(handler, forward_request, stage='dev')
-    print("Forward stage result:", result)
-
-
-    # print("\n=== Test: Backward Stage Action ===")
     # forward_request = WorkflowStatusUpdateForm(
     #     org_id=1,
-    #     protocol_id=2,
-    #     section_id=19,
-    #     content_version_id=56,
-    #     user_id=3,
+    #     protocol_id=1,
+    #     section_id=1,
+    #     content_version_id=1,
+    #     user_id=55,
     #     workflow_action={
-    #         "backward_stage": {
-    #             "stage_id": 1,
-    #             "stage_name": "Author",
-    #             "label": "Send Back to Author"
+    #         "forward_stage": {
+    #             "stage_id": 2,
+    #             "stage_name": "Review",
+    #             "label": "Send for Review"
     #         }
     #     },
-    #     comments="Requesting for revisions from author"
+    #     comments="Submitting for review"
     # )
     # result = test_handler(handler, forward_request, stage='dev')
-    # print("Backward stage result:", result)
+    # print("Forward stage result:", result)
 
 
-    print("\n=== Test: Approve Action ===")
-    approve_request = WorkflowStatusUpdateForm(
+    print("\n=== Test: Backward Stage Action ===")
+    forward_request = WorkflowStatusUpdateForm(
         org_id=1,
-        protocol_id=2,
-        section_id=19,
-        content_version_id=59,
-        user_id=34,
+        protocol_id=6,
+        section_id=14,
+        content_version_id=141,
+        user_id=43,
         workflow_action={
-            "current_stage": {
-                "stage_id": 3,
-                "stage_name": "Approve",
-                "label": "Approve"
+            "backward_stage": {
+                "stage_id": 1,
+                "stage_name": "Author",
+                "label": "Send Back to Author"
             }
         },
-        comments="Content looks good, approving"
+        comments="Requesting for revisions from author"
     )
-    result = test_handler(handler, approve_request, stage='dev')
-    print("Approve result:", result)
+    result = test_handler(handler, forward_request, stage='dev')
+    print("Backward stage result:", result)
+
+
+    # print("\n=== Test: Approve Action ===")
+    # approve_request = WorkflowStatusUpdateForm(
+    #     org_id=1,
+    #     protocol_id=6,
+    #     section_id=10,
+    #     content_version_id=121,
+    #     user_id=43,
+    #     workflow_action={
+    #         "current_stage": {
+    #             "stage_id": 3,
+    #             "stage_name": "Author",
+    #             "label": "Approve"
+    #         }
+    #     },
+    #     comments="Content looks good, approving"
+    # )
+    # result = test_handler(handler, approve_request, stage='dev')
+    # print("Approve result:", result)
