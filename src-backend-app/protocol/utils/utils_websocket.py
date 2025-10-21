@@ -172,7 +172,7 @@ class ConnectionManager:
             del self.active_connections[connection_id]
         
         # Remove from all protocol groups
-        for protocol_id, connections in self.protocol_connections.items():
+        for protocol_id, connections in self.active_connections.items():
             if connection_id in connections:
                 connections.remove(connection_id)
         
