@@ -322,7 +322,7 @@ async def update_site_selection_site(
     return await update_site_selection_sites_handler(update_data, db)
 
 
-@site_selection_router.delete("/delete/{site_selection_id}")
+@site_selection_router.post("/delete/{site_selection_id}")
 async def delete_sites_from_site_selection(
     site_selection_id: int,
     delete_data: DeleteSiteSelectionSitesForm,
