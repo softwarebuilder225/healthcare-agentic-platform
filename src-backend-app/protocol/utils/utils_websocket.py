@@ -123,7 +123,7 @@ class ConnectionManager:
                                 try:
                                     # Stream the final text output with validation error handling
                                     async for output in request_stream.stream_output():
-                                        full_response_text += output.message
+                                        full_response_text = output.message.strip() # Accumulate full response text
                                         yield self.send_message(
                                             connection_id,
                                             Message(type="output", message=output.message)

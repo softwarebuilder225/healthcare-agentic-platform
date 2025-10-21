@@ -734,7 +734,7 @@ class ConversationManager:
                 # Extract all fields from ConversationResponse
                 response_data = {
                     "message": conversation_response.message,
-                    "section_data": conversation_response.section_data.model_dump_json() if conversation_response.section_data else None,
+                    # "section_data": conversation_response.section_data.model_dump_json() if conversation_response.section_data else None,
                     "questions_for_user": conversation_response.questions_for_user,
                     "suggestions": conversation_response.suggestions,
                     "should_finalize": conversation_response.should_finalize,
@@ -749,7 +749,7 @@ class ConversationManager:
 
                 response_data = {
                     "message": response_content,
-                    "section_data": None,
+                    # "section_data": None,
                     "questions_for_user": [],
                     "suggestions": [],
                     "should_finalize": False,
