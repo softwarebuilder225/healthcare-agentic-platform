@@ -9,6 +9,7 @@ from common.sqlalchemy_models.protocol.enum import SectionStatus, SectionType
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
+from common.sqlalchemy_models.my_trials.my_trials import MyTrials, MyTrialsStatus
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,26 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     { 'value': 'approved'       , 'label': 'Approved'},
                     { 'value': 'finalized'      , 'label': 'Finalized'},
                     { 'value': 'archived'       , 'label': 'Archived'}
+                ]
+            }
+
+        elif module == 'my_trials_dashboard':
+            # Get unique tags from trials for the organization
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(MyTrials.tags, ','), 
+                    ','
+                )))
+            ).where(MyTrials.org_id == org_id).distinct()
+            
+            tags_result = await db.execute(tags_query)
+            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+            
+            output = {
+                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'status': [
+                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
+                    for status in MyTrialsStatus
                 ]
             }
 
@@ -198,6 +219,12 @@ if __name__ == "__main__":
         active_org_id=1,
     )
     
+    # Test my_trials_dashboard
+    request_my_trials = GeneralFilterValuesForm(
+        module="my_trials_dashboard",
+        active_org_id=1,
+    )
+    
     # Test site_selection (for site selections)
     request_site_selection = GeneralFilterValuesForm(
         module="site_selection",
@@ -219,6 +246,10 @@ if __name__ == "__main__":
     
     print("Testing my_protocol_dashboard:")
     result = test_handler(handler, request_protocol, stage='dev')
+    print(result)
+    
+    print("\nTesting my_trials_dashboard:")
+    result = test_handler(handler, request_my_trials, stage='dev')
     print(result)
     
     print("\nTesting site_selection:")
