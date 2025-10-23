@@ -187,7 +187,7 @@ async def handler(
             for document in form.documents:
                 try:
                     file = document.file
-                    description = document.description or f"Site document {file.filename}"
+                    description = document.description or ""
                     
                     file_data = await file.read()
                     file_size = len(file_data)
@@ -220,7 +220,7 @@ async def handler(
                     
                     new_document = SiteSelectionActivityDocument(
                         activity_id=new_activity.id,
-                        document_type="site_document",
+                        document_type="site activity document",
                         file_name=file.filename,
                         file_path=s3_key,
                         file_size=file_size,
@@ -328,16 +328,16 @@ if __name__ == "__main__":
     mock_file_2 = MockUploadFile("test_2.jpg")
     mock_file_3 = MockUploadFile("test_3.jpg")
     
-    # Test 1: Activity with document uploads
+    # # Test 1: Activity with document uploads
     # print("\n=== Test 1: Document Upload Activity ===")
     # request_with_docs = AddSiteSelectionActivityForm(
     #     user_id=55,
     #     org_id=1,
-    #     site_selection_site_id=23,
-    #     activity_type="document_upload",
-    #     activity_detail="Uploaded preliminary site assessment documents",
+    #     site_selection_site_id=5,
+    #     activity_type="preliminary site assessment",
+    #     activity_detail="Uploading preliminary site assessment documents",
     #     activity_info={
-    #         "assessment_type": "preliminary",
+    #         "date": "2024-10-01",
     #         "reviewer": "Dr. Smith"
     #     },
     #     priority="high",
@@ -362,15 +362,16 @@ if __name__ == "__main__":
     # result1 = test_handler(handler, request_with_docs, stage='dev')
     # print(result1)
     
-    # Test 2: Activity without documents (note type)
+    # # Test 2: Activity without documents (note type)
     # print("\n=== Test 2: Note Activity (No Documents) ===")
     # request_note = AddSiteSelectionActivityForm(
     #     user_id=55,
     #     org_id=1,
-    #     site_selection_site_id=10,
+    #     site_selection_site_id=5,
     #     activity_type="note",
     #     activity_detail="Initial site screening call completed",
     #     activity_info={
+    #         "date": "2024-10-05",
     #         "contact_person": "Dr. Johnson",
     #         "call_duration": "30 minutes"
     #     },
@@ -387,7 +388,7 @@ if __name__ == "__main__":
     request_minimal = AddSiteSelectionActivityForm(
         user_id=55,
         org_id=1,
-        site_selection_site_id=9,
+        site_selection_site_id=5,
         activity_type="custom activity",
         activity_detail="Status changed to under review"
     )
