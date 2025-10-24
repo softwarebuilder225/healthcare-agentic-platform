@@ -55,6 +55,7 @@ class GetSiteSelectionActivitiesForm(BaseModel):
     org_id                  : Optional[int] = Field(None, description="Organization ID")
 
     # Optional filters
+    activity_detail         : Optional[str] = Field(None, description="Search activity detail field (case-insensitive partial match)")
     activity_type           : Optional[List[str]] = Field(None, description="List of activity types to filter by")
     priority                : Optional[List[str]] = Field(None, description="List of priorities to filter by")
     tags                    : Optional[List[str]] = Field(None, description="List of tags to filter by (activities with any of these tags)")
@@ -67,6 +68,7 @@ class GetSiteSelectionActivitiesForm(BaseModel):
                 "user_id": 123,
                 "org_id": 456,
                 "site_selection_site_id": 789,
+                "activity_detail": "Site assessment",
                 "activity_type": ["document_upload"],
                 "priority": ["high"],
                 "tags": ["qualification"],
@@ -116,6 +118,11 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
         filters = []
         
         # Apply filters if provided
+
+        # Activity detail filter
+        if form.activity_detail:
+            filters.append(SiteSelectionActivity.activity_detail.ilike(f"%{form.activity_detail}%"))
+
         if form.activity_type:
             filters.append(SiteSelectionActivity.activity_type.in_(form.activity_type))
         
@@ -252,24 +259,24 @@ if __name__ == "__main__":
     # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # Test 1: Get all activities for a site
-    request_all = GetSiteSelectionActivitiesForm(
-        user_id=55,
-        org_id=1,
-        site_selection_site_id=23
-    )
-    
-    print("Testing get all activities:")
-    result1 = test_handler(handler, request_all, stage='dev')
-    print(result1)
-    
-    # Test 2: Get activities filtered by type and priority
-    # request_filtered = GetSiteSelectionActivitiesForm(
-    #     user_id=1,
+    # # Test 1: Get all activities for a site
+    # request_all = GetSiteSelectionActivitiesForm(
+    #     user_id=55,
     #     org_id=1,
-    #     site_selection_site_id=2,
-    #     activity_type="document_upload",
-    #     priority="high"
+    #     site_selection_site_id=5
+    # )
+    
+    # print("Testing get all activities:")
+    # result1 = test_handler(handler, request_all, stage='dev')
+    # print(result1)
+    
+    # # Test 2: Get activities filtered by type and priority
+    # request_filtered = GetSiteSelectionActivitiesForm(
+    #     user_id=55,
+    #     org_id=1,
+    #     site_selection_site_id=5,
+    #     activity_type=["document_upload"],
+    #     priority=["medium"]
     # )
     
     # print("\nTesting filtered activities:")
@@ -288,17 +295,17 @@ if __name__ == "__main__":
     # result3 = test_handler(handler, request_tags, stage='dev')
     # print(result3)
     
-    # # Test 4: Get activities filtered by notes search
-    # request_notes = GetSiteSelectionActivitiesForm(
-    #     user_id=1,
-    #     org_id=1,
-    #     site_selection_site_id=2,
-    #     notes="review"
-    # )
+    # Test 4: Get activities filtered by notes search
+    request_notes = GetSiteSelectionActivitiesForm(
+        user_id=55,
+        org_id=1,
+        site_selection_site_id=5,
+        activity_detail="assessment"
+    )
     
-    # print("\nTesting activities filtered by notes:")
-    # result4 = test_handler(handler, request_notes, stage='dev')
-    # print(result4)
+    print("\nTesting activities filtered by notes:")
+    result4 = test_handler(handler, request_notes, stage='dev')
+    print(result4)
     
     # # Test 5: Combined filters
     # request_combined = GetSiteSelectionActivitiesForm(
