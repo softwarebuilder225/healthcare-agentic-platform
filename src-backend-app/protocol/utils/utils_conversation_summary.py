@@ -66,7 +66,7 @@ async def create_conversation_summary(
     db_session: AsyncSession,
     protocol_id: int,
     conversation_id: int,
-    section_id: int
+    section_id: Optional[int]
 ) -> bool:
     """
     Create a summary for the conversation using ConversationSummaryAgent
@@ -75,7 +75,7 @@ async def create_conversation_summary(
         db_session: Database session
         protocol_id: Protocol ID
         conversation_id: Conversation ID
-        section_id: Section ID
+        section_id: Section ID (None for research agent conversations)
         
     Returns:
         True if summary created successfully
@@ -163,7 +163,7 @@ async def background_check_and_summarize(
     db_session: AsyncSession,
     protocol_id: int,
     conversation_id: int,
-    section_id: int
+    section_id: Optional[int]
 ):
     """
     Background task to check if summary is needed and create it
@@ -172,7 +172,7 @@ async def background_check_and_summarize(
         db_session: Database session
         protocol_id: Protocol ID
         conversation_id: Conversation ID
-        section_id: Section ID
+        section_id: Section ID (None for research agent conversations)
     """
     try:
         logger.info(f"Background: Checking summarization for conversation {conversation_id}")
@@ -195,7 +195,7 @@ def trigger_background_summarization(
     db_session: AsyncSession,
     protocol_id: int,
     conversation_id: int,
-    section_id: int
+    section_id: Optional[int]
 ):
     """
     Trigger background summarization task (non-blocking)
@@ -204,7 +204,7 @@ def trigger_background_summarization(
         db_session: Database session
         protocol_id: Protocol ID
         conversation_id: Conversation ID
-        section_id: Section ID
+        section_id: Section ID (None for research agent conversations)
     """
     asyncio.create_task(
         background_check_and_summarize(

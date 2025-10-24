@@ -53,10 +53,10 @@ async def create_conversation(
     db_session: AsyncSession,
     user_id: int,
     protocol_id: int,
-    agent_id: int,
+    agent_id: Optional[int],
     title: str
 ) -> Conversation:
-    """Create a new conversation"""
+    """Create a new conversation (agent_id can be None for research agent)"""
     conversation = Conversation(
         user_id=user_id,
         protocol_id=protocol_id,
@@ -68,12 +68,51 @@ async def create_conversation(
     return conversation
 
 
+async def get_latest_research_conversation(
+    db_session: AsyncSession,
+    protocol_id: int,
+    user_id: int
+) -> Optional[Conversation]:
+    """Get the most recent research/KB conversation (where agent_id is None)"""
+    stmt = (
+        select(Conversation)
+        .where(
+            Conversation.protocol_id == protocol_id,
+            Conversation.user_id == user_id,
+            Conversation.agent_id.is_(None)  # Research agent has no section agent
+        )
+        .order_by(desc(Conversation.updated_at))
+        .limit(1)
+    )
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_all_research_conversations(
+    db_session: AsyncSession,
+    protocol_id: int,
+    user_id: int
+) -> list[Conversation]:
+    """Get all research/KB conversations for a protocol"""
+    stmt = (
+        select(Conversation)
+        .where(
+            Conversation.protocol_id == protocol_id,
+            Conversation.user_id == user_id,
+            Conversation.agent_id.is_(None)
+        )
+        .order_by(desc(Conversation.updated_at))
+    )
+    result = await db_session.execute(stmt)
+    return result.scalars().all()
+
+
 async def initialize_agent_state(
     db_session: AsyncSession,
     conversation_id: int,
-    section_id: int
+    section_id: Optional[int]
 ) -> AgentState:
-    """Initialize minimal agent state for a conversation"""
+    """Initialize minimal agent state for a conversation (section_id can be None for research agent)"""
     state = AgentState(
         conversation_id=conversation_id,
         section_id=section_id,
