@@ -1,0 +1,195 @@
+"""
+Conversation utility functions - Simple helper functions for conversation operations
+Similar to utils_section_agents.py - focused utility functions only
+"""
+from typing import Optional, Dict, Any
+from datetime import datetime
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, desc, func
+from sqlalchemy.orm import selectinload
+from fastapi import HTTPException
+
+from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage
+from common.sqlalchemy_models.protocol.agent import AgentState
+
+
+async def get_conversation_by_id(
+    db_session: AsyncSession,
+    conversation_id: int
+) -> Optional[Conversation]:
+    """Get conversation by ID with eagerly loaded agent relationship"""
+    stmt = (
+        select(Conversation)
+        .where(Conversation.id == conversation_id)
+        .options(selectinload(Conversation.agent))  # Eagerly load agent to avoid lazy loading issues
+    )
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_latest_conversation_for_agent(
+    db_session: AsyncSession,
+    protocol_id: int,
+    user_id: int,
+    agent_id: int
+) -> Optional[Conversation]:
+    """Get the most recent conversation for a specific agent with eagerly loaded agent"""
+    stmt = (
+        select(Conversation)
+        .where(
+            Conversation.protocol_id == protocol_id,
+            Conversation.user_id == user_id,
+            Conversation.agent_id == agent_id
+        )
+        .options(selectinload(Conversation.agent))  # Eagerly load agent
+        .order_by(desc(Conversation.updated_at))
+        .limit(1)
+    )
+    result = await db_session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def create_conversation(
+    db_session: AsyncSession,
+    user_id: int,
+    protocol_id: int,
+    agent_id: int,
+    title: str
+) -> Conversation:
+    """Create a new conversation"""
+    conversation = Conversation(
+        user_id=user_id,
+        protocol_id=protocol_id,
+        agent_id=agent_id,
+        title=title
+    )
+    db_session.add(conversation)
+    await db_session.flush()  # Get ID without committing
+    return conversation
+
+
+async def initialize_agent_state(
+    db_session: AsyncSession,
+    conversation_id: int,
+    section_id: int
+) -> AgentState:
+    """Initialize minimal agent state for a conversation"""
+    state = AgentState(
+        conversation_id=conversation_id,
+        section_id=section_id,
+        gathered_information={},
+        completeness_score=0,
+        missing_elements={},
+        ready_for_finalization=False
+    )
+    db_session.add(state)
+    return state
+
+
+async def create_message(
+    db_session: AsyncSession,
+    conversation_id: int,
+    role: str,
+    content: str,
+    model_id: int,
+    metadata: Optional[Dict[str, Any]] = None
+) -> ConversationMessage:
+    """Create a new message"""
+    message = ConversationMessage(
+        conversation_id=conversation_id,
+        role=role,
+        content=content,
+        model_id=model_id,
+        additional_metadata=metadata or {}
+    )
+    db_session.add(message)
+    return message
+
+
+async def update_conversation_counts(
+    db_session: AsyncSession,
+    conversation_id: int
+):
+    """Update conversation message count and timestamp"""
+    stmt = (
+        Conversation.__table__.update()
+        .where(Conversation.id == conversation_id)
+        .values(
+            message_count=Conversation.message_count + 1,
+            updated_at=func.now()
+        )
+    )
+    await db_session.execute(stmt)
+
+
+async def get_messages_paginated(
+    db_session: AsyncSession,
+    conversation_id: int,
+    limit: int = 50,
+    before_timestamp: Optional[str] = None  # ISO format string (e.g., "2025-10-23T22:30:15.123456")
+) -> Dict[str, Any]:
+    """
+    Get paginated messages for a conversation
+    
+    Uses the "limit + 1" technique for accurate has_more detection:
+    - Request one extra message beyond the limit
+    - If we get more than limit, there are more messages
+    - Remove the extra message before returning
+    
+    This prevents false positives when message count equals limit exactly.
+    
+    Args:
+        before_timestamp: ISO format string timestamp for pagination
+    """
+    query = (
+        select(ConversationMessage)
+        .where(ConversationMessage.conversation_id == conversation_id)
+        .order_by(desc(ConversationMessage.created_at))
+        .limit(limit + 1)  # Request one extra to check if there are more
+    )
+    
+    if before_timestamp:
+        # Convert ISO string to datetime for proper SQL comparison
+        timestamp_dt = datetime.fromisoformat(before_timestamp)
+        query = query.where(ConversationMessage.created_at < timestamp_dt)
+    
+    result = await db_session.execute(query)
+    messages = result.scalars().all()
+    
+    # Check if there are more messages (we got limit + 1)
+    has_more = len(messages) > limit
+    if has_more:
+        messages = messages[:-1]  # Remove the extra message
+    
+    # Format messages in chronological order
+    formatted_messages = [
+        {
+            "id": msg.id,
+            "role": msg.role,
+            "content": msg.content,
+            "created_at": msg.created_at.isoformat(),
+            "token_count": msg.token_count,
+            "metadata": msg.additional_metadata or {}
+        }
+        for msg in reversed(messages)
+    ]
+    
+    return {
+        "messages": formatted_messages,
+        "has_more": has_more,
+        "oldest_timestamp": messages[-1].created_at.isoformat() if messages else None
+    }
+
+
+async def validate_conversation_access(
+    db_session: AsyncSession,
+    conversation_id: int,
+    user_id: int
+) -> Conversation:
+    """Validate user has access to conversation"""
+    conversation = await get_conversation_by_id(db_session, conversation_id)
+    if not conversation:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conversation.user_id != user_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return conversation

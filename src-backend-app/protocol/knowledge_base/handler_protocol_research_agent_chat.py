@@ -170,37 +170,20 @@ async def handler_research_agent_send_message(
     await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
 
-def setup_agent_logging():
-    """Setup agent logging based on environment variable"""
-    from protocol.utils.agent_logger import set_agent_log_level, AgentLogLevel
-    
-    # Get log level from environment variable, default to OFF
-    log_level = os.environ.get("AGENT_LOG_LEVEL", "OFF").upper()
-    
-    # Validate the log level
-    valid_levels = ["OFF", "BASIC", "DETAILED", "FULL", "DEBUG"]
-    if log_level not in valid_levels:
-        print(f"Warning: Invalid AGENT_LOG_LEVEL '{log_level}'. Using 'OFF'. Valid levels: {valid_levels}")
-        log_level = "OFF"
-    
-    # Set the log level
-    set_agent_log_level(log_level)
-    
-    if log_level != "OFF":
-        print(f"🔧 Agent logging initialized at level: {log_level}")
+if __name__ == "__main__":
+    # Setup environment and logging
+    os.environ['TYPE'] = 'portal'
 
 
 if __name__ == "__main__":
     # Setup environment and logging
     os.environ['TYPE'] = 'portal'
-    os.environ["AGENT_LOG_LEVEL"] = "FULL"  # Set your desired level here
     
     # Initialize components
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
     
     initialize_llm_config()
-    setup_agent_logging()  # Call the setup function
 
     # Test cases (uncomment the ones you want to test)
     

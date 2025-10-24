@@ -1,5 +1,50 @@
 """
-Chat handler functions with strict configuration validation
+MESSAGE SENDING (Choose based on your needs):
+
+   A. REST API (Simple, No Streaming):
+      - handler_send_message
+      - Returns complete response at once
+      - Use for: Testing, REST APIs, simple integrations
+
+   B. WebSocket (Simple Status Updates):
+      - handler_send_message_websocket
+      - Shows \"processing\" and \"complete\" status
+      - Does NOT stream tool calls or thinking
+      - Use for: Basic real-time chat without advanced features
+
+   C. WebSocket (Advanced Tool Streaming) ⭐ RECOMMENDED FOR PRODUCTION:
+      - handler_send_message_websocket_tool
+      - Streams thinking deltas, tool calls, and output in real-time
+      - Best UX - user sees agent's process transparently
+      - Use for: Production chat, complex agents, best user experience
+
+   D. Server-Sent Events (SSE Streaming):
+      - handler_send_message_stream
+      - HTTP-based streaming (not WebSocket)
+      - Use for: Browsers without WebSocket support, mobile apps
+
+WHICH HANDLER SHOULD YOU USE?
+
+For most production chat interfaces:
+✅ Use handler_send_message_websocket_tool
+   - Real-time updates
+   - Shows tool calls and thinking
+   - Best UX
+
+For simple REST API:
+✅ Use handler_send_message
+   - No streaming needed
+   - Simple request/response
+
+For basic WebSocket without tool streaming:
+✅ Use handler_send_message_websocket
+   - Simpler than _tool variant
+   - Just status updates
+
+For SSE (when WebSocket not available):
+✅ Use handler_send_message_stream
+   - HTTP-based streaming
+   - No WebSocket needed
 """
 import json
 import logging
@@ -9,38 +54,66 @@ from typing import Dict, Any, List, AsyncGenerator
 from fastapi import HTTPException
 from sqlalchemy import select
     
+from common.utils.logging_utils             import logger
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.models.protocol.chat_models     import (SendMessageForm, EnterSectionChatForm, GetConversationsForSectionForm,
                                                     GetConversationHistoryForm, LoadMoreMessagesForm)
 
-from protocol.utils.utils_chat              import ConversationManager
+from protocol.utils.chat_service            import ChatService
 from protocol.utils.utils_websocket         import websocket_manager, Message
 from protocol._agents._base                 import AgentConfigurationError
 
-logger = logging.getLogger(__name__)
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
 
 async def handler_enter_section_chat(
     form: EnterSectionChatForm, 
     db: DBSession
 ) -> Dict[str, Any]:
     """
-    Handler for entering a section chat - returns latest conversation or creates new one
-    Enhanced to support force_new parameter for creating new conversations
+    Handler for entering a section chat
+    
+    PURPOSE:
+    - Entry point when user clicks on a protocol section to start/continue chatting
+    - Gets or creates a conversation for the section
+    - Returns conversation data with recent messages
+    
+    FLOW:
+    1. Get latest conversation OR create new one (if force_new=True)
+    2. Load recent messages (default: 50, configurable)
+    3. Return conversation metadata + messages
+    
+    USAGE:
+    - Initial page load for a section chat
+    - User clicks "New Conversation" button
+    - Returning to an existing conversation
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        # Create simplified chat service
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        conversation_data = await manager.get_or_create_latest_conversation(
+        # Get or create conversation
+        conversation_data = await chat_service.get_or_create_conversation(
             section_id=form.section_id,
-            message_limit=form.message_limit or 50,
             force_new=getattr(form, 'force_new', False),
             title=getattr(form, 'title', None)
         )
+        
+        # If it's an existing conversation, get recent messages
+        if not conversation_data["is_new"]:
+            messages = await chat_service.get_conversation_messages(
+                conversation_id=conversation_data["conversation_id"],
+                limit=form.message_limit or 50
+            )
+            conversation_data["messages"] = messages["messages"]
+            conversation_data["has_more"] = messages["has_more"]
+        else:
+            # New conversation - get the initial greeting
+            messages = await chat_service.get_conversation_messages(
+                conversation_id=conversation_data["conversation_id"],
+                limit=1
+            )
+            conversation_data["messages"] = messages["messages"]
+            conversation_data["has_more"] = False
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -48,14 +121,11 @@ async def handler_enter_section_chat(
             data=conversation_data
         )
             
-    except AgentConfigurationError as e:
-        logger.error(f"Agent configuration error: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
-        )
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
     except Exception as e:
-        logger.error(f"Failed to enter section chat: {str(e)}")
+        logger.error(f"Failed to enter section chat: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=500, 
             detail=f"Failed to enter section chat: {str(e)}"
@@ -68,12 +138,11 @@ async def handler_get_conversations_for_section(
 ) -> Dict[str, Any]:
     """
     Handler for getting all conversations for a section - for the sidebar
-    Now gets conversations through section agents
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        conversations = await manager.get_conversations_for_section(
+        conversations = await chat_service.get_conversations_for_section(
             section_id=form.section_id
         )
         
@@ -105,19 +174,18 @@ async def handler_get_conversation_history(
     Handler for getting conversation history with timestamp-based pagination
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        conversation_history = await manager.get_conversation_history(
+        conversation_data = await chat_service.get_conversation_messages(
             conversation_id=form.conversation_id,
             limit=form.limit or 50,
-            before_timestamp=form.before_timestamp,
-            include_metadata=form.include_metadata
+            before_timestamp=form.before_timestamp
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Conversation history retrieved successfully",
-            data=conversation_history
+            data=conversation_data
         )
 
     except AgentConfigurationError as e:
@@ -139,12 +207,36 @@ async def handler_send_message(
     db: DBSession
 ) -> Dict[str, Any]:
     """
-    Handler for sending a message
+    Handler for sending a message (SIMPLE, NON-STREAMING)
+    
+    PURPOSE:
+    - Send user message and get complete agent response
+    - Used for REST API endpoints (non-real-time)
+    - Returns full response after agent finishes processing
+    
+    FLOW:
+    1. User sends message
+    2. Agent processes (user waits)
+    3. Return complete response with all metadata
+    
+    USAGE:
+    - REST API calls (POST /send-message)
+    - When real-time streaming is not needed
+    - Testing and debugging
+    
+    DIFFERENCE FROM OTHER HANDLERS:
+    - No streaming - returns complete response at once
+    - No WebSocket - simple HTTP request/response
+    - No tool call visibility - user sees only final result
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        response = await manager.send_message(form)
+        response = await chat_service.send_message(
+            conversation_id=form.conversation_id,
+            message=form.message,
+            metadata=form.additional_metadata
+        )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -167,12 +259,41 @@ async def handler_send_message(
 
 
 async def handler_send_message_websocket(form: SendMessageForm, db: DBSession, connection_id: str):
+    """
+    Handler for sending a message via WebSocket (SIMPLE, NO TOOL STREAMING)
+    
+    PURPOSE:
+    - Send message over WebSocket for real-time status updates
+    - User sees "processing" and "complete" status messages
+    - Does NOT stream tool calls or thinking deltas
+    
+    FLOW:
+    1. Send "processing" status to user
+    2. Agent processes message (user sees loading state)
+    3. Send complete response
+    4. Send "complete" status
+    
+    USAGE:
+    - Basic WebSocket chat without advanced streaming
+    - When you want status updates but not granular streaming
+    - Simpler than handler_send_message_websocket_tool
+    
+    DIFFERENCE FROM handler_send_message_websocket_tool:
+    - Does NOT show tool calls in real-time
+    - Does NOT stream "thinking" deltas
+    - Simpler, less verbose output
+    - Use this for basic chat, use _tool variant for advanced UX
+    """
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
 
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        response = await manager.send_message(form)
+        response = await chat_service.send_message(
+            conversation_id=form.conversation_id,
+            message=form.message,
+            metadata=form.additional_metadata
+        )
         
         await websocket_manager.send_message(connection_id, Message(type='data', message=json.dumps(response)))
 
@@ -198,14 +319,66 @@ async def handler_send_message_websocket(form: SendMessageForm, db: DBSession, c
     await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
 async def handler_send_message_websocket_tool(form: SendMessageForm, db: DBSession, connection_id: str):
+    """
+    Handler for sending a message via WebSocket (ADVANCED, WITH TOOL STREAMING)
+    
+    PURPOSE:
+    - Send message with REAL-TIME streaming of agent's internal process
+    - User sees tool calls, thinking deltas, and reasoning as they happen
+    - Provides best UX for complex agent interactions
+    
+    FLOW:
+    1. Send "processing" status
+    2. Stream "thinking_delta" messages (agent's reasoning)
+    3. Stream "tool_call" messages (when agent uses tools)
+    4. Stream "output" chunks (final response)
+    5. Send "complete" status
+    
+    USAGE:
+    - Production chat interface with advanced UX
+    - When user needs transparency into agent's process
+    - Debugging complex agent behaviors
+    
+    MESSAGE TYPES SENT:
+    - "status": processing/complete
+    - "thinking_delta": Agent's internal reasoning chunks
+    - "tool_call_start": Agent is about to use tools
+    - "tool_call": Specific tool being called (e.g., "search_knowledge_base")
+    - "output": Final response chunks
+    - "error": Validation or execution errors
+    - "done": Agent finished
+    
+    WHY USE THIS vs handler_send_message_websocket:
+    - TRANSPARENCY: User sees what agent is doing
+    - UX: Shows "thinking..." and "searching knowledge base..." states
+    - DEBUGGING: Easier to see where agent gets stuck
+    - ENGAGEMENT: More interactive, less "black box"
+    
+    TECHNICAL DETAILS:
+    - Uses agent.iter() for granular streaming control
+    - Handles Pydantic validation errors gracefully
+    - Streams thinking deltas from OpenAI o1/o3 models
+    - Shows tool calls from function calling
+    """
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
 
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        # Iterate through the async generator and await each yielded coroutine
-        async for message_coroutine in websocket_manager.send_message_with_tool_call(manager, connection_id, form):
-            await message_coroutine
+        # Use ADVANCED tool streaming method
+        async for message_chunk in chat_service.send_message_with_tools_streaming(
+            conversation_id=form.conversation_id,
+            message=form.message,
+            metadata=form.additional_metadata
+        ):
+            # Stream each chunk to the WebSocket
+            await websocket_manager.send_message(
+                connection_id,
+                Message(
+                    type=message_chunk.get("type", "data"),
+                    message=message_chunk.get("content", json.dumps(message_chunk))
+                )
+            )
 
     except AgentConfigurationError as e:
         logger.error(f"Agent configuration error: {str(e)}")
@@ -233,12 +406,41 @@ async def handler_send_message_stream(
     db: DBSession
 ) -> AsyncGenerator[str, None]:
     """
-    Handler for sending a streaming message
+    Handler for sending a streaming message (SERVER-SENT EVENTS - SSE)
+    
+    PURPOSE:
+    - Stream agent response via HTTP SSE (Server-Sent Events)
+    - Alternative to WebSocket for browsers with limited WS support
+    - One-way streaming from server to client
+    
+    FLOW:
+    1. Client opens SSE connection
+    2. Stream agent response chunks as they're generated
+    3. Close connection when done
+    
+    USAGE:
+    - When WebSocket is not available/supported
+    - Mobile apps or restricted networks
+    - Simple one-way streaming needs
+    
+    DIFFERENCE FROM WEBSOCKET:
+    - HTTP-based (not WebSocket protocol)
+    - One-way only (server → client)
+    - Simpler connection management
+    - Automatic reconnection in browsers
+    
+    OUTPUT FORMAT:
+    - Server-Sent Events format: 'data: {json}\n\n'
+    - Each chunk is a JSON object with type and content
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        async for chunk in manager.send_message_streaming(form):
+        async for chunk in chat_service.send_message_streaming(
+            conversation_id=form.conversation_id,
+            message=form.message,
+            metadata=form.additional_metadata
+        ):
             yield f"data: {json.dumps(chunk)}\n\n"
             
     except AgentConfigurationError as e:
@@ -257,12 +459,12 @@ async def handler_load_more_messages(
     Handler for loading more messages using timestamp-based pagination
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        messages_data = await manager.load_more_messages(
+        messages_data = await chat_service.get_conversation_messages(
             conversation_id=form.conversation_id,
-            before_timestamp=form.before_timestamp,
-            limit=form.limit or 50
+            limit=form.limit or 50,
+            before_timestamp=form.before_timestamp
         )
         
         return StandardResponse(
@@ -279,37 +481,21 @@ async def handler_load_more_messages(
         )
 
 
-def setup_agent_logging():
-    """Setup agent logging based on environment variable"""
-    from protocol.utils.agent_logger import set_agent_log_level, AgentLogLevel
-    
-    # Get log level from environment variable, default to OFF
-    log_level = os.environ.get("AGENT_LOG_LEVEL", "OFF").upper()
-    
-    # Validate the log level
-    valid_levels = ["OFF", "BASIC", "DETAILED", "FULL", "DEBUG"]
-    if log_level not in valid_levels:
-        print(f"Warning: Invalid AGENT_LOG_LEVEL '{log_level}'. Using 'OFF'. Valid levels: {valid_levels}")
-        log_level = "OFF"
-    
-    # Set the log level
-    set_agent_log_level(log_level)
-    
-    if log_level != "OFF":
-        print(f"🔧 Agent logging initialized at level: {log_level}")
-
-
 if __name__ == "__main__":
     # Setup environment and logging
     os.environ['TYPE'] = 'website'
-    os.environ["AGENT_LOG_LEVEL"] = "FULL"  # Set your desired level here
+    os.environ['RUN_LOCAL'] = 'true'  # Enable DEBUG logging for local testing
+    
+    # Initialize logging FIRST!
+    from common.utils.logging_utils import setup_logging
+    setup_logging()
+    logger.info("🧪 Running handler tests with DEBUG logging enabled")
     
     # Initialize components
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
     
     initialize_llm_config()
-    setup_agent_logging()  # Call the setup function
 
     # Test cases (uncomment the ones you want to test)
     
@@ -317,8 +503,8 @@ if __name__ == "__main__":
     # request = EnterSectionChatForm(
     #     user_id=1,
     #     active_org_id=1,
-    #     protocol_id=2,
-    #     section_id=4
+    #     protocol_id=6,
+    #     section_id=8
     # )
     # result = test_handler(handler_enter_section_chat, request, stage='dev')
     # print(result)
@@ -326,8 +512,8 @@ if __name__ == "__main__":
     # Test 2: Get conversations for section
     # request = GetConversationsForSectionForm(
     #     user_id=1,
-    #     protocol_id=2,
-    #     section_id=4
+    #     protocol_id=6,
+    #     section_id=8
     # )
     # result = test_handler(handler_get_conversations_for_section, request, stage='dev')
     # print(result)
@@ -336,7 +522,7 @@ if __name__ == "__main__":
     # request = GetConversationHistoryForm(
     #     user_id=1,
     #     protocol_id=2,
-    #     conversation_id=1,
+    #     conversation_id=41,
     # )
     # result = test_handler(handler_get_conversation_history, request, stage='dev')
     # print(result)
@@ -345,8 +531,8 @@ if __name__ == "__main__":
     # request = EnterSectionChatForm(
     #     user_id=1,
     #     active_org_id=1,
-    #     protocol_id=2,
-    #     section_id=4,
+    #     protocol_id=6,
+    #     section_id=8,
     #     force_new=True,
     # )
     # result = test_handler(handler_enter_section_chat, request, stage='dev')
@@ -354,11 +540,23 @@ if __name__ == "__main__":
 
     # Test 5: Send message (with tool logging)
     request = SendMessageForm(
-        user_id=43,
+        user_id=1,
         protocol_id=6,
-        conversation_id=36,
+        conversation_id=41,
         message="Which endpoint — HbA1c or fasting glucose — is more accepted as a primary outcome in diabetes drug approval?",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')
     print(result)
+
+    # Test 6: Load more messages (pagination test)
+    # load_more_request = LoadMoreMessagesForm(
+    #     user_id=1,
+    #     protocol_id=6,
+    #     conversation_id=41,
+    #     before_timestamp="2025-10-23T22:30:15.123456",
+    #     limit=5
+    # )
+    # result = test_handler(handler_load_more_messages, load_more_request, stage='dev')
+    # print(result)
+ 
