@@ -23,13 +23,13 @@ from site_selection.my_site_selection_sites.handler_sites_delete                
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
-from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo
+from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo as ActivityDocumentUploadInfo
 from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
 from site_selection.site_feasibility.activity.handler_site_activity_get                 import handler as list_site_selection_activities_handler, GetSiteSelectionActivitiesForm
 from site_selection.site_feasibility.activity.handler_site_activity_update              import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
-from site_selection.site_feasibility.activity.handler_site_activity_edit                import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm
+from site_selection.site_feasibility.activity.handler_site_activity_edit                import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm, DocumentUploadInfo as EditActivityDocumentUploadInfo
 
-from site_selection.site_feasibility.documents.handler_site_document_add                import handler as add_site_selection_document_handler, AddSiteSelectionDocumentsForm, DocumentUploadInfo
+from site_selection.site_feasibility.documents.handler_site_document_add                import handler as add_site_selection_document_handler, AddSiteSelectionDocumentsForm, DocumentUploadInfo as SiteDocumentUploadInfo
 from site_selection.site_feasibility.documents.handler_site_document_delete             import handler as delete_site_selection_document_handler, DeleteSiteSelectionDocumentForm
 from site_selection.site_feasibility.documents.handler_site_document_edit               import handler as edit_site_selection_document_handler, EditSiteSelectionDocumentForm
 from site_selection.site_feasibility.documents.handler_site_document_get                import handler as list_site_selection_documents_handler, GetSiteSelectionDocumentsForm
@@ -436,7 +436,7 @@ async def add_site_selection_activity(
                     if parsed_file_descriptions and idx < len(parsed_file_descriptions):
                         description = parsed_file_descriptions[idx]
                     
-                    documents.append(DocumentUploadInfo(
+                    documents.append(ActivityDocumentUploadInfo(
                         file=file,
                         description=description
                     ))
@@ -661,8 +661,7 @@ async def edit_site_selection_activity(
                     if parsed_file_descriptions and idx < len(parsed_file_descriptions):
                         description = parsed_file_descriptions[idx]
                     
-                    from site_selection.site_feasibility.activity.handler_site_activity_edit import DocumentUploadInfo
-                    documents.append(DocumentUploadInfo(
+                    documents.append(EditActivityDocumentUploadInfo(
                         file=file,
                         description=description
                     ))
@@ -676,7 +675,6 @@ async def edit_site_selection_activity(
             )
         
         # Create form object
-        from site_selection.site_feasibility.activity.handler_site_activity_edit import EditSiteSelectionActivityForm
         activity_data = EditSiteSelectionActivityForm(
             site_selection_site_id=site_selection_site_id,
             activity_id=activity_id,
@@ -765,7 +763,7 @@ async def add_site_selection_documents(
             description = parsed_descriptions[idx] if idx < len(parsed_descriptions) else None
 
             document_items.append(
-                DocumentUploadInfo(
+                SiteDocumentUploadInfo(
                     file=file,
                     title=title,
                     version_number=version_number,
