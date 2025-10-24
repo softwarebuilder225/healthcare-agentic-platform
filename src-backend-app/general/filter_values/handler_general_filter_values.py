@@ -127,13 +127,27 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             
             tags_result = await db.execute(tags_query)
             unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
-            
+
+            # Get unique activity types from site activity table for the organization
+            # Join with MySiteSelection to filter by org_id
+            activity_query = select(
+                func.lower(SiteSelectionActivity.activity_type),
+            ).select_from(
+                SiteSelectionActivity.__table__.join(
+                    MySiteSelectionSites.__table__,
+                    SiteSelectionActivity.site_selection_site_id == MySiteSelectionSites.id
+                ).join(
+                    MySiteSelection.__table__,
+                    MySiteSelectionSites.site_selection_id == MySiteSelection.id
+                )
+            ).where(MySiteSelection.org_id == org_id).distinct()
+
+            activity_result = await db.execute(activity_query)
+            unique_activity_types = [activity[0] for activity in activity_result.fetchall() if activity[0] and activity[0].strip()]
+
             output = {
                 'tags': sorted(unique_tags),  # Sort tags alphabetically
-                'activity_type': [
-                    {'value': activity.value, 'label': activity.value.replace('_', ' ').title()}
-                    for activity in ActivityType
-                ],
+                'activity_type': sorted(unique_activity_types),  # Sort activity types alphabetically
                 'priority': [
                     {'value': priority.value, 'label': priority.value.replace('_', ' ').title()}
                     for priority in PriorityType
