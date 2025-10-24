@@ -29,7 +29,6 @@ from protocol._agents._base import create_agent_with_config, AgentConfigurationE
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from protocol.knowledge_base.knowledge_base_helper_functions import KnowledgeBaseHelper
 from protocol.utils.utils_protocol import estimate_appr_token_count
-from protocol.utils.agent_logger import get_agent_logger
 
 logger = logging.getLogger(__name__)
 
@@ -567,10 +566,6 @@ class ConversationManager:
                 section_id=conversation_context["section_id"],
                 conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
             )
-
-            # Log user message to agent logger
-            agent_logger = get_agent_logger()
-            agent_logger.log_agent_message(conversation_context["section_type"], request.message, is_user=True)
             
             # Save user message with model ID from config
             await self._save_message(
@@ -586,9 +581,7 @@ class ConversationManager:
 
             # Parse agent response - serialize all fields
             response = self.parse_agent_response(result)
-            # Log agent response
-            agent_logger.log_agent_message(conversation_context["section_type"], response.get('message', 'No message'), is_user=False)
-
+            
             # Save agent response
             await self._save_message(
                 conversation_id=request.conversation_id,
@@ -1185,11 +1178,7 @@ class ConversationManager:
                 section_id=None,
                 conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
             )
-
-            # Log user message to agent logger
-            agent_logger = get_agent_logger()
-            agent_logger.log_agent_message("knowledge_base", request.message, is_user=True)
-
+            
             # Save user message with model ID from config
             await self._save_message(
                 conversation_id=request.conversation_id,
@@ -1204,10 +1193,7 @@ class ConversationManager:
 
             # Parse agent response
             parsed_response = self.parse_research_agent_response(response)
-
-            # Log agent response
-            agent_logger.log_agent_message("knowledge_base", parsed_response.get('message', 'No message'), is_user=False)
-
+            
             # Save agent response
             await self._save_message(
                 conversation_id=request.conversation_id,
