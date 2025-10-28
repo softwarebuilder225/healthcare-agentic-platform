@@ -30,17 +30,7 @@ class CreateProtocolForm(BaseModel):
     # Trial information
     trial_title             : Optional[str] = Field(None, description="Title of the trial")
     conditions              : Optional[List[str]] = Field(None, description="Medical conditions")
-    background_scientific   : Optional[str] = Field(None, description="Scientific background")
-    trial_rationale         : Optional[str] = Field(None, description="Rationale for the trial")
-    trial_constraints       : Optional[str] = Field(None, description="Constraints for the trial")
-    target_demographic      : Optional[Dict[str, Any]] = Field(None, description="Target demographic details")
-    primary_indication      : Optional[str] = Field(None, description="Primary indication")
-    study_phase             : Optional[str] = Field(None, description="Study phase (Phase I, II, III, IV)")
-    study_type              : Optional[str] = Field(None, description="Study type (Interventional, Observational)")
-    intervention_model      : Optional[str] = Field(None, description="Intervention model")
-    primary_purpose         : Optional[str] = Field(None, description="Primary purpose of the study")
-    study_design            : Optional[Dict[str, Any]] = Field(None, description="Study design (e.g., Randomized, Observational)")
-    
+    trial_info              : Optional[str] = Field(None, description="Trial Information")    
     
     model_config = {
         "json_schema_extra": {
@@ -51,25 +41,7 @@ class CreateProtocolForm(BaseModel):
                 "workflow_definition_id": 1,
                 "trial_title": "A Phase III Study of Drug X in Patients with Condition Y",
                 "conditions": ["Breast Cancer", "Metastatic Cancer"],
-                "background_scientific": "Previous studies have shown...",
-                "trial_rationale": "This trial aims to evaluate...",
-                "trial_constraints": "No prior treatments allowed",
-                "target_demographic": {
-                    "min_age": 18,
-                    "max_age": 75,
-                    "gender": "all"
-                },
-                "primary_indication": "Advanced Breast Cancer",
-                "study_phase": "Phase III",
-                "study_type": "Interventional",
-                "intervention_model": "Parallel Assignment",
-                "primary_purpose": "Treatment",
-                "study_design": {
-                    "allocation": "Randomized",
-                    "masking": "Double Blind",
-                    "assignment": "Parallel",
-                    "endpoint_classification": "Efficacy Study"
-                },
+                "trial_info": "Previous studies have shown...",
                 "tags": ["oncology", "breast-cancer", "phase-3"],
                 "notes": "Initial protocol draft"
             }
@@ -117,7 +89,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
         
         # Create trial info if provided
         trial_info_dict = None
-        if any([form.trial_title, form.conditions, form.background_scientific]):
+        if any([form.trial_title, form.conditions, form.trial_info]):
             # Convert conditions list to set to remove duplicates, then back to list
             unique_conditions = list(set(form.conditions)) if form.conditions else []
             
@@ -125,16 +97,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
                 protocol_id             = new_protocol.id,
                 trial_title             = form.trial_title,
                 conditions              = unique_conditions,
-                background_scientific   = form.background_scientific,
-                trial_rationale         = form.trial_rationale,
-                trial_constraints       = form.trial_constraints,
-                target_demographic      = form.target_demographic,
-                primary_indication      = form.primary_indication,
-                study_phase             = form.study_phase,
-                study_type              = form.study_type,
-                intervention_model      = form.intervention_model,
-                primary_purpose         = form.primary_purpose,
-                study_design            = form.study_design,
+                trial_info              = form.trial_info,
             )
             
             db.add(trial_info)
@@ -143,16 +106,7 @@ async def handler(form: CreateProtocolForm, db: DBSession):
             trial_info_dict = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
-                "background_scientific": trial_info.background_scientific,
-                "trial_rationale": trial_info.trial_rationale,
-                "trial_constraints": trial_info.trial_constraints,
-                "target_demographic": trial_info.target_demographic,
-                "primary_indication": trial_info.primary_indication,
-                "study_phase": trial_info.study_phase,
-                "study_type": trial_info.study_type,
-                "intervention_model": trial_info.intervention_model,
-                "primary_purpose": trial_info.primary_purpose,
-                "study_design": trial_info.study_design,
+                "trial_info": trial_info.trial_info,
             }
         
         # Commit all changes
@@ -197,19 +151,7 @@ if __name__ == "__main__":
         trial_id="NCT06797869",
         protocol_version_name="Version 1.0",
         workflow_definition_id=1,
-        background_scientific="This study will look at the effects of CagriSema in people with both type 2 diabetes and painful diabetic peripheral neuropathy, compared to placebo. Participants will either get an active medicine or a 'dummy' medicine (placebo). Which treatment participants get is decided by chance. In this study the active, investigational medicine is called CagriSema. Doctors cannot yet prescribe CagriSema. For each participant, the study will last for about 10 months.",
-        # trial_rationale="This is a trial rationale.",
-        # trial_constraints="These are trial constraints.",
-        trial_title="Efficacy and Safety of co Administered Cagrilintide and Semaglutide (CagriSema) Once Weekly Versus Placebo in Participants With Type 2 Diabetes and Painful Diabetic Peripheral Neuropathy",
-        conditions=["Diabetic Peripheral Neuropathy", "Diabetes Mellitus, Type 2"],
-        study_phase="Phase II",
-        study_type="Interventional",
-        study_design={
-            "Primary Purpose": "Treatment",
-            "allocation": "Randomized",
-            "Interventional Model": "Parallel Assignment",
-            "masking": "Quadruple"
-        },
+        trial_info="This study will look at the effects of CagriSema in people with both type 2 diabetes and painful diabetic peripheral neuropathy, compared to placebo. Participants will either get an active medicine or a 'dummy' medicine (placebo). Which treatment participants get is decided by chance. In this study the active, investigational medicine is called CagriSema. Doctors cannot yet prescribe CagriSema. For each participant, the study will last for about 10 months.",
         tags=["phase-2", "diabetes"],
     )
     

@@ -63,16 +63,7 @@ class ProtocolDetailResponse(BaseModel):
     # Trial information (flattened)
     trial_title: Optional[str] = None
     conditions: Optional[list[str]] = None
-    background_scientific: Optional[str] = None
-    trial_rationale: Optional[str] = None
-    trial_constraints: Optional[str] = None
-    target_demographic: Optional[Dict[str, Any]] = None
-    primary_indication: Optional[str] = None
-    study_phase: Optional[str] = None
-    study_type: Optional[str] = None
-    intervention_model: Optional[str] = None
-    primary_purpose: Optional[str] = None
-    study_design: Optional[Dict[str, Any]] = None
+    trial_info: Optional[str] = None
     
     # Team members
     team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Protocol team members")
@@ -116,16 +107,7 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
             trial_fields = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
-                "background_scientific": trial_info.background_scientific,
-                "trial_rationale": trial_info.trial_rationale,
-                "trial_constraints": trial_info.trial_constraints,
-                "target_demographic": trial_info.target_demographic,
-                "primary_indication": trial_info.primary_indication,
-                "study_phase": trial_info.study_phase,
-                "study_type": trial_info.study_type,
-                "intervention_model": trial_info.intervention_model,
-                "primary_purpose": trial_info.primary_purpose,
-                "study_design": trial_info.study_design
+                "trial_info": trial_info.trial_info,
             }
         
         # Get team members
@@ -185,7 +167,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = ProtocolDetailForm(
-        user_id=55,
+        user_id=1,
         org_id=1,
         protocol_id=1
     )
