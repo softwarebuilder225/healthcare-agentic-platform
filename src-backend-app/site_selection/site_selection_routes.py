@@ -432,11 +432,6 @@ async def add_site_selection_activity(
                         description=description
                     ))
         
-        # Validate document upload requirements
-        if not parse_error and activity_type == "document_upload":
-            if not documents or len(documents) == 0:
-                parse_error = "At least one file is required when activity_type is 'document_upload'"
-        
         # If there's a parse error, pass it to handler
         if parse_error:
             return await add_site_selection_activity_handler(
