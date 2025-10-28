@@ -71,18 +71,11 @@ async def make_input_prompt(protocol_info: Dict[str, Any], section_contents: Lis
 - Version: {protocol_info.protocol_version_name}
 - Status: {protocol_info.status}
 - Trial Title: {protocol_info.trial_title or 'Not specified'}
-- Study Phase: {protocol_info.study_phase or 'Not specified'}
-- Study Type: {protocol_info.study_type or 'Not specified'}
-- Primary Indication: {protocol_info.primary_indication or 'Not specified'}
-- Intervention Model: {protocol_info.intervention_model or 'Not specified'}
-- Primary Purpose: {protocol_info.primary_purpose or 'Not specified'}
 - Conditions: {', '.join(protocol_info.conditions) if protocol_info.conditions else 'Not specified'}\n
 """
-        if protocol_info.background_scientific:
-            user_prompt += f"- Background: {protocol_info.background_scientific}...\n"
+        if protocol_info.trial_info:
+            user_prompt += f"- TRIAL INFORMATION: {protocol_info.trial_info}...\n"
         
-        if protocol_info.trial_rationale:
-            user_prompt += f"- Rationale: {protocol_info.trial_rationale}...\n"
 
         user_prompt += f"""
 

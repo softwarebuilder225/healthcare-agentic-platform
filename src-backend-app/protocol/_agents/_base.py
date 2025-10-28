@@ -275,36 +275,9 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
         
         if trial_info.conditions:
             context_parts.append(f"\nConditions: {', '.join(trial_info.conditions)}")
-        
-        if trial_info.primary_indication:
-            context_parts.append(f"\nPrimary Indication: {trial_info.primary_indication}")
-        
-        if trial_info.study_phase:
-            context_parts.append(f"\nStudy Phase: {trial_info.study_phase}")
-        
-        if trial_info.study_type:
-            context_parts.append(f"\nStudy Type: {trial_info.study_type}")
-        
-        if trial_info.intervention_model:
-            context_parts.append(f"\nIntervention Model: {trial_info.intervention_model}")
-        
-        if trial_info.primary_purpose:
-            context_parts.append(f"\nPrimary Purpose: {trial_info.primary_purpose}")
-        
-        if trial_info.background_scientific:
-            context_parts.append(f"\nScientific Background:\n{trial_info.background_scientific}")
-        
-        if trial_info.trial_rationale:
-            context_parts.append(f"\nTrial Rationale:\n{trial_info.trial_rationale}")
-        
-        if trial_info.trial_constraints:
-            context_parts.append(f"\nTrial Constraints:\n{trial_info.trial_constraints}")
-        
-        if trial_info.target_demographic:
-            context_parts.append(f"\nTarget Demographic: {trial_info.target_demographic}")
-        
-        if trial_info.study_design:
-            context_parts.append(f"\nStudy Design: {trial_info.study_design}")
+                
+        if trial_info.trial_info:
+            context_parts.append({trial_info.trial_info})       
         
         return "\n".join(context_parts)
 

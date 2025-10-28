@@ -108,16 +108,7 @@ async def edit_site_selection(
     - **notes**: Optional notes to update
     - **trial_title**: Optional trial title to update
     - **conditions**: Optional conditions to update
-    - **background_scientific**: Optional background to update
-    - **trial_rationale**: Optional rationale to update
-    - **trial_constraints**: Optional constraints to update
-    - **target_demographic**: Optional demographic to update
-    - **primary_indication**: Optional indication to update
-    - **study_phase**: Optional study phase to update
-    - **study_type**: Optional study type to update
-    - **intervention_model**: Optional intervention model to update
-    - **primary_purpose**: Optional primary purpose to update
-    - **study_design**: Optional study design to update
+    - **trial_info**: Optional trial information to update
     """
 
     edit_data.site_selection_id = site_selection_id
