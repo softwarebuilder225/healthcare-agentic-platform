@@ -22,7 +22,6 @@ from pydantic_ai import (
 )
 import traceback
 from fastapi import WebSocket
-from protocol.utils.agent_logger import get_agent_logger
 from fastapi import HTTPException
 logger = logging.getLogger(__name__)
 
@@ -85,10 +84,6 @@ class ConnectionManager:
                 section_id=conversation_context["section_id"],
                 conversation_id=request.conversation_id # Pass conversation_id for chat history context for agent.run()
             )
-
-            # Log user message to agent logger
-            agent_logger = get_agent_logger()
-            agent_logger.log_agent_message(conversation_context["section_type"], request.message, is_user=True)
             
             # Save user message with model ID from config
             await conv_manager._save_message(
@@ -180,11 +175,6 @@ class ConnectionManager:
             
             # Parse agent response - serialize all fields
             response = conv_manager.parse_agent_response(agent_response)
-            agent_logger.log_agent_message(
-                conversation_context["section_type"], 
-                response.get('message', 'No message'), 
-                is_user=False
-            )
             
             # Save agent response
             await conv_manager._save_message(

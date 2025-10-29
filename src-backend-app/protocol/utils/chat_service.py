@@ -1,0 +1,1023 @@
+"""
+Simplified ChatService - Focused on core conversation management
+
+ARCHITECTURE:
+This service handles all conversation and message operations for protocol section chats.
+It uses utility functions for database operations and Redis for agent configuration caching.
+
+DESIGN PRINCIPLES:
+1. Single Responsibility: Manages conversations and messages only
+2. Dependency Injection: Takes db_session, user_id, protocol_id
+3. Utility Functions: Delegates DB operations to utils_conversation.py
+4. Redis Caching: Zero DB queries for agent configurations
+5. Clear API: Simple, predictable method names
+6. Background Summarization: Automatic conversation summaries when needed
+
+METHODS OVERVIEW:
+
+CONVERSATION LIFECYCLE:
+- get_or_create_conversation(): Entry point, get latest or create new
+- get_conversation_messages(): Get messages with pagination
+- get_conversations_for_section(): List all conversations for a section
+
+MESSAGE HANDLING:
+- send_message(): Simple, returns complete response (no streaming)
+- send_message_streaming(): Basic streaming, yields response chunks
+- send_message_with_tools_streaming(): Advanced streaming with tool calls and thinking deltas ⭐
+
+CONVERSATION SUMMARIZATION:
+All message methods automatically trigger background summarization when:
+- Token count exceeds 80% of context window
+- Runs asynchronously (non-blocking)
+- Creates ConversationSummary records
+- Resets token count to summary size
+
+WHICH METHOD TO USE:
+
+For REST API:
+✅ send_message() - Simple, complete response
+
+For basic streaming:
+✅ send_message_streaming() - Chunks of response
+
+For advanced WebSocket with tool visibility:
+✅ send_message_with_tools_streaming() - Shows thinking, tools, output
+
+PERFORMANCE:
+All methods use Redis-cached agent configurations:
+- Default configs: Loaded at startup, cached 24h
+- Section-specific configs: Loaded on-demand, cached 24h
+- Result: ZERO DB queries for agent config during chat!
+
+Uses utility functions from utils_conversation.py and utils_section_agents.py
+"""
+from typing import Dict, Any, Optional, List
+from datetime import datetime
+from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import HTTPException
+from pydantic_ai import UsageLimits
+
+from protocol.utils.utils_section_agents import (
+    get_primary_agent_for_section,
+    get_section_type_from_section_id
+)
+from protocol.utils.utils_conversation import (
+    get_conversation_by_id,
+    get_latest_conversation_for_agent,
+    create_conversation,
+    initialize_agent_state,
+    create_message,
+    update_conversation_counts,
+    get_messages_paginated,
+    validate_conversation_access
+)
+from protocol.utils.cached_agent_service import cached_agent_service
+from protocol.utils.utils_conversation_summary import trigger_background_summarization
+
+from common.utils.logging_utils             import logger, log_agent_result
+
+
+class ChatService:
+    """Simplified chat service focused on conversation management"""
+    
+    def __init__(self, db_session: AsyncSession, user_id: int, protocol_id: int):
+        """
+        Initialize ChatService
+        
+        Args:
+            db_session: Database session
+            user_id: User ID for authorization
+            protocol_id: Protocol ID for scope
+        """
+        self.db_session = db_session
+        self.user_id = user_id
+        self.protocol_id = protocol_id
+
+    async def get_or_create_conversation(
+        self,
+        section_id: int,
+        force_new: bool = False,
+        title: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Get latest conversation or create new one
+        
+        Args:
+            section_id: Section ID
+            force_new: Force creation of new conversation
+            title: Optional custom title
+            
+        Returns:
+            Dict with conversation_id, is_new flag, and basic conversation data
+        """
+        # Get primary agent for this section
+        primary_agent = await get_primary_agent_for_section(
+            self.db_session, self.protocol_id, section_id
+        )
+        if not primary_agent:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No primary agent found for section {section_id}"
+            )
+
+        # Try to get existing conversation if not forcing new
+        if not force_new:
+            existing = await get_latest_conversation_for_agent(
+                self.db_session, self.protocol_id, self.user_id, primary_agent.id
+            )
+            if existing:
+                return {
+                    "conversation_id": existing.id,
+                    "is_new": False,
+                    "title": existing.title,
+                    "status": existing.status.value if hasattr(existing.status, 'value') else existing.status,
+                    "message_count": existing.message_count
+                }
+
+        # Create new conversation
+        section_type = await get_section_type_from_section_id(self.db_session, section_id)
+        conversation_title = title or f"{section_type.replace('_', ' ').title()} Development"
+        
+        conversation = await create_conversation(
+            self.db_session,
+            user_id=self.user_id,
+            protocol_id=self.protocol_id,
+            agent_id=primary_agent.id,
+            title=conversation_title
+        )
+        
+        # Initialize minimal agent state
+        await initialize_agent_state(self.db_session, conversation.id, section_id)
+        
+        # Send initial greeting message
+        await self._send_initial_message(conversation.id, section_type)
+        
+        # Commit all changes
+        await self.db_session.commit()
+        
+        return {
+            "conversation_id": conversation.id,
+            "is_new": True,
+            "title": conversation.title,
+            "status": conversation.status.value if hasattr(conversation.status, 'value') else conversation.status,
+            "message_count": 1  # Initial greeting
+        }
+
+    async def get_conversation_messages(
+        self,
+        conversation_id: int,
+        limit: int = 50,
+        before_timestamp: Optional[datetime] = None
+    ) -> Dict[str, Any]:
+        """
+        Get conversation messages with pagination
+        
+        Args:
+            conversation_id: Conversation ID
+            limit: Number of messages to return
+            before_timestamp: Get messages before this timestamp
+            
+        Returns:
+            Dict with messages and pagination info
+        """
+        # Validate access
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+
+        # Get paginated messages
+        return await get_messages_paginated(
+            self.db_session, conversation_id, limit, before_timestamp
+        )
+
+    async def save_message(
+        self,
+        conversation_id: int,
+        role: str,
+        content: str,
+        model_id: int,
+        metadata: Optional[Dict[str, Any]] = None
+    ):
+        """
+        Save a message to conversation
+        
+        Args:
+            conversation_id: Conversation ID
+            role: 'user' or 'agent'
+            content: Message content
+            model_id: Model ID used
+            metadata: Optional additional metadata
+        """
+        # Create message
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role=role,
+            content=content,
+            model_id=model_id,
+            metadata=metadata
+        )
+        
+        # Update conversation counts
+        await update_conversation_counts(self.db_session, conversation_id)
+        
+        # Commit
+        await self.db_session.commit()
+
+    async def send_message(
+        self,
+        conversation_id: int,
+        message: str,
+        metadata: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """
+        Send a message and get agent response
+        
+        Args:
+            conversation_id: Conversation ID
+            message: User message content
+            metadata: Optional additional metadata
+            
+        Returns:
+            Dict with agent response and metadata
+        """
+        from protocol._agents._main import SectionAgentFactory
+        from protocol._agents._base import create_agent_with_config
+        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from common.models.protocol.chat_models import ConversationResponse
+        
+        # Validate access
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+        
+        # Get section type and config
+        section_type = await get_section_type_from_section_id(
+            self.db_session, conversation.agent.section_id
+        )
+        
+        # Get agent config from cache (Redis - no DB query!)
+        config = await cached_agent_service.get_section_specific_config(
+            self.db_session,
+            self.protocol_id,
+            conversation.agent.section_id,
+            section_type
+        )
+        
+        # Create agent instance
+        factory = SectionAgentFactory()
+        agent_class = factory.get_agent_class(section_type)
+        
+        # Get configured agent with full context
+        kb_service = KnowledgeBaseService(self.db_session, protocol_id=self.protocol_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=agent_class,
+            db_session=self.db_session,
+            protocol_id=self.protocol_id,
+            section_id=conversation.agent.section_id,
+            conversation_id=conversation_id,
+            knowledge_base_service=kb_service
+        )
+        
+        # Save user message
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="user",
+            content=message,
+            model_id=config.model_id,
+            metadata=metadata
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        
+        # Run agent with tool call limit
+        result = await agent.run(
+            message, 
+            deps=deps,
+            usage_limits=UsageLimits(tool_calls_limit=1)
+        )
+        
+        # Log agent execution with tools and metrics
+        log_agent_result(logger, result, conversation_id=conversation_id)
+        
+        # Parse response
+        if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
+            response = result.output
+            response_dict = {
+                "message": response.message,
+                "questions_for_user": response.questions_for_user,
+                "suggestions": response.suggestions,
+                "should_finalize": response.should_finalize,
+                "finalization_triggered": response.finalization_triggered,
+                "completeness_info": response.completeness_info,
+                "knowledge_items_referenced": response.knowledge_items_referenced
+            }
+        else:
+            response_dict = {
+                "message": str(result.output) if hasattr(result, 'output') else str(result)
+            }
+        
+        # Save agent response
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="agent",
+            content=response_dict["message"],
+            model_id=config.model_id,
+            metadata=response_dict
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        
+        # Commit
+        await self.db_session.commit()
+        
+        # Trigger background summarization check
+        trigger_background_summarization(
+            self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
+        )
+        
+        response_dict["conversation_id"] = conversation_id
+        return response_dict
+
+    async def send_message_streaming(
+        self,
+        conversation_id: int,
+        message: str,
+        metadata: Optional[Dict[str, Any]] = None
+    ):
+        """
+        Send a message and get streaming agent response
+        
+        Args:
+            conversation_id: Conversation ID
+            message: User message content
+            metadata: Optional additional metadata
+            
+        Yields:
+            Chunks of agent response
+        """
+        from protocol._agents._main import SectionAgentFactory
+        from protocol._agents._base import create_agent_with_config
+        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        
+        # Validate access
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+        
+        # Get section type and config
+        section_type = await get_section_type_from_section_id(
+            self.db_session, conversation.agent.section_id
+        )
+        
+        # Get agent config from cache
+        config = await cached_agent_service.get_section_specific_config(
+            self.db_session,
+            self.protocol_id,
+            conversation.agent.section_id,
+            section_type
+        )
+        
+        # Create agent instance
+        factory = SectionAgentFactory()
+        agent_class = factory.get_agent_class(section_type)
+        
+        # Get configured agent
+        kb_service = KnowledgeBaseService(self.db_session, protocol_id=self.protocol_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=agent_class,
+            db_session=self.db_session,
+            protocol_id=self.protocol_id,
+            section_id=conversation.agent.section_id,
+            conversation_id=conversation_id,
+            knowledge_base_service=kb_service
+        )
+        
+        # Save user message
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="user",
+            content=message,
+            model_id=config.model_id,
+            metadata=metadata
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        await self.db_session.commit()
+        
+        # Stream response
+        full_response = ""
+        if hasattr(agent, 'run_stream'):
+            async for chunk in agent.run_stream(
+                message, 
+                deps=deps,
+                usage_limits=UsageLimits(tool_calls_limit=1)
+            ):
+                chunk_content = chunk.data if hasattr(chunk, 'data') else str(chunk)
+                full_response += chunk_content
+                yield {
+                    "type": "chunk",
+                    "content": chunk_content,
+                    "conversation_id": conversation_id
+                }
+        else:
+            # Fallback to regular run
+            result = await agent.run(
+                message, 
+                deps=deps,
+                usage_limits=UsageLimits(tool_calls_limit=1)
+            )
+            
+            # Log agent execution
+            log_agent_result(logger, result, conversation_id=conversation_id)
+            
+            full_response = str(result.output) if hasattr(result, 'output') else str(result)
+            yield {
+                "type": "complete",
+                "content": full_response,
+                "conversation_id": conversation_id
+            }
+        
+        # Save agent response
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="agent",
+            content=full_response,
+            model_id=config.model_id
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        await self.db_session.commit()
+        
+        # Trigger background summarization check
+        trigger_background_summarization(
+            self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
+        )
+        
+        yield {"type": "done", "conversation_id": conversation_id}
+
+    async def send_message_with_tools_streaming(
+        self,
+        conversation_id: int,
+        message: str,
+        metadata: Optional[Dict[str, Any]] = None
+    ):
+        """
+        Send a message with ADVANCED tool streaming - shows thinking deltas and tool calls
+        
+        This method uses agent.iter() to get granular control over the agent's execution,
+        allowing us to stream:
+        - "Thinking" deltas (agent's internal reasoning)
+        - Tool calls (when agent invokes external tools)
+        - Final response output
+        - Validation errors gracefully
+        
+        Used for WebSocket connections where real-time UX is critical.
+        
+        Args:
+            conversation_id: Conversation ID
+            message: User message content
+            metadata: Optional additional metadata
+            
+        Yields:
+            Dict with type and content:
+            - {"type": "thinking_delta", "content": "..."} - Agent reasoning chunks
+            - {"type": "tool_call", "content": "tool_name"} - Tool being called
+            - {"type": "output", "content": "..."} - Final response chunks
+            - {"type": "error", "content": "..."} - Error messages
+            - {"type": "done", "conversation_id": int} - Completion signal
+        """
+        from protocol._agents._main import SectionAgentFactory
+        from protocol._agents._base import create_agent_with_config
+        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from pydantic_ai import (
+            Agent,
+            FinalResultEvent,
+            FunctionToolCallEvent,
+            PartDeltaEvent,
+            PartStartEvent,
+            ThinkingPartDelta,
+        )
+        from common.models.protocol.chat_models import ConversationResponse
+        
+        # Validate access
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+        
+        # Get section type and config
+        section_type = await get_section_type_from_section_id(
+            self.db_session, conversation.agent.section_id
+        )
+        
+        # Get agent config from cache
+        config = await cached_agent_service.get_section_specific_config(
+            self.db_session,
+            self.protocol_id,
+            conversation.agent.section_id,
+            section_type
+        )
+        
+        # Create agent instance
+        factory = SectionAgentFactory()
+        agent_class = factory.get_agent_class(section_type)
+        
+        # Get configured agent
+        kb_service = KnowledgeBaseService(self.db_session, protocol_id=self.protocol_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=agent_class,
+            db_session=self.db_session,
+            protocol_id=self.protocol_id,
+            section_id=conversation.agent.section_id,
+            conversation_id=conversation_id,
+            knowledge_base_service=kb_service
+        )
+        
+        # Save user message
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="user",
+            content=message,
+            model_id=config.model_id,
+            metadata=metadata
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        await self.db_session.commit()
+        
+        # Stream with granular control using agent.iter()
+        full_response_text = ""
+        agent_response = None
+        
+        try:
+            async with agent.iter(message, deps=deps) as run:
+                async for node in run:
+                    # Model is generating response
+                    if Agent.is_model_request_node(node):
+                        async with node.stream(run.ctx) as request_stream:
+                            final_result_found = False
+                            
+                            # Stream thinking deltas and detect final result
+                            async for event in request_stream:
+                                if isinstance(event, PartStartEvent):
+                                    pass  # New part starting
+                                    
+                                elif isinstance(event, PartDeltaEvent):
+                                    # Stream "thinking" deltas (agent's reasoning)
+                                    if isinstance(event.delta, ThinkingPartDelta):
+                                        yield {
+                                            "type": "thinking_delta",
+                                            "content": event.delta.content_delta,
+                                            "conversation_id": conversation_id
+                                        }
+                                        
+                                elif isinstance(event, FinalResultEvent):
+                                    final_result_found = True
+                                    break
+                            
+                            # Stream the final output
+                            if final_result_found:
+                                try:
+                                    async for output in request_stream.stream_output():
+                                        full_response_text = output.message.strip()
+                                        yield {
+                                            "type": "output",
+                                            "content": output.message,
+                                            "conversation_id": conversation_id
+                                        }
+                                except Exception as validation_error:
+                                    # Handle Pydantic validation errors gracefully
+                                    logger.error(f"Validation error during streaming: {validation_error}")
+                                    
+                                    error_message = (
+                                        "I encountered an issue formatting my response. "
+                                        "Let me provide you with a simplified answer instead."
+                                    )
+                                    yield {
+                                        "type": "error",
+                                        "content": error_message,
+                                        "conversation_id": conversation_id
+                                    }
+                                    
+                                    # Send any text we managed to generate
+                                    if full_response_text:
+                                        yield {
+                                            "type": "output",
+                                            "content": full_response_text,
+                                            "conversation_id": conversation_id
+                                        }
+                                    
+                                    # Save the partial response
+                                    await create_message(
+                                        self.db_session,
+                                        conversation_id=conversation_id,
+                                        role="agent",
+                                        content=full_response_text or "I apologize, but I encountered an error processing that request.",
+                                        model_id=config.model_id,
+                                        metadata={"validation_error": str(validation_error)}
+                                    )
+                                    await update_conversation_counts(self.db_session, conversation_id)
+                                    await self.db_session.commit()
+                                    return
+                    
+                    # Agent is calling tools
+                    elif Agent.is_call_tools_node(node):
+                        yield {
+                            "type": "tool_call_start",
+                            "content": "Consulting knowledge base...",
+                            "conversation_id": conversation_id
+                        }
+                        
+                        async with node.stream(run.ctx) as handle_stream:
+                            async for event in handle_stream:
+                                if isinstance(event, FunctionToolCallEvent):
+                                    yield {
+                                        "type": "tool_call",
+                                        "content": event.part.tool_name,
+                                        "conversation_id": conversation_id
+                                    }
+                    
+                    # Agent finished
+                    elif Agent.is_end_node(node):
+                        assert run.result is not None
+                        agent_response = run.result
+            
+            # Parse final response
+            if agent_response and hasattr(agent_response, 'output'):
+                if isinstance(agent_response.output, ConversationResponse):
+                    response_dict = {
+                        "message": agent_response.output.message,
+                        "questions_for_user": agent_response.output.questions_for_user,
+                        "suggestions": agent_response.output.suggestions,
+                        "should_finalize": agent_response.output.should_finalize,
+                        "finalization_triggered": agent_response.output.finalization_triggered,
+                        "completeness_info": agent_response.output.completeness_info,
+                        "knowledge_items_referenced": agent_response.output.knowledge_items_referenced
+                    }
+                    final_message = response_dict["message"]
+                else:
+                    final_message = str(agent_response.output)
+                    response_dict = {"message": final_message}
+            else:
+                final_message = full_response_text
+                response_dict = {"message": final_message}
+            
+            # Save agent response
+            await create_message(
+                self.db_session,
+                conversation_id=conversation_id,
+                role="agent",
+                content=final_message,
+                model_id=config.model_id,
+                metadata=response_dict
+            )
+            await update_conversation_counts(self.db_session, conversation_id)
+            await self.db_session.commit()
+            
+            # Trigger background summarization check
+            trigger_background_summarization(
+                self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
+            )
+            
+            yield {"type": "done", "conversation_id": conversation_id}
+            
+        except Exception as e:
+            logger.error(f"Error in send_message_with_tools_streaming: {e}")
+            yield {
+                "type": "error",
+                "content": f"An error occurred: {str(e)}",
+                "conversation_id": conversation_id
+            }
+
+    async def get_conversations_for_section(self, section_id: int) -> List[Dict[str, Any]]:
+        """
+        Get all conversations for a section
+        
+        Args:
+            section_id: Section ID
+            
+        Returns:
+            List of conversation summaries
+        """
+        from protocol.utils.utils_section_agents import get_conversations_for_section
+        
+        return await get_conversations_for_section(
+            self.db_session,
+            self.protocol_id,
+            self.user_id,
+            section_id
+        )
+
+    # Private helper methods
+
+    async def _send_initial_message(self, conversation_id: int, section_type: str):
+        """Send initial greeting from agent"""
+        
+        # Section-specific greetings
+        greetings = {
+            "objectives_endpoints": (
+                "Hello! I'm here to help you develop the study objectives and endpoints section. "
+                "Let's start by discussing your primary study objective. "
+                "What are you hoping to achieve with this clinical trial?"
+            ),
+            "study_design": (
+                "Hi! I'll help you design the study methodology. "
+                "To get started, can you tell me about your study phase and what type of design you're considering?"
+            ),
+            "eligibility_criteria": (
+                "Hello! I'll assist you in developing eligibility criteria that ensure patient safety "
+                "while enabling successful recruitment. Let's begin with your target patient population - "
+                "who should be included in this study?"
+            ),
+            "study_intervention": (
+                "Hi there! I'm here to help you define your study intervention details. "
+                "Let's start with the basics - what is the primary intervention or treatment you're testing?"
+            ),
+            "schedule_activities": (
+                "Hello! I'll help you create a comprehensive schedule of activities for your study. "
+                "To begin, can you tell me about the overall duration of your study and the key timepoints "
+                "you need to assess?"
+            ),
+            "statistical_considerations": (
+                "Hi! I'm here to assist with the statistical aspects of your protocol. "
+                "Let's start by discussing your primary endpoint - what is the main outcome you're measuring?"
+            )
+        }
+        
+        greeting = greetings.get(
+            section_type,
+            "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?"
+        )
+        
+        # Get model_id from cached agent configuration (no DB query!)
+        try:
+            config = await cached_agent_service.get_agent_config(section_type, self.db_session)
+            model_id = config.model_id
+        except Exception as e:
+            logger.warning(f"Agent config not cached for {section_type}, using fallback model_id=1: {e}")
+            model_id = 1
+        
+        # Create initial message using utility function
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="agent",
+            content=greeting,
+            model_id=model_id,
+            metadata={"type": "greeting"}
+        )
+
+    # ============================================================================
+    # RESEARCH AGENT / KNOWLEDGE BASE METHODS
+    # ============================================================================
+    
+    async def get_or_create_research_conversation(
+        self,
+        force_new: bool = False,
+        title: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Get or create conversation for research/knowledge base agent
+        
+        Research agent conversations have agent_id = None (no section association)
+        
+        Args:
+            force_new: Force creation of new conversation
+            title: Optional custom title
+            
+        Returns:
+            Dict with conversation_id, is_new flag, and conversation data
+        """
+        from protocol.utils.utils_conversation import (
+            get_latest_research_conversation,
+            get_all_research_conversations
+        )
+        from common.sqlalchemy_models.protocol.agent import AgentMaster
+        from common.sqlalchemy_models.protocol.enum import AgentType
+        from sqlalchemy import select
+        
+        # Try to get existing conversation if not forcing new
+        if not force_new:
+            existing_conv = await get_latest_research_conversation(
+                self.db_session, self.protocol_id, self.user_id
+            )
+            
+            if existing_conv:
+                # Get messages for existing conversation
+                messages = await get_messages_paginated(
+                    self.db_session, existing_conv.id, limit=50
+                )
+                
+                return {
+                    "conversation_id": existing_conv.id,
+                    "is_new": False,
+                    "title": existing_conv.title,
+                    "status": existing_conv.status.value if hasattr(existing_conv.status, 'value') else existing_conv.status,
+                    "message_count": existing_conv.message_count,
+                    "messages": messages["messages"],
+                    "has_more": messages["has_more"]
+                }
+        
+        # Create new conversation
+        # Get the master agent for knowledge base to get default model_id
+        master_agent_stmt = select(AgentMaster).where(
+            AgentMaster.agent_type == AgentType.KNOWLEDGE_BASE,
+            AgentMaster.is_active == True
+        )
+        result = await self.db_session.execute(master_agent_stmt)
+        master_agent = result.scalar_one_or_none()
+        
+        if not master_agent:
+            raise HTTPException(
+                status_code=404,
+                detail="No knowledge base master agent configured"
+            )
+        
+        conversation_title = title or "Knowledge Base Research"
+        
+        conversation = await create_conversation(
+            self.db_session,
+            user_id=self.user_id,
+            protocol_id=self.protocol_id,
+            agent_id=None,  # Research agent has no section
+            title=conversation_title
+        )
+        
+        # Initialize agent state (section_id = None for research agent)
+        await initialize_agent_state(self.db_session, conversation.id, section_id=None)
+        
+        # Send initial greeting
+        greeting = (
+            "Hello! I'm your research assistant. I can help you search for regulatory guidance, "
+            "clinical trial precedents, and scientific literature relevant to your protocol. "
+            "What would you like to research?"
+        )
+        
+        await create_message(
+            self.db_session,
+            conversation_id=conversation.id,
+            role="agent",
+            content=greeting,
+            model_id=master_agent.default_model_id,
+            metadata={"type": "greeting"}
+        )
+        
+        # Update conversation count
+        await update_conversation_counts(self.db_session, conversation.id)
+        
+        # Commit all changes
+        await self.db_session.commit()
+        
+        # Get messages
+        messages = await get_messages_paginated(
+            self.db_session, conversation.id, limit=1
+        )
+        
+        return {
+            "conversation_id": conversation.id,
+            "is_new": True,
+            "title": conversation.title,
+            "status": conversation.status.value if hasattr(conversation.status, 'value') else conversation.status,
+            "message_count": 1,
+            "messages": messages["messages"],
+            "has_more": False
+        }
+    
+    async def get_research_conversations(self) -> List[Dict[str, Any]]:
+        """
+        Get all research/KB conversations for the protocol
+        
+        Returns:
+            List of conversation summaries
+        """
+        from protocol.utils.utils_conversation import get_all_research_conversations
+        
+        conversations = await get_all_research_conversations(
+            self.db_session, self.protocol_id, self.user_id
+        )
+        
+        return [
+            {
+                "conversation_id": conv.id,
+                "title": conv.title,
+                "status": conv.status.value if hasattr(conv.status, 'value') else conv.status,
+                "last_updated": conv.updated_at.isoformat(),
+                "message_count": conv.message_count
+            }
+            for conv in conversations
+        ]
+    
+    async def send_research_message(
+        self,
+        conversation_id: int,
+        message: str,
+        metadata: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """
+        Send a message to research agent and get response
+        
+        Args:
+            conversation_id: Conversation ID
+            message: User message content
+            metadata: Optional additional metadata
+            
+        Returns:
+            Dict with agent response (KnowledgeSearchResult format)
+        """
+        from protocol._agents._main import SectionAgentFactory
+        from protocol._agents._base import create_agent_with_config
+        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
+        
+        # Validate access
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+        
+        # Verify this is a research conversation (agent_id should be None)
+        if conversation.agent_id is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="This is not a research agent conversation"
+            )
+        
+        # Get agent config from cache for knowledge_base agent
+        config = await cached_agent_service.get_agent_config(
+            "knowledge_base", self.db_session
+        )
+        
+        # Create agent instance
+        factory = SectionAgentFactory()
+        agent_class = factory.get_agent_class("knowledge_base")
+        
+        knowledge_service = KnowledgeBaseService(
+            self.db_session, protocol_id=self.protocol_id
+        )
+        
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=agent_class,
+            db_session=self.db_session,
+            protocol_id=self.protocol_id,
+            section_id=None,  # No section for research agent
+            conversation_id=conversation_id,
+            knowledge_base_service=knowledge_service
+        )
+        
+        # Save user message
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="user",
+            content=message,
+            model_id=config.model_id,
+            metadata=metadata
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        await self.db_session.commit()
+        
+        # Run agent
+        result = await agent.run(message, deps=deps)
+        
+        # Log usage
+        log_agent_result(result, "knowledge_base", "send_research_message")
+        
+        # Parse response
+        if hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
+            response_data = {
+                "message": result.output.message,
+                "source_type": result.output.source_type,
+                "perplexity_results": [
+                    res.model_dump() for res in result.output.perplexity_results
+                ] if result.output.perplexity_results else [],
+                "conversation_id": conversation_id
+            }
+        else:
+            # Fallback
+            response_data = {
+                "message": str(result.output) if hasattr(result, 'output') else str(result),
+                "source_type": "unknown",
+                "perplexity_results": [],
+                "conversation_id": conversation_id
+            }
+        
+        # Save agent response
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="agent",
+            content=response_data["message"],
+            model_id=config.model_id,
+            metadata={
+                "source_type": response_data["source_type"],
+                "perplexity_count": len(response_data["perplexity_results"])
+            }
+        )
+        await update_conversation_counts(self.db_session, conversation_id)
+        await self.db_session.commit()
+        
+        # Trigger background summarization (non-async call)
+        trigger_background_summarization(
+            self.db_session, self.protocol_id, conversation_id, None
+        )
+        
+        return response_data

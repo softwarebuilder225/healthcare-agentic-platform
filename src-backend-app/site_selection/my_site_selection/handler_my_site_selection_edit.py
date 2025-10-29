@@ -28,17 +28,7 @@ class EditSiteSelectionForm(BaseModel):
     # Trial information
     trial_title             : Optional[str] = Field(None, description="Title of the trial")
     conditions              : Optional[List[str]] = Field(None, description="Medical conditions")
-    background_scientific   : Optional[str] = Field(None, description="Scientific background")
-    trial_rationale         : Optional[str] = Field(None, description="Rationale for the trial")
-    trial_constraints       : Optional[str] = Field(None, description="Constraints for the trial")
-    target_demographic      : Optional[Dict[str, Any]] = Field(None, description="Target demographic details")
-    primary_indication      : Optional[str] = Field(None, description="Primary indication")
-    study_phase             : Optional[str] = Field(None, description="Study phase (Phase I, II, III, IV)")
-    study_type              : Optional[str] = Field(None, description="Study type (Interventional, Observational)")
-    intervention_model      : Optional[str] = Field(None, description="Intervention model")
-    primary_purpose         : Optional[str] = Field(None, description="Primary purpose of the study")
-    study_design            : Optional[Dict[str, Any]] = Field(None, description="Study design (e.g., Randomized, Observational)")
-
+    trial_info              : Optional[str] = Field(None, description="Trial Information")
     
     model_config = {
         "json_schema_extra": {
@@ -50,25 +40,7 @@ class EditSiteSelectionForm(BaseModel):
                 "status": "in_progress",
                 "trial_title": "A Phase III Study of Drug X in Patients with Condition Y",
                 "conditions": ["Breast Cancer", "Metastatic Cancer"],
-                "background_scientific": "Updated scientific background...",
-                "trial_rationale": "Updated trial rationale...",
-                "trial_constraints": "Updated constraints",
-                "target_demographic": {
-                    "min_age": 18,
-                    "max_age": 75,
-                    "gender": "all"
-                },
-                "primary_indication": "Advanced Breast Cancer",
-                "study_phase": "Phase III",
-                "study_type": "Interventional",
-                "intervention_model": "Parallel Assignment",
-                "primary_purpose": "Treatment",
-                "study_design": {
-                    "allocation": "Randomized",
-                    "masking": "Double Blind",
-                    "assignment": "Parallel",
-                    "endpoint_classification": "Efficacy Study"
-                },
+                "trial_info": "Updated Trial Info background...",
                 "tags": ["oncology", "breast-cancer", "phase-3", "updated"],
                 "notes": "Updated site selection draft"
             }
@@ -124,10 +96,7 @@ async def handler(form: EditSiteSelectionForm, db: DBSession):
         
         # Check if we need to create or update trial info
         has_trial_data = any([
-            form.trial_title, form.conditions, form.background_scientific,
-            form.trial_rationale, form.trial_constraints, form.target_demographic,
-            form.primary_indication, form.study_phase, form.study_type,
-            form.intervention_model, form.primary_purpose, form.study_design
+            form.trial_title, form.conditions, form.trial_info
         ])
         
         if has_trial_data:
@@ -151,26 +120,8 @@ async def handler(form: EditSiteSelectionForm, db: DBSession):
             if form.conditions is not None:
                 # Convert conditions to set to remove duplicates, then back to list
                 trial_info.conditions = list(set(form.conditions))
-            if form.background_scientific is not None:
-                trial_info.background_scientific = form.background_scientific
-            if form.trial_rationale is not None:
-                trial_info.trial_rationale = form.trial_rationale
-            if form.trial_constraints is not None:
-                trial_info.trial_constraints = form.trial_constraints
-            if form.target_demographic is not None:
-                trial_info.target_demographic = form.target_demographic
-            if form.primary_indication is not None:
-                trial_info.primary_indication = form.primary_indication
-            if form.study_phase is not None:
-                trial_info.study_phase = form.study_phase
-            if form.study_type is not None:
-                trial_info.study_type = form.study_type
-            if form.intervention_model is not None:
-                trial_info.intervention_model = form.intervention_model
-            if form.primary_purpose is not None:
-                trial_info.primary_purpose = form.primary_purpose
-            if form.study_design is not None:
-                trial_info.study_design = form.study_design
+            if form.trial_info is not None:
+                trial_info.trial_info = form.trial_info
         
         # Commit all changes
         await db.commit()
@@ -202,17 +153,7 @@ if __name__ == "__main__":
         # trial_id="NCT04567890",
         version_name="Version 2.0",
         status="in_progress",
-        # background_scientific="Updated background scientific statement.",
-        # trial_rationale="Updated trial rationale with more details.",
-        # trial_constraints="Updated trial constraints information.",
-        # trial_title="Updated Phase III Study of Drug X",
-        # conditions=["Breast Cancer", "Updated"],
-        # study_phase="Phase III",
-        # study_type="Interventional",
-        # study_design={
-        #     "allocation": "Randomized",
-        #     "masking": "Double Blind"
-        # },
+        # trial_info="Updated background scientific statement.",
         tags=["oncology", "phase-3", "updated"]
     )
     
