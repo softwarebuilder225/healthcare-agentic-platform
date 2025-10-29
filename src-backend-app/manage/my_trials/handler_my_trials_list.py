@@ -241,16 +241,7 @@ async def handler(form: MyTrialsListForm, db: DBSession):
                 trial_info_dict = {
                     "trial_title": trial_info.trial_title,
                     "conditions": trial_info.conditions,
-                    "background_scientific": trial_info.background_scientific,
-                    "trial_rationale": trial_info.trial_rationale,
-                    "trial_constraints": trial_info.trial_constraints,
-                    "target_demographic": trial_info.target_demographic,
-                    "primary_indication": trial_info.primary_indication,
-                    "study_phase": trial_info.study_phase,
-                    "study_type": trial_info.study_type,
-                    "intervention_model": trial_info.intervention_model,
-                    "primary_purpose": trial_info.primary_purpose,
-                    "study_design": trial_info.study_design,
+                    "trial_info": trial_info.trial_info,
                 }
             
             # Build team members list with user details

@@ -94,7 +94,7 @@ async def handler(form: TrialListForm, db: DBSession):
                 or_(
                     MyTrials.notes.ilike(f"%{form.notes}%"),
                     MyTrialsInfo.trial_title.ilike(f"%{form.notes}%"),
-                    MyTrialsInfo.background_scientific.ilike(f"%{form.notes}%")
+                    MyTrialsInfo.trial_info.ilike(f"%{form.notes}%")
                 )
             )
         
@@ -172,16 +172,7 @@ async def handler(form: TrialListForm, db: DBSession):
                 trial_data.update({
                     "trial_title": trial_info.trial_title,
                     "conditions": trial_info.conditions or [],
-                    "background_scientific": trial_info.background_scientific,
-                    "trial_rationale": trial_info.trial_rationale,
-                    "trial_constraints": trial_info.trial_constraints,
-                    "target_demographic": trial_info.target_demographic,
-                    "primary_indication": trial_info.primary_indication,
-                    "study_phase": trial_info.study_phase,
-                    "study_type": trial_info.study_type,
-                    "intervention_model": trial_info.intervention_model,
-                    "primary_purpose": trial_info.primary_purpose,
-                    "study_design": trial_info.study_design
+                    "trial_info": trial_info.trial_info
                 })
             
             trials_data.append(trial_data)

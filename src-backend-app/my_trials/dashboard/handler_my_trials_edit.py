@@ -24,19 +24,10 @@ class EditMyTrialsForm(BaseModel):
     tags                : Optional[List[str]] = Field(None, description="Tags to update")
     notes               : Optional[str] = Field(None, description="Notes to update")
     
-    # Trial information fields
-    trial_title             : Optional[str] = Field(None, description="Trial title to update")
-    conditions              : Optional[List[str]] = Field(None, description="Conditions to update")
-    background_scientific   : Optional[str] = Field(None, description="Background to update")
-    trial_rationale         : Optional[str] = Field(None, description="Rationale to update")
-    trial_constraints       : Optional[str] = Field(None, description="Constraints to update")
-    target_demographic      : Optional[Dict[str, Any]] = Field(None, description="Demographic to update")
-    primary_indication      : Optional[str] = Field(None, description="Indication to update")
-    study_phase             : Optional[str] = Field(None, description="Study phase to update")
-    study_type              : Optional[str] = Field(None, description="Study type to update")
-    intervention_model      : Optional[str] = Field(None, description="Intervention model to update")
-    primary_purpose         : Optional[str] = Field(None, description="Primary purpose to update")
-    study_design            : Optional[Dict[str, Any]] = Field(None, description="Study design to update")
+    # Trial information fields (only fields that exist in MyTrialsInfo model)
+    trial_title         : Optional[str] = Field(None, description="Trial title to update")
+    conditions          : Optional[List[str]] = Field(None, description="Conditions to update")
+    trial_info          : Optional[str] = Field(None, description="Trial information to update")
     
     model_config = {
         "json_schema_extra": {
@@ -49,7 +40,7 @@ class EditMyTrialsForm(BaseModel):
                 "tags": ["oncology", "updated"],
                 "trial_title": "Updated Trial Title",
                 "conditions": ["New Condition"],
-                "study_phase": "Phase III"
+                "trial_info": "Updated trial information"
             }
         }
     }
@@ -94,16 +85,7 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
         trial_info_fields = {
             'trial_title': form.trial_title,
             'conditions': form.conditions,
-            'background_scientific': form.background_scientific,
-            'trial_rationale': form.trial_rationale,
-            'trial_constraints': form.trial_constraints,
-            'target_demographic': form.target_demographic,
-            'primary_indication': form.primary_indication,
-            'study_phase': form.study_phase,
-            'study_type': form.study_type,
-            'intervention_model': form.intervention_model,
-            'primary_purpose': form.primary_purpose,
-            'study_design': form.study_design,
+            'trial_info': form.trial_info,
         }
         
         # Filter out None values
