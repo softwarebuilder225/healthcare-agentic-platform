@@ -22,20 +22,10 @@ class CreateMyTrialsForm(BaseModel):
     tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
     notes                   : Optional[str] = Field(None, description="Additional notes")
 
-    # Trial information
+    # Trial information (only fields that exist in MyTrialsInfo model)
     trial_title             : Optional[str] = Field(None, description="Title of the trial")
     conditions              : Optional[List[str]] = Field(None, description="Medical conditions")
-    background_scientific   : Optional[str] = Field(None, description="Scientific background")
-    trial_rationale         : Optional[str] = Field(None, description="Rationale for the trial")
-    trial_constraints       : Optional[str] = Field(None, description="Constraints for the trial")
-    target_demographic      : Optional[Dict[str, Any]] = Field(None, description="Target demographic details")
-    primary_indication      : Optional[str] = Field(None, description="Primary indication")
-    study_phase             : Optional[str] = Field(None, description="Study phase (Phase I, II, III, IV)")
-    study_type              : Optional[str] = Field(None, description="Study type (Interventional, Observational)")
-    intervention_model      : Optional[str] = Field(None, description="Intervention model")
-    primary_purpose         : Optional[str] = Field(None, description="Primary purpose of the study")
-    study_design            : Optional[Dict[str, Any]] = Field(None, description="Study design (e.g., Randomized, Observational)")
-    
+    trial_info              : Optional[str] = Field(None, description="Trial information")
     
     model_config = {
         "json_schema_extra": {
@@ -45,25 +35,7 @@ class CreateMyTrialsForm(BaseModel):
                 "my_trials_version_name": "Version 1.0",
                 "trial_title": "A Phase III Study of Drug X in Patients with Condition Y",
                 "conditions": ["Breast Cancer", "Metastatic Cancer"],
-                "background_scientific": "Previous studies have shown...",
-                "trial_rationale": "This trial aims to evaluate...",
-                "trial_constraints": "No prior treatments allowed",
-                "target_demographic": {
-                    "min_age": 18,
-                    "max_age": 75,
-                    "gender": "all"
-                },
-                "primary_indication": "Advanced Breast Cancer",
-                "study_phase": "Phase III",
-                "study_type": "Interventional",
-                "intervention_model": "Parallel Assignment",
-                "primary_purpose": "Treatment",
-                "study_design": {
-                    "allocation": "Randomized",
-                    "masking": "Double Blind",
-                    "assignment": "Parallel",
-                    "endpoint_classification": "Efficacy Study"
-                },
+                "trial_info": "This trial aims to evaluate the safety and efficacy of Drug X...",
                 "tags": ["oncology", "breast-cancer", "phase-3"],
                 "notes": "Initial trial draft"
             }
@@ -109,7 +81,7 @@ async def handler(form: CreateMyTrialsForm, db: DBSession):
         
         # Create trial info if provided
         trial_info_dict = None
-        if any([form.trial_title, form.conditions, form.background_scientific]):
+        if any([form.trial_title, form.conditions, form.trial_info]):
             # Convert conditions list to set to remove duplicates, then back to list
             unique_conditions = list(set(form.conditions)) if form.conditions else []
             
@@ -117,16 +89,7 @@ async def handler(form: CreateMyTrialsForm, db: DBSession):
                 my_trials_id            = new_trial.id,
                 trial_title             = form.trial_title,
                 conditions              = unique_conditions,
-                background_scientific   = form.background_scientific,
-                trial_rationale         = form.trial_rationale,
-                trial_constraints       = form.trial_constraints,
-                target_demographic      = form.target_demographic,
-                primary_indication      = form.primary_indication,
-                study_phase             = form.study_phase,
-                study_type              = form.study_type,
-                intervention_model      = form.intervention_model,
-                primary_purpose         = form.primary_purpose,
-                study_design            = form.study_design,
+                trial_info              = form.trial_info,
             )
             
             db.add(trial_info)
@@ -135,16 +98,7 @@ async def handler(form: CreateMyTrialsForm, db: DBSession):
             trial_info_dict = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
-                "background_scientific": trial_info.background_scientific,
-                "trial_rationale": trial_info.trial_rationale,
-                "trial_constraints": trial_info.trial_constraints,
-                "target_demographic": trial_info.target_demographic,
-                "primary_indication": trial_info.primary_indication,
-                "study_phase": trial_info.study_phase,
-                "study_type": trial_info.study_type,
-                "intervention_model": trial_info.intervention_model,
-                "primary_purpose": trial_info.primary_purpose,
-                "study_design": trial_info.study_design,
+                "trial_info": trial_info.trial_info,
             }
         
         # Commit all changes
@@ -185,17 +139,9 @@ if __name__ == "__main__":
         org_id=1,
         trial_id="NCT04567890",
         my_trials_version_name="Version 1.0",
-        background_scientific="This study will evaluate the safety and efficacy...",
-        trial_rationale="This is a trial rationale.",
-        trial_constraints="These are trial constraints.",
+        trial_info="This study will evaluate the safety and efficacy of Drug X in patients with Condition Y.",
         trial_title="A Phase III Study of Drug X in Patients with Condition Y",
         conditions=["Breast Cancer", "Metastatic Cancer"],
-        study_phase="Phase III",
-        study_type="Interventional",
-        study_design={
-            "allocation": "Randomized",
-            "masking": "Double Blind"
-        },
         tags=["oncology", "phase-3"]
     )
     

@@ -3,7 +3,7 @@ from typing import List, Optional
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import KitsaAdminContext
+from common.auth.dependencies   import CurrentUserContext, KitsaAdminContext
 
 
 # Protocol Handlers
@@ -11,6 +11,7 @@ from manage.protocol.handler_my_protocols_add                       import handl
 from manage.protocol.handler_my_protocols_delete                    import handler as delete_protocol_handler, DeleteProtocolForm
 from manage.protocol.handler_my_protocols_list                      import handler as list_protocols_handler, ProtocolListForm
 
+from my_trials.dashboard.handler_my_trials_edit import EditMyTrialsForm
 from protocol.my_protocols.handler_my_protocols_detail              import handler as get_protocol_detail_handler, ProtocolDetailForm
 from protocol.my_protocols.handler_my_protocols_edit                import handler as edit_protocol_handler, EditProtocolForm
 from protocol.my_protocols.handler_my_protocols_update              import handler as update_protocol_handler, UpdateProtocolForm
@@ -33,10 +34,12 @@ from site_selection.my_site_selection.handler_my_site_selection_team_update     
 from site_selection.my_site_selection.handler_my_site_selection_team_delete             import handler as delete_site_selection_team_members_handler, DeleteTeamMembersForm as DeleteSiteSelectionTeamMembersForm
 
 # My Trials Handlers
-from manage.my_trials.handler_my_trials_add                                import handler as add_my_trials_handler, CreateMyTrialsForm
-from manage.my_trials.handler_my_trials_delete                             import handler as delete_my_trials_handler, DeleteMyTrialsForm
-from manage.my_trials.handler_my_trials_list                               import handler as list_my_trials_handler, MyTrialsListForm
-
+from manage.my_trials.handler_my_trials_add                                             import handler as add_my_trials_handler, CreateMyTrialsForm
+from manage.my_trials.handler_my_trials_delete                                          import handler as delete_my_trials_handler, DeleteMyTrialsForm
+from manage.my_trials.handler_my_trials_list                                            import handler as list_my_trials_handler, MyTrialsListForm
+from manage.my_trials.handler_my_trials_edit                                            import handler as edit_trial_handler, EditMyTrialsForm
+from manage.my_trials.handler_my_trials_update                                          import handler as update_trial_handler, UpdateMyTrialsForm
+from manage.my_trials.handler_my_trials_detail                                          import handler as get_trial_detail_handler, MyTrialsDetailForm
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -522,3 +525,69 @@ async def list_my_trials(
         }
     )
     return await list_my_trials_handler(form, db)
+
+
+@manage_router.get("/my-trials/detail/{my_trials_id}")
+async def get_trial_detail(
+    my_trials_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get detailed information for a specific trial
+    
+    - **my_trials_id**: Trial ID to retrieve details for
+    """
+    
+    # Create the form object with the request parameters
+    form = MyTrialsDetailForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        my_trials_id=my_trials_id
+    )
+    
+    return await get_trial_detail_handler(form, db)
+
+
+@manage_router.put("/my-trials/edit/{my_trials_id}")
+async def edit_trial(
+    edit_data: EditMyTrialsForm,
+    my_trials_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Edit comprehensive trial details including trial info
+    
+    - **my_trials_id**: Trial ID to edit
+    - **edit_data**: Trial data to update
+    """
+    
+    # Ensure the my_trials_id from the path is used
+    edit_data.my_trials_id = my_trials_id
+    edit_data.user_id = user_context['user_id']
+    edit_data.org_id = user_context['active_org_id']
+    
+    return await edit_trial_handler(edit_data, db)
+
+
+@manage_router.put("/my-trials/update/{my_trials_id}")
+async def update_trial(
+    update_data: UpdateMyTrialsForm,
+    my_trials_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update simple trial fields (tags, status, notes)
+    
+    - **my_trials_id**: Trial ID to update
+    - **update_data**: Trial data to update (tags, status, notes only)
+    """
+    
+    # Ensure the my_trials_id from the path is used
+    update_data.my_trials_id = my_trials_id
+    update_data.user_id = user_context['user_id']
+    update_data.org_id = user_context['active_org_id']
+    
+    return await update_trial_handler(update_data, db)
