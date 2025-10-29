@@ -5,11 +5,11 @@ Similar to utils_section_agents.py - focused utility functions only
 from typing import Optional, Dict, Any
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, func
+from sqlalchemy import select, desc, func, delete
 from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
-from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage
+from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
 from common.sqlalchemy_models.protocol.agent import AgentState
 
 
@@ -232,6 +232,49 @@ async def validate_conversation_access(
     if conversation.user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
     return conversation
+
+
+async def delete_conversation_data(
+    db_session: AsyncSession,
+    conversation_id: int
+) -> None:
+    """
+    Delete a conversation and all associated data
+    
+    This function deletes:
+    - All conversation messages
+    - Agent state for the conversation
+    - Conversation summaries (if any)
+    - The conversation itself
+    
+    Args:
+        db_session: Database session
+        conversation_id: ID of conversation to delete
+    """
+    
+    # Delete all messages for this conversation
+    delete_messages_stmt = delete(ConversationMessage).where(
+        ConversationMessage.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_messages_stmt)
+    
+    # Delete agent state
+    delete_agent_state_stmt = delete(AgentState).where(
+        AgentState.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_agent_state_stmt)
+    
+    # Delete conversation summaries (if any)
+    delete_summaries_stmt = delete(ConversationSummary).where(
+        ConversationSummary.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_summaries_stmt)
+    
+    # Finally, delete the conversation itself
+    delete_conversation_stmt = delete(Conversation).where(
+        Conversation.id == conversation_id
+    )
+    await db_session.execute(delete_conversation_stmt)
 
 
 async def get_trial_background(
