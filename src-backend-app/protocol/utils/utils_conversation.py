@@ -232,3 +232,54 @@ async def validate_conversation_access(
     if conversation.user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
     return conversation
+
+
+async def get_trial_background(
+    db_session: AsyncSession,
+    protocol_id: int
+) -> Optional[Dict[str, Any]]:
+    """Fetch trial background information from ProtocolTrialInfo"""
+    from common.sqlalchemy_models.protocol.my_protocol import ProtocolTrialInfo
+    
+    stmt = select(ProtocolTrialInfo).where(
+        ProtocolTrialInfo.protocol_id == protocol_id
+    )
+    result = await db_session.execute(stmt)
+    trial_info = result.scalar_one_or_none()
+    
+    if not trial_info:
+        return None
+    
+    return {
+        "title": trial_info.trial_title,
+        "conditions": trial_info.conditions,
+        "trial_info": trial_info.trial_info
+    }
+
+
+async def get_section_background(
+    db_session: AsyncSession,
+    protocol_id: int,
+    section_id: int
+) -> Optional[list[Dict[str, str]]]:
+    """Fetch section-specific background information from SectionInfo"""
+    from common.sqlalchemy_models.protocol.sections import SectionInfo
+    
+    stmt = select(SectionInfo).where(
+        SectionInfo.protocol_id == protocol_id,
+        SectionInfo.section_id == section_id
+    )
+    result = await db_session.execute(stmt)
+    section_infos = result.scalars().all()
+    
+    if not section_infos:
+        return None
+    
+    return [
+        {
+            "type": info.info_type,
+            "content": info.info_content or "",
+            "metadata": info.info_metadata
+        }
+        for info in section_infos
+    ]

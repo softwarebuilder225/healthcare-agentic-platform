@@ -54,7 +54,7 @@ from typing import Dict, Any, List, AsyncGenerator
 from fastapi import HTTPException
 from sqlalchemy import select
     
-from common.utils.logging_utils             import logger
+from common.utils.utils_logging             import logger
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.models.protocol.chat_models     import (SendMessageForm, EnterSectionChatForm, GetConversationsForSectionForm,
@@ -482,16 +482,8 @@ async def handler_load_more_messages(
 
 
 if __name__ == "__main__":
-    # Setup environment and logging
     os.environ['TYPE'] = 'website'
-    os.environ['RUN_LOCAL'] = 'true'  # Enable DEBUG logging for local testing
     
-    # Initialize logging FIRST!
-    from common.utils.logging_utils import setup_logging
-    setup_logging()
-    logger.info("🧪 Running handler tests with DEBUG logging enabled")
-    
-    # Initialize components
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
     
@@ -503,8 +495,8 @@ if __name__ == "__main__":
     # request = EnterSectionChatForm(
     #     user_id=1,
     #     active_org_id=1,
-    #     protocol_id=6,
-    #     section_id=8
+    #     protocol_id=1,
+    #     section_id=27
     # )
     # result = test_handler(handler_enter_section_chat, request, stage='dev')
     # print(result)
@@ -531,8 +523,8 @@ if __name__ == "__main__":
     # request = EnterSectionChatForm(
     #     user_id=1,
     #     active_org_id=1,
-    #     protocol_id=6,
-    #     section_id=8,
+    #     protocol_id=1,
+    #     section_id=27,
     #     force_new=True,
     # )
     # result = test_handler(handler_enter_section_chat, request, stage='dev')
@@ -541,9 +533,9 @@ if __name__ == "__main__":
     # Test 5: Send message (with tool logging)
     request = SendMessageForm(
         user_id=1,
-        protocol_id=6,
-        conversation_id=41,
-        message="Which endpoint — HbA1c or fasting glucose — is more accepted as a primary outcome in diabetes drug approval?",
+        protocol_id=1,
+        conversation_id=129,
+        message="Tell me if there are any regulatory concerns for using the primary / secondary endpoint",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')

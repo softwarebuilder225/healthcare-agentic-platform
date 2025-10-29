@@ -74,7 +74,7 @@ from protocol.utils.utils_conversation import (
 from protocol.utils.cached_agent_service import cached_agent_service
 from protocol.utils.utils_conversation_summary import trigger_background_summarization
 
-from common.utils.logging_utils             import logger, log_agent_result
+from common.utils.utils_logging             import logger, log_agent_result
 
 
 class ChatService:
@@ -150,7 +150,7 @@ class ChatService:
         await initialize_agent_state(self.db_session, conversation.id, section_id)
         
         # Send initial greeting message
-        await self._send_initial_message(conversation.id, section_type)
+        await self._send_initial_message(conversation.id, section_type, section_id)
         
         # Commit all changes
         await self.db_session.commit()
@@ -290,11 +290,21 @@ class ChatService:
         )
         await update_conversation_counts(self.db_session, conversation_id)
         
-        # Run agent with tool call limit
+        # Run agent with appropriate tool call limits based on section type
+        # Objectives & Endpoints: max 2 tool calls (KB searches)
+        # Other sections: can be configured as needed
+        usage_limits = None
+        section_type = await get_section_type_from_section_id(
+            self.db_session, conversation.agent.section_id
+        )
+        
+        if section_type == "objectives_endpoints":
+            usage_limits = UsageLimits(tool_calls_limit=2)
+        
         result = await agent.run(
             message, 
             deps=deps,
-            usage_limits=UsageLimits(tool_calls_limit=1)
+            usage_limits=usage_limits
         )
         
         # Log agent execution with tools and metrics
@@ -305,12 +315,8 @@ class ChatService:
             response = result.output
             response_dict = {
                 "message": response.message,
-                "questions_for_user": response.questions_for_user,
-                "suggestions": response.suggestions,
-                "should_finalize": response.should_finalize,
-                "finalization_triggered": response.finalization_triggered,
-                "completeness_info": response.completeness_info,
-                "knowledge_items_referenced": response.knowledge_items_referenced
+                "follow_up_questions": response.follow_up_questions,
+                "references_list": response.references_list
             }
         else:
             response_dict = {
@@ -405,13 +411,22 @@ class ChatService:
         await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
-        # Stream response
+        # Determine tool call limits based on section type
+        usage_limits = None
+        section_type = await get_section_type_from_section_id(
+            self.db_session, conversation.agent.section_id
+        )
+        
+        if section_type == "objectives_endpoints":
+            usage_limits = UsageLimits(tool_calls_limit=2)
+        
+        # Stream response with appropriate limits
         full_response = ""
         if hasattr(agent, 'run_stream'):
             async for chunk in agent.run_stream(
                 message, 
                 deps=deps,
-                usage_limits=UsageLimits(tool_calls_limit=1)
+                usage_limits=usage_limits
             ):
                 chunk_content = chunk.data if hasattr(chunk, 'data') else str(chunk)
                 full_response += chunk_content
@@ -425,7 +440,7 @@ class ChatService:
             result = await agent.run(
                 message, 
                 deps=deps,
-                usage_limits=UsageLimits(tool_calls_limit=1)
+                usage_limits=usage_limits
             )
             
             # Log agent execution
@@ -545,12 +560,17 @@ class ChatService:
         await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
+        # Determine tool call limits based on section type
+        usage_limits = None
+        if section_type == "objectives_endpoints":
+            usage_limits = UsageLimits(tool_calls_limit=2)
+        
         # Stream with granular control using agent.iter()
         full_response_text = ""
         agent_response = None
         
         try:
-            async with agent.iter(message, deps=deps) as run:
+            async with agent.iter(message, deps=deps, usage_limits=usage_limits) as run:
                 async for node in run:
                     # Model is generating response
                     if Agent.is_model_request_node(node):
@@ -647,12 +667,8 @@ class ChatService:
                 if isinstance(agent_response.output, ConversationResponse):
                     response_dict = {
                         "message": agent_response.output.message,
-                        "questions_for_user": agent_response.output.questions_for_user,
-                        "suggestions": agent_response.output.suggestions,
-                        "should_finalize": agent_response.output.should_finalize,
-                        "finalization_triggered": agent_response.output.finalization_triggered,
-                        "completeness_info": agent_response.output.completeness_info,
-                        "knowledge_items_referenced": agent_response.output.knowledge_items_referenced
+                        "follow_up_questions": agent_response.output.follow_up_questions,
+                        "references_list": agent_response.output.references_list
                     }
                     final_message = response_dict["message"]
                 else:
@@ -710,46 +726,15 @@ class ChatService:
 
     # Private helper methods
 
-    async def _send_initial_message(self, conversation_id: int, section_type: str):
-        """Send initial greeting from agent"""
+    async def _send_initial_message(self, conversation_id: int, section_type: str, section_id: int):
+        """
+        Send initial greeting from agent.
         
-        # Section-specific greetings
-        greetings = {
-            "objectives_endpoints": (
-                "Hello! I'm here to help you develop the study objectives and endpoints section. "
-                "Let's start by discussing your primary study objective. "
-                "What are you hoping to achieve with this clinical trial?"
-            ),
-            "study_design": (
-                "Hi! I'll help you design the study methodology. "
-                "To get started, can you tell me about your study phase and what type of design you're considering?"
-            ),
-            "eligibility_criteria": (
-                "Hello! I'll assist you in developing eligibility criteria that ensure patient safety "
-                "while enabling successful recruitment. Let's begin with your target patient population - "
-                "who should be included in this study?"
-            ),
-            "study_intervention": (
-                "Hi there! I'm here to help you define your study intervention details. "
-                "Let's start with the basics - what is the primary intervention or treatment you're testing?"
-            ),
-            "schedule_activities": (
-                "Hello! I'll help you create a comprehensive schedule of activities for your study. "
-                "To begin, can you tell me about the overall duration of your study and the key timepoints "
-                "you need to assess?"
-            ),
-            "statistical_considerations": (
-                "Hi! I'm here to assist with the statistical aspects of your protocol. "
-                "Let's start by discussing your primary endpoint - what is the main outcome you're measuring?"
-            )
-        }
+        For objectives_endpoints, generates a dynamic greeting that analyzes
+        trial background and section information before introducing itself.
+        """
         
-        greeting = greetings.get(
-            section_type,
-            "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?"
-        )
-        
-        # Get model_id from cached agent configuration (no DB query!)
+        # Get model_id from cached agent configuration
         try:
             config = await cached_agent_service.get_agent_config(section_type, self.db_session)
             model_id = config.model_id
@@ -757,14 +742,67 @@ class ChatService:
             logger.warning(f"Agent config not cached for {section_type}, using fallback model_id=1: {e}")
             model_id = 1
         
-        # Create initial message using utility function
+        # For objectives_endpoints, generate context-aware greeting
+        if section_type == "objectives_endpoints":
+            try:
+                from protocol._agents._main import SectionAgentFactory
+                
+                factory = SectionAgentFactory()
+                agent_class = factory.get_agent_class(section_type)
+                
+                greeting = await agent_class.generate_contextual_greeting(
+                    db_session=self.db_session,
+                    protocol_id=self.protocol_id,
+                    section_id=section_id
+                )
+            except Exception as e:
+                logger.error(f"Failed to generate contextual greeting: {e}", exc_info=True)
+                # Fallback to simple greeting
+                greeting = (
+                    "Hello! I'm here to help you develop the study objectives and endpoints section. "
+                    "Let's start by discussing your primary study objective. "
+                    "What are you hoping to achieve with this clinical trial?"
+                )
+        else:
+            # Static greetings for other sections
+            greetings = {
+                "study_design": (
+                    "Hi! I'll help you design the study methodology. "
+                    "To get started, can you tell me about your study phase and what type of design you're considering?"
+                ),
+                "eligibility_criteria": (
+                    "Hello! I'll assist you in developing eligibility criteria that ensure patient safety "
+                    "while enabling successful recruitment. Let's begin with your target patient population - "
+                    "who should be included in this study?"
+                ),
+                "study_intervention": (
+                    "Hi there! I'm here to help you define your study intervention details. "
+                    "Let's start with the basics - what is the primary intervention or treatment you're testing?"
+                ),
+                "schedule_activities": (
+                    "Hello! I'll help you create a comprehensive schedule of activities for your study. "
+                    "To begin, can you tell me about the overall duration of your study and the key timepoints "
+                    "you need to assess?"
+                ),
+                "statistical_considerations": (
+                    "Hi! I'm here to assist with the statistical aspects of your protocol. "
+                    "Let's start by discussing your primary endpoint - what is the main outcome you're measuring?"
+                )
+            }
+            
+            greeting = greetings.get(
+                section_type,
+                "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?"
+            )
+        
+        # Create initial message
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
             role="agent",
             content=greeting,
             model_id=model_id,
-            metadata={"type": "greeting"}
+            metadata={"type": "greeting", "contextual": section_type == "objectives_endpoints"}
         )
 
     # ============================================================================

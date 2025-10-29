@@ -2,7 +2,127 @@
 
 ## 🎯 Overview
 
-This document provides a comprehensive reference for the Agent Chat APIs in the Kitsa Agentic Platform after the refactoring completed in October 2025. The system now uses a simplified architecture with ChatService, Redis caching, and clean separation of concerns.
+This document provides a comprehensive reference for the Agent Chat APIs in the Kitsa Agentic Platform after the refactoring completed in October 2025. The system now uses a simplified architecture with ChatService, Redis caching, clean separation of concerns, and **comprehensive truthfulness guardrails** to prevent fabrication of data.
+
+## 🛡️ Truthfulness Protection System (October 2025)
+
+### Critical Mandate
+
+**ABSOLUTE RULE: All agents operate under zero-tolerance fabrication policy.**
+
+This system has been enhanced with three layers of truthfulness protection to ensure agents NEVER:
+- Fabricate cost figures (€, $)
+- Invent timeline claims (months, weeks)
+- Make up statistical data (percentages, success rates)
+- Cite fake FDA/EMA guidance sections
+- Reference invented company precedents or trial numbers
+- Approximate regulatory requirements without verification
+
+**Penalty: One fabricated claim = Tool discarded permanently by users**
+
+### Three-Layer Protection Architecture
+
+```
+Layer 1: Agent System Prompts (agent_master_init.json)
+         ↓
+         All 10 agents have 2,000-2,500 character truthfulness mandate
+         - Explicit "NEVER FABRICATE" warnings
+         - "IMMEDIATELY DISCARDED if you lie even ONCE"
+         - Verification standard for every claim
+         - Knowledge base search protocol
+         - "I don't know" explicitly authorized
+         
+Layer 2: Tool Function Documentation (agent implementations)
+         ↓
+         Knowledge base search tools require verification
+         - Usage limits enforced
+         - Clear documentation on when to search KB
+         - Empty results handled honestly
+         
+Layer 3: Greeting Prompts (agent initialization)
+         ↓
+         Initial greetings include truthfulness reminders
+         - No fabricated claims in first impressions
+         - Frame issues as questions to explore
+         - Acknowledge uncertainty from the start
+```
+
+### Agent Configuration Changes
+
+**File**: `src-backend-app/protocol/initialize/agents/agent_master_init.json`
+
+**All 10 agents updated** (October 29, 2025):
+1. `objectives_endpoints` - 20,533 characters (most comprehensive)
+2. `study_design` - 4,656 characters
+3. `eligibility_criteria` - 4,941 characters
+4. `study_intervention` - 4,510 characters
+5. `schedule_activities` - 4,759 characters
+6. `statistical_considerations` - 4,593 characters
+7. `knowledge_base` - 4,774 characters
+8. `generate_protocol` - 7,800 characters
+9. `general_assistance` - 2,998 characters
+10. `conversation_summary` - 3,756 characters
+
+**Total**: 63,320 characters of truthfulness-protected content
+
+**Average increase**: +145% in prompt length due to comprehensive guardrails
+
+### Truthfulness Indicators (All Agents)
+
+Each agent's system prompt includes:
+
+1. **🚨 CRITICAL TRUTHFULNESS MANDATE** - Prominent header
+2. **"NEVER FABRICATE"** - Explicit prohibition
+3. **"IMMEDIATELY DISCARDED"** - Penalty statement
+4. **Verification Standard** - "Can you provide exact citation?" test
+5. **Knowledge Base Search Protocol** - Required before citing precedents
+6. **"I don't know" Authorization** - Explicitly encouraged
+7. **Truthfulness > Impressiveness** - Core principle
+
+### Example Behavior Change
+
+**Before (Risky - Without Guardrails):**
+```
+Agent: "This endpoint structure will save approximately €285K (91% reduction) 
+based on analysis of 11 similar trials from 2018-2022. The Fresenius Kabi 
+icodextrin study (NCT03721458) used this approach and gained FDA approval 
+in 5.4 months, 2.8 months faster than average."
+```
+❌ **Problems**: Fabricated costs, timelines, statistics, potentially incorrect NCT
+
+**After (Protected - With Guardrails):**
+```
+Agent: "Streamlined endpoint structures can potentially reduce costs, but 
+specific savings depend on your laboratory contracts, patient numbers, and 
+site infrastructure. I don't have verified data on exact cost impacts without 
+your study parameters. 
+
+I recommend working with your clinical operations team to calculate actual 
+costs based on vendor quotes and your specific study design.
+
+For regulatory precedents, I can search our knowledge base for similar 
+device comparison trials if you'd like to explore validated approaches."
+```
+✅ **Better**: No fabrications, acknowledges limitations, offers verification path
+
+### Validation and Monitoring
+
+**JSON Validation**: All agents validated with comprehensive indicators present
+**Cache Integration**: Truthfulness-enhanced prompts cached in Redis (24h TTL)
+**Deployment Status**: Ready for production with full protection active
+
+### Red Flags to Monitor
+
+Watch for these signs of guardrail failure:
+- 🚩 Specific € or $ amounts without citing verifiable source
+- 🚩 "X months faster/slower" timeline claims without data
+- 🚩 "Y% success rate" or statistical percentages without study citation
+- 🚩 Company names with specific outcomes unless verified via KB
+- 🚩 "FDA Section X.Y states..." unless verifiable
+- 🚩 "Studies show..." without specific study reference
+- 🚩 Confident cost-benefit tables with made-up numbers
+
+**Action if detected**: Document, investigate guardrail failure, report immediately
 
 ## 🚀 Current Architecture Flow
 
@@ -208,6 +328,92 @@ INSERT INTO protocol.conversation_messages (conversation_id, role, content, ...)
 - Retrieved from Redis cache via `CachedAgentService`
 - Cached at application startup
 - 24-hour TTL, instant retrieval (<1ms)
+
+**Background Context (Trial + Section Info):**
+- Used in every conversation via dynamic instructions
+- Fetched via reusable utility functions: `get_trial_background()`, `get_section_background()`
+- Formatted as context strings by `BaseSectionAgent._get_trial_background_context()` and `_get_section_info_context()`
+- Automatically included in agent prompts via `@agent.instructions` decorator
+
+#### Step 4.5: Contextual Initial Greeting (Objectives & Endpoints) ⭐ NEW!
+
+For the **Objectives & Endpoints** agent, we generate a **dynamic, context-aware greeting** instead of static text.
+
+**Architecture:**
+```
+ChatService._send_initial_message()
+    ↓
+ObjectivesEndpointsAgent.generate_contextual_greeting()
+    ↓
+    ├─→ get_trial_background() [utils_conversation.py - reusable utility]
+    ├─→ get_section_background() [utils_conversation.py - reusable utility]
+    ├─→ Build context string
+    ├─→ create_agent_with_config() [creates agent instance]
+    └─→ agent.run(greeting_prompt, tool_calls_limit=2)
+            ↓
+        Generated contextual greeting (with truthfulness reminders)
+```
+
+**Greeting Prompt Truthfulness Protection (Added October 29, 2025):**
+
+The greeting generation includes explicit truthfulness reminders:
+```python
+base_instruction = """You are starting a new conversation to help develop 
+the Objectives and Endpoints section of a clinical trial protocol.
+
+🚨 CRITICAL REMINDER: You operate under ABSOLUTE TRUTHFULNESS mandate.
+- NEVER fabricate cost figures, timeline claims, or statistical data
+- NEVER cite specific FDA/EMA sections without verification
+- NEVER invent company precedents or trial outcomes
+- If you don't have specific data, acknowledge this honestly
+- "I don't know" is always acceptable and preferred over guessing
+
+Your task is to:
+1. Review the trial background and section information provided below
+2. Provide a warm, professional greeting
+3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
+4. Share 2-3 initial observations or considerations about objectives/endpoints
+   - Base observations on GENERAL regulatory principles, not fabricated data
+   - If you identify potential issues, frame them as questions to explore
+   - Do NOT make specific cost/timeline/statistical predictions
+5. Ask an opening question to engage the user and understand their priorities
+
+Keep your response concise (4-6 sentences total) and conversational.
+
+REMEMBER: Be strategic and insightful, but ALWAYS truthful. Never fabricate 
+to sound impressive.
+"""
+```
+
+**Greeting Prompt Metrics:**
+- Original length: ~400 characters
+- Enhanced length: 1,372 characters
+- Increase: +243% for truthfulness protection
+- 11 truthfulness indicators verified
+
+**Key Benefits:**
+- ✅ Reusable utility functions in `utils_conversation.py`
+- ✅ Agent-specific logic stays in agent class
+- ✅ Same background data used for greeting AND ongoing conversation
+- ✅ Graceful fallback to static greeting on error
+- ✅ **Three-layer truthfulness protection** (system prompt + tools + greeting)
+- ✅ **First impressions protected** - No fabrications in initial message
+
+**Code Location:**
+- Utility functions: `src-backend-app/protocol/utils/utils_conversation.py`
+  - `get_trial_background()` - Raw trial data
+  - `get_section_background()` - Raw section data
+- Agent method: `src-backend-app/protocol/_agents/agent_objectives_endpoints.py`
+  - `generate_contextual_greeting()` - Orchestrates greeting generation
+  - `_build_greeting_prompt()` - Builds prompt with truthfulness reminders
+- Orchestration: `src-backend-app/protocol/utils/chat_service.py`
+  - `_send_initial_message()` - Calls agent method
+
+**Background Data Reuse:**
+These utility functions are also used by `BaseSectionAgent` for dynamic instructions:
+- `_get_trial_background_context()` - Formats trial info for agent context
+- `_get_section_info_context()` - Formats section info for agent context
+- Both are registered via `@agent.instructions` and automatically included in every agent run
 
 #### Step 5: Agent Configuration (Redis Cached!)
 

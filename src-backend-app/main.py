@@ -18,7 +18,7 @@ from common.utils.config_settings import get_settings
 from common.auth.config import get_auto_refresh_config, is_auto_refresh_enabled
 
 # Centralized logging - no need to define logger anymore!
-from common.utils.logging_utils import setup_logging, logger
+from common.utils.utils_logging import setup_logging, logger
 
 # Get application settings
 settings = get_settings()
