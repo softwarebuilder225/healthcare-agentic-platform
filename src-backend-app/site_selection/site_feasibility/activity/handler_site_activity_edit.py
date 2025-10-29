@@ -277,7 +277,7 @@ async def handler(
                 print(f"Processing document: {document.file.filename}")
 
                 file = document.file
-                description = document.description or f"Site document {file.filename}"
+                description = document.description or ""
 
                 # Validate file
                 validate_document_file(file)
@@ -312,7 +312,7 @@ async def handler(
                     # Create document record
                     new_document = SiteSelectionActivityDocument(
                         activity_id=activity.id,
-                        document_type="site_document",
+                        document_type="site activity document",
                         file_name=file.filename,
                         file_path=s3_key,
                         file_size=file_size,
@@ -430,8 +430,8 @@ if __name__ == "__main__":
     # request_add_docs = EditSiteSelectionActivityForm(
     #     user_id=55,
     #     org_id=1,
-    #     site_selection_site_id=23,
-    #     activity_id=35,
+    #     site_selection_site_id=5,
+    #     activity_id=41,
     #     activity_detail="Updated preliminary site assessment documents",
     #     priority="high",
     #     tags=["assessment", "comprehensive", "updated"],
@@ -442,7 +442,7 @@ if __name__ == "__main__":
     #             description="Updated regulatory compliance document"
     #         )
     #     ],
-    #     delete_document_ids=[51]  # Example document IDs to delete
+    #     delete_document_ids=[55]  # Example document IDs to delete
 
     # )
 
@@ -454,10 +454,14 @@ if __name__ == "__main__":
     request_remove_docs = EditSiteSelectionActivityForm(
         user_id=55,
         org_id=1,
-        site_selection_site_id=9,
-        activity_id=37,
-        activity_type="note",
-        activity_detail="Updated notes for testing",
+        site_selection_site_id=5,
+        activity_id=41,
+        activity_type="document_upload",
+        activity_detail="Updated preliminary site assessment documents - testing",
+        activity_info={
+            "date": "2025-10-23",
+            "reviewer": "Dr. Smith"
+        },
         notes="updated notes for testing"
     )
 

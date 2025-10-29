@@ -1,4 +1,3 @@
-import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +11,6 @@ from manage.manage_routes                   import manage_router
 from site_selection.site_selection_routes   import site_selection_router
 from my_trials.my_trials_routes             import my_trials_router
 
-
 from common.db.lifecycle import lifespan as db_lifespan
 from common.models.api_models import StandardResponse, ErrorResponse
 from common.llm.config import initialize_llm_config
@@ -20,12 +18,15 @@ from common.utils.utils_sentry import initialize_fastapi_agentic_platform_sentry
 from common.utils.config_settings import get_settings
 from common.auth.config import get_auto_refresh_config, is_auto_refresh_enabled
 
-# Set up logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Centralized logging - no need to define logger anymore!
+from common.utils.logging_utils import setup_logging, logger
 
 # Get application settings
 settings = get_settings()
+
+# Setup centralized logging based on environment
+setup_logging()
+logger.info(f"Starting Kitsa Agentic Platform API in {settings.STAGE} environment")
 
 # Initialize Sentry with environment from settings only if not running locally
 if not settings.RUN_LOCAL:
@@ -62,6 +63,19 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             app.state.redis_available = False
             logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
+        
+        # Initialize agent cache (requires DB to be ready)
+        try:
+            logger.info("Initializing agent configuration cache...")
+            from protocol.utils.cached_agent_service import initialize_agent_cache
+            from common.db.session import get_async_session
+            
+            async with get_async_session() as db:
+                await initialize_agent_cache(db)
+            logger.info("✅ Agent cache initialized successfully")
+        except Exception as e:
+            logger.error(f"❌ Failed to initialize agent cache: {e}")
+            # Don't raise - allow app to start but agents may be slower
             
         logger.info("Application startup complete")
         yield  # This yields control to FastAPI

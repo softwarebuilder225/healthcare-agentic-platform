@@ -23,13 +23,13 @@ from site_selection.my_site_selection_sites.handler_sites_delete                
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
-from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo
+from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo as ActivityDocumentUploadInfo
 from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
 from site_selection.site_feasibility.activity.handler_site_activity_get                 import handler as list_site_selection_activities_handler, GetSiteSelectionActivitiesForm
 from site_selection.site_feasibility.activity.handler_site_activity_update              import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
-from site_selection.site_feasibility.activity.handler_site_activity_edit                import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm
+from site_selection.site_feasibility.activity.handler_site_activity_edit                import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm, DocumentUploadInfo as EditActivityDocumentUploadInfo
 
-from site_selection.site_feasibility.documents.handler_site_document_add                import handler as add_site_selection_document_handler, AddSiteSelectionDocumentsForm, DocumentUploadInfo
+from site_selection.site_feasibility.documents.handler_site_document_add                import handler as add_site_selection_document_handler, AddSiteSelectionDocumentsForm, DocumentUploadInfo as SiteDocumentUploadInfo
 from site_selection.site_feasibility.documents.handler_site_document_delete             import handler as delete_site_selection_document_handler, DeleteSiteSelectionDocumentForm
 from site_selection.site_feasibility.documents.handler_site_document_edit               import handler as edit_site_selection_document_handler, EditSiteSelectionDocumentForm
 from site_selection.site_feasibility.documents.handler_site_document_get                import handler as list_site_selection_documents_handler, GetSiteSelectionDocumentsForm
@@ -108,16 +108,7 @@ async def edit_site_selection(
     - **notes**: Optional notes to update
     - **trial_title**: Optional trial title to update
     - **conditions**: Optional conditions to update
-    - **background_scientific**: Optional background to update
-    - **trial_rationale**: Optional rationale to update
-    - **trial_constraints**: Optional constraints to update
-    - **target_demographic**: Optional demographic to update
-    - **primary_indication**: Optional indication to update
-    - **study_phase**: Optional study phase to update
-    - **study_type**: Optional study type to update
-    - **intervention_model**: Optional intervention model to update
-    - **primary_purpose**: Optional primary purpose to update
-    - **study_design**: Optional study design to update
+    - **trial_info**: Optional trial information to update
     """
 
     edit_data.site_selection_id = site_selection_id
@@ -436,15 +427,10 @@ async def add_site_selection_activity(
                     if parsed_file_descriptions and idx < len(parsed_file_descriptions):
                         description = parsed_file_descriptions[idx]
                     
-                    documents.append(DocumentUploadInfo(
+                    documents.append(ActivityDocumentUploadInfo(
                         file=file,
                         description=description
                     ))
-        
-        # Validate document upload requirements
-        if not parse_error and activity_type == "document_upload":
-            if not documents or len(documents) == 0:
-                parse_error = "At least one file is required when activity_type is 'document_upload'"
         
         # If there's a parse error, pass it to handler
         if parse_error:
@@ -661,8 +647,7 @@ async def edit_site_selection_activity(
                     if parsed_file_descriptions and idx < len(parsed_file_descriptions):
                         description = parsed_file_descriptions[idx]
                     
-                    from site_selection.site_feasibility.activity.handler_site_activity_edit import DocumentUploadInfo
-                    documents.append(DocumentUploadInfo(
+                    documents.append(EditActivityDocumentUploadInfo(
                         file=file,
                         description=description
                     ))
@@ -676,7 +661,6 @@ async def edit_site_selection_activity(
             )
         
         # Create form object
-        from site_selection.site_feasibility.activity.handler_site_activity_edit import EditSiteSelectionActivityForm
         activity_data = EditSiteSelectionActivityForm(
             site_selection_site_id=site_selection_site_id,
             activity_id=activity_id,
@@ -765,7 +749,7 @@ async def add_site_selection_documents(
             description = parsed_descriptions[idx] if idx < len(parsed_descriptions) else None
 
             document_items.append(
-                DocumentUploadInfo(
+                SiteDocumentUploadInfo(
                     file=file,
                     title=title,
                     version_number=version_number,

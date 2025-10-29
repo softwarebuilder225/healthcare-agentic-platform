@@ -1,5 +1,5 @@
 """
-Research Agent Chat handler functions with strict configuration validation
+Research Agent Chat handler functions - Clean architecture using ChatService
 """
 import json
 import logging
@@ -14,7 +14,7 @@ from common.models.api_models               import StandardResponse, ResponseSta
 from common.models.protocol.chat_models     import (SendMessageForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm,
                                                     GetConversationHistoryForm, LoadMoreMessagesForm)
 
-from protocol.utils.utils_chat              import ConversationManager
+from protocol.utils.chat_service            import ChatService
 from protocol.utils.utils_websocket         import websocket_manager, Message
 from protocol._agents._base                 import AgentConfigurationError
 
@@ -34,10 +34,9 @@ async def handler_enter_protocol_research_agent_chat(
     Enhanced to support force_new parameter for creating new conversations
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        conversation_data = await manager.get_or_create_knowledge_base_latest_conversation(
-            message_limit=form.message_limit or 50,
+        conversation_data = await chat_service.get_or_create_research_conversation(
             force_new=getattr(form, 'force_new', False),
             title=getattr(form, 'title', None)
         )
@@ -55,10 +54,10 @@ async def handler_enter_protocol_research_agent_chat(
             detail=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
         )
     except Exception as e:
-        logger.error(f"Failed to enter section chat: {str(e)}")
+        logger.error(f"Failed to enter research chat: {str(e)}")
         raise HTTPException(
             status_code=500, 
-            detail=f"Failed to enter section chat: {str(e)}"
+            detail=f"Failed to enter research chat: {str(e)}"
         )
 
 
@@ -70,9 +69,9 @@ async def handler_get_research_agent_conversations_for_protocol(
     Handler for getting all conversations for a protocol - research agent - for the sidebar
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
 
-        conversations = await manager.get_research_agent_conversations_for_protocol()
+        conversations = await chat_service.get_research_conversations()
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -102,19 +101,18 @@ async def handler_get_research_agent_conversation_history(
     Handler for getting conversation history with timestamp-based pagination
     """
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        conversation_history = await manager.get_research_agent_conversation_history(
+        conversation_data = await chat_service.get_conversation_messages(
             conversation_id=form.conversation_id,
             limit=form.limit or 50,
-            before_timestamp=form.before_timestamp,
-            include_metadata=form.include_metadata
+            before_timestamp=form.before_timestamp
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Conversation history retrieved successfully",
-            data=conversation_history
+            data=conversation_data
         )
 
     except AgentConfigurationError as e:
@@ -137,13 +135,31 @@ async def handler_research_agent_send_message(
     connection_id: str,
 ) -> Dict[str, Any]:
     """
-    Handler for sending a message
+    Handler for sending a message to research agent
     """
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
     try:
-        manager = ConversationManager(db, user_id=form.user_id, protocol_id=form.protocol_id)
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        response = await manager.send_research_agent_message(form)
+        response = await chat_service.send_research_message(
+            conversation_id=form.conversation_id,
+            message=form.message,
+            metadata=form.additional_metadata
+        )
+        
+        # Save perplexity results to knowledge base if present
+        if response.get('perplexity_results'):
+            try:
+                from protocol.knowledge_base.knowledge_base_helper_functions import KnowledgeBaseHelper
+                from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
+                
+                kb_helper = KnowledgeBaseHelper(
+                    db, KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
+                )
+                await kb_helper._save_research_results(form.message, response, form.conversation_id)
+            except Exception as save_error:
+                logger.error(f"Error saving search results: {save_error}")
+                # Don't fail the whole request if saving results fails
         
         await websocket_manager.send_message(connection_id, Message(type='data', message=json.dumps(response)))
 
@@ -170,37 +186,20 @@ async def handler_research_agent_send_message(
     await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
 
-def setup_agent_logging():
-    """Setup agent logging based on environment variable"""
-    from protocol.utils.agent_logger import set_agent_log_level, AgentLogLevel
-    
-    # Get log level from environment variable, default to OFF
-    log_level = os.environ.get("AGENT_LOG_LEVEL", "OFF").upper()
-    
-    # Validate the log level
-    valid_levels = ["OFF", "BASIC", "DETAILED", "FULL", "DEBUG"]
-    if log_level not in valid_levels:
-        print(f"Warning: Invalid AGENT_LOG_LEVEL '{log_level}'. Using 'OFF'. Valid levels: {valid_levels}")
-        log_level = "OFF"
-    
-    # Set the log level
-    set_agent_log_level(log_level)
-    
-    if log_level != "OFF":
-        print(f"🔧 Agent logging initialized at level: {log_level}")
+if __name__ == "__main__":
+    # Setup environment and logging
+    os.environ['TYPE'] = 'portal'
 
 
 if __name__ == "__main__":
     # Setup environment and logging
     os.environ['TYPE'] = 'portal'
-    os.environ["AGENT_LOG_LEVEL"] = "FULL"  # Set your desired level here
     
     # Initialize components
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
     
     initialize_llm_config()
-    setup_agent_logging()  # Call the setup function
 
     # Test cases (uncomment the ones you want to test)
     
