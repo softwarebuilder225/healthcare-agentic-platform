@@ -35,7 +35,8 @@ from protocol.sections.workflow_stage_instances.handler_workflow_stage_instance_
 
 from protocol.sections.chat.handler_protocol_sections_chat                      import (
     handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
-    handler_send_message, handler_send_message_stream, handler_load_more_messages, handler_send_message_websocket,handler_send_message_websocket_tool
+    handler_send_message, handler_send_message_stream, handler_load_more_messages, handler_send_message_websocket,handler_send_message_websocket_tool,
+    handler_delete_conversation
 )
 
 from protocol.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
@@ -77,7 +78,8 @@ from protocol.generate.handler_protocol_generate                                
 from protocol.utils.utils_websocket                                             import websocket_manager, Message
 # Import models
 from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                                                         SendMessageForm, LoadMoreMessagesForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm)
+                                                                                         SendMessageForm, LoadMoreMessagesForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm,
+                                                                                         DeleteConversationForm)
 
 
 protocol_router = APIRouter()
@@ -717,6 +719,23 @@ async def get_conversation_history(
     )
     
     return await handler_get_conversation_history(form, db)
+
+
+@protocol_router.delete("/chat/delete/{protocol_id}/{conversation_id}")
+async def delete_conversation(
+    protocol_id: int,
+    conversation_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Delete a conversation and all associated data"""
+    form = DeleteConversationForm(
+        user_id=user_context['user_id'],
+        protocol_id=protocol_id,
+        conversation_id=conversation_id
+    )
+    
+    return await handler_delete_conversation(form, db)
 
 # ------------------------------------------------
 # Section Content Management APIs

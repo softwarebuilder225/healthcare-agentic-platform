@@ -58,7 +58,7 @@ from common.utils.utils_logging             import logger
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.models.protocol.chat_models     import (SendMessageForm, EnterSectionChatForm, GetConversationsForSectionForm,
-                                                    GetConversationHistoryForm, LoadMoreMessagesForm)
+                                                    GetConversationHistoryForm, LoadMoreMessagesForm, DeleteConversationForm)
 
 from protocol.utils.chat_service            import ChatService
 from protocol.utils.utils_websocket         import websocket_manager, Message
@@ -481,6 +481,54 @@ async def handler_load_more_messages(
         )
 
 
+async def handler_delete_conversation(
+    form: DeleteConversationForm, 
+    db: DBSession
+) -> Dict[str, Any]:
+    """
+    Handler for deleting a conversation
+    
+    PURPOSE:
+    - Delete a conversation and all its associated data
+    - Validates user has permission to delete
+    - Removes conversation, messages, and agent state
+    
+    FLOW:
+    1. Validate user has access to conversation
+    2. Delete all messages
+    3. Delete agent state
+    4. Delete conversation
+    5. Commit transaction
+    
+    USAGE:
+    - User clicks "Delete Conversation" in UI
+    - Cleanup old test conversations
+    - Remove unwanted conversation history
+    """
+    try:
+        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
+        
+        await chat_service.delete_conversation(
+            conversation_id=form.conversation_id
+        )
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Conversation deleted successfully",
+            data={"conversation_id": form.conversation_id}
+        )
+
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except Exception as e:
+        logger.error(f"Failed to delete conversation: {str(e)}")
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Failed to delete conversation: {str(e)}"
+        )
+
+
 if __name__ == "__main__":
     os.environ['TYPE'] = 'website'
     
@@ -531,15 +579,15 @@ if __name__ == "__main__":
     # print(result)
 
     # Test 5: Send message (with tool logging)
-    request = SendMessageForm(
-        user_id=1,
-        protocol_id=1,
-        conversation_id=129,
-        message="Tell me if there are any regulatory concerns for using the primary / secondary endpoint",
-        additional_metadata={}
-    )
-    result = test_handler(handler_send_message, request, stage='dev')
-    print(result)
+    # request = SendMessageForm(
+    #     user_id=1,
+    #     protocol_id=1,
+    #     conversation_id=129,
+    #     message="Tell me if there are any regulatory concerns for using the primary / secondary endpoint",
+    #     additional_metadata={}
+    # )
+    # result = test_handler(handler_send_message, request, stage='dev')
+    # print(result)
 
     # Test 6: Load more messages (pagination test)
     # load_more_request = LoadMoreMessagesForm(
@@ -551,4 +599,13 @@ if __name__ == "__main__":
     # )
     # result = test_handler(handler_load_more_messages, load_more_request, stage='dev')
     # print(result)
+
+    # Test 7: Delete conversation
+    delete_request = DeleteConversationForm(
+        user_id=1,
+        protocol_id=1,
+        conversation_id=129
+    )
+    result = test_handler(handler_delete_conversation, delete_request, stage='dev')
+    print(result)
  

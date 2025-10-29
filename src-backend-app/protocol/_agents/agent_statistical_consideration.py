@@ -17,17 +17,6 @@ class StatisticalConsiderationsAgent(BaseSectionAgent):
     def __init__(self):
         super().__init__("statistical_considerations", ConversationResponse)
     
-    def _get_required_elements(self) -> List[str]:
-        """Get required elements for completeness assessment"""
-        return [
-            "sample_size_calculation",
-            "statistical_hypothesis",
-            "primary_analysis",
-            "secondary_analyses",
-            "significance_level",
-            "power",
-            "interim_analyses"
-        ]
 
     async def register_tools(self):
         """Register section-specific tools for statistical considerations with logging"""
@@ -146,35 +135,6 @@ class StatisticalConsiderationsAgent(BaseSectionAgent):
         self._register_tool_with_logging(validate_statistical_hypothesis)
         self._register_tool_with_logging(plan_interim_analysis)
 
-    async def assess_completeness(self, content: str) -> CompletenessAssessment:
-        """Assess completeness of statistical considerations content"""
-        required_elements = self._get_required_elements()
-        missing_elements = []
-        present_elements = []
-        
-        content_lower = content.lower()
-        for element in required_elements:
-            element_variations = [
-                element.replace("_", " "),
-                element.replace("_", "-"),
-                element
-            ]
-            
-            if any(variation in content_lower for variation in element_variations):
-                present_elements.append(element)
-            else:
-                missing_elements.append(element)
-        
-        completeness_score = len(present_elements) / len(required_elements)
-        
-        return CompletenessAssessment(
-            is_complete=completeness_score >= 0.8,
-            completeness_score=completeness_score,
-            missing_elements=missing_elements,
-            suggestions=[
-                f"Add {element.replace('_', ' ')}" for element in missing_elements
-            ] if missing_elements else ["Section appears complete"]
-        )
 
     async def extract_information(self, content: str) -> GatheredInformation:
         """Extract structured information from statistical content"""

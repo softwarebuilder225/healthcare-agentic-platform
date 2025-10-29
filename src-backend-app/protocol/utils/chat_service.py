@@ -724,6 +724,34 @@ class ChatService:
             section_id
         )
 
+    async def delete_conversation(self, conversation_id: int) -> None:
+        """
+        Delete a conversation and all associated data
+        
+        Args:
+            conversation_id: Conversation ID to delete
+            
+        Raises:
+            HTTPException: If conversation not found or user lacks permission
+        """
+        from protocol.utils.utils_conversation import (
+            validate_conversation_access,
+            delete_conversation_data
+        )
+        
+        # Validate user has access to this conversation
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+        
+        # Delete conversation and all associated data
+        await delete_conversation_data(self.db_session, conversation_id)
+        
+        # Commit the deletion
+        await self.db_session.commit()
+        
+        logger.info(f"Deleted conversation {conversation_id} for user {self.user_id}")
+
     # Private helper methods
 
     async def _send_initial_message(self, conversation_id: int, section_type: str, section_id: int):

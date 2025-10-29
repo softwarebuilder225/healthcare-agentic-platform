@@ -9,16 +9,8 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "objectives_endpoints",
-        "required_elements": [
-          "primary_objectives",
-          "primary_endpoints",
-          "indication",
-          "study_phase",
-          "target_population"
-        ],
-        "completeness_threshold": 0.8
-      }
+        "section_type": "objectives_endpoints"
+    }
     },
     {
       "agent_type": "study_design",
@@ -29,15 +21,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "study_design",
-        "required_elements": [
-          "study_type",
-          "allocation_method",
-          "blinding",
-          "study_population",
-          "randomization_method"
-        ],
-        "completeness_threshold": 0.8
+        "section_type": "study_design"
       }
     },
     {
@@ -49,15 +33,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "eligibility_criteria",
-        "required_elements": [
-          "target_indication",
-          "target_population",
-          "age_range",
-          "inclusion_criteria",
-          "exclusion_criteria"
-        ],
-        "completeness_threshold": 0.8
+        "section_type": "eligibility_criteria"
       }
     },
     {
@@ -69,14 +45,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "study_intervention",
-        "required_elements": [
-          "investigational_product",
-          "dosing_regimen",
-          "administration_route",
-          "treatment_duration"
-        ],
-        "completeness_threshold": 0.8
+        "section_type": "study_intervention"
       }
     },
     {
@@ -88,14 +57,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "schedule_activities",
-        "required_elements": [
-          "visit_schedule",
-          "assessment_timelines",
-          "safety_monitoring",
-          "endpoint_collection"
-        ],
-        "completeness_threshold": 0.8
+        "section_type": "schedule_activities"
       }
     },
     {
@@ -107,14 +69,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "statistical_considerations",
-        "required_elements": [
-          "sample_size_calculation",
-          "statistical_analysis_plan",
-          "interim_analysis",
-          "missing_data_handling"
-        ],
-        "completeness_threshold": 0.8
+        "section_type": "statistical_considerations"
       }
     },
     {
@@ -126,14 +81,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "knowledge_base",
-        "search_capabilities": [
-          "pubmed",
-          "clinicaltrials_gov",
-          "fda_guidance",
-          "ema_guidance"
-        ],
-        "completeness_threshold": 0.8
+        "section_type": "knowledge_base"
       }
     },
     {
@@ -145,16 +93,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "generate_protocol",
-        "coordinates_sections": [
-          "objectives_endpoints",
-          "study_design",
-          "eligibility_criteria",
-          "study_intervention",
-          "schedule_activities",
-          "statistical_considerations"
-        ],
-        "completeness_threshold": 0.9
+        "section_type": "generate_protocol"
       }
     },
     {
@@ -166,9 +105,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "general_assistance",
-        "fallback_agent": true,
-        "broad_capabilities": true
+        "section_type": "general_assistance"
       }
     },
     {
@@ -180,13 +117,7 @@
       "default_max_tokens": 100000,
       "is_active": true,
       "agent_config": {
-        "section_type": "conversation_summary",
-        "required_elements": [
-          "key_topics",
-          "important_facts",
-          "user_preferences"
-        ],
-        "universal_application": true
+        "section_type": "conversation_summary"
       }
     }
   ]
