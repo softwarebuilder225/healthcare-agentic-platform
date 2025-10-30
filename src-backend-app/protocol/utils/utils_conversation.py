@@ -133,7 +133,12 @@ async def create_message(
     model_id: int,
     metadata: Optional[Dict[str, Any]] = None
 ) -> ConversationMessage:
-    """Create a new message"""
+    """
+    Create a new message and automatically update conversation counts
+    
+
+    """
+    # Create the message
     message = ConversationMessage(
         conversation_id=conversation_id,
         role=role,
@@ -142,23 +147,20 @@ async def create_message(
         additional_metadata=metadata or {}
     )
     db_session.add(message)
-    return message
-
-
-async def update_conversation_counts(
-    db_session: AsyncSession,
-    conversation_id: int
-):
-    """Update conversation message count and timestamp"""
+    
+    # Automatically update conversation counts
+    # Use table column reference for proper SQL increment: SET message_count = message_count + 1
     stmt = (
         Conversation.__table__.update()
-        .where(Conversation.id == conversation_id)
+        .where(Conversation.__table__.c.id == conversation_id)
         .values(
-            message_count=Conversation.message_count + 1,
+            message_count=Conversation.__table__.c.message_count + 1,
             updated_at=func.now()
         )
     )
     await db_session.execute(stmt)
+    
+    return message
 
 
 async def get_messages_paginated(
