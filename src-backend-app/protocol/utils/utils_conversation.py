@@ -216,6 +216,7 @@ async def get_messages_paginated(
     ]
     
     return {
+        "conversation_id": conversation_id,
         "messages": formatted_messages,
         "has_more": has_more,
         "oldest_timestamp": messages[-1].created_at.isoformat() if messages else None
