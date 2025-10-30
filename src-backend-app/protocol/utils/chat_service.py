@@ -286,7 +286,7 @@ class ChatService:
         )
         
         # Run agent with appropriate tool call limits based on section type
-        # Objectives & Endpoints: max 2 tool calls (KB searches)
+        # Objectives & Endpoints: max 3 tool calls (2 KB searches + 1 final_result)
         # Other sections: can be configured as needed
         usage_limits = None
         section_type = await get_section_type_from_section_id(
@@ -294,7 +294,7 @@ class ChatService:
         )
         
         if section_type == "objectives_endpoints":
-            usage_limits = UsageLimits(tool_calls_limit=2)
+            usage_limits = UsageLimits(tool_calls_limit=3)
         
         result = await agent.run(
             message, 
@@ -411,7 +411,7 @@ class ChatService:
         )
         
         if section_type == "objectives_endpoints":
-            usage_limits = UsageLimits(tool_calls_limit=2)
+            usage_limits = UsageLimits(tool_calls_limit=3)
         
         # Stream response with appropriate limits
         full_response = ""
