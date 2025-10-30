@@ -8,6 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.agent import AgentModelList
 from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +22,6 @@ class InitializeAgentModelsForm(BaseModel):
 class AgentModelsInitResponse(BaseModel):
     """Response model for agent models initialization"""
     models_created: int
-    models_skipped: int
     message: str
     details: List[Dict[str, Any]]
 
@@ -65,47 +65,39 @@ async def create_model_from_config(
     db: DBSession, 
     model_config: Dict[str, Any]
 ) -> Dict[str, Any]:
-    """Create an agent model from configuration"""
+    """Create or update an agent model from configuration using upsert"""
     
     model_name = model_config["model_name"]
     model_provider = model_config["model_provider"]
     
-    # Check if model already exists
-    model_exists = await check_model_exists(db, model_name, model_provider)
+    # Prepare model data for upsert
+    model_dict = {
+        "model_name": model_config["model_name"],
+        "model_provider": model_config["model_provider"],
+        "model_path": model_config["model_path"],
+        "max_tokens": model_config.get("max_tokens"),
+        "supports_tools": model_config.get("supports_tools", True),
+        "supports_streaming": model_config.get("supports_streaming", True),
+        "cost_per_input_token": model_config.get("cost_per_input_token"),
+        "cost_per_output_token": model_config.get("cost_per_output_token"),
+        "is_active": model_config.get("is_active", True),
+        "config": model_config.get("config", {})
+    }
     
-    if model_exists:
-        logger.info(f"Model '{model_name}' from '{model_provider}' already exists, skipping")
-        return {
-            "name": model_name,
-            "provider": model_provider,
-            "action": "skipped",
-            "reason": "already_exists"
-        }
-    
-    # Create new agent model
-    new_model = AgentModelList(
-        model_name=model_config["model_name"],
-        model_provider=model_config["model_provider"],
-        model_path=model_config["model_path"],
-        max_tokens=model_config.get("max_tokens"),
-        supports_tools=model_config.get("supports_tools", True),
-        supports_streaming=model_config.get("supports_streaming", True),
-        cost_per_input_token=model_config.get("cost_per_input_token"),
-        cost_per_output_token=model_config.get("cost_per_output_token"),
-        is_active=model_config.get("is_active", True),
-        config=model_config.get("config", {})
+    # Use PostgreSQL upsert (INSERT ... ON CONFLICT DO UPDATE)
+    insert_stmt = insert(AgentModelList).values(model_dict).on_conflict_do_update(
+        index_elements=['model_name', 'model_provider'],
+        set_=model_dict
     )
+    await db.execute(insert_stmt)
+    await db.flush()  # Flush to ensure changes are applied
     
-    db.add(new_model)
-    await db.flush()  # Flush to get the ID
-    
-    logger.info(f"Created agent model '{model_name}' from '{model_provider}'")
+    logger.info(f"Upserted agent model '{model_name}' from '{model_provider}'")
     
     return {
         "name": model_name,
         "provider": model_provider,
-        "action": "created",
-        "model_id": new_model.id
+        "action": "upserted"
     }
 
 
@@ -116,7 +108,6 @@ async def handler(form: InitializeAgentModelsForm, db: DBSession):
         config_data = await load_agent_models_config()
         
         models_created = 0
-        models_skipped = 0
         details = []
         
         # Process each agent model
@@ -126,15 +117,11 @@ async def handler(form: InitializeAgentModelsForm, db: DBSession):
             try:
                 result = await create_model_from_config(db, model_config)
                 
-                if result["action"] == "skipped":
-                    models_skipped += 1
-                else:
-                    models_created += 1
-                
+                models_created += 1
                 details.append(result)
                 
             except Exception as e:
-                logger.error(f"Error creating model '{model_config.get('model_name', 'unknown')}': {str(e)}")
+                logger.error(f"Error upserting model '{model_config.get('model_name', 'unknown')}': {str(e)}")
                 details.append({
                     "name": model_config.get("model_name", "unknown"),
                     "provider": model_config.get("model_provider", "unknown"),
@@ -148,16 +135,11 @@ async def handler(form: InitializeAgentModelsForm, db: DBSession):
         # Prepare response
         if models_created > 0:
             message = f"Successfully initialized {models_created} agent model(s)"
-            if models_skipped > 0:
-                message += f" ({models_skipped} skipped as they already exist)"
-        elif models_skipped > 0:
-            message = f"All {models_skipped} agent model(s) already exist"
         else:
             message = "No agent models were processed"
         
         response = AgentModelsInitResponse(
             models_created=models_created,
-            models_skipped=models_skipped,
             message=message,
             details=details
         )
