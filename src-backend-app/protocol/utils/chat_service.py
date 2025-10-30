@@ -67,7 +67,6 @@ from protocol.utils.utils_conversation import (
     create_conversation,
     initialize_agent_state,
     create_message,
-    update_conversation_counts,
     get_messages_paginated,
     validate_conversation_access
 )
@@ -218,9 +217,6 @@ class ChatService:
             metadata=metadata
         )
         
-        # Update conversation counts
-        await update_conversation_counts(self.db_session, conversation_id)
-        
         # Commit
         await self.db_session.commit()
 
@@ -288,7 +284,6 @@ class ChatService:
             model_id=config.model_id,
             metadata=metadata
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         
         # Run agent with appropriate tool call limits based on section type
         # Objectives & Endpoints: max 2 tool calls (KB searches)
@@ -332,7 +327,6 @@ class ChatService:
             model_id=config.model_id,
             metadata=response_dict
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         
         # Commit
         await self.db_session.commit()
@@ -408,7 +402,6 @@ class ChatService:
             model_id=config.model_id,
             metadata=metadata
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
         # Determine tool call limits based on section type
@@ -461,7 +454,6 @@ class ChatService:
             content=full_response,
             model_id=config.model_id
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
         # Trigger background summarization check
@@ -557,7 +549,6 @@ class ChatService:
             model_id=config.model_id,
             metadata=metadata
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
         # Determine tool call limits based on section type
@@ -636,7 +627,6 @@ class ChatService:
                                         model_id=config.model_id,
                                         metadata={"validation_error": str(validation_error)}
                                     )
-                                    await update_conversation_counts(self.db_session, conversation_id)
                                     await self.db_session.commit()
                                     return
                     
@@ -687,7 +677,6 @@ class ChatService:
                 model_id=config.model_id,
                 metadata=response_dict
             )
-            await update_conversation_counts(self.db_session, conversation_id)
             await self.db_session.commit()
             
             # Trigger background summarization check
@@ -832,6 +821,8 @@ class ChatService:
             model_id=model_id,
             metadata={"type": "greeting", "contextual": section_type == "objectives_endpoints"}
         )
+        
+        # Update conversation counts
 
     # ============================================================================
     # RESEARCH AGENT / KNOWLEDGE BASE METHODS
@@ -929,7 +920,6 @@ class ChatService:
         )
         
         # Update conversation count
-        await update_conversation_counts(self.db_session, conversation.id)
         
         # Commit all changes
         await self.db_session.commit()
@@ -1038,7 +1028,6 @@ class ChatService:
             model_id=config.model_id,
             metadata=metadata
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
         # Run agent
@@ -1078,7 +1067,6 @@ class ChatService:
                 "perplexity_count": len(response_data["perplexity_results"])
             }
         )
-        await update_conversation_counts(self.db_session, conversation_id)
         await self.db_session.commit()
         
         # Trigger background summarization (non-async call)
