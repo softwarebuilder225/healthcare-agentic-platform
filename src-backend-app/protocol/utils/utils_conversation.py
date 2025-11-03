@@ -5,11 +5,11 @@ Similar to utils_section_agents.py - focused utility functions only
 from typing import Optional, Dict, Any
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, func
+from sqlalchemy import select, desc, func, delete
 from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
-from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage
+from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
 from common.sqlalchemy_models.protocol.agent import AgentState
 
 
@@ -133,7 +133,12 @@ async def create_message(
     model_id: int,
     metadata: Optional[Dict[str, Any]] = None
 ) -> ConversationMessage:
-    """Create a new message"""
+    """
+    Create a new message and automatically update conversation counts
+    
+
+    """
+    # Create the message
     message = ConversationMessage(
         conversation_id=conversation_id,
         role=role,
@@ -142,23 +147,20 @@ async def create_message(
         additional_metadata=metadata or {}
     )
     db_session.add(message)
-    return message
-
-
-async def update_conversation_counts(
-    db_session: AsyncSession,
-    conversation_id: int
-):
-    """Update conversation message count and timestamp"""
+    
+    # Automatically update conversation counts
+    # Use table column reference for proper SQL increment: SET message_count = message_count + 1
     stmt = (
         Conversation.__table__.update()
-        .where(Conversation.id == conversation_id)
+        .where(Conversation.__table__.c.id == conversation_id)
         .values(
-            message_count=Conversation.message_count + 1,
+            message_count=Conversation.__table__.c.message_count + 1,
             updated_at=func.now()
         )
     )
     await db_session.execute(stmt)
+    
+    return message
 
 
 async def get_messages_paginated(
@@ -214,6 +216,7 @@ async def get_messages_paginated(
     ]
     
     return {
+        "conversation_id": conversation_id,
         "messages": formatted_messages,
         "has_more": has_more,
         "oldest_timestamp": messages[-1].created_at.isoformat() if messages else None
@@ -232,3 +235,97 @@ async def validate_conversation_access(
     if conversation.user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
     return conversation
+
+
+async def delete_conversation_data(
+    db_session: AsyncSession,
+    conversation_id: int
+) -> None:
+    """
+    Delete a conversation and all associated data
+    
+    This function deletes:
+    - All conversation messages
+    - Agent state for the conversation
+    - Conversation summaries (if any)
+    - The conversation itself
+    
+    Args:
+        db_session: Database session
+        conversation_id: ID of conversation to delete
+    """
+    
+    # Delete all messages for this conversation
+    delete_messages_stmt = delete(ConversationMessage).where(
+        ConversationMessage.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_messages_stmt)
+    
+    # Delete agent state
+    delete_agent_state_stmt = delete(AgentState).where(
+        AgentState.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_agent_state_stmt)
+    
+    # Delete conversation summaries (if any)
+    delete_summaries_stmt = delete(ConversationSummary).where(
+        ConversationSummary.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_summaries_stmt)
+    
+    # Finally, delete the conversation itself
+    delete_conversation_stmt = delete(Conversation).where(
+        Conversation.id == conversation_id
+    )
+    await db_session.execute(delete_conversation_stmt)
+
+
+async def get_trial_background(
+    db_session: AsyncSession,
+    protocol_id: int
+) -> Optional[Dict[str, Any]]:
+    """Fetch trial background information from ProtocolTrialInfo"""
+    from common.sqlalchemy_models.protocol.my_protocol import ProtocolTrialInfo
+    
+    stmt = select(ProtocolTrialInfo).where(
+        ProtocolTrialInfo.protocol_id == protocol_id
+    )
+    result = await db_session.execute(stmt)
+    trial_info = result.scalar_one_or_none()
+    
+    if not trial_info:
+        return None
+    
+    return {
+        "title": trial_info.trial_title,
+        "conditions": trial_info.conditions,
+        "trial_info": trial_info.trial_info
+    }
+
+
+async def get_section_background(
+    db_session: AsyncSession,
+    protocol_id: int,
+    section_id: int
+) -> Optional[list[Dict[str, str]]]:
+    """Fetch section-specific background information from SectionInfo"""
+    from common.sqlalchemy_models.protocol.sections import SectionInfo
+    
+    stmt = select(SectionInfo).where(
+        SectionInfo.protocol_id == protocol_id,
+        SectionInfo.section_id == section_id
+    )
+    result = await db_session.execute(stmt)
+    section_infos = result.scalars().all()
+    
+    if not section_infos:
+        return None
+    
+    return [
+        {
+            "type": info.info_type,
+            "content": info.info_content or "",
+            "metadata": info.info_metadata
+        }
+        for info in section_infos
+    ]

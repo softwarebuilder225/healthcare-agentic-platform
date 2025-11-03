@@ -21,9 +21,11 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 
-from common.sqlalchemy_models.protocol.chat import ConversationSummary
+from common.sqlalchemy_models.protocol.chat import ConversationSummary, ConversationMessage
 from protocol._agents._agent_config import AgentConfigManager, AgentRuntimeConfig
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from protocol.utils.utils_conversation import get_section_background, get_trial_background
+
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +146,6 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
         db_session: AsyncSession
     ) -> tuple[str, Dict[str, Any]]:
         """Prepare conversation history as context string for agent."""
-        from common.sqlalchemy_models.protocol.chat import ConversationMessage
         
         context_parts = []
         latest_summary = await self._get_latest_summary(conversation_id, db_session)
@@ -234,50 +235,37 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
     
     async def _get_section_info_context(self, protocol_id: int, section_id: int, db_session: AsyncSession) -> str:
         """Get section-specific information from SectionInfo table."""
-        from common.sqlalchemy_models.protocol.sections import SectionInfo
         
-        stmt = select(SectionInfo).where(
-            SectionInfo.protocol_id == protocol_id,
-            SectionInfo.section_id == section_id
-        )
-        result = await db_session.execute(stmt)
-        section_infos = result.scalars().all()
+        section_infos = await get_section_background(db_session, protocol_id, section_id)
         
         if not section_infos:
             return ""
         
         context_parts = ["=== SECTION SPECIFIC INSTRUCTIONS ==="]
         for info in section_infos:
-            context_parts.append(f"\n[{info.info_type.upper()}]")
-            context_parts.append(info.info_content or "")
-            if info.info_metadata:
-                context_parts.append(f"Additional Info: {info.info_metadata}")
+            context_parts.append(f"\n[{info['type'].upper()}]")
+            context_parts.append(info['content'])
         
         return "\n".join(context_parts)
     
     async def _get_trial_background_context(self, protocol_id: int, db_session: AsyncSession) -> str:
         """Get general trial background information from ProtocolTrialInfo table."""
-        from common.sqlalchemy_models.protocol.my_protocol import ProtocolTrialInfo
         
-        stmt = select(ProtocolTrialInfo).where(
-            ProtocolTrialInfo.protocol_id == protocol_id
-        )
-        result = await db_session.execute(stmt)
-        trial_info = result.scalar_one_or_none()
+        trial_info = await get_trial_background(db_session, protocol_id)
         
         if not trial_info:
             return ""
         
         context_parts = ["=== TRIAL BACKGROUND INFORMATION ==="]
         
-        if trial_info.trial_title:
-            context_parts.append(f"\nTrial Title: {trial_info.trial_title}")
+        if trial_info.get("title"):
+            context_parts.append(f"\nTrial Title: {trial_info['title']}")
         
-        if trial_info.conditions:
-            context_parts.append(f"\nConditions: {', '.join(trial_info.conditions)}")
+        if trial_info.get("conditions"):
+            context_parts.append(f"\nConditions: {', '.join(trial_info['conditions'])}")
                 
-        if trial_info.trial_info:
-            context_parts.append({trial_info.trial_info})       
+        if trial_info.get("trial_info"):
+            context_parts.append(f"\n{trial_info['trial_info']}")       
         
         return "\n".join(context_parts)
 

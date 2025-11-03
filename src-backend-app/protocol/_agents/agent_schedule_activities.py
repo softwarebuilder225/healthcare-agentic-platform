@@ -15,18 +15,6 @@ from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 class ScheduleActivitiesAgent(BaseSectionAgent):
     def __init__(self):
         super().__init__("schedule_activities", ConversationResponse)
-    
-    def _get_required_elements(self) -> List[str]:
-        """Get required elements for completeness assessment"""
-        return [
-            "screening_visit",
-            "baseline_visit",
-            "treatment_visits",
-            "safety_assessments",
-            "efficacy_assessments",
-            "end_of_treatment",
-            "follow_up_visits"
-        ]
 
     async def register_tools(self):
         """Register section-specific tools for schedule of activities with logging"""
@@ -177,35 +165,6 @@ class ScheduleActivitiesAgent(BaseSectionAgent):
         self._register_tool_with_logging(calculate_patient_burden)
         self._register_tool_with_logging(generate_visit_matrix)
 
-    async def assess_completeness(self, content: str) -> CompletenessAssessment:
-        """Assess completeness of schedule of activities content"""
-        required_elements = self._get_required_elements()
-        missing_elements = []
-        present_elements = []
-        
-        content_lower = content.lower()
-        for element in required_elements:
-            element_variations = [
-                element.replace("_", " "),
-                element.replace("_", "-"),
-                element
-            ]
-            
-            if any(variation in content_lower for variation in element_variations):
-                present_elements.append(element)
-            else:
-                missing_elements.append(element)
-        
-        completeness_score = len(present_elements) / len(required_elements)
-        
-        return CompletenessAssessment(
-            is_complete=completeness_score >= 0.8,
-            completeness_score=completeness_score,
-            missing_elements=missing_elements,
-            suggestions=[
-                f"Add {element.replace('_', ' ')}" for element in missing_elements
-            ] if missing_elements else ["Section appears complete"]
-        )
 
     async def extract_information(self, content: str) -> GatheredInformation:
         """Extract structured information from schedule content"""

@@ -27,15 +27,6 @@ class KnowledgeBaseAgent(BaseSectionAgent):
     def __init__(self):
         super().__init__("knowledge_base", KnowledgeSearchResult)
 
-    def _get_required_elements(self) -> List[str]:
-        """Get required elements for completeness assessment"""
-        return [
-            "literature_review",
-            "regulatory_guidance",
-            "similar_studies",
-            "safety_data",
-            "efficacy_data"
-        ]
     
     async def register_tools(self):
         """Register section-specific tools for knowledge base searches with logging"""
@@ -120,26 +111,6 @@ class KnowledgeBaseAgent(BaseSectionAgent):
         # Register tools with automatic logging
         self._register_tool_with_logging(search_biomedical_literature)
 
-    async def assess_completeness(self, content: str) -> CompletenessAssessment:
-        """Assess completeness of knowledge base content"""
-        required_elements = self._get_required_elements()
-        present_elements = []
-        missing_elements = []
-        content_lower = content.lower()
-        
-        for element in required_elements:
-            if element.replace('_', ' ') in content_lower:
-                present_elements.append(element)
-            else:
-                missing_elements.append(element)
-        
-        completion_percentage = len(present_elements) / len(required_elements) * 100
-        
-        return CompletenessAssessment(
-            completion_percentage=completion_percentage,
-            missing_elements=missing_elements,
-            suggestions=[f"Add {element.replace('_', ' ')}" for element in missing_elements[:3]]
-        )
 
     async def extract_information(self, content: str) -> GatheredInformation:
         """Extract structured information from knowledge base content"""

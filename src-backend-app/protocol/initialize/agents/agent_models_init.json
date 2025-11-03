@@ -33,9 +33,9 @@
       }
     },
     {
-      "model_name": "Claude 3.5 Sonnet",
+      "model_name": "Claude 4.5 Sonnet",
       "model_provider": "Anthropic",
-      "model_path": "anthropic:claude-3-5-sonnet-latest",
+      "model_path": "claude-sonnet-4-5",
       "max_tokens": 200000,
       "supports_tools": true,
       "supports_streaming": true,

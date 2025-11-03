@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.agent import AgentMaster
+from common.sqlalchemy_models.protocol.agent import AgentMaster, AgentModelList
 from common.sqlalchemy_models.protocol.enum import AgentType
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
@@ -51,14 +51,40 @@ async def load_agent_master_config() -> Dict[str, Any]:
 
 
 
+async def get_model_lookup_dict(db: DBSession) -> Dict[tuple, Dict[str, Any]]:
+    """
+    Fetch all models from AgentModelList and create a lookup dictionary.
+    Key: (model_name_lower, model_provider_lower)
+    Value: dict with model_id and max_tokens
+    """
+    query = select(AgentModelList)
+    result = await db.execute(query)
+    models = result.scalars().all()
+    
+    # Create lookup dictionary with case-insensitive keys
+    model_lookup = {
+        (model.model_name.lower(), model.model_provider.lower()): {
+            "id": model.id,
+            "max_tokens": model.max_tokens
+        }
+        for model in models
+    }
+    
+    logger.info(f"Loaded {len(model_lookup)} models into lookup dictionary")
+    return model_lookup
+
+
 async def create_agent_from_config(
     db: DBSession, 
-    agent_config: Dict[str, Any]
+    agent_config: Dict[str, Any],
+    model_lookup: Dict[tuple, Dict[str, Any]]
 ) -> Dict[str, Any]:
     """Create an agent master from configuration"""
     
     agent_type_str = agent_config["agent_type"]
     agent_name = agent_config["agent_name"]
+    default_model_name = agent_config.get("default_model_name")
+    default_model_provider = agent_config.get("default_model_provider")
     
     # Validate agent_type enum
     try:
@@ -66,6 +92,30 @@ async def create_agent_from_config(
     except ValueError:
         raise ValueError(f"Invalid agent_type: {agent_type_str}")
     
+    # Look up default_model_id and max_tokens if model name and provider are provided
+    default_model_id = None
+    default_max_tokens = agent_config.get("default_max_tokens", 100000)  # fallback default
+    
+    if default_model_name and default_model_provider:
+        lookup_key = (default_model_name.lower(), default_model_provider.lower())
+        model_info = model_lookup.get(lookup_key)
+        
+        if model_info is None:
+            error_msg = (
+                f"Model not found for agent '{agent_name}': "
+                f"model_name='{default_model_name}', model_provider='{default_model_provider}'. "
+                f"Please ensure the model exists in AgentModelList table."
+            )
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+        
+        default_model_id = model_info["id"]
+        default_max_tokens = model_info["max_tokens"] or default_max_tokens  # use model's max_tokens if available
+        
+        logger.info(
+            f"Found model ID {default_model_id} with max_tokens={default_max_tokens} "
+            f"for '{default_model_name}' from '{default_model_provider}' for agent '{agent_name}'"
+        )
     
     # Create new agent master
     new_agent_dict = {
@@ -73,9 +123,9 @@ async def create_agent_from_config(
         "agent_name": agent_config["agent_name"],
         "agent_description": agent_config.get("agent_description"),
         "default_system_prompt": agent_config.get("default_system_prompt"),
-        "default_model_id": None,  # Will be set later when models are created
+        "default_model_id": default_model_id,
         "default_temperature": agent_config.get("default_temperature", 0.0),
-        "default_max_tokens": agent_config.get("default_max_tokens", 100000),
+        "default_max_tokens": default_max_tokens,
         "is_active": agent_config.get("is_active", True),
         "agent_config": agent_config.get("agent_config", {})
     }
@@ -87,9 +137,16 @@ async def create_agent_from_config(
     await db.execute(insert_stmt)
     await db.flush()  # Flush to get the ID
 
-    logger.info(f"Created agent master '{agent_name}' ({agent_type_str})")
+    logger.info(f"Upserted agent master '{agent_name}' ({agent_type_str}) with model_id={default_model_id}, max_tokens={default_max_tokens}")
     
-    return new_agent_dict
+    return {
+        "agent_name": agent_name,
+        "agent_type": agent_type_str,
+        "default_model_id": default_model_id,
+        "default_model_name": default_model_name,
+        "default_model_provider": default_model_provider,
+        "default_max_tokens": default_max_tokens
+    }
 
 
 async def handler(form: InitializeAgentMasterForm, db: DBSession):
@@ -97,6 +154,9 @@ async def handler(form: InitializeAgentMasterForm, db: DBSession):
     try:
         # Load configuration
         config_data = await load_agent_master_config()
+        
+        # Load all models into lookup dictionary (single query)
+        model_lookup = await get_model_lookup_dict(db)
         
         agents_created = 0
         agents_skipped = 0
@@ -107,7 +167,7 @@ async def handler(form: InitializeAgentMasterForm, db: DBSession):
         
         for agent_config in agent_masters:
             try:
-                result = await create_agent_from_config(db, agent_config)
+                result = await create_agent_from_config(db, agent_config, model_lookup)
                 
                 agents_created += 1
                 
