@@ -118,48 +118,7 @@ class ProtocolGenerationAgent(BaseSectionAgent):
             
             return validation_results
 
-        # Register tools with automatic logging
-        # self._register_tool_with_logging(validate_final_protocol)
 
-    
-    # async def assess_completeness(self, content: str) -> CompletenessAssessment:
-    #     return CompletenessAssessment()
-    
-    # async def extract_information(self, content: str) -> GatheredInformation:
-    #     return GatheredInformation()
-    
-    # async def suggest_improvements(self, content: str) -> List[str]:
-    #     return []
-    
-    # async def validate_content(self, content: str) -> Dict[str, Any]:
-    #     return {}
-
-
-
-    async def assess_completeness(self, content: str) -> CompletenessAssessment:
-        """Assess completeness of generated protocol document"""
-        required_elements = self._get_required_elements()
-        missing_elements = []
-        present_elements = []
-        
-        content_lower = content.lower()
-        for element in required_elements:
-            element_check = element.replace("_", " ")
-            if element_check in content_lower:
-                present_elements.append(element)
-            else:
-                missing_elements.append(element)
-        
-        completeness_score = len(present_elements) / len(required_elements)
-        
-        return CompletenessAssessment(
-            is_complete=completeness_score >= 0.9,  # Higher threshold for complete protocols
-            completeness_score=completeness_score,
-            missing_elements=missing_elements,
-            suggestions=[
-                f"Add {element.replace('_', ' ')} section" for element in missing_elements
-            ] if missing_elements else ["Protocol appears complete"]
-        )
 
     async def extract_information(self, content: str) -> GatheredInformation:
         """Extract structured information from protocol document"""
