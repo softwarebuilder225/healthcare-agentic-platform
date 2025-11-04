@@ -57,7 +57,7 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
         db_session: AsyncSession,
         protocol_id: int,
         section_id: int
-    ) -> str:
+    ) -> Dict[str, Any]:
         """
         Generate a context-aware initial greeting by analyzing trial and section background.
         
@@ -65,7 +65,7 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
         1. Fetches trial and section background information
         2. Creates agent instance with dependencies
         3. Uses agent to analyze context and generate personalized greeting
-        4. Returns greeting with initial observations and targeted question
+        4. Returns greeting with follow-up questions and references
         
         Args:
             db_session: Database session
@@ -73,7 +73,10 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
             section_id: Section ID
             
         Returns:
-            Context-aware greeting message
+            Dict with:
+                - message: Context-aware greeting message
+                - follow_up_questions: List of suggested questions
+                - references_list: List of references used
         """
         from protocol._agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
@@ -127,57 +130,68 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
                 usage_limits=UsageLimits(tool_calls_limit=2)  # Max 2 tool calls
             )
             
-            # Extract message from response
-            if hasattr(result, 'output') and hasattr(result.output, 'message'):
-                greeting = result.output.message
+            # Extract response from ConversationResponse
+            if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
+                return {
+                    "message": result.output.message,
+                    "follow_up_questions": result.output.follow_up_questions or [],
+                    "references_list": result.output.references_list or []
+                }
             elif hasattr(result, 'output') and isinstance(result.output, str):
-                greeting = result.output
+                # Fallback if response is just a string
+                return {
+                    "message": result.output,
+                    "follow_up_questions": [],
+                    "references_list": []
+                }
             else:
-                greeting = str(result.output) if hasattr(result, 'output') else str(result)
-            
-            logger.info(f"Successfully generated contextual greeting ({len(greeting)} chars)")
-            return greeting
+                greeting_text = str(result.output) if hasattr(result, 'output') else str(result)
+                return {
+                    "message": greeting_text,
+                    "follow_up_questions": [],
+                    "references_list": []
+                }
             
         except Exception as e:
             logger.error(f"Agent run failed during greeting generation: {e}", exc_info=True)
             raise
     
     def _build_greeting_prompt(self, background_context: Optional[str]) -> str:
-        """Build the prompt for generating a contextual greeting"""
+        """Build the prompt for generating a contextual greeting with empowering follow-up questions"""
         
         base_instruction = """You are starting a new conversation to help develop the Objectives and Endpoints section of a clinical trial protocol.
 
-🚨 CRITICAL REMINDER: You operate under ABSOLUTE TRUTHFULNESS mandate.
-- NEVER fabricate cost figures, timeline claims, or statistical data
-- NEVER cite specific FDA/EMA sections without verification
-- NEVER invent company precedents or trial outcomes
-- If you don't have specific data, acknowledge this honestly
-- "I don't know" is always acceptable and preferred over guessing
+    Your task is to:
+    1. Review the trial background and section information provided below
+    2. Provide a warm, professional greeting
+    3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
+    4. Share your initial observations or considerations about objectives/endpoints for this trial
+        - Base observations on regulatory principles and best practices
+        - Frame potential optimization opportunities as areas to explore together
+        - Focus on value creation and efficiency improvements
+    5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
+        - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
+        - These should reveal insights they wouldn't have thought to explore
 
-Your task is to:
-1. Review the trial background and section information provided below
-2. Provide a warm, professional greeting
-3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
-4. Share 2-3 initial observations or considerations about objectives/endpoints for this trial
-   - Base observations on GENERAL regulatory principles, not fabricated data
-   - If you identify potential issues, frame them as questions to explore, not definitive claims
-   - Do NOT make specific cost/timeline/statistical predictions without verified data
-5. Ask an opening question to engage the user and understand their priorities
+    Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
 
-Keep your response concise (4-6 sentences total) and conversational. Show that you've understood the context while being helpful and approachable.
+    Your goal: Help the user see immediate value, feel confident about optimizing their protocol, and know what sophisticated questions to ask.
 
-REMEMBER: Be strategic and insightful, but ALWAYS truthful. Never fabricate to sound impressive.
-"""
-        
+    Example follow-up question suggestions:
+    - "You might want to ask me: 'Could you show me how similar compounds handled biomarker endpoints in their Phase 2 trials?'"
+    - "You could also explore: 'Can you explain the trade-offs between time-to-event and response rate endpoints for this indication?'"
+
+    Remember: Empower the user by showing them what they don't know they should be asking."""
+
         if background_context:
             return f"""{base_instruction}
 
-{background_context}
+    {background_context}
 
-Generate your initial greeting now:"""
+    Generate your initial greeting now:"""
         else:
             return f"""{base_instruction}
 
-NOTE: No background information was provided. Give a general greeting and ask the user to share information about their trial.
+    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in objectives/endpoints development.
 
-Generate your initial greeting now:"""
+    Generate your initial greeting now:"""

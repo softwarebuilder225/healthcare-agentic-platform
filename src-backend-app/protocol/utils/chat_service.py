@@ -313,10 +313,16 @@ class ChatService:
                 "follow_up_questions": response.follow_up_questions,
                 "references_list": response.references_list
             }
+            # Prepare metadata without the message (since it's in content)
+            metadata_dict = {
+                "follow_up_questions": response.follow_up_questions,
+                "references_list": response.references_list
+            }
         else:
             response_dict = {
                 "message": str(result.output) if hasattr(result, 'output') else str(result)
             }
+            metadata_dict = {}
         
         # Save agent response
         await create_message(
@@ -325,7 +331,7 @@ class ChatService:
             role="agent",
             content=response_dict["message"],
             model_id=config.model_id,
-            metadata=response_dict
+            metadata=metadata_dict
         )
         
         # Commit
@@ -661,12 +667,17 @@ class ChatService:
                         "references_list": agent_response.output.references_list
                     }
                     final_message = response_dict["message"]
+                    # Prepare metadata without the message (since it's in content)
+                    metadata_dict = {
+                        "follow_up_questions": agent_response.output.follow_up_questions,
+                        "references_list": agent_response.output.references_list
+                    }
                 else:
                     final_message = str(agent_response.output)
-                    response_dict = {"message": final_message}
+                    metadata_dict = {}
             else:
                 final_message = full_response_text
-                response_dict = {"message": final_message}
+                metadata_dict = {}
             
             # Save agent response
             await create_message(
@@ -675,7 +686,7 @@ class ChatService:
                 role="agent",
                 content=final_message,
                 model_id=config.model_id,
-                metadata=response_dict
+                metadata=metadata_dict
             )
             await self.db_session.commit()
             
@@ -767,11 +778,17 @@ class ChatService:
                 factory = SectionAgentFactory()
                 agent_class = factory.get_agent_class(section_type)
                 
-                greeting = await agent_class.generate_contextual_greeting(
+                greeting_response = await agent_class.generate_contextual_greeting(
                     db_session=self.db_session,
                     protocol_id=self.protocol_id,
                     section_id=section_id
                 )
+                
+                # Extract components from response
+                greeting = greeting_response["message"]
+                follow_up_questions = greeting_response.get("follow_up_questions", [])
+                references_list = greeting_response.get("references_list", [])
+                
             except Exception as e:
                 logger.error(f"Failed to generate contextual greeting: {e}", exc_info=True)
                 # Fallback to simple greeting
@@ -780,6 +797,8 @@ class ChatService:
                     "Let's start by discussing your primary study objective. "
                     "What are you hoping to achieve with this clinical trial?"
                 )
+                follow_up_questions = []
+                references_list = []
         else:
             # Static greetings for other sections
             greetings = {
@@ -811,15 +830,20 @@ class ChatService:
                 section_type,
                 "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?"
             )
+            follow_up_questions = []
+            references_list = []
         
-        # Create initial message
+        # Create initial message with consistent metadata structure
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
             role="agent",
             content=greeting,
             model_id=model_id,
-            metadata={"type": "greeting", "contextual": section_type == "objectives_endpoints"}
+            metadata={
+                "follow_up_questions": follow_up_questions,
+                "references_list": references_list
+            }
         )
         
         # Update conversation counts
@@ -903,7 +927,7 @@ class ChatService:
         # Initialize agent state (section_id = None for research agent)
         await initialize_agent_state(self.db_session, conversation.id, section_id=None)
         
-        # Send initial greeting
+        # Send initial greeting with consistent metadata structure
         greeting = (
             "Hello! I'm your research assistant. I can help you search for regulatory guidance, "
             "clinical trial precedents, and scientific literature relevant to your protocol. "
@@ -916,7 +940,11 @@ class ChatService:
             role="agent",
             content=greeting,
             model_id=master_agent.default_model_id,
-            metadata={"type": "greeting"}
+            metadata={
+                "type": "greeting",
+                "follow_up_questions": [],
+                "references_list": []
+            }
         )
         
         # Update conversation count
