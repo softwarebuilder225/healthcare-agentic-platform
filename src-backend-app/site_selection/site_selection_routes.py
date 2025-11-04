@@ -1,9 +1,9 @@
-from typing import Optional, List
+from typing     import Optional, List
 import json
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, Cookie, File, Form, UploadFile
+from fastapi    import APIRouter, Query, File, Form, UploadFile
 
-from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext
+from common.db.dependencies     import DBSession
+from common.auth.dependencies   import CurrentUserContext
 
 
 # Import handlers
@@ -34,7 +34,12 @@ from site_selection.site_feasibility.documents.handler_site_document_delete     
 from site_selection.site_feasibility.documents.handler_site_document_edit               import handler as edit_site_selection_document_handler, EditSiteSelectionDocumentForm
 from site_selection.site_feasibility.documents.handler_site_document_get                import handler as list_site_selection_documents_handler, GetSiteSelectionDocumentsForm
 
-from protocol.utils.utils_websocket                                                     import websocket_manager, Message
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_add          import handler as add_my_site_team_member_handler, AddSiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_get          import handler as get_my_site_team_members_handler, GetSiteTeamMembersForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_detail       import handler as get_my_site_team_member_detail_handler, GetSiteTeamMemberDetailForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_update       import handler as update_my_site_team_member_handler, UpdateSiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_edit         import handler as edit_my_site_team_member_handler, EditSiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_delete       import handler as delete_my_site_team_member_handler, DeleteSiteTeamMemberForm
 
 site_selection_router = APIRouter()
 
@@ -907,3 +912,434 @@ async def edit_site_selection_document(
             db=db,
             error=f"Error processing request: {str(e)}"
         )
+
+
+# ------------------------------------------------
+# Site Team Member Management APIs
+# ------------------------------------------------
+
+@site_selection_router.post("/site-team-member/add")
+async def add_site_team_member(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    site_id: int = Form(...),
+    first_name: str = Form(...),
+    last_name: str = Form(...),
+    role: str = Form(...),
+    middle_name: Optional[str] = Form(None),
+    title: Optional[str] = Form(None),
+    email: Optional[str] = Form(None),
+    phone: Optional[str] = Form(None),
+    mobile_phone: Optional[str] = Form(None),
+    department: Optional[str] = Form(None),
+    job_title: Optional[str] = Form(None),
+    is_active: Optional[bool] = Form(True),
+    credentials: Optional[str] = Form(None),
+    qualifications: Optional[str] = Form(None),
+    social_profiles: Optional[str] = Form(None),
+    cv_info: Optional[str] = Form(None),
+    tags: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    external_references: Optional[str] = Form(None),
+    cv_file: Optional[UploadFile] = File(None)
+):
+    """
+    Add a team member to a site
+    
+    - **site_id**   : Site ID
+    - **first_name**: First name (required)
+    - **last_name** : Last name (required)
+    - **role**      : Role at the site (required)
+    - **cv_file**   : Optional CV file upload
+    """
+    parse_error = None
+    
+    try:
+        # Parse JSON fields
+        parsed_credentials = None
+        parsed_qualifications = None
+        parsed_social_profiles = None
+        parsed_cv_info = None
+        parsed_tags = None
+        parsed_external_references = None
+        
+        if credentials:
+            try:
+                parsed_credentials = json.loads(credentials)
+                if not isinstance(parsed_credentials, list):
+                    parse_error = "Credentials must be a JSON array"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in credentials: {credentials}"
+        
+        if not parse_error and qualifications:
+            try:
+                parsed_qualifications = json.loads(qualifications)
+                if not isinstance(parsed_qualifications, dict):
+                    parse_error = "Qualifications must be a JSON object"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in qualifications: {qualifications}"
+        
+        if not parse_error and social_profiles:
+            try:
+                parsed_social_profiles = json.loads(social_profiles)
+                if not isinstance(parsed_social_profiles, dict):
+                    parse_error = "Social profiles must be a JSON object"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in social_profiles: {social_profiles}"
+        
+        if not parse_error and cv_info:
+            try:
+                parsed_cv_info = json.loads(cv_info)
+                if not isinstance(parsed_cv_info, list):
+                    parse_error = "CV info must be a JSON array"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in cv_info: {cv_info}"
+        
+        if not parse_error and tags:
+            try:
+                parsed_tags = json.loads(tags)
+                if not isinstance(parsed_tags, list):
+                    parse_error = "Tags must be a JSON array"
+            except json.JSONDecodeError:
+                # Try comma-separated
+                parsed_tags = [t.strip() for t in tags.split(',')]
+        
+        if not parse_error and external_references:
+            try:
+                parsed_external_references = json.loads(external_references)
+                if not isinstance(parsed_external_references, dict):
+                    parse_error = "External references must be a JSON object"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in external_references: {external_references}"
+        
+        if parse_error:
+            return await add_my_site_team_member_handler(
+                form=None,
+                db=db,
+                error=parse_error
+            )
+        
+        form = AddSiteTeamMemberForm(
+            site_id=site_id,
+            org_id=user_context['active_org_id'],
+            user_id=user_context['user_id'],
+            first_name=first_name,
+            last_name=last_name,
+            middle_name=middle_name,
+            title=title,
+            email=email,
+            phone=phone,
+            mobile_phone=mobile_phone,
+            department=department,
+            role=role,
+            job_title=job_title,
+            is_active=is_active,
+            credentials=parsed_credentials,
+            qualifications=parsed_qualifications,
+            social_profiles=parsed_social_profiles,
+            cv_info=parsed_cv_info,
+            tags=parsed_tags,
+            notes=notes,
+            external_references=parsed_external_references,
+            cv_file=cv_file
+        )
+        
+        return await add_my_site_team_member_handler(form, db)
+        
+    except Exception as e:
+        parse_error = f"Error parsing request: {str(e)}"
+        return await add_my_site_team_member_handler(
+            form=None,
+            db=db,
+            error=parse_error
+        )
+
+
+@site_selection_router.get("/site-team-member/list/{site_id}")
+async def list_site_team_members(
+    site_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    # Pagination parameters
+    page: int = 0,
+    page_size: int = 25,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
+    # Filter parameters
+    role: Optional[List[str]] = Query(None),
+    department: Optional[List[str]] = Query(None),
+    is_active: Optional[bool] = Query(None),
+    tags: Optional[List[str]] = Query(None, alias="tags[]"),
+    search_name: Optional[str] = None,
+    search_email: Optional[str] = None,
+    credentials: Optional[List[str]] = Query(None)
+):
+    """
+    List all team members for a site
+    
+    - **site_id**       : Site ID
+    - **page**          : Page number (0-indexed)
+    - **page_size**     : Number of items per page
+    - **sort_by**       : Sort field (created_at, updated_at, last_name, first_name)
+    - **sort_dir**      : Sort direction (asc, desc)
+    - **role**          : Filter by roles
+    - **department**    : Filter by departments
+    - **is_active**     : Filter by active status
+    - **tags[]**        : Filter by tags
+    - **search_name**   : Search in name fields
+    - **search_email**  : Search in email field
+    - **credentials**   : Filter by credentials
+    """
+    from common.models.api_models import PaginationRequest
+    
+    form = GetSiteTeamMembersForm(
+        site_id=site_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        role=role,
+        department=department,
+        is_active=is_active,
+        tags=tags,
+        search_name=search_name,
+        search_email=search_email,
+        credentials=credentials,
+        pagination=PaginationRequest(
+            page=page,
+            limit=page_size,
+            sort_by=sort_by,
+            sort_dir=sort_dir
+        )
+    )
+    
+    return await get_my_site_team_members_handler(form, db)
+
+
+@site_selection_router.get("/site-team-member/detail/{site_id}/{team_member_id}")
+async def get_site_team_member_detail(
+    site_id: int,
+    team_member_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get detailed information about a specific team member
+    
+    - **site_id**       : Site ID
+    - **team_member_id**: Team Member ID
+    """
+    form = GetSiteTeamMemberDetailForm(
+        site_id=site_id,
+        team_member_id=team_member_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id']
+    )
+    
+    return await get_my_site_team_member_detail_handler(form, db)
+
+
+@site_selection_router.patch("/site-team-member/update/{site_id}/{team_member_id}")
+async def update_site_team_member(
+    site_id: int,
+    team_member_id: int,
+    update_data: UpdateSiteTeamMemberForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update a team member's status, tags, and/or notes (partial update)
+    
+    - **site_id**       : Site ID
+    - **team_member_id**: Team Member ID
+    - **is_active**     : Update active status
+    - **tags**          : Update tags
+    - **notes**         : Update notes
+    """
+    update_data.site_id = site_id
+    update_data.team_member_id = team_member_id
+    update_data.org_id = user_context['active_org_id']
+    update_data.user_id = user_context['user_id']
+    
+    return await update_my_site_team_member_handler(update_data, db)
+
+
+@site_selection_router.put("/site-team-member/edit/{site_id}/{team_member_id}")
+async def edit_site_team_member(
+    site_id: int,
+    team_member_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    first_name: Optional[str] = Form(None),
+    last_name: Optional[str] = Form(None),
+    middle_name: Optional[str] = Form(None),
+    title: Optional[str] = Form(None),
+    email: Optional[str] = Form(None),
+    phone: Optional[str] = Form(None),
+    mobile_phone: Optional[str] = Form(None),
+    department: Optional[str] = Form(None),
+    role: Optional[str] = Form(None),
+    job_title: Optional[str] = Form(None),
+    is_active: Optional[bool] = Form(None),
+    credentials: Optional[str] = Form(None),
+    qualifications: Optional[str] = Form(None),
+    social_profiles: Optional[str] = Form(None),
+    cv_info: Optional[str] = Form(None),
+    tags: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    external_references: Optional[str] = Form(None),
+    cv_file: Optional[UploadFile] = File(None),
+    delete_cv: Optional[bool] = Form(False)
+):
+    """
+    Edit a team member with comprehensive updates
+    
+    - **site_id**       : Site ID
+    - **team_member_id**: Team Member ID
+    - **cv_file**       : Optional new CV file to upload
+    - **delete_cv**     : Set to true to delete existing CV
+    """
+    parse_error = None
+    
+    try:
+        # Parse JSON fields
+        parsed_credentials = None
+        parsed_qualifications = None
+        parsed_social_profiles = None
+        parsed_cv_info = None
+        parsed_tags = None
+        parsed_external_references = None
+        
+        if credentials:
+            try:
+                parsed_credentials = json.loads(credentials)
+                if not isinstance(parsed_credentials, list):
+                    parse_error = "Credentials must be a JSON array"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in credentials: {credentials}"
+        
+        if not parse_error and qualifications:
+            try:
+                parsed_qualifications = json.loads(qualifications)
+                if not isinstance(parsed_qualifications, dict):
+                    parse_error = "Qualifications must be a JSON object"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in qualifications: {qualifications}"
+        
+        if not parse_error and social_profiles:
+            try:
+                parsed_social_profiles = json.loads(social_profiles)
+                if not isinstance(parsed_social_profiles, dict):
+                    parse_error = "Social profiles must be a JSON object"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in social_profiles: {social_profiles}"
+        
+        if not parse_error and cv_info:
+            try:
+                parsed_cv_info = json.loads(cv_info)
+                if not isinstance(parsed_cv_info, list):
+                    parse_error = "CV info must be a JSON array"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in cv_info: {cv_info}"
+        
+        if not parse_error and tags:
+            try:
+                parsed_tags = json.loads(tags)
+                if not isinstance(parsed_tags, list):
+                    parse_error = "Tags must be a JSON array"
+            except json.JSONDecodeError:
+                # Try comma-separated
+                parsed_tags = [t.strip() for t in tags.split(',')]
+        
+        if not parse_error and external_references:
+            try:
+                parsed_external_references = json.loads(external_references)
+                if not isinstance(parsed_external_references, dict):
+                    parse_error = "External references must be a JSON object"
+            except json.JSONDecodeError:
+                parse_error = f"Invalid JSON in external_references: {external_references}"
+        
+        if parse_error:
+            return await edit_my_site_team_member_handler(
+                form=None,
+                db=db,
+                error=parse_error
+            )
+        
+        form = EditSiteTeamMemberForm(
+            site_id=site_id,
+            team_member_id=team_member_id,
+            org_id=user_context['active_org_id'],
+            user_id=user_context['user_id'],
+            first_name=first_name,
+            last_name=last_name,
+            middle_name=middle_name,
+            title=title,
+            email=email,
+            phone=phone,
+            mobile_phone=mobile_phone,
+            department=department,
+            role=role,
+            job_title=job_title,
+            is_active=is_active,
+            credentials=parsed_credentials,
+            qualifications=parsed_qualifications,
+            social_profiles=parsed_social_profiles,
+            cv_info=parsed_cv_info,
+            tags=parsed_tags,
+            notes=notes,
+            external_references=parsed_external_references,
+            cv_file=cv_file,
+            delete_cv=delete_cv
+        )
+        
+        return await edit_my_site_team_member_handler(form, db)
+        
+    except Exception as e:
+        parse_error = f"Error parsing request: {str(e)}"
+        return await edit_my_site_team_member_handler(
+            form=None,
+            db=db,
+            error=parse_error
+        )
+
+
+@site_selection_router.delete("/site-team-member/delete/{site_id}")
+async def delete_site_team_members(
+    site_id: int,
+    delete_data: DeleteSiteTeamMemberForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete team member(s) from a site
+    
+    - **site_id**           : Site ID
+    - **team_member_ids**   : List of Team Member IDs to delete
+    """
+    delete_data.site_id = site_id
+    delete_data.org_id = user_context['active_org_id']
+    delete_data.user_id = user_context['user_id']
+    
+    return await delete_my_site_team_member_handler(delete_data, db)
+
+
+@site_selection_router.delete("/site-team-member/delete/{site_id}/{team_member_id}")
+async def delete_single_site_team_member(
+    site_id: int,
+    team_member_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete a single team member from a site
+    
+    - **site_id**       : Site ID
+    - **team_member_id**: Team Member ID to delete
+    """
+    form = DeleteSiteTeamMemberForm(
+        site_id=site_id,
+        team_member_ids=[team_member_id],
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id']
+    )
+    
+    return await delete_my_site_team_member_handler(form, db)
