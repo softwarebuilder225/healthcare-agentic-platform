@@ -15,18 +15,18 @@ logging.basicConfig(level=logging.INFO)
 # PYDANTIC MODELS
 # ============================================
 
-class UpdateSiteTeamMemberForm(BaseModel):
+class UpdateMySiteTeamMemberForm(BaseModel):
     """Request model for updating a site team member (partial updates)"""
-    site_id: int = Field(..., description="Site ID")
-    team_member_id: int = Field(..., description="Team Member ID to update")
+    site_id         : int = Field(..., description="Site ID")
+    team_member_id  : int = Field(..., description="Team Member ID to update")
     
-    org_id: Optional[int] = Field(None, description="Organization ID")
-    user_id: Optional[int] = Field(None, description="User ID performing the update")
+    org_id          : Optional[int] = Field(None, description="Organization ID")
+    user_id         : Optional[int] = Field(None, description="User ID performing the update")
     
     # Fields that can be updated
-    is_active: Optional[bool] = Field(None, description="Update active status")
-    tags: Optional[List[str]] = Field(None, description="Update tags")
-    notes: Optional[str] = Field(None, description="Update notes")
+    is_active       : Optional[bool] = Field(None, description="Update active status")
+    tags            : Optional[List[str]] = Field(None, description="Update tags")
+    notes           : Optional[str] = Field(None, description="Update notes")
     
     model_config = {
         "json_schema_extra": {
@@ -45,7 +45,7 @@ class UpdateSiteTeamMemberForm(BaseModel):
 # HANDLER
 # ============================================
 
-async def handler(form: UpdateSiteTeamMemberForm, db: DBSession = None):
+async def handler(form: UpdateMySiteTeamMemberForm, db: DBSession = None):
     """Main handler for updating site team members"""
     try:
         # Find the team member by ID and site_id
@@ -121,7 +121,7 @@ async def handler(form: UpdateSiteTeamMemberForm, db: DBSession = None):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = UpdateSiteTeamMemberForm(
+    request = UpdateMySiteTeamMemberForm(
         site_id=2265,
         team_member_id=2,
         org_id=1,

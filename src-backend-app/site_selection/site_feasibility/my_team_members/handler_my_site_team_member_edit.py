@@ -21,7 +21,7 @@ settings = get_settings()
 # PYDANTIC MODELS
 # ============================================
 
-class EditSiteTeamMemberForm(BaseModel):
+class EditMySiteTeamMemberForm(BaseModel):
     """Request model for editing a team member (comprehensive updates)"""
     site_id: int
     team_member_id: int
@@ -79,7 +79,7 @@ class EditSiteTeamMemberForm(BaseModel):
     }
 
 
-class TeamMemberResponse(BaseModel):
+class MySiteTeamMemberResponse(BaseModel):
     """Response model for team member"""
     id: int
     site_id: int
@@ -114,7 +114,7 @@ class TeamMemberResponse(BaseModel):
 # ============================================
 
 async def handler(
-    form: Optional[EditSiteTeamMemberForm], 
+    form: Optional[EditMySiteTeamMemberForm], 
     db: DBSession,
     error: Optional[str] = None
 ):
@@ -248,29 +248,33 @@ async def handler(
         if form.cv_file:
             try:
                 # Validate the file
-                validation_error = await validate_document_file(form.cv_file)
-                if validation_error:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=validation_error,
-                        data=None
-                    )
+                validate_document_file(form.cv_file)
                 
                 # Clear old CV reference if exists (new CV will replace it)
                 if team_member.cv_url:
                     logger.info(f"Replacing existing CV: {team_member.cv_url}")
                 
-                # Generate S3 key for new CV
+                # Read file bytes
+                file_bytes = await form.cv_file.read()
+                
+                # Generate S3 key for new CV (org-scoped path)
                 random_key = generate_random_key()
-                s3_key = f"site-team-members/{form.site_id}/cv/{random_key}_{form.cv_file.filename}"
-                
+                raw_key = f"my-site-team-members/{form.site_id}/cv/{random_key}_{form.cv_file.filename}"
+                s3_key = settings.get_org_s3_key(raw_key)
+
                 # Upload to S3
-                s3_url = await upload_document_to_s3(
-                    file=form.cv_file,
-                    s3_key=s3_key,
-                    content_type=form.cv_file.content_type
+                upload_success = upload_document_to_s3(
+                    file_data=file_bytes,
+                    key=s3_key,
+                    content_type=form.cv_file.content_type or "application/octet-stream"
                 )
-                
+
+                if not upload_success:
+                    raise Exception("Failed to upload CV to storage")
+
+                # Convert to CloudFront URL for storage in DB
+                s3_url = settings.s3_key_to_medialibrary_url(s3_key)
+
                 team_member.cv_url = s3_url
                 team_member.cv_filename = form.cv_file.filename
                 updated_fields.append("cv_uploaded")
@@ -296,7 +300,7 @@ async def handler(
         await db.refresh(team_member)
         
         # Prepare response
-        response_data = TeamMemberResponse(
+        response_data = MySiteTeamMemberResponse(
             id=team_member.id,
             site_id=team_member.site_id,
             first_name=team_member.first_name,
@@ -344,7 +348,7 @@ async def handler(
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = EditSiteTeamMemberForm(
+    request = EditMySiteTeamMemberForm(
         site_id=2265,
         team_member_id=2,
         org_id=1,

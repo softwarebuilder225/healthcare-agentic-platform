@@ -15,13 +15,13 @@ logging.basicConfig(level=logging.INFO)
 # PYDANTIC MODELS
 # ============================================
 
-class DeleteSiteTeamMemberForm(BaseModel):
+class DeleteMySiteTeamMemberForm(BaseModel):
     """Request model for deleting team member(s) from a site"""
-    site_id: int = Field(..., description="Site ID")
-    team_member_ids: List[int] = Field(..., description="List of Team Member IDs to delete")
+    site_id         : int = Field(..., description="Site ID")
+    team_member_ids : List[int] = Field(..., description="List of Team Member IDs to delete")
     
-    org_id: Optional[int] = Field(None, description="Organization ID")
-    user_id: Optional[int] = Field(None, description="User ID performing the deletion")
+    org_id          : Optional[int] = Field(None, description="Organization ID")
+    user_id         : Optional[int] = Field(None, description="User ID performing the deletion")
     
     model_config = {
         "json_schema_extra": {
@@ -35,17 +35,17 @@ class DeleteSiteTeamMemberForm(BaseModel):
     }
 
 
-class DeletedTeamMemberInfo(BaseModel):
+class DeletedMySiteTeamMemberInfo(BaseModel):
     """Information about a deleted team member"""
     team_member_id: int
     name: str
     role: str
 
 
-class DeleteSiteTeamMemberResponse(BaseModel):
+class DeleteMySiteTeamMemberResponse(BaseModel):
     """Response model for deleting team members"""
     site_id: int
-    deleted_members: List[DeletedTeamMemberInfo] = Field(default_factory=list)
+    deleted_members: List[DeletedMySiteTeamMemberInfo] = Field(default_factory=list)
     not_found_ids: List[int] = Field(default_factory=list)
     total_deleted: int
 
@@ -54,7 +54,7 @@ class DeleteSiteTeamMemberResponse(BaseModel):
 # HANDLER
 # ============================================
 
-async def handler(form: DeleteSiteTeamMemberForm, db: DBSession = None):
+async def handler(form: DeleteMySiteTeamMemberForm, db: DBSession = None):
     """Main handler for deleting site team members"""
     try:
         if not form.team_member_ids:
@@ -95,7 +95,7 @@ async def handler(form: DeleteSiteTeamMemberForm, db: DBSession = None):
         deleted_members_info = []
         for member in team_members:
             deleted_members_info.append(
-                DeletedTeamMemberInfo(
+                DeletedMySiteTeamMemberInfo(
                     team_member_id=member.id,
                     name=member.full_name,
                     role=member.role
@@ -113,7 +113,7 @@ async def handler(form: DeleteSiteTeamMemberForm, db: DBSession = None):
         await db.commit()
         
         # Prepare response
-        response_data = DeleteSiteTeamMemberResponse(
+        response_data = DeleteMySiteTeamMemberResponse(
             site_id=form.site_id,
             deleted_members=deleted_members_info,
             not_found_ids=not_found_ids,
@@ -143,7 +143,7 @@ async def handler(form: DeleteSiteTeamMemberForm, db: DBSession = None):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = DeleteSiteTeamMemberForm(
+    request = DeleteMySiteTeamMemberForm(
         site_id=2265,
         team_member_ids=[1],
         org_id=1,
