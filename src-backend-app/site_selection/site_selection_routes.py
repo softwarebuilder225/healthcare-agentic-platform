@@ -1115,7 +1115,7 @@ async def list_my_site_team_members(
 
 
 @site_selection_router.get("/my-site-team-member/detail/{site_id}/{team_member_id}")
-async def get_site_team_member_detail(
+async def get_my_site_team_member_detail(
     site_id: int,
     team_member_id: int,
     user_context: CurrentUserContext,
@@ -1138,7 +1138,7 @@ async def get_site_team_member_detail(
 
 
 @site_selection_router.patch("/my-site-team-member/update/{site_id}/{team_member_id}")
-async def update_site_team_member(
+async def update_my_site_team_member(
     site_id: int,
     team_member_id: int,
     update_data: UpdateMySiteTeamMemberForm,
@@ -1163,7 +1163,7 @@ async def update_site_team_member(
 
 
 @site_selection_router.put("/my-site-team-member/edit/{site_id}/{team_member_id}")
-async def edit_site_team_member(
+async def edit_my_site_team_member(
     site_id: int,
     team_member_id: int,
     user_context: CurrentUserContext,
@@ -1303,7 +1303,7 @@ async def edit_site_team_member(
 
 
 @site_selection_router.delete("/my-site-team-member/delete/{site_id}")
-async def delete_site_team_members(
+async def delete_my_site_team_members(
     site_id: int,
     delete_data: DeleteMySiteTeamMemberForm,
     user_context: CurrentUserContext,
@@ -1322,8 +1322,8 @@ async def delete_site_team_members(
     return await delete_my_site_team_member_handler(delete_data, db)
 
 
-@site_selection_router.delete("/site-team-member/delete/{site_id}/{team_member_id}")
-async def delete_single_site_team_member(
+@site_selection_router.delete("/my-site-team-member/delete/{site_id}/{team_member_id}")
+async def delete_single_my_site_team_member(
     site_id: int,
     team_member_id: int,
     user_context: CurrentUserContext,
