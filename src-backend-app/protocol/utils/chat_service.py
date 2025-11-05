@@ -306,6 +306,12 @@ class ChatService:
         # Log agent execution with tools and metrics
         log_agent_result(logger, result, conversation_id=conversation_id)
         
+        # Extract token count from Pydantic AI result
+        token_count = None
+        if hasattr(result, 'usage'):
+            usage = result.usage()
+            token_count = usage.total_tokens
+        
         # Parse response
         if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
             response = result.output
@@ -322,14 +328,15 @@ class ChatService:
                 "references_list": []
             }
         
-        # Save agent response
+        # Save agent response with token count
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
             role="agent",
             content=message_content,
             model_id=config.model_id,
-            metadata=metadata_dict
+            metadata=metadata_dict,
+            token_count=token_count
         )
         
         # Commit
@@ -429,6 +436,7 @@ class ChatService:
             "follow_up_questions": [],
             "references_list": []
         }
+        token_count = None
         
         if hasattr(agent, 'run_stream'):
             async for chunk in agent.run_stream(
@@ -455,6 +463,11 @@ class ChatService:
             # Log agent execution
             log_agent_result(logger, result, conversation_id=conversation_id)
             
+            # Extract token count from Pydantic AI result
+            if hasattr(result, 'usage'):
+                usage = result.usage()
+                token_count = usage.total_tokens
+            
             # Parse response for metadata
             if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
                 full_response = result.output.message
@@ -472,14 +485,15 @@ class ChatService:
                 "metadata": metadata_dict
             }
         
-        # Save agent response
+        # Save agent response with token count
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
             role="agent",
             content=full_response,
             model_id=config.model_id,
-            metadata=metadata_dict
+            metadata=metadata_dict,
+            token_count=token_count
         )
         await self.db_session.commit()
         
@@ -625,7 +639,20 @@ class ChatService:
                             try:
                                 previous_length = 0
                                 async for output in request_stream.stream_output():
-                                    full_response_text = output.message.strip()
+                                    # DEBUG: Log what we received from stream_output()
+                                    logger.info(f"🔍 stream_output() yielded - type: {type(output)}")
+                                    logger.info(f"🔍 output attributes: {dir(output)}")
+                                    
+                                    # Check if output has a message attribute
+                                    if hasattr(output, 'message'):
+                                        logger.info(f"🔍 output.message type: {type(output.message)}")
+                                        logger.info(f"🔍 output.message preview: {str(output.message)[:200]}...")
+                                        full_response_text = output.message.strip()
+                                    else:
+                                        logger.error(f"❌ output has NO message attribute! output: {output}")
+                                        logger.error(f"❌ output as dict: {output.__dict__ if hasattr(output, '__dict__') else 'No __dict__'}")
+                                        # Try to get the raw value
+                                        full_response_text = str(output) if output else ""
                                     
                                     # Only send the NEW part (delta)
                                     new_content = full_response_text[previous_length:]
@@ -641,6 +668,18 @@ class ChatService:
                                 # Handle Pydantic validation errors gracefully
                                 logger.error(f"Validation error during streaming: {validation_error}")
                                 logger.error(f"Validation error type: {type(validation_error).__name__}")
+                                
+                                # 🔥 DEBUG: Capture the raw response that caused the error
+                                logger.error(f"🔥 RAW AGENT RESPONSE that failed validation:")
+                                logger.error(f"🔥 full_response_text collected so far: {full_response_text[:1000] if full_response_text else 'EMPTY'}")
+                                
+                                # Try to get the raw response from the stream if possible
+                                if hasattr(request_stream, '_raw_response'):
+                                    logger.error(f"🔥 Raw stream response: {request_stream._raw_response}")
+                                
+                                # Log the actual validation error details
+                                import traceback
+                                logger.error(f"🔥 Full traceback:\n{traceback.format_exc()}")
                                 
                                 validation_error_occurred = True
                                 
@@ -709,10 +748,30 @@ class ChatService:
                         logger.info(f"Agent finished. Result type: {type(agent_response)}")
                         if hasattr(agent_response, 'output'):
                             logger.info(f"Agent output type: {type(agent_response.output)}")
+                            # 🔥 DEBUG: Log the raw output content
+                            logger.info(f"🔥 Agent raw output: {agent_response.output}")
+                            if hasattr(agent_response.output, '__dict__'):
+                                logger.info(f"🔥 Agent output dict: {agent_response.output.__dict__}")
             
             # Parse final response
             logger.info(f"Parsing final response. agent_response exists: {agent_response is not None}")
+            
+            # 🔥 DEBUG: Log full_response_text before parsing
+            logger.info(f"🔥 full_response_text length: {len(full_response_text) if full_response_text else 0}")
+            logger.info(f"🔥 full_response_text preview: {full_response_text[:500] if full_response_text else 'EMPTY'}")
+            
+            # Extract token count from Pydantic AI result
+            token_count = None
+            if agent_response and hasattr(agent_response, 'usage'):
+                usage = agent_response.usage()
+                token_count = usage.total_tokens
+                logger.info(f"Captured token count: {token_count}")
+            
             if agent_response and hasattr(agent_response, 'output'):
+                logger.info(f"🔥 Attempting to parse agent_response.output")
+                logger.info(f"🔥 agent_response.output type: {type(agent_response.output)}")
+                logger.info(f"🔥 Is ConversationResponse? {isinstance(agent_response.output, ConversationResponse)}")
+                
                 if isinstance(agent_response.output, ConversationResponse):
                     logger.info(f"Successfully parsed ConversationResponse with metadata")
                     response_dict = {
@@ -743,14 +802,15 @@ class ChatService:
                 final_message = "I apologize, but I encountered an error generating a response."
                 metadata_dict = {"error": "empty_response"}
             
-            # Save agent response
+            # Save agent response with token count
             await create_message(
                 self.db_session,
                 conversation_id=conversation_id,
                 role="agent",
                 content=final_message,
                 model_id=config.model_id,
-                metadata=metadata_dict
+                metadata=metadata_dict,
+                token_count=token_count
             )
             await self.db_session.commit()
             
@@ -1246,7 +1306,13 @@ class ChatService:
         result = await agent.run(message, deps=deps)
         
         # Log usage
-        log_agent_result(result, "knowledge_base", "send_research_message")
+        log_agent_result(logger, result, conversation_id=conversation_id)
+        
+        # Extract token count from Pydantic AI result
+        token_count = None
+        if hasattr(result, 'usage'):
+            usage = result.usage()
+            token_count = usage.total_tokens
         
         # Parse response
         if hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
@@ -1267,7 +1333,7 @@ class ChatService:
                 "conversation_id": conversation_id
             }
         
-        # Save agent response
+        # Save agent response with token count
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
@@ -1277,7 +1343,8 @@ class ChatService:
             metadata={
                 "source_type": response_data["source_type"],
                 "perplexity_count": len(response_data["perplexity_results"])
-            }
+            },
+            token_count=token_count
         )
         await self.db_session.commit()
         
