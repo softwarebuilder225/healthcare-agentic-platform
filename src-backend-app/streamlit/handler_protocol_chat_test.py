@@ -12,7 +12,7 @@ import uuid
 # Configuration
 API_BASE_URL = "http://localhost:8000"
 WS_BASE_URL = "ws://localhost:8000"
-DEFAULT_PROTOCOL_ID = 3
+DEFAULT_PROTOCOL_ID = 1
 DEFAULT_USER_ID = 1
 
 # Available section types
@@ -404,7 +404,8 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
         "current_response": "",
         "status": "Connecting...",
         "messages": [],
-        "error": None
+        "error": None,
+        "metadata": {}  # Store metadata from done message
     }
     
     try:
@@ -446,6 +447,10 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
                 
                 elif msg_type == 'done':
                     thread_data["is_done"] = True
+                    # Extract metadata from done message if present
+                    done_data = json.loads(msg_data.get('message', '{}'))
+                    if 'metadata' in done_data:
+                        thread_data["metadata"] = done_data['metadata']
                     ws.close()
                 
                 elif msg_type == 'error':
@@ -542,7 +547,7 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
                 'role': 'assistant',
                 'content': thread_data["current_response"],
                 'timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
-                'metadata': {}
+                'metadata': thread_data.get("metadata", {})  # Use metadata from done message
             })
             response_len = len(thread_data["current_response"])
             st.success(f"✅ Received response ({response_len} chars)")

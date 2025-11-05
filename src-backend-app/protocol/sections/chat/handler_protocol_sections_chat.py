@@ -318,7 +318,7 @@ async def handler_send_message_websocket(form: SendMessageForm, db: DBSession, c
 
     await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
-async def handler_send_message_websocket_tool(form: SendMessageForm, db: DBSession, connection_id: str):
+async def handler_send_message_websocket_tool(form: SendMessageForm, connection_id: str):
     """
     Handler for sending a message via WebSocket (ADVANCED, WITH TOOL STREAMING)
     
@@ -359,28 +359,38 @@ async def handler_send_message_websocket_tool(form: SendMessageForm, db: DBSessi
     - Handles Pydantic validation errors gracefully
     - Streams thinking deltas from OpenAI o1/o3 models
     - Shows tool calls from function calling
+    
+    NOTE: This handler is called as a background task, so we create our own DB session
+    to avoid session lifecycle issues with FastAPI's dependency injection.
     """
+    # Create a new database session for this background task
+    # This prevents SQLAlchemy state errors when the parent session closes
+    from common.db.session import get_async_session
+    
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
 
     try:
-        chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
-        
-        # Use ADVANCED tool streaming method - THIS IS AN ASYNC GENERATOR!
-        # We MUST iterate through it to consume the yielded chunks
-        async for message_chunk in chat_service.send_message_with_tools_streaming(
-            conversation_id=form.conversation_id,
-            message=form.message,
-            metadata=form.additional_metadata
-        ):
-            # Stream each chunk to the WebSocket in real-time
-            # Each chunk has "type" and "content" fields
-            await websocket_manager.send_message(
-                connection_id,
-                Message(
-                    type=message_chunk.get("type", "data"),
-                    message=json.dumps(message_chunk) if message_chunk.get("type") != "done" else message_chunk.get("content", "")
+        # Create independent DB session for this background task
+        async with get_async_session() as db_session:
+            chat_service = ChatService(db_session=db_session, user_id=form.user_id, protocol_id=form.protocol_id)
+            
+            # Use ADVANCED tool streaming method - THIS IS AN ASYNC GENERATOR!
+            # We MUST iterate through it to consume the yielded chunks
+            async for message_chunk in chat_service.send_message_with_tools_streaming(
+                conversation_id=form.conversation_id,
+                message=form.message,
+                metadata=form.additional_metadata
+            ):
+                # Stream each chunk to the WebSocket in real-time
+                # Each chunk has "type" and "content" fields
+                # For "done" message, send full JSON to include metadata
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type=message_chunk.get("type", "data"),
+                        message=json.dumps(message_chunk)
+                    )
                 )
-            )
 
     except AgentConfigurationError as e:
         logger.error(f"Agent configuration error: {str(e)}")

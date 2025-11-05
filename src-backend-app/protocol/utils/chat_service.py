@@ -53,6 +53,7 @@ Uses utility functions from utils_conversation.py and utils_section_agents.py
 """
 from typing import Dict, Any, Optional, List
 from datetime import datetime
+import json
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from pydantic_ai import UsageLimits
@@ -572,9 +573,9 @@ class ChatService:
                     # Model is generating response
                     if Agent.is_model_request_node(node):
                         async with node.stream(run.ctx) as request_stream:
-                            final_result_found = False
                             
-                            # Stream thinking deltas and detect final result
+                            # First, iterate through ALL events to completion
+                            # This allows the stream to fully process without corruption
                             async for event in request_stream:
                                 if isinstance(event, PartStartEvent):
                                     pass  # New part starting
@@ -589,52 +590,67 @@ class ChatService:
                                         }
                                         
                                 elif isinstance(event, FinalResultEvent):
-                                    final_result_found = True
-                                    break
+                                    # Don't break! Let the stream complete naturally
+                                    pass
                             
-                            # Stream the final output
-                            if final_result_found:
-                                try:
-                                    async for output in request_stream.stream_output():
-                                        full_response_text = output.message.strip()
+                            # Now that event stream is complete, we can safely call stream_output()
+                            validation_error_occurred = False
+                            try:
+                                previous_length = 0
+                                async for output in request_stream.stream_output():
+                                    full_response_text = output.message.strip()
+                                    
+                                    # Only send the NEW part (delta)
+                                    new_content = full_response_text[previous_length:]
+                                    if new_content:
                                         yield {
                                             "type": "output",
-                                            "content": output.message,
+                                            "content": new_content,
                                             "conversation_id": conversation_id
                                         }
-                                except Exception as validation_error:
-                                    # Handle Pydantic validation errors gracefully
-                                    logger.error(f"Validation error during streaming: {validation_error}")
-                                    
-                                    error_message = (
-                                        "I encountered an issue formatting my response. "
-                                        "Let me provide you with a simplified answer instead."
-                                    )
+                                        previous_length = len(full_response_text)
+                            except Exception as validation_error:
+                                # Handle Pydantic validation errors gracefully
+                                logger.error(f"Validation error during streaming: {validation_error}")
+                                logger.error(f"Validation error type: {type(validation_error).__name__}")
+                                
+                                validation_error_occurred = True
+                                
+                                error_message = (
+                                    "I encountered an issue formatting my response. "
+                                    "Let me provide you with a simplified answer instead."
+                                )
+                                
+                                logger.info(f"About to yield error message to WebSocket")
+                                yield {
+                                    "type": "error",
+                                    "content": error_message,
+                                    "conversation_id": conversation_id
+                                }
+                                logger.info(f"Error message yielded successfully")
+                                
+                                # Send any text we managed to generate
+                                if full_response_text:
+                                    logger.info(f"Yielding partial response: {len(full_response_text)} chars")
                                     yield {
-                                        "type": "error",
-                                        "content": error_message,
+                                        "type": "output",
+                                        "content": full_response_text[previous_length:],  # Only new content
                                         "conversation_id": conversation_id
                                     }
-                                    
-                                    # Send any text we managed to generate
-                                    if full_response_text:
-                                        yield {
-                                            "type": "output",
-                                            "content": full_response_text,
-                                            "conversation_id": conversation_id
-                                        }
-                                    
-                                    # Save the partial response
-                                    await create_message(
-                                        self.db_session,
-                                        conversation_id=conversation_id,
-                                        role="agent",
-                                        content=full_response_text or "I apologize, but I encountered an error processing that request.",
-                                        model_id=config.model_id,
-                                        metadata={"validation_error": str(validation_error)}
-                                    )
-                                    await self.db_session.commit()
-                                    return
+                                else:
+                                    # No text generated, provide fallback
+                                    full_response_text = "I apologize, but I encountered an error processing that request."
+                                    logger.info(f"Yielding fallback message")
+                                    yield {
+                                        "type": "output",
+                                        "content": full_response_text,
+                                        "conversation_id": conversation_id
+                                    }
+                            
+                            # If validation error occurred, set agent_response to None
+                            # so we use full_response_text for saving the message
+                            if validation_error_occurred:
+                                agent_response = None
                     
                     # Agent is calling tools
                     elif Agent.is_call_tools_node(node):
@@ -657,15 +673,22 @@ class ChatService:
                     elif Agent.is_end_node(node):
                         assert run.result is not None
                         agent_response = run.result
+                        logger.info(f"Agent finished. Result type: {type(agent_response)}")
+                        if hasattr(agent_response, 'output'):
+                            logger.info(f"Agent output type: {type(agent_response.output)}")
             
             # Parse final response
+            logger.info(f"Parsing final response. agent_response exists: {agent_response is not None}")
             if agent_response and hasattr(agent_response, 'output'):
                 if isinstance(agent_response.output, ConversationResponse):
+                    logger.info(f"Successfully parsed ConversationResponse with metadata")
                     response_dict = {
                         "message": agent_response.output.message,
                         "follow_up_questions": agent_response.output.follow_up_questions,
                         "references_list": agent_response.output.references_list
                     }
+                    logger.info(f"Follow-up questions: {len(agent_response.output.follow_up_questions)}")
+                    logger.info(f"References: {len(agent_response.output.references_list)}")
                     final_message = response_dict["message"]
                     # Prepare metadata without the message (since it's in content)
                     metadata_dict = {
@@ -673,11 +696,19 @@ class ChatService:
                         "references_list": agent_response.output.references_list
                     }
                 else:
+                    logger.warning(f"Agent output is not ConversationResponse, type: {type(agent_response.output)}")
                     final_message = str(agent_response.output)
                     metadata_dict = {}
             else:
+                logger.warning(f"No agent_response or no output attribute, using full_response_text")
                 final_message = full_response_text
                 metadata_dict = {}
+            
+            # Don't try to save empty messages
+            if not final_message or final_message.strip() == "":
+                logger.warning("Attempted to save empty message, using fallback")
+                final_message = "I apologize, but I encountered an error generating a response."
+                metadata_dict = {"error": "empty_response"}
             
             # Save agent response
             await create_message(
@@ -695,15 +726,110 @@ class ChatService:
                 self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
             )
             
-            yield {"type": "done", "conversation_id": conversation_id}
+            # Send done message with metadata so frontend can display it
+            yield {
+                "type": "done",
+                "conversation_id": conversation_id,
+                "metadata": metadata_dict  # Include follow-up questions and references
+            }
             
-        except Exception as e:
-            logger.error(f"Error in send_message_with_tools_streaming: {e}")
+        except json.JSONDecodeError as json_err:
+            # Handle JSON parsing errors (usually from truncated responses)
+            logger.error(f"JSON parsing error in send_message_with_tools_streaming: {json_err}")
+            logger.error(f"Partial response collected: {full_response_text[:500]}...")
+            
+            error_message = (
+                "I apologize, but my response was too long and got cut off. "
+                "Let me try to provide a more concise answer. Could you please rephrase your question "
+                "or ask about a specific aspect?"
+            )
+            
             yield {
                 "type": "error",
-                "content": f"An error occurred: {str(e)}",
+                "content": error_message,
                 "conversation_id": conversation_id
             }
+            
+            # Save what we have
+            if full_response_text:
+                await create_message(
+                    self.db_session,
+                    conversation_id=conversation_id,
+                    role="agent",
+                    content=full_response_text,
+                    model_id=config.model_id,
+                    metadata={"truncated": True, "error": "json_parse_error"}
+                )
+                await self.db_session.commit()
+            
+            yield {"type": "done", "conversation_id": conversation_id}
+        
+        except Exception as e:
+            # Check if it's a retry exhaustion error
+            error_str = str(e).lower()
+            if "exceeded maximum retries" in error_str or "max retries" in error_str:
+                logger.error(f"Agent exceeded validation retries: {e}")
+                
+                error_message = (
+                    "I apologize, but I'm having difficulty formatting my response properly. "
+                    "This usually happens when the response is too complex or too long. "
+                    "Could you please try asking your question in a more specific way?"
+                )
+                
+                yield {
+                    "type": "error",
+                    "content": error_message,
+                    "conversation_id": conversation_id
+                }
+                
+                # Save any partial text we collected
+                if full_response_text:
+                    await create_message(
+                        self.db_session,
+                        conversation_id=conversation_id,
+                        role="agent",
+                        content=full_response_text,
+                        model_id=config.model_id,
+                        metadata={"error": "validation_retry_exhausted", "raw_error": str(e)}
+                    )
+                    await self.db_session.commit()
+                else:
+                    # No text at all - save a fallback message
+                    await create_message(
+                        self.db_session,
+                        conversation_id=conversation_id,
+                        role="agent",
+                        content="I apologize, but I encountered an error processing your request.",
+                        model_id=config.model_id,
+                        metadata={"error": "validation_retry_exhausted_no_output", "raw_error": str(e)}
+                    )
+                    await self.db_session.commit()
+                
+                yield {"type": "done", "conversation_id": conversation_id}
+            else:
+                # Generic error handling
+                logger.error(f"Error in send_message_with_tools_streaming: {e}")
+                
+                # Try to save any partial response
+                if full_response_text:
+                    try:
+                        await create_message(
+                            self.db_session,
+                            conversation_id=conversation_id,
+                            role="agent",
+                            content=full_response_text,
+                            model_id=config.model_id,
+                            metadata={"error": str(e)}
+                        )
+                        await self.db_session.commit()
+                    except Exception as save_err:
+                        logger.error(f"Failed to save partial response: {save_err}")
+                
+                yield {
+                    "type": "error",
+                    "content": f"An error occurred: {str(e)}",
+                    "conversation_id": conversation_id
+                }
 
     async def get_conversations_for_section(self, section_id: int) -> List[Dict[str, Any]]:
         """
