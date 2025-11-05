@@ -365,18 +365,20 @@ async def handler_send_message_websocket_tool(form: SendMessageForm, db: DBSessi
     try:
         chat_service = ChatService(db_session=db, user_id=form.user_id, protocol_id=form.protocol_id)
         
-        # Use ADVANCED tool streaming method
+        # Use ADVANCED tool streaming method - THIS IS AN ASYNC GENERATOR!
+        # We MUST iterate through it to consume the yielded chunks
         async for message_chunk in chat_service.send_message_with_tools_streaming(
             conversation_id=form.conversation_id,
             message=form.message,
             metadata=form.additional_metadata
         ):
-            # Stream each chunk to the WebSocket
+            # Stream each chunk to the WebSocket in real-time
+            # Each chunk has "type" and "content" fields
             await websocket_manager.send_message(
                 connection_id,
                 Message(
                     type=message_chunk.get("type", "data"),
-                    message=message_chunk.get("content", json.dumps(message_chunk))
+                    message=json.dumps(message_chunk) if message_chunk.get("type") != "done" else message_chunk.get("content", "")
                 )
             )
 
@@ -390,7 +392,7 @@ async def handler_send_message_websocket_tool(form: SendMessageForm, db: DBSessi
             )
         )
     except Exception as e:
-        logger.error(f"Failed to send message: {str(e)}")
+        logger.error(f"Failed to send message: {str(e)}", exc_info=True)
         await websocket_manager.send_message(
             connection_id,
             Message(
