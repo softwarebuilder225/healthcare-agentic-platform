@@ -16,13 +16,13 @@ logging.basicConfig(level=logging.INFO)
 # PYDANTIC MODELS
 # ============================================
 
-class GetSiteTeamMemberDetailForm(BaseModel):
+class GetMySiteTeamMemberDetailForm(BaseModel):
     """Request model for getting a specific team member's details"""
-    site_id: int = Field(..., description="Site ID")
-    team_member_id: int = Field(..., description="Team Member ID")
+    site_id         : int = Field(..., description="Site ID")
+    team_member_id  : int = Field(..., description="Team Member ID")
     
-    user_id: Optional[int] = Field(None, description="ID of the user requesting the details")
-    org_id: Optional[int] = Field(None, description="Organization ID")
+    user_id         : Optional[int] = Field(None, description="ID of the user requesting the details")
+    org_id          : Optional[int] = Field(None, description="Organization ID")
     
     model_config = {
         "json_schema_extra": {
@@ -36,7 +36,7 @@ class GetSiteTeamMemberDetailForm(BaseModel):
     }
 
 
-class TeamMemberDetailResponse(BaseModel):
+class MySiteTeamMemberDetailResponse(BaseModel):
     """Detailed response model for a team member"""
     id: int
     site_id: int
@@ -85,7 +85,7 @@ class TeamMemberDetailResponse(BaseModel):
 # HANDLER
 # ============================================
 
-async def handler(form: GetSiteTeamMemberDetailForm, db: DBSession = None):
+async def handler(form: GetMySiteTeamMemberDetailForm, db: DBSession = None):
     """Main handler for getting team member details"""
     try:
         # Verify the site exists
@@ -123,7 +123,7 @@ async def handler(form: GetSiteTeamMemberDetailForm, db: DBSession = None):
             site_name = site.name_location[0].name if site.name_location else None
         
         # Prepare detailed response
-        response_data = TeamMemberDetailResponse(
+        response_data = MySiteTeamMemberDetailResponse(
             id=team_member.id,
             site_id=team_member.site_id,
             site_name=site_name,
@@ -171,7 +171,7 @@ async def handler(form: GetSiteTeamMemberDetailForm, db: DBSession = None):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = GetSiteTeamMemberDetailForm(
+    request = GetMySiteTeamMemberDetailForm(
         site_id=2265,
         team_member_id=1,
         user_id=41,
