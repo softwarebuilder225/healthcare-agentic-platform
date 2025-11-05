@@ -34,12 +34,12 @@ from site_selection.site_feasibility.documents.handler_site_document_delete     
 from site_selection.site_feasibility.documents.handler_site_document_edit               import handler as edit_site_selection_document_handler, EditSiteSelectionDocumentForm
 from site_selection.site_feasibility.documents.handler_site_document_get                import handler as list_site_selection_documents_handler, GetSiteSelectionDocumentsForm
 
-from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_add          import handler as add_my_site_team_member_handler, AddSiteTeamMemberForm
-from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_get          import handler as get_my_site_team_members_handler, GetSiteTeamMembersForm
-from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_detail       import handler as get_my_site_team_member_detail_handler, GetSiteTeamMemberDetailForm
-from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_update       import handler as update_my_site_team_member_handler, UpdateSiteTeamMemberForm
-from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_edit         import handler as edit_my_site_team_member_handler, EditSiteTeamMemberForm
-from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_delete       import handler as delete_my_site_team_member_handler, DeleteSiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_add          import handler as add_my_site_team_member_handler, AddMySiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_get          import handler as get_my_site_team_members_handler, GetMySiteTeamMembersForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_detail       import handler as get_my_site_team_member_detail_handler, GetMySiteTeamMemberDetailForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_update       import handler as update_my_site_team_member_handler, UpdateMySiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_edit         import handler as edit_my_site_team_member_handler, EditMySiteTeamMemberForm
+from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_delete       import handler as delete_my_site_team_member_handler, DeleteMySiteTeamMemberForm
 
 site_selection_router = APIRouter()
 
@@ -915,11 +915,11 @@ async def edit_site_selection_document(
 
 
 # ------------------------------------------------
-# Site Team Member Management APIs
+# My Site Team Member Management APIs
 # ------------------------------------------------
 
-@site_selection_router.post("/site-team-member/add")
-async def add_site_team_member(
+@site_selection_router.post("/my-site-team-member/add")
+async def add_my_site_team_member(
     user_context: CurrentUserContext,
     db: DBSession,
     site_id: int = Form(...),
@@ -1019,7 +1019,7 @@ async def add_site_team_member(
                 error=parse_error
             )
         
-        form = AddSiteTeamMemberForm(
+        form = AddMySiteTeamMemberForm(
             site_id=site_id,
             org_id=user_context['active_org_id'],
             user_id=user_context['user_id'],
@@ -1055,8 +1055,8 @@ async def add_site_team_member(
         )
 
 
-@site_selection_router.get("/site-team-member/list/{site_id}")
-async def list_site_team_members(
+@site_selection_router.get("/my-site-team-member/list/{site_id}")
+async def list_my_site_team_members(
     site_id: int,
     user_context: CurrentUserContext,
     db: DBSession,
@@ -1091,8 +1091,8 @@ async def list_site_team_members(
     - **credentials**   : Filter by credentials
     """
     from common.models.api_models import PaginationRequest
-    
-    form = GetSiteTeamMembersForm(
+
+    form = GetMySiteTeamMembersForm(
         site_id=site_id,
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
@@ -1114,8 +1114,8 @@ async def list_site_team_members(
     return await get_my_site_team_members_handler(form, db)
 
 
-@site_selection_router.get("/site-team-member/detail/{site_id}/{team_member_id}")
-async def get_site_team_member_detail(
+@site_selection_router.get("/my-site-team-member/detail/{site_id}/{team_member_id}")
+async def get_my_site_team_member_detail(
     site_id: int,
     team_member_id: int,
     user_context: CurrentUserContext,
@@ -1127,7 +1127,7 @@ async def get_site_team_member_detail(
     - **site_id**       : Site ID
     - **team_member_id**: Team Member ID
     """
-    form = GetSiteTeamMemberDetailForm(
+    form = GetMySiteTeamMemberDetailForm(
         site_id=site_id,
         team_member_id=team_member_id,
         user_id=user_context['user_id'],
@@ -1137,11 +1137,11 @@ async def get_site_team_member_detail(
     return await get_my_site_team_member_detail_handler(form, db)
 
 
-@site_selection_router.patch("/site-team-member/update/{site_id}/{team_member_id}")
-async def update_site_team_member(
+@site_selection_router.patch("/my-site-team-member/update/{site_id}/{team_member_id}")
+async def update_my_site_team_member(
     site_id: int,
     team_member_id: int,
-    update_data: UpdateSiteTeamMemberForm,
+    update_data: UpdateMySiteTeamMemberForm,
     user_context: CurrentUserContext,
     db: DBSession
 ):
@@ -1162,8 +1162,8 @@ async def update_site_team_member(
     return await update_my_site_team_member_handler(update_data, db)
 
 
-@site_selection_router.put("/site-team-member/edit/{site_id}/{team_member_id}")
-async def edit_site_team_member(
+@site_selection_router.put("/my-site-team-member/edit/{site_id}/{team_member_id}")
+async def edit_my_site_team_member(
     site_id: int,
     team_member_id: int,
     user_context: CurrentUserContext,
@@ -1264,7 +1264,7 @@ async def edit_site_team_member(
                 error=parse_error
             )
         
-        form = EditSiteTeamMemberForm(
+        form = EditMySiteTeamMemberForm(
             site_id=site_id,
             team_member_id=team_member_id,
             org_id=user_context['active_org_id'],
@@ -1302,10 +1302,10 @@ async def edit_site_team_member(
         )
 
 
-@site_selection_router.delete("/site-team-member/delete/{site_id}")
-async def delete_site_team_members(
+@site_selection_router.delete("/my-site-team-member/delete/{site_id}")
+async def delete_my_site_team_members(
     site_id: int,
-    delete_data: DeleteSiteTeamMemberForm,
+    delete_data: DeleteMySiteTeamMemberForm,
     user_context: CurrentUserContext,
     db: DBSession
 ):
@@ -1322,8 +1322,8 @@ async def delete_site_team_members(
     return await delete_my_site_team_member_handler(delete_data, db)
 
 
-@site_selection_router.delete("/site-team-member/delete/{site_id}/{team_member_id}")
-async def delete_single_site_team_member(
+@site_selection_router.delete("/my-site-team-member/delete/{site_id}/{team_member_id}")
+async def delete_single_my_site_team_member(
     site_id: int,
     team_member_id: int,
     user_context: CurrentUserContext,
@@ -1335,7 +1335,7 @@ async def delete_single_site_team_member(
     - **site_id**       : Site ID
     - **team_member_id**: Team Member ID to delete
     """
-    form = DeleteSiteTeamMemberForm(
+    form = DeleteMySiteTeamMemberForm(
         site_id=site_id,
         team_member_ids=[team_member_id],
         org_id=user_context['active_org_id'],

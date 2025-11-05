@@ -17,7 +17,7 @@ logging.basicConfig(level=logging.INFO)
 # PYDANTIC MODELS
 # ============================================
 
-class TeamMemberResponse(BaseModel):
+class MySiteTeamMemberResponse(BaseModel):
     """Response model for a single team member"""
     id: int
     site_id: int
@@ -47,7 +47,7 @@ class TeamMemberResponse(BaseModel):
     updated_at: str
 
 
-class GetSiteTeamMembersForm(BaseModel):
+class GetMySiteTeamMembersForm(BaseModel):
     """Request model for getting team members for a site"""
     site_id: int = Field(..., description="Site ID")
     
@@ -81,11 +81,11 @@ class GetSiteTeamMembersForm(BaseModel):
     }
 
 
-class GetSiteTeamMembersResponse(BaseModel):
+class GetMySiteTeamMembersResponse(BaseModel):
     """Response model for getting team members"""
     site_id: int
     site_name: Optional[str] = None
-    team_members: List[TeamMemberResponse] = Field(default_factory=list)
+    team_members: List[MySiteTeamMemberResponse] = Field(default_factory=list)
     pagination: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -93,7 +93,7 @@ class GetSiteTeamMembersResponse(BaseModel):
 # HANDLER
 # ============================================
 
-async def handler(form: GetSiteTeamMembersForm, db: DBSession = None):
+async def handler(form: GetMySiteTeamMembersForm, db: DBSession = None):
     """Main handler for getting site team members"""
     try:
         # Verify the site exists
@@ -190,7 +190,7 @@ async def handler(form: GetSiteTeamMembersForm, db: DBSession = None):
         team_member_responses = []
         for member in team_members:
             team_member_responses.append(
-                TeamMemberResponse(
+                MySiteTeamMemberResponse(
                     id=member.id,
                     site_id=member.site_id,
                     first_name=member.first_name,
@@ -236,7 +236,7 @@ async def handler(form: GetSiteTeamMembersForm, db: DBSession = None):
         pagination_info['sort_by'] = form.pagination.sort_by
         pagination_info['sort_dir'] = form.pagination.sort_dir
         
-        response_data = GetSiteTeamMembersResponse(
+        response_data = GetMySiteTeamMembersResponse(
             site_id=form.site_id,
             site_name=site_name,
             team_members=team_member_responses,
@@ -261,7 +261,7 @@ async def handler(form: GetSiteTeamMembersForm, db: DBSession = None):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = GetSiteTeamMembersForm(
+    request = GetMySiteTeamMembersForm(
         site_id=2265,
         user_id=41,
         org_id=1,
