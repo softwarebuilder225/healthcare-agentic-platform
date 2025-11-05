@@ -131,12 +131,14 @@ async def create_message(
     role: str,
     content: str,
     model_id: int,
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: Optional[Dict[str, Any]] = None,
+    token_count: Optional[int] = None
 ) -> ConversationMessage:
     """
     Create a new message and automatically update conversation counts
     
-
+    Args:
+        token_count: Optional token count for the message (from Pydantic AI result.usage())
     """
     # Create the message
     message = ConversationMessage(
@@ -144,7 +146,8 @@ async def create_message(
         role=role,
         content=content,
         model_id=model_id,
-        additional_metadata=metadata or {}
+        additional_metadata=metadata or {},
+        token_count=token_count
     )
     db_session.add(message)
     
