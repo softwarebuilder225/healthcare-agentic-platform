@@ -206,6 +206,7 @@ async def get_messages_paginated(
     formatted_messages = [
         {
             "id": msg.id,
+            "type": "message",  # Consistent type for stored messages
             "role": msg.role,
             "content": msg.content,
             "created_at": msg.created_at.isoformat(),

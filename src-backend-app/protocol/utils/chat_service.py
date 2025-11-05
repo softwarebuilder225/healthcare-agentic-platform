@@ -309,28 +309,25 @@ class ChatService:
         # Parse response
         if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
             response = result.output
-            response_dict = {
-                "message": response.message,
-                "follow_up_questions": response.follow_up_questions,
-                "references_list": response.references_list
-            }
+            message_content = response.message
             # Prepare metadata without the message (since it's in content)
             metadata_dict = {
                 "follow_up_questions": response.follow_up_questions,
                 "references_list": response.references_list
             }
         else:
-            response_dict = {
-                "message": str(result.output) if hasattr(result, 'output') else str(result)
+            message_content = str(result.output) if hasattr(result, 'output') else str(result)
+            metadata_dict = {
+                "follow_up_questions": [],
+                "references_list": []
             }
-            metadata_dict = {}
         
         # Save agent response
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
             role="agent",
-            content=response_dict["message"],
+            content=message_content,
             model_id=config.model_id,
             metadata=metadata_dict
         )
@@ -343,8 +340,13 @@ class ChatService:
             self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
         )
         
-        response_dict["conversation_id"] = conversation_id
-        return response_dict
+        # Return standardized response format
+        return {
+            "type": "message",
+            "content": message_content,
+            "conversation_id": conversation_id,
+            "metadata": metadata_dict
+        }
 
     async def send_message_streaming(
         self,
@@ -366,6 +368,7 @@ class ChatService:
         from protocol._agents._main import SectionAgentFactory
         from protocol._agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from common.models.protocol.chat_models import ConversationResponse
         
         # Validate access
         conversation = await validate_conversation_access(
@@ -422,6 +425,11 @@ class ChatService:
         
         # Stream response with appropriate limits
         full_response = ""
+        metadata_dict = {
+            "follow_up_questions": [],
+            "references_list": []
+        }
+        
         if hasattr(agent, 'run_stream'):
             async for chunk in agent.run_stream(
                 message, 
@@ -433,7 +441,8 @@ class ChatService:
                 yield {
                     "type": "chunk",
                     "content": chunk_content,
-                    "conversation_id": conversation_id
+                    "conversation_id": conversation_id,
+                    "metadata": {}  # Chunks don't have metadata yet
                 }
         else:
             # Fallback to regular run
@@ -446,11 +455,21 @@ class ChatService:
             # Log agent execution
             log_agent_result(logger, result, conversation_id=conversation_id)
             
-            full_response = str(result.output) if hasattr(result, 'output') else str(result)
+            # Parse response for metadata
+            if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
+                full_response = result.output.message
+                metadata_dict = {
+                    "follow_up_questions": result.output.follow_up_questions,
+                    "references_list": result.output.references_list
+                }
+            else:
+                full_response = str(result.output) if hasattr(result, 'output') else str(result)
+            
             yield {
-                "type": "complete",
+                "type": "output",
                 "content": full_response,
-                "conversation_id": conversation_id
+                "conversation_id": conversation_id,
+                "metadata": metadata_dict
             }
         
         # Save agent response
@@ -459,7 +478,8 @@ class ChatService:
             conversation_id=conversation_id,
             role="agent",
             content=full_response,
-            model_id=config.model_id
+            model_id=config.model_id,
+            metadata=metadata_dict
         )
         await self.db_session.commit()
         
@@ -468,7 +488,13 @@ class ChatService:
             self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
         )
         
-        yield {"type": "done", "conversation_id": conversation_id}
+        # Send done with metadata
+        yield {
+            "type": "done",
+            "content": "",
+            "conversation_id": conversation_id,
+            "metadata": metadata_dict
+        }
 
     async def send_message_with_tools_streaming(
         self,
@@ -586,7 +612,8 @@ class ChatService:
                                         yield {
                                             "type": "thinking_delta",
                                             "content": event.delta.content_delta,
-                                            "conversation_id": conversation_id
+                                            "conversation_id": conversation_id,
+                                            "metadata": {}
                                         }
                                         
                                 elif isinstance(event, FinalResultEvent):
@@ -606,7 +633,8 @@ class ChatService:
                                         yield {
                                             "type": "output",
                                             "content": new_content,
-                                            "conversation_id": conversation_id
+                                            "conversation_id": conversation_id,
+                                            "metadata": {}
                                         }
                                         previous_length = len(full_response_text)
                             except Exception as validation_error:
@@ -625,7 +653,8 @@ class ChatService:
                                 yield {
                                     "type": "error",
                                     "content": error_message,
-                                    "conversation_id": conversation_id
+                                    "conversation_id": conversation_id,
+                                    "metadata": {}
                                 }
                                 logger.info(f"Error message yielded successfully")
                                 
@@ -635,7 +664,8 @@ class ChatService:
                                     yield {
                                         "type": "output",
                                         "content": full_response_text[previous_length:],  # Only new content
-                                        "conversation_id": conversation_id
+                                        "conversation_id": conversation_id,
+                                        "metadata": {}
                                     }
                                 else:
                                     # No text generated, provide fallback
@@ -644,7 +674,8 @@ class ChatService:
                                     yield {
                                         "type": "output",
                                         "content": full_response_text,
-                                        "conversation_id": conversation_id
+                                        "conversation_id": conversation_id,
+                                        "metadata": {}
                                     }
                             
                             # If validation error occurred, set agent_response to None
@@ -657,7 +688,8 @@ class ChatService:
                         yield {
                             "type": "tool_call_start",
                             "content": "Consulting knowledge base...",
-                            "conversation_id": conversation_id
+                            "conversation_id": conversation_id,
+                            "metadata": {}
                         }
                         
                         async with node.stream(run.ctx) as handle_stream:
@@ -666,7 +698,8 @@ class ChatService:
                                     yield {
                                         "type": "tool_call",
                                         "content": event.part.tool_name,
-                                        "conversation_id": conversation_id
+                                        "conversation_id": conversation_id,
+                                        "metadata": {}
                                     }
                     
                     # Agent finished
@@ -729,6 +762,7 @@ class ChatService:
             # Send done message with metadata so frontend can display it
             yield {
                 "type": "done",
+                "content": "",
                 "conversation_id": conversation_id,
                 "metadata": metadata_dict  # Include follow-up questions and references
             }
@@ -747,7 +781,8 @@ class ChatService:
             yield {
                 "type": "error",
                 "content": error_message,
-                "conversation_id": conversation_id
+                "conversation_id": conversation_id,
+                "metadata": {}
             }
             
             # Save what we have
@@ -762,7 +797,12 @@ class ChatService:
                 )
                 await self.db_session.commit()
             
-            yield {"type": "done", "conversation_id": conversation_id}
+            yield {
+                "type": "done",
+                "content": "",
+                "conversation_id": conversation_id,
+                "metadata": {"truncated": True, "error": "json_parse_error"}
+            }
         
         except Exception as e:
             # Check if it's a retry exhaustion error
@@ -779,10 +819,12 @@ class ChatService:
                 yield {
                     "type": "error",
                     "content": error_message,
-                    "conversation_id": conversation_id
+                    "conversation_id": conversation_id,
+                    "metadata": {}
                 }
                 
                 # Save any partial text we collected
+                error_metadata = {"error": "validation_retry_exhausted", "raw_error": str(e)}
                 if full_response_text:
                     await create_message(
                         self.db_session,
@@ -790,25 +832,33 @@ class ChatService:
                         role="agent",
                         content=full_response_text,
                         model_id=config.model_id,
-                        metadata={"error": "validation_retry_exhausted", "raw_error": str(e)}
+                        metadata=error_metadata
                     )
                     await self.db_session.commit()
                 else:
                     # No text at all - save a fallback message
+                    error_metadata = {"error": "validation_retry_exhausted_no_output", "raw_error": str(e)}
                     await create_message(
                         self.db_session,
                         conversation_id=conversation_id,
                         role="agent",
                         content="I apologize, but I encountered an error processing your request.",
                         model_id=config.model_id,
-                        metadata={"error": "validation_retry_exhausted_no_output", "raw_error": str(e)}
+                        metadata=error_metadata
                     )
                     await self.db_session.commit()
                 
-                yield {"type": "done", "conversation_id": conversation_id}
+                yield {
+                    "type": "done",
+                    "content": "",
+                    "conversation_id": conversation_id,
+                    "metadata": error_metadata
+                }
             else:
                 # Generic error handling
                 logger.error(f"Error in send_message_with_tools_streaming: {e}")
+                
+                generic_error_metadata = {"error": str(e)}
                 
                 # Try to save any partial response
                 if full_response_text:
@@ -819,7 +869,7 @@ class ChatService:
                             role="agent",
                             content=full_response_text,
                             model_id=config.model_id,
-                            metadata={"error": str(e)}
+                            metadata=generic_error_metadata
                         )
                         await self.db_session.commit()
                     except Exception as save_err:
@@ -828,7 +878,15 @@ class ChatService:
                 yield {
                     "type": "error",
                     "content": f"An error occurred: {str(e)}",
-                    "conversation_id": conversation_id
+                    "conversation_id": conversation_id,
+                    "metadata": generic_error_metadata
+                }
+                
+                yield {
+                    "type": "done",
+                    "content": "",
+                    "conversation_id": conversation_id,
+                    "metadata": generic_error_metadata
                 }
 
     async def get_conversations_for_section(self, section_id: int) -> List[Dict[str, Any]]:
