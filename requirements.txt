@@ -35,3 +35,5 @@ torch
 scikit-learn
 pydantic_settings
 python-docx
+requests
+websocket-client
