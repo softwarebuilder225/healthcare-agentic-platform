@@ -645,8 +645,10 @@ async def send_message(
             )
 
             # Process the message (this creates a background task)
+            # NOTE: We don't pass 'db' because the handler creates its own session
+            # to avoid SQLAlchemy state errors when the parent session closes
             asyncio.create_task(handler_send_message_websocket_tool(
-                form_data, db,
+                form_data,
                 connection_id
             ))
 
