@@ -99,74 +99,150 @@ class ConnectionManager:
             async with agent.iter(request.message, deps=deps) as run:
                 async for node in run:
                     if Agent.is_model_request_node(node): 
+                        # Stream status update
+                        yield self.send_message(
+                            connection_id,
+                            Message(type="status", message="Agent is thinking...")
+                        )
+                        
                         async with node.stream(run.ctx) as request_stream:
-                            final_result_found = False
+                            # Stream intermediary events (thinking, NOT text chunks)
+                            # Wait for complete JSON response at the end
                             async for event in request_stream:
-
                                 if isinstance(event, PartStartEvent):
-                                    if isinstance(event, PartDeltaEvent):
-                                        if isinstance(event.delta, ThinkingPartDelta):
-                                            yield self.send_message(
-                                                connection_id,
-                                                Message(type="thinking_delta", message=event.delta.content_delta)
-                                            )   
-                                elif isinstance(event, FinalResultEvent):
-                                    final_result_found = True
-                                    break
-                            
-                            if final_result_found:
-                                try:
-                                    # Stream the final text output with validation error handling
-                                    async for output in request_stream.stream_output():
-                                        full_response_text = output.message.strip() # Accumulate full response text
+                                    pass  # New part starting
+                                    
+                                elif isinstance(event, PartDeltaEvent):
+                                    # Stream thinking deltas - DETAILED
+                                    if isinstance(event.delta, ThinkingPartDelta):
                                         yield self.send_message(
                                             connection_id,
-                                            Message(type="output", message=output.message)
+                                            Message(type="thinking_delta", message=event.delta.content_delta)
                                         )
-                                except Exception as validation_error:
-                                    # Handle Pydantic validation errors
-                                    logger.error(f"Validation error during streaming: {validation_error}")
+                                    # DON'T stream text deltas - accumulate for complete JSON response
+                                    elif isinstance(event.delta, TextPartDelta):
+                                        text_delta = event.delta.content_delta
+                                        if text_delta:
+                                            full_response_text += text_delta
                                     
-                                    # Send error message to user
-                                    error_message = (
-                                        "I encountered an issue formatting my response. "
-                                        "Let me try to provide you with a simplified answer instead."
-                                    )
-                                    yield self.send_message(
-                                        connection_id,
-                                        Message(type="error", message=error_message)
-                                    )
+                                elif isinstance(event, FinalResultEvent):
+                                    # Don't break! Let the stream complete naturally
+                                    pass
+                            
+                            # Get the final structured output after streaming completes
+                            try:
+                                # Status update
+                                yield self.send_message(
+                                    connection_id,
+                                    Message(type="status", message="Preparing structured response...")
+                                )
+                                
+                                # Get the final result from the stream
+                                # Note: request_stream.get() is synchronous, not async!
+                                agent_response = request_stream.get()
+                                
+                                # Check if response was truncated due to max_tokens
+                                if hasattr(agent_response, 'finish_reason') and agent_response.finish_reason == 'length':
+                                    logger.warning("⚠️ Response truncated due to max_tokens limit")
+                                    logger.warning(f"Token usage: {agent_response.usage if hasattr(agent_response, 'usage') else 'unknown'}")
                                     
-                                    # Try to extract any text content that was generated
-                                    # before validation failed
+                                    # Send warning to user
                                     if full_response_text:
+                                        yield self.send_message(
+                                            connection_id,
+                                            Message(
+                                                type="warning",
+                                                message="Note: My response was truncated due to length limits. Here's what I managed to generate:"
+                                            )
+                                        )
                                         yield self.send_message(
                                             connection_id,
                                             Message(type="output", message=full_response_text)
                                         )
+                                    else:
+                                        yield self.send_message(
+                                            connection_id,
+                                            Message(
+                                                type="error",
+                                                message="I apologize, but my response exceeded the maximum length limit. Could you please ask a more specific question or break this into smaller parts?"
+                                            )
+                                        )
+                                        full_response_text = "Response truncated due to length limits."
                                     
-                                    # Save a simplified response
+                                    # Save and return
                                     await conv_manager._save_message(
                                         conversation_id=request.conversation_id,
                                         role="agent",
-                                        content=full_response_text or "I apologize, but I encountered an error processing that request.",
+                                        content=full_response_text,
                                         model_id=deps.config.model_id,
-                                        additional_metadata={"validation_error": str(validation_error)}
+                                        additional_metadata={"truncated": True, "reason": "max_tokens"}
                                     )
                                     return
+                                
+                                # Extract the complete structured response
+                                if not full_response_text:
+                                    if hasattr(agent_response, 'output'):
+                                        if hasattr(agent_response.output, 'message'):
+                                            full_response_text = agent_response.output.message.strip()
+                                        else:
+                                            full_response_text = str(agent_response.output).strip()
+                                    else:
+                                        full_response_text = str(agent_response).strip()
+                                
+                            except Exception as validation_error:
+                                # Handle Pydantic validation errors
+                                logger.error(f"Validation error during streaming: {validation_error}")
+                                logger.error(f"Full traceback:\n{traceback.format_exc()}")
+                                
+                                # Send error message to user
+                                error_message = (
+                                    "I encountered an issue formatting my response. "
+                                    "Let me try to provide you with a simplified answer instead."
+                                )
+                                yield self.send_message(
+                                    connection_id,
+                                    Message(type="error", message=error_message)
+                                )
+                                
+                                # Try to send any text content that was generated
+                                if full_response_text:
+                                    yield self.send_message(
+                                        connection_id,
+                                        Message(type="output", message=full_response_text)
+                                    )
+                                
+                                # Save a simplified response
+                                await conv_manager._save_message(
+                                    conversation_id=request.conversation_id,
+                                    role="agent",
+                                    content=full_response_text or "I apologize, but I encountered an error processing that request.",
+                                    model_id=deps.config.model_id,
+                                    additional_metadata={"validation_error": str(validation_error)}
+                                )
+                                return
 
                     elif Agent.is_call_tools_node(node):
                         yield self.send_message(
                             connection_id,
-                            Message(type="call_tools_start", message="Taking help from our Tools...")
+                            Message(type="call_tools_start", message="Consulting knowledge base...")
                         )
                         
                         async with node.stream(run.ctx) as handle_stream:
                             async for event in handle_stream:
                                 if isinstance(event, FunctionToolCallEvent):
+                                    # Stream detailed tool call information
+                                    tool_name = event.part.tool_name
+                                    tool_display_name = {
+                                        "search_knowledge_base": "Searching clinical trial database",
+                                        "search_similar_protocols": "Analyzing similar protocols",
+                                        "validate_dosing_regimen": "Validating dosing regimen",
+                                        "generate_dose_modifications": "Generating dose modifications",
+                                        "assess_drug_interactions": "Assessing drug interactions"
+                                    }.get(tool_name, f"Using tool: {tool_name}")
+                                    
                                     yield self.send_message(
                                         connection_id,
-                                        Message(type="tool_call", message=event.part.tool_name)
+                                        Message(type="tool_call", message=tool_display_name)
                                     )
                     
                     elif Agent.is_end_node(node):

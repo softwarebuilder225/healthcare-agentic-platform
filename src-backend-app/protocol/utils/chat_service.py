@@ -297,10 +297,17 @@ class ChatService:
         if section_type == "objectives_endpoints":
             usage_limits = UsageLimits(tool_calls_limit=3)
         
+        # Configure model settings with max_output_tokens from agent config
+        model_settings = {
+            "max_tokens": config.max_output_tokens
+        }
+        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
+        
         result = await agent.run(
             message, 
             deps=deps,
-            usage_limits=usage_limits
+            usage_limits=usage_limits,
+            model_settings=model_settings  # Pass max_tokens here!
         )
         
         # Log agent execution with tools and metrics
@@ -454,10 +461,16 @@ class ChatService:
                 }
         else:
             # Fallback to regular run
+            # Configure model settings with max_output_tokens
+            model_settings = {
+                "max_tokens": config.max_output_tokens
+            }
+            
             result = await agent.run(
                 message, 
                 deps=deps,
-                usage_limits=usage_limits
+                usage_limits=usage_limits,
+                model_settings=model_settings
             )
             
             # Log agent execution
@@ -548,9 +561,11 @@ class ChatService:
             Agent,
             FinalResultEvent,
             FunctionToolCallEvent,
+            FunctionToolResultEvent,
             PartDeltaEvent,
             PartStartEvent,
             ThinkingPartDelta,
+            TextPartDelta,
         )
         from common.models.protocol.chat_models import ConversationResponse
         
@@ -603,25 +618,47 @@ class ChatService:
         if section_type == "objectives_endpoints":
             usage_limits = UsageLimits(tool_calls_limit=2)
         
+        # Configure model settings with max_output_tokens from agent config
+        # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
+        model_settings = {
+            "max_tokens": config.max_output_tokens  # Use the configured max_output_tokens from database
+        }
+        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
+        
         # Stream with granular control using agent.iter()
+        # Strategy: Stream detailed intermediary steps (thinking, tool calls) for UX
+        # Then send the COMPLETE structured JSON response at the end (not chunks)
+        # This ensures we get references, follow-up questions, and full metadata
         full_response_text = ""
         agent_response = None
         
         try:
-            async with agent.iter(message, deps=deps, usage_limits=usage_limits) as run:
+            async with agent.iter(
+                message, 
+                deps=deps, 
+                usage_limits=usage_limits,
+                model_settings=model_settings  # Pass max_tokens here!
+            ) as run:
                 async for node in run:
                     # Model is generating response
                     if Agent.is_model_request_node(node):
+                        # Stream status update
+                        yield {
+                            "type": "status",
+                            "content": "Agent is thinking...",
+                            "conversation_id": conversation_id,
+                            "metadata": {}
+                        }
+                        
                         async with node.stream(run.ctx) as request_stream:
                             
-                            # First, iterate through ALL events to completion
-                            # This allows the stream to fully process without corruption
+                            # Stream intermediary events ONLY (thinking, not text chunks)
                             async for event in request_stream:
                                 if isinstance(event, PartStartEvent):
                                     pass  # New part starting
                                     
                                 elif isinstance(event, PartDeltaEvent):
-                                    # Stream "thinking" deltas (agent's reasoning)
+                                    # Stream "thinking" deltas (agent's reasoning) - DETAILED
                                     if isinstance(event.delta, ThinkingPartDelta):
                                         yield {
                                             "type": "thinking_delta",
@@ -629,41 +666,81 @@ class ChatService:
                                             "conversation_id": conversation_id,
                                             "metadata": {}
                                         }
+                                    # DON'T stream text deltas - wait for complete JSON response
+                                    elif isinstance(event.delta, TextPartDelta):
+                                        # Just accumulate, don't stream
+                                        full_response_text += event.delta.content_delta
                                         
                                 elif isinstance(event, FinalResultEvent):
                                     # Don't break! Let the stream complete naturally
                                     pass
                             
-                            # Now that event stream is complete, we can safely call stream_output()
+                            # Get the final structured output after streaming completes
                             validation_error_occurred = False
                             try:
-                                previous_length = 0
-                                async for output in request_stream.stream_output():
-                                    # DEBUG: Log what we received from stream_output()
-                                    logger.info(f"🔍 stream_output() yielded - type: {type(output)}")
-                                    logger.info(f"🔍 output attributes: {dir(output)}")
+                                # Status update before final processing
+                                yield {
+                                    "type": "status",
+                                    "content": "Preparing structured response...",
+                                    "conversation_id": conversation_id,
+                                    "metadata": {}
+                                }
+                                
+                                # Get the final result from the stream
+                                # This will validate the structured output
+                                # Note: request_stream.get() is NOT async, it's synchronous
+                                agent_response = request_stream.get()
+                                
+                                # Check if response was truncated due to max_tokens
+                                if hasattr(agent_response, 'finish_reason') and agent_response.finish_reason == 'length':
+                                    logger.warning("⚠️ Response truncated due to max_tokens limit")
+                                    logger.warning(f"Token usage: {agent_response.usage if hasattr(agent_response, 'usage') else 'unknown'}")
                                     
-                                    # Check if output has a message attribute
-                                    if hasattr(output, 'message'):
-                                        logger.info(f"🔍 output.message type: {type(output.message)}")
-                                        logger.info(f"🔍 output.message preview: {str(output.message)[:200]}...")
-                                        full_response_text = output.message.strip()
-                                    else:
-                                        logger.error(f"❌ output has NO message attribute! output: {output}")
-                                        logger.error(f"❌ output as dict: {output.__dict__ if hasattr(output, '__dict__') else 'No __dict__'}")
-                                        # Try to get the raw value
-                                        full_response_text = str(output) if output else ""
-                                    
-                                    # Only send the NEW part (delta)
-                                    new_content = full_response_text[previous_length:]
-                                    if new_content:
+                                    # If we accumulated text, use it
+                                    if full_response_text:
+                                        error_message = (
+                                            "Note: My response was truncated due to length limits. "
+                                            "Here's what I managed to generate:"
+                                        )
+                                        yield {
+                                            "type": "warning",
+                                            "content": error_message,
+                                            "conversation_id": conversation_id,
+                                            "metadata": {"truncated": True, "reason": "max_tokens"}
+                                        }
+                                        
                                         yield {
                                             "type": "output",
-                                            "content": new_content,
+                                            "content": full_response_text,
                                             "conversation_id": conversation_id,
-                                            "metadata": {}
+                                            "metadata": {"truncated": True}
                                         }
-                                        previous_length = len(full_response_text)
+                                        
+                                        # Mark as validation error to skip normal output flow
+                                        validation_error_occurred = True
+                                    else:
+                                        # No text accumulated, provide helpful message
+                                        error_message = (
+                                            "I apologize, but my response exceeded the maximum length limit. "
+                                            "Could you please ask a more specific question or break this into smaller parts?"
+                                        )
+                                        yield {
+                                            "type": "error",
+                                            "content": error_message,
+                                            "conversation_id": conversation_id,
+                                            "metadata": {"truncated": True, "reason": "max_tokens"}
+                                        }
+                                        validation_error_occurred = True
+                                        full_response_text = error_message
+                                
+                                # Extract the complete structured response with metadata
+                                elif hasattr(agent_response, 'output') and isinstance(agent_response.output, ConversationResponse):
+                                    full_response_text = agent_response.output.message.strip()
+                                elif hasattr(agent_response, 'output'):
+                                    full_response_text = str(agent_response.output).strip()
+                                else:
+                                    full_response_text = str(agent_response).strip()
+                                    
                             except Exception as validation_error:
                                 # Handle Pydantic validation errors gracefully
                                 logger.error(f"Validation error during streaming: {validation_error}")
@@ -702,7 +779,7 @@ class ChatService:
                                     logger.info(f"Yielding partial response: {len(full_response_text)} chars")
                                     yield {
                                         "type": "output",
-                                        "content": full_response_text[previous_length:],  # Only new content
+                                        "content": full_response_text,
                                         "conversation_id": conversation_id,
                                         "metadata": {}
                                     }
@@ -734,9 +811,31 @@ class ChatService:
                         async with node.stream(run.ctx) as handle_stream:
                             async for event in handle_stream:
                                 if isinstance(event, FunctionToolCallEvent):
+                                    # Stream detailed tool call information
+                                    tool_name = event.part.tool_name
+                                    tool_display_name = {
+                                        "search_knowledge_base": "Searching clinical trial database",
+                                        "search_similar_protocols": "Analyzing similar protocols",
+                                        "validate_dosing_regimen": "Validating dosing regimen",
+                                        "generate_dose_modifications": "Generating dose modifications",
+                                        "assess_drug_interactions": "Assessing drug interactions"
+                                    }.get(tool_name, f"Using tool: {tool_name}")
+                                    
                                     yield {
                                         "type": "tool_call",
-                                        "content": event.part.tool_name,
+                                        "content": tool_display_name,
+                                        "conversation_id": conversation_id,
+                                        "metadata": {
+                                            "tool_name": tool_name,
+                                            "tool_args": event.part.args if hasattr(event.part, 'args') else {}
+                                        }
+                                    }
+                                
+                                elif isinstance(event, FunctionToolResultEvent):
+                                    # Stream tool completion status
+                                    yield {
+                                        "type": "tool_result",
+                                        "content": "Retrieved relevant information",
                                         "conversation_id": conversation_id,
                                         "metadata": {}
                                     }
@@ -782,19 +881,45 @@ class ChatService:
                     logger.info(f"Follow-up questions: {len(agent_response.output.follow_up_questions)}")
                     logger.info(f"References: {len(agent_response.output.references_list)}")
                     final_message = response_dict["message"]
-                    # Prepare metadata without the message (since it's in content)
+                    # Prepare metadata with ALL structured data
                     metadata_dict = {
                         "follow_up_questions": agent_response.output.follow_up_questions,
                         "references_list": agent_response.output.references_list
                     }
+                    
+                    # Send the COMPLETE structured JSON response as a single message
+                    yield {
+                        "type": "output",
+                        "content": final_message,
+                        "conversation_id": conversation_id,
+                        "metadata": metadata_dict  # Include all structured data
+                    }
+                    
                 else:
                     logger.warning(f"Agent output is not ConversationResponse, type: {type(agent_response.output)}")
                     final_message = str(agent_response.output)
                     metadata_dict = {}
+                    
+                    # Send text-only response
+                    yield {
+                        "type": "output",
+                        "content": final_message,
+                        "conversation_id": conversation_id,
+                        "metadata": metadata_dict
+                    }
             else:
                 logger.warning(f"No agent_response or no output attribute, using full_response_text")
                 final_message = full_response_text
                 metadata_dict = {}
+                
+                # Send whatever text we have
+                if final_message:
+                    yield {
+                        "type": "output",
+                        "content": final_message,
+                        "conversation_id": conversation_id,
+                        "metadata": metadata_dict
+                    }
             
             # Don't try to save empty messages
             if not final_message or final_message.strip() == "":
@@ -1302,8 +1427,13 @@ class ChatService:
         )
         await self.db_session.commit()
         
+        # Configure model settings with max_output_tokens
+        model_settings = {
+            "max_tokens": config.max_output_tokens
+        }
+        
         # Run agent
-        result = await agent.run(message, deps=deps)
+        result = await agent.run(message, deps=deps, model_settings=model_settings)
         
         # Log usage
         log_agent_result(logger, result, conversation_id=conversation_id)

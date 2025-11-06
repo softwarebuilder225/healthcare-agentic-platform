@@ -22,6 +22,7 @@ class AgentRuntimeConfig:
     system_prompt: str
     temperature: float
     max_tokens: int
+    max_output_tokens: int = None
     supports_tools: bool = True
     supports_streaming: bool = True
     additional_config: Dict[str, Any] = None
@@ -139,6 +140,7 @@ class AgentConfigManager:
                     relation.max_tokens or 
                     master.default_max_tokens
                 ),
+                max_output_tokens=model.max_output_tokens,
                 supports_tools=model.supports_tools,
                 supports_streaming=model.supports_streaming,
                 additional_config={
@@ -194,6 +196,7 @@ class AgentConfigManager:
                 system_prompt=master.default_system_prompt,
                 temperature=master.default_temperature,
                 max_tokens=master.default_max_tokens,
+                max_output_tokens=model.max_output_tokens,
                 supports_tools=model.supports_tools,
                 supports_streaming=model.supports_streaming,
                 additional_config=master.agent_config or {}

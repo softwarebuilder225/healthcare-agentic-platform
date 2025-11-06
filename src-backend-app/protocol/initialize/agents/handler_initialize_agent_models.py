@@ -76,6 +76,7 @@ async def create_model_from_config(
         "model_provider": model_config["model_provider"],
         "model_path": model_config["model_path"],
         "max_tokens": model_config.get("max_tokens"),
+        "max_output_tokens": model_config.get("max_output_tokens"),
         "supports_tools": model_config.get("supports_tools", True),
         "supports_streaming": model_config.get("supports_streaming", True),
         "cost_per_input_token": model_config.get("cost_per_input_token"),
