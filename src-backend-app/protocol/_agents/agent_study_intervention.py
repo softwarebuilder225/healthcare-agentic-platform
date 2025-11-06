@@ -1,126 +1,198 @@
 """
-Study Intervention Agent - Handles treatment interventions and dosing
+Study Intervention Agent
 """
-from typing import Dict, List, Any
-from pydantic_ai import RunContext
+import logging
+from typing import Dict, List, Any, Optional
+from pydantic_ai import RunContext, UsageLimits
 from pydantic import Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.models.protocol.section_models import (
-    StudyInterventionSection, CompletenessAssessment, GatheredInformation
-)
 from common.models.protocol.chat_models import ConversationResponse
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 
+logger = logging.getLogger(__name__)
+
 
 class StudyInterventionAgent(BaseSectionAgent):
+    
     def __init__(self):
         super().__init__("study_intervention", ConversationResponse)
     
-
     async def register_tools(self):
-        """Register section-specific tools for study intervention with logging"""
+        """Register knowledge base search tool with retry support"""
         
-        async def validate_dosing_regimen(
+        @self.agent_instance.tool(retries=1)  # Allow 1 retry on tool failure (2 attempts total per call)
+        async def get_knowledge_context(
             ctx: RunContext[SectionAgentDeps],
-            dose: str = Field(description="Proposed dose"),
-            schedule: str = Field(description="Dosing schedule"),
-            route: str = Field(description="Route of administration")
-        ) -> Dict[str, Any]:
-            """Validate dosing regimen against safety and efficacy data"""
-            # This would integrate with pharmacokinetic models and safety databases
-            safety_score = 0.85  # Placeholder for actual analysis
+            query: str = Field(description="Search query for regulatory guidance, dosing precedents, or intervention best practices"),
+            max_results: int = Field(default=3, ge=1, le=5, description="Number of results (1-5)")
+        ) -> List[Dict[str, Any]]:
+            """
+            Search knowledge base for evidence-based recommendations.
             
-            suggestions = []
-            if "daily" in schedule.lower():
-                suggestions.append("Consider patient compliance with daily dosing")
+            ⚠️ USAGE LIMIT: Maximum 2 calls per conversation turn.
+            Plan your searches strategically - you can make up to 2 separate searches if needed.
             
-            return {
-                "safety_score": safety_score,
-                "is_safe": safety_score >= 0.7,
-                "suggestions": suggestions,
-                "pharmacokinetic_considerations": [
-                    "Half-life supports proposed schedule",
-                    "Bioavailability data available"
-                ]
-            }
-
-        async def generate_dose_modifications(
-            ctx: RunContext[SectionAgentDeps],
-            baseline_dose: str = Field(description="Starting dose"),
-            toxicity_types: List[str] = Field(description="Expected toxicity types")
-        ) -> Dict[str, Any]:
-            """Generate dose modification guidelines"""
-            return {
-                "dose_levels": [
-                    {"level": 0, "dose": baseline_dose, "description": "Starting dose"},
-                    {"level": -1, "dose": "75% of starting dose", "description": "First reduction"},
-                    {"level": -2, "dose": "50% of starting dose", "description": "Second reduction"}
-                ],
-                "escalation_criteria": [
-                    "No grade ≥2 toxicity in first cycle",
-                    "All safety labs within normal limits"
-                ],
-                "de_escalation_criteria": [
-                    "Grade 3 non-hematologic toxicity",
-                    "Grade 4 hematologic toxicity"
-                ]
-            }
-
-        async def assess_drug_interactions(
-            ctx: RunContext[SectionAgentDeps],
-            study_drug: str = Field(description="Name of the study drug"),
-            concomitant_medications: List[str] = Field(description="List of concomitant medications")
-        ) -> Dict[str, Any]:
-            """Assess potential drug interactions"""
-            # This would integrate with drug interaction databases
-            interactions = []
-            for med in concomitant_medications:
-                if "warfarin" in med.lower():
-                    interactions.append({
-                        "medication": med,
-                        "interaction_level": "moderate",
-                        "description": "May increase bleeding risk"
-                    })
+            Use when user asks about:
+            - Regulatory guidance (FDA, EMA, ICH)
+            - Examples of dosing regimens from similar trials
+            - Dose modification strategies and safety considerations
+            - Precedents for specific therapeutic area or drug class
+            - Drug interaction considerations
             
-            return {
-                "total_interactions": len(interactions),
-                "interactions": interactions,
-                "recommendations": [
-                    "Monitor coagulation parameters if warfarin is used",
-                    "Consider dose adjustments for interacting medications"
-                ]
-            }
-
-        # Register tools with automatic logging
-        self._register_tool_with_logging(validate_dosing_regimen)
-        self._register_tool_with_logging(generate_dose_modifications)
-        self._register_tool_with_logging(assess_drug_interactions)
-
-
-    async def extract_information(self, content: str) -> GatheredInformation:
-        """Extract structured information from intervention content"""
-        return GatheredInformation()
-
-    async def suggest_improvements(self, content: str) -> List[str]:
-        """Suggest improvements to intervention content"""
-        return ["Consider adding pharmacokinetic rationale"]
-
-    async def validate_content(self, content: str) -> Dict[str, Any]:
-        """Validate intervention content against requirements"""
-        return {"is_valid": True, "validation_score": 0.8}
-
-    async def generate_final_section(
+            Returns documents with title, summary, similarity score, source type.
+            """
+            try:
+                logger.info(f"KB search: '{query[:50]}...', max={max_results}")
+                results = await ctx.deps.knowledge_base_service.get_knowledge_context(
+                    query=query, k=max_results, min_similarity=20
+                )
+                logger.info(f"Found {len(results)} docs" if results else "No results")
+                return results
+            except Exception as e:
+                logger.error(f"KB search failed: {e}", exc_info=True)
+                return []
+    
+    async def generate_contextual_greeting(
         self,
-        ctx: RunContext[SectionAgentDeps],
-        gathered_info: GatheredInformation
-    ) -> StudyInterventionSection:
-        """Generate final study intervention section"""
-        return StudyInterventionSection(
-            investigational_products=[],  # Would be populated from gathered_info
-            control_treatments=[],
-            dosing_regimen="As specified in protocol",
-            administration_details="As per protocol procedures",
-            dose_modifications="Per protocol-defined criteria",
-            concomitant_medications="As outlined in protocol",
-            treatment_compliance="Monitored per protocol requirements"
+        db_session: AsyncSession,
+        protocol_id: int,
+        section_id: int
+    ) -> Dict[str, Any]:
+        """
+        Generate a context-aware initial greeting by analyzing trial and section background.
+        
+        This method:
+        1. Fetches trial and section background information
+        2. Creates agent instance with dependencies
+        3. Uses agent to analyze context and generate personalized greeting
+        4. Returns greeting with follow-up questions and references
+        
+        Args:
+            db_session: Database session
+            protocol_id: Protocol ID
+            section_id: Section ID
+            
+        Returns:
+            Dict with:
+                - message: Context-aware greeting message
+                - follow_up_questions: List of suggested questions
+                - references_list: List of references used
+        """
+        from protocol._agents._base import create_agent_with_config
+        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from protocol.utils.utils_conversation import get_trial_background, get_section_background
+        
+        logger.info(f"Generating contextual greeting for study_intervention")
+        
+        # Fetch background information
+        trial_info = await get_trial_background(db_session, protocol_id)
+        section_info = await get_section_background(db_session, protocol_id, section_id)
+        
+        # Build context string
+        context_parts = []
+        
+        if trial_info:
+            context_parts.append("=== TRIAL BACKGROUND ===")
+            if trial_info.get("title"):
+                context_parts.append(f"Trial Title: {trial_info['title']}")
+            if trial_info.get("conditions"):
+                context_parts.append(f"Conditions: {', '.join(trial_info['conditions'])}")
+            if trial_info.get("trial_info"):
+                context_parts.append(f"Additional Info:\n{trial_info['trial_info']}")
+        
+        if section_info:
+            context_parts.append("\n=== SECTION BACKGROUND ===")
+            for info in section_info:
+                context_parts.append(f"\n[{info['type'].upper()}]")
+                context_parts.append(info['content'])
+        
+        background_context = "\n".join(context_parts) if context_parts else None
+        
+        # Create agent instance
+        kb_service = KnowledgeBaseService(db_session, protocol_id=protocol_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=self,
+            db_session=db_session,
+            protocol_id=protocol_id,
+            section_id=section_id,
+            conversation_id=None,  # No history for greeting
+            knowledge_base_service=kb_service
         )
+        
+        # Build prompt
+        prompt = self._build_greeting_prompt(background_context)
+        
+        # Generate greeting with tool limits
+        try:
+            result = await agent.run(
+                prompt,
+                deps=deps,
+                usage_limits=UsageLimits(tool_calls_limit=2)  # Max 2 tool calls
+            )
+            
+            # Extract response from ConversationResponse
+            if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
+                return {
+                    "message": result.output.message,
+                    "follow_up_questions": result.output.follow_up_questions or [],
+                    "references_list": result.output.references_list or []
+                }
+            elif hasattr(result, 'output') and isinstance(result.output, str):
+                # Fallback if response is just a string
+                return {
+                    "message": result.output,
+                    "follow_up_questions": [],
+                    "references_list": []
+                }
+            else:
+                greeting_text = str(result.output) if hasattr(result, 'output') else str(result)
+                return {
+                    "message": greeting_text,
+                    "follow_up_questions": [],
+                    "references_list": []
+                }
+            
+        except Exception as e:
+            logger.error(f"Agent run failed during greeting generation: {e}", exc_info=True)
+            raise
+    
+    def _build_greeting_prompt(self, background_context: Optional[str]) -> str:
+        """Build the prompt for generating a contextual greeting with empowering follow-up questions"""
+        
+        base_instruction = """You are starting a new conversation to help develop the Study Intervention section of a clinical trial protocol.
+
+    Your task is to:
+    1. Review the trial background and section information provided below
+    2. Provide a warm, professional greeting
+    3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
+    4. Share your initial observations or considerations about study intervention for this trial
+        - Base observations on regulatory principles and best practices
+        - Frame potential optimization opportunities as areas to explore together
+        - Focus on dosing rationale, safety considerations, and compliance
+    5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
+        - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
+        - These should reveal insights they wouldn't have thought to explore
+
+    Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
+
+    Your goal: Help the user see immediate value, feel confident about optimizing their intervention strategy, and know what sophisticated questions to ask.
+
+    Example follow-up question suggestions:
+    - "You might want to ask me: 'Could you show me how similar compounds handled dose modifications in their pivotal trials?'"
+    - "You could also explore: 'Can you explain the rationale for once-daily versus twice-daily dosing for this drug class?'"
+
+    Remember: Empower the user by showing them what they don't know they should be asking."""
+
+        if background_context:
+            return f"""{base_instruction}
+
+    {background_context}
+
+    Generate your initial greeting now:"""
+        else:
+            return f"""{base_instruction}
+
+    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in study intervention development.
+
+    Generate your initial greeting now:"""

@@ -286,16 +286,9 @@ class ChatService:
             metadata=metadata
         )
         
-        # Run agent with appropriate tool call limits based on section type
-        # Objectives & Endpoints: max 3 tool calls (2 KB searches + 1 final_result)
-        # Other sections: can be configured as needed
-        usage_limits = None
-        section_type = await get_section_type_from_section_id(
-            self.db_session, conversation.agent.section_id
-        )
-        
-        if section_type == "objectives_endpoints":
-            usage_limits = UsageLimits(tool_calls_limit=3)
+        # All section agents: max 2 tool calls (2 KB searches per turn)
+        # This matches the agent-level tool usage limits
+        usage_limits = UsageLimits(tool_calls_limit=2)
         
         # Configure model settings with max_output_tokens from agent config
         model_settings = {
@@ -428,14 +421,8 @@ class ChatService:
         )
         await self.db_session.commit()
         
-        # Determine tool call limits based on section type
-        usage_limits = None
-        section_type = await get_section_type_from_section_id(
-            self.db_session, conversation.agent.section_id
-        )
-        
-        if section_type == "objectives_endpoints":
-            usage_limits = UsageLimits(tool_calls_limit=3)
+        # All section agents: max 2 tool calls (2 KB searches per turn)
+        usage_limits = UsageLimits(tool_calls_limit=2)
         
         # Stream response with appropriate limits
         full_response = ""
@@ -613,10 +600,8 @@ class ChatService:
         )
         await self.db_session.commit()
         
-        # Determine tool call limits based on section type
-        usage_limits = None
-        if section_type == "objectives_endpoints":
-            usage_limits = UsageLimits(tool_calls_limit=2)
+        # All section agents: max 2 tool calls (2 KB searches per turn)
+        usage_limits = UsageLimits(tool_calls_limit=2)
         
         # Configure model settings with max_output_tokens from agent config
         # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
@@ -1127,8 +1112,8 @@ class ChatService:
         """
         Send initial greeting from agent.
         
-        For objectives_endpoints, generates a dynamic greeting that analyzes
-        trial background and section information before introducing itself.
+        All section agents now generate dynamic, context-aware greetings that analyze
+        trial background and section information before introducing themselves.
         """
         
         # Get model_id from cached agent configuration
@@ -1139,38 +1124,35 @@ class ChatService:
             logger.warning(f"Agent config not cached for {section_type}, using fallback model_id=1: {e}")
             model_id = 1
         
-        # For objectives_endpoints, generate context-aware greeting
-        if section_type == "objectives_endpoints":
-            try:
-                from protocol._agents._main import SectionAgentFactory
-                
-                factory = SectionAgentFactory()
-                agent_class = factory.get_agent_class(section_type)
-                
-                greeting_response = await agent_class.generate_contextual_greeting(
-                    db_session=self.db_session,
-                    protocol_id=self.protocol_id,
-                    section_id=section_id
-                )
-                
-                # Extract components from response
-                greeting = greeting_response["message"]
-                follow_up_questions = greeting_response.get("follow_up_questions", [])
-                references_list = greeting_response.get("references_list", [])
-                
-            except Exception as e:
-                logger.error(f"Failed to generate contextual greeting: {e}", exc_info=True)
-                # Fallback to simple greeting
-                greeting = (
+        # All section agents now have generate_contextual_greeting method
+        try:
+            from protocol._agents._main import SectionAgentFactory
+            
+            factory = SectionAgentFactory()
+            agent_class = factory.get_agent_class(section_type)
+            
+            # Generate context-aware greeting with KB search and trial analysis
+            greeting_response = await agent_class.generate_contextual_greeting(
+                db_session=self.db_session,
+                protocol_id=self.protocol_id,
+                section_id=section_id
+            )
+            
+            # Extract components from response
+            greeting = greeting_response["message"]
+            follow_up_questions = greeting_response.get("follow_up_questions", [])
+            references_list = greeting_response.get("references_list", [])
+            
+        except Exception as e:
+            logger.error(f"Failed to generate contextual greeting for {section_type}: {e}", exc_info=True)
+            
+            # Fallback to simple greetings if generation fails
+            fallback_greetings = {
+                "objectives_endpoints": (
                     "Hello! I'm here to help you develop the study objectives and endpoints section. "
                     "Let's start by discussing your primary study objective. "
                     "What are you hoping to achieve with this clinical trial?"
-                )
-                follow_up_questions = []
-                references_list = []
-        else:
-            # Static greetings for other sections
-            greetings = {
+                ),
                 "study_design": (
                     "Hi! I'll help you design the study methodology. "
                     "To get started, can you tell me about your study phase and what type of design you're considering?"
@@ -1195,7 +1177,7 @@ class ChatService:
                 )
             }
             
-            greeting = greetings.get(
+            greeting = fallback_greetings.get(
                 section_type,
                 "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?"
             )
