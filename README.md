@@ -86,6 +86,8 @@ $env:PYTHONPATH="../_common;../src-backend-app;$env:PYTHONPATH"
 cd src-backend-app
 streamlit run streamlit/handler_protocol_chat_test.py
 
+python src-backend-app/streamlit/generate_token.py
+
 # Start Main App
 cd src-backend-app
 uvicorn main:app --reload
