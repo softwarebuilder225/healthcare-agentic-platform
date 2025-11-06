@@ -49,6 +49,9 @@ class CachedAgentConfig:
     system_prompt: str
     temperature: float
     max_tokens: int
+    # The provider's output token hard limit for responses (used to set model_settings.max_tokens)
+    # Optional to remain backward-compatible with existing Redis cache entries
+    max_output_tokens: Optional[int] = None
     supports_tools: bool = True
     supports_streaming: bool = True
     
@@ -156,7 +159,15 @@ class CachedAgentService:
                 data = await redis.get(key)
                 if data:
                     logger.debug(f"Loaded {agent_type} config from Redis")
-                    return CachedAgentConfig.from_dict(json.loads(data))
+                    cfg = CachedAgentConfig.from_dict(json.loads(data))
+                    # Backward compatibility: older cached entries may lack max_output_tokens.
+                    # Treat those as stale so we reload from DB with accurate model caps.
+                    if cfg.max_output_tokens is None:
+                        logger.info(
+                            f"Stale cache entry for {agent_type} (missing max_output_tokens) - forcing DB reload"
+                        )
+                        return None
+                    return cfg
         except Exception as e:
             logger.warning(f"Failed to load agent config from Redis: {e}")
         return None
@@ -187,7 +198,14 @@ class CachedAgentService:
                         logger.debug(f"Redis cache: section has NO override: {key}")
                         return False  # Cached "no override" - skip DB
                     logger.debug(f"Loaded section-specific config from Redis: {key}")
-                    return CachedAgentConfig.from_dict(parsed)
+                    cfg = CachedAgentConfig.from_dict(parsed)
+                    # If missing max_output_tokens, treat as stale so we rebuild from DB
+                    if cfg.max_output_tokens is None:
+                        logger.info(
+                            f"Stale section config cache (missing max_output_tokens): {key} - forcing DB reload"
+                        )
+                        return None
+                    return cfg
         except Exception as e:
             logger.warning(f"Failed to load section config from Redis: {e}")
         return None  # Cache miss - need to check DB
@@ -219,6 +237,7 @@ class CachedAgentService:
             system_prompt=agent_master.default_system_prompt,
             temperature=agent_master.default_temperature,
             max_tokens=agent_master.default_max_tokens,
+            max_output_tokens=getattr(model, "max_output_tokens", None) or getattr(model, "max_tokens", None) or agent_master.default_max_tokens,
             supports_tools=model.supports_tools,
             supports_streaming=model.supports_streaming
         )
@@ -255,6 +274,7 @@ class CachedAgentService:
                     system_prompt=agent_master.default_system_prompt,
                     temperature=agent_master.default_temperature,
                     max_tokens=agent_master.default_max_tokens,
+                    max_output_tokens=getattr(model, "max_output_tokens", None) or getattr(model, "max_tokens", None) or agent_master.default_max_tokens,
                     supports_tools=model.supports_tools,
                     supports_streaming=model.supports_streaming
                 )
@@ -404,12 +424,14 @@ class CachedAgentService:
             model_path = section_model.model_path
             supports_tools = section_model.supports_tools
             supports_streaming = section_model.supports_streaming
+            max_output_tokens = getattr(section_model, "max_output_tokens", None) or getattr(section_model, "max_tokens", None) or default_config.max_output_tokens or default_config.max_tokens
         else:
             model_id = default_config.model_id
             model_name = default_config.model_name
             model_path = default_config.model_path
             supports_tools = default_config.supports_tools
             supports_streaming = default_config.supports_streaming
+            max_output_tokens = default_config.max_output_tokens or default_config.max_tokens
         
         custom_config = CachedAgentConfig(
             agent_type=agent_type,
@@ -419,6 +441,7 @@ class CachedAgentService:
             system_prompt=relation.system_prompt or default_config.system_prompt,
             temperature=relation.temperature if relation.temperature is not None else default_config.temperature,
             max_tokens=relation.max_tokens or default_config.max_tokens,
+            max_output_tokens=max_output_tokens,
             supports_tools=supports_tools,
             supports_streaming=supports_streaming
         )
