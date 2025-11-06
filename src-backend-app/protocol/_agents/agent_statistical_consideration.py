@@ -1,178 +1,198 @@
 """
-Statistical Considerations Agent - Handles statistical analysis and sample size
+Statistical Considerations Agent
 """
-from typing import Dict, List, Any
-from pydantic_ai import RunContext
+import logging
+from typing import Dict, List, Any, Optional
+from pydantic_ai import RunContext, UsageLimits
 from pydantic import Field
-import math
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.models.protocol.section_models import (
-    StatisticalConsiderationsSection, CompletenessAssessment, GatheredInformation
-)
 from common.models.protocol.chat_models import ConversationResponse
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
 
+logger = logging.getLogger(__name__)
+
 
 class StatisticalConsiderationsAgent(BaseSectionAgent):
+    
     def __init__(self):
         super().__init__("statistical_considerations", ConversationResponse)
     
-
     async def register_tools(self):
-        """Register section-specific tools for statistical considerations with logging"""
+        """Register knowledge base search tool with retry support"""
         
-        async def calculate_sample_size(
+        @self.agent_instance.tool(retries=1)  # Allow 1 retry on tool failure (2 attempts total per call)
+        async def get_knowledge_context(
             ctx: RunContext[SectionAgentDeps],
-            effect_size: float = Field(description="Expected effect size"),
-            alpha: float = Field(description="Type I error rate", default=0.05),
-            power: float = Field(description="Statistical power", default=0.80)
-        ) -> Dict[str, Any]:
-            """Calculate sample size based on study parameters"""
-            # Simplified sample size calculation (placeholder)
-            z_alpha = 1.96 if alpha == 0.05 else 2.58
-            z_beta = 0.84 if power == 0.80 else 1.28
+            query: str = Field(description="Search query for regulatory guidance, statistical methodology precedents, or analysis best practices"),
+            max_results: int = Field(default=3, ge=1, le=5, description="Number of results (1-5)")
+        ) -> List[Dict[str, Any]]:
+            """
+            Search knowledge base for evidence-based recommendations.
             
-            n_per_group = 2 * ((z_alpha + z_beta) / effect_size) ** 2
-            total_n = int(math.ceil(n_per_group * 2))
+            ⚠️ USAGE LIMIT: Maximum 2 calls per conversation turn.
+            Plan your searches strategically - you can make up to 2 separate searches if needed.
             
-            return {
-                "sample_size_per_group": int(math.ceil(n_per_group)),
-                "total_sample_size": total_n,
-                "assumptions": {
-                    "effect_size": effect_size,
-                    "alpha": alpha,
-                    "power": power
-                },
-                "recommendations": [
-                    f"Enroll {total_n} subjects total",
-                    "Consider 10-15% dropout rate"
-                ]
-            }
-
-        async def design_analysis_plan(
-            ctx: RunContext[SectionAgentDeps],
-            primary_endpoint: str = Field(description="Primary endpoint type"),
-            study_design: str = Field(description="Study design type")
-        ) -> Dict[str, Any]:
-            """Design statistical analysis plan outline"""
-            return {
-                "primary_analysis": f"Intent-to-treat analysis of {primary_endpoint}",
-                "secondary_analyses": [
-                    "Per-protocol analysis",
-                    "Safety analysis",
-                    "Subgroup analyses"
-                ],
-                "statistical_tests": [
-                    "Two-sided t-test for continuous endpoints",
-                    "Chi-square test for categorical endpoints",
-                    "Time-to-event analysis using Kaplan-Meier"
-                ],
-                "missing_data": "Multiple imputation for missing primary endpoint data"
-            }
-
-        async def validate_statistical_hypothesis(
-            ctx: RunContext[SectionAgentDeps],
-            null_hypothesis: str = Field(description="Null hypothesis"),
-            alternative_hypothesis: str = Field(description="Alternative hypothesis"),
-            endpoint_type: str = Field(description="Type of primary endpoint")
-        ) -> Dict[str, Any]:
-            """Validate statistical hypothesis formulation"""
+            Use when user asks about:
+            - Regulatory guidance (FDA, EMA, ICH)
+            - Examples of statistical approaches from similar trials
+            - Sample size calculations and power analysis
+            - Precedents for specific therapeutic area or endpoint type
+            - Missing data handling strategies
             
-            validation_results = {
-                "is_valid": True,
-                "issues": [],
-                "recommendations": []
-            }
-            
-            # Check for proper hypothesis formulation
-            if "=" not in null_hypothesis and "no difference" not in null_hypothesis.lower():
-                validation_results["issues"].append("Null hypothesis should specify no difference or equality")
-                validation_results["is_valid"] = False
-            
-            if ">" not in alternative_hypothesis and "difference" not in alternative_hypothesis.lower():
-                validation_results["recommendations"].append("Consider specifying direction of expected difference")
-            
-            return {
-                "validation": validation_results,
-                "hypothesis_type": "Two-sided" if "different" in alternative_hypothesis.lower() else "One-sided",
-                "recommended_significance_level": 0.05,
-                "considerations": [
-                    "Ensure hypotheses align with regulatory expectations",
-                    "Consider multiplicity adjustments if needed"
-                ]
-            }
-
-        async def plan_interim_analysis(
-            ctx: RunContext[SectionAgentDeps],
-            total_sample_size: int = Field(description="Total planned sample size"),
-            number_of_interim_analyses: int = Field(description="Number of planned interim analyses"),
-            stopping_criteria: List[str] = Field(description="Criteria for early stopping")
-        ) -> Dict[str, Any]:
-            """Plan interim analysis strategy"""
-            
-            # Calculate information fractions
-            info_fractions = []
-            for i in range(1, number_of_interim_analyses + 1):
-                fraction = (i * total_sample_size) / ((number_of_interim_analyses + 1) * total_sample_size)
-                info_fractions.append(round(fraction, 2))
-            
-            return {
-                "interim_timepoints": info_fractions,
-                "stopping_boundaries": "O'Brien-Fleming boundaries recommended",
-                "alpha_spending": "Conservative approach to preserve overall Type I error",
-                "data_monitoring_committee": "Independent DMC recommended",
-                "stopping_criteria": stopping_criteria,
-                "recommendations": [
-                    "Use formal stopping boundaries",
-                    "Plan for adequate DMC oversight",
-                    "Consider futility stopping"
-                ]
-            }
-
-        # Register tools with automatic logging
-        self._register_tool_with_logging(calculate_sample_size)
-        self._register_tool_with_logging(design_analysis_plan)
-        self._register_tool_with_logging(validate_statistical_hypothesis)
-        self._register_tool_with_logging(plan_interim_analysis)
-
-
-    async def extract_information(self, content: str) -> GatheredInformation:
-        """Extract structured information from statistical content"""
-        return GatheredInformation()
-
-    async def suggest_improvements(self, content: str) -> List[str]:
-        """Suggest improvements to statistical content"""
-        suggestions = []
-        content_lower = content.lower()
-        
-        if 'sample size' not in content_lower:
-            suggestions.append("Include sample size calculation")
-        
-        if 'power' not in content_lower:
-            suggestions.append("Specify statistical power")
-        
-        if 'hypothesis' not in content_lower:
-            suggestions.append("Define statistical hypotheses")
-        
-        return suggestions or ["Statistical section appears comprehensive"]
-
-    async def validate_content(self, content: str) -> Dict[str, Any]:
-        """Validate statistical content against requirements"""
-        return {"is_valid": True, "validation_score": 0.8}
-
-    async def generate_final_section(
+            Returns documents with title, summary, similarity score, source type.
+            """
+            try:
+                logger.info(f"KB search: '{query[:50]}...', max={max_results}")
+                results = await ctx.deps.knowledge_base_service.get_knowledge_context(
+                    query=query, k=max_results, min_similarity=20
+                )
+                logger.info(f"Found {len(results)} docs" if results else "No results")
+                return results
+            except Exception as e:
+                logger.error(f"KB search failed: {e}", exc_info=True)
+                return []
+    
+    async def generate_contextual_greeting(
         self,
-        ctx: RunContext[SectionAgentDeps],
-        gathered_info: GatheredInformation
-    ) -> StatisticalConsiderationsSection:
-        """Generate final statistical considerations section"""
-        return StatisticalConsiderationsSection(
-            sample_size_calculation="To be calculated based on effect size",
-            statistical_hypothesis="To be defined",
-            primary_analysis_method="Intent-to-treat analysis",
-            secondary_analysis_methods=["Per-protocol analysis"],
-            significance_level=0.05,
-            statistical_power=0.80,
-            interim_analysis_plan="No interim analyses planned",
-            missing_data_handling="Complete case analysis"
+        db_session: AsyncSession,
+        protocol_id: int,
+        section_id: int
+    ) -> Dict[str, Any]:
+        """
+        Generate a context-aware initial greeting by analyzing trial and section background.
+        
+        This method:
+        1. Fetches trial and section background information
+        2. Creates agent instance with dependencies
+        3. Uses agent to analyze context and generate personalized greeting
+        4. Returns greeting with follow-up questions and references
+        
+        Args:
+            db_session: Database session
+            protocol_id: Protocol ID
+            section_id: Section ID
+            
+        Returns:
+            Dict with:
+                - message: Context-aware greeting message
+                - follow_up_questions: List of suggested questions
+                - references_list: List of references used
+        """
+        from protocol._agents._base import create_agent_with_config
+        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from protocol.utils.utils_conversation import get_trial_background, get_section_background
+        
+        logger.info(f"Generating contextual greeting for statistical_considerations")
+        
+        # Fetch background information
+        trial_info = await get_trial_background(db_session, protocol_id)
+        section_info = await get_section_background(db_session, protocol_id, section_id)
+        
+        # Build context string
+        context_parts = []
+        
+        if trial_info:
+            context_parts.append("=== TRIAL BACKGROUND ===")
+            if trial_info.get("title"):
+                context_parts.append(f"Trial Title: {trial_info['title']}")
+            if trial_info.get("conditions"):
+                context_parts.append(f"Conditions: {', '.join(trial_info['conditions'])}")
+            if trial_info.get("trial_info"):
+                context_parts.append(f"Additional Info:\n{trial_info['trial_info']}")
+        
+        if section_info:
+            context_parts.append("\n=== SECTION BACKGROUND ===")
+            for info in section_info:
+                context_parts.append(f"\n[{info['type'].upper()}]")
+                context_parts.append(info['content'])
+        
+        background_context = "\n".join(context_parts) if context_parts else None
+        
+        # Create agent instance
+        kb_service = KnowledgeBaseService(db_session, protocol_id=protocol_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=self,
+            db_session=db_session,
+            protocol_id=protocol_id,
+            section_id=section_id,
+            conversation_id=None,  # No history for greeting
+            knowledge_base_service=kb_service
         )
+        
+        # Build prompt
+        prompt = self._build_greeting_prompt(background_context)
+        
+        # Generate greeting with tool limits
+        try:
+            result = await agent.run(
+                prompt,
+                deps=deps,
+                usage_limits=UsageLimits(tool_calls_limit=2)  # Max 2 tool calls
+            )
+            
+            # Extract response from ConversationResponse
+            if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
+                return {
+                    "message": result.output.message,
+                    "follow_up_questions": result.output.follow_up_questions or [],
+                    "references_list": result.output.references_list or []
+                }
+            elif hasattr(result, 'output') and isinstance(result.output, str):
+                # Fallback if response is just a string
+                return {
+                    "message": result.output,
+                    "follow_up_questions": [],
+                    "references_list": []
+                }
+            else:
+                greeting_text = str(result.output) if hasattr(result, 'output') else str(result)
+                return {
+                    "message": greeting_text,
+                    "follow_up_questions": [],
+                    "references_list": []
+                }
+            
+        except Exception as e:
+            logger.error(f"Agent run failed during greeting generation: {e}", exc_info=True)
+            raise
+    
+    def _build_greeting_prompt(self, background_context: Optional[str]) -> str:
+        """Build the prompt for generating a contextual greeting with empowering follow-up questions"""
+        
+        base_instruction = """You are starting a new conversation to help develop the Statistical Considerations section of a clinical trial protocol.
+
+    Your task is to:
+    1. Review the trial background and section information provided below
+    2. Provide a warm, professional greeting
+    3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
+    4. Share your initial observations or considerations about statistical methodology for this trial
+        - Base observations on regulatory principles and best practices
+        - Frame potential optimization opportunities as areas to explore together
+        - Focus on statistical rigor, power, and regulatory acceptability
+    5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
+        - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
+        - These should reveal insights they wouldn't have thought to explore
+
+    Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
+
+    Your goal: Help the user see immediate value, feel confident about optimizing their statistical approach, and know what sophisticated questions to ask.
+
+    Example follow-up question suggestions:
+    - "You might want to ask me: 'Could you show me how similar trials powered their studies for this type of endpoint?'"
+    - "You could also explore: 'Can you explain the trade-offs between fixed-sample and adaptive designs for this indication?'"
+
+    Remember: Empower the user by showing them what they don't know they should be asking."""
+
+        if background_context:
+            return f"""{base_instruction}
+
+    {background_context}
+
+    Generate your initial greeting now:"""
+        else:
+            return f"""{base_instruction}
+
+    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in statistical considerations development.
+
+    Generate your initial greeting now:"""
