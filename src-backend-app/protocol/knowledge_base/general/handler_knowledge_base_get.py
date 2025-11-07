@@ -16,13 +16,13 @@ logging.basicConfig(level=logging.INFO)
 
 class GetKnowledgeBaseForm(BaseModel):
     """Form for fetching knowledge base entries for a protocol."""
+    user_id             : Optional[int]         = Field(None, description="ID of user making the request")
+    org_id              : Optional[int]         = Field(None, description="Organization ID")
     protocol_id         : int                   = Field(..., description="Protocol ID to fetch knowledge base entries for")
     document_name       : Optional[str]         = Field(None, description="Search Document Name")
     source_type         : Optional[str]         = Field(None, description="Search Source Type")
     tags                : Optional[List[str]]   = Field(None, description="List of tags to filter by")
     notes               : Optional[str]         = Field(None, description="Search notes field")
-    org_id              : Optional[int]         = Field(None, description="Organization ID")
-    user_id             : Optional[int]         = Field(None, description="ID of user making the request")
     pagination          : PaginationRequest     = Field(default_factory=PaginationRequest, description="Pagination parameters")
 
     model_config = {
@@ -50,12 +50,15 @@ class KnowledgeBaseItemResponse(BaseModel):
     """Response model for knowledge base entries"""
     id              : int
     protocol_id     : int
-    document_name   : str
+    type            : str
+    source_id       : str
     source_type     : str
-    source_url      : str
+    title           : Optional[str] = None
+    s3_url          : Optional[str] = None
+    source_url      : Optional[str] = None
+    is_active       : bool
     tags            : Optional[List[str]] = None
     notes           : Optional[str] = None
-    is_active       : bool
     created_at      : str
     updated_at      : str
 
@@ -166,16 +169,20 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             item = KnowledgeBaseItemResponse(
                 id=kb.id,
                 protocol_id=kb.protocol_id,
-                document_name=kb.title or "",
+                type=kb.type,
+                source_id=kb.source_id,
                 source_type=kb.source_type,
+                title=kb.title,
+                s3_url=kb.s3_url,
                 source_url=kb.source_url,
+                is_active=kb.is_active,
                 tags=kb.tags if kb.tags else None,
                 notes=kb.notes,
-                is_active=kb.is_active,
                 created_at=kb.created_at.isoformat(),
                 updated_at=kb.updated_at.isoformat(),
             )
             knowledge_base_items.append(item.model_dump())
+
 
         # Get pagination metadata
         pagination = get_pagination_dict(
@@ -206,20 +213,19 @@ if __name__ == "__main__":
     import os
     from common.utils.utils_test import test_handler
 
-    os.environ['TYPE'] = 'portal'
     os.environ['STAGE'] = 'dev'
 
     request = GetKnowledgeBaseForm(
         protocol_id=1,
         user_id=1,
         org_id=1,
-        document_name="clinical",
-        tags=["oncology"],
+        # document_name="clinical",
+        # tags=["oncology"],
         pagination={
             "page": 0,
             "limit": 20,
-            "sort_by": "updated_at",
-            "sort_dir": "desc"
+            # "sort_by": "updated_at",
+            # "sort_dir": "desc"
         }
     )
     
