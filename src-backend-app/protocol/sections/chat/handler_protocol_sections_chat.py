@@ -573,29 +573,29 @@ if __name__ == "__main__":
     # Test 3: Get conversation history
     # request = GetConversationHistoryForm(
     #     user_id=1,
-    #     protocol_id=2,
-    #     conversation_id=41,
+    #     protocol_id=1,
+    #     conversation_id=31,
     # )
     # result = test_handler(handler_get_conversation_history, request, stage='dev')
     # print(result)
 
     # Test 4: Force new conversation
-    # request = EnterSectionChatForm(
-    #     user_id=1,
-    #     active_org_id=1,
-    #     protocol_id=1,
-    #     section_id=27,
-    #     force_new=True,
-    # )
-    # result = test_handler(handler_enter_section_chat, request, stage='dev')
-    # print(result)
+    request = EnterSectionChatForm(
+        user_id=1,
+        active_org_id=1,
+        protocol_id=1,
+        section_id=36,
+        force_new=True,
+    )
+    result = test_handler(handler_enter_section_chat, request, stage='dev')
+    print(result)
 
     # Test 5: Send message (with tool logging)
     # request = SendMessageForm(
     #     user_id=1,
     #     protocol_id=1,
-    #     conversation_id=129,
-    #     message="Tell me if there are any regulatory concerns for using the primary / secondary endpoint",
+    #     conversation_id=31,
+    #     message="What specific concordance thresholds and statistical metrics would be most defensible for regulatory review, and how do we determine adequate sample size for the agreement study?",
     #     additional_metadata={}
     # )
     # result = test_handler(handler_send_message, request, stage='dev')
@@ -613,11 +613,11 @@ if __name__ == "__main__":
     # print(result)
 
     # Test 7: Delete conversation
-    delete_request = DeleteConversationForm(
-        user_id=1,
-        protocol_id=1,
-        conversation_id=129
-    )
-    result = test_handler(handler_delete_conversation, delete_request, stage='dev')
-    print(result)
+    # delete_request = DeleteConversationForm(
+    #     user_id=1,
+    #     protocol_id=1,
+    #     conversation_id=129
+    # )
+    # result = test_handler(handler_delete_conversation, delete_request, stage='dev')
+    # print(result)
  

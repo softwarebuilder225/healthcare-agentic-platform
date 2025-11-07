@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from tqdm import tqdm
 from fastapi import HTTPException
 
-from protocol.knowledge_base.knowledge_base_helper_functions import KnowledgeBaseHelper
+from protocol.knowledge_base.research_agent.knowledge_base_helper_functions import KnowledgeBaseHelper
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus

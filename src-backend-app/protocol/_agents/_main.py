@@ -8,7 +8,6 @@ from pydantic_ai import RunContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-from common.models.protocol.section_models import GatheredInformation
 from protocol._agents._agent_config import AgentRuntimeConfig
 
 from protocol._agents._base import SectionAgentDeps, BaseSectionAgent

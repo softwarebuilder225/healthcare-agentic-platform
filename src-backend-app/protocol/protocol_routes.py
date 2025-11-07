@@ -61,17 +61,20 @@ from protocol.approval.workflow.handler_workflow_status_updates                 
 from protocol.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
 
 
-from protocol.knowledge_base.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
-from protocol.knowledge_base.handler_knowledge_base_agent_results_get           import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
-from protocol.knowledge_base.handler_knowledge_base_smart_search                import handler as kb_smart_search_handler, GetRelevantResultsForm
-from protocol.knowledge_base.handler_knowledge_base_update                      import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
-from protocol.knowledge_base.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
-from protocol.knowledge_base.handler_knowledge_base_add                         import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
+from protocol.knowledge_base.general.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
+from protocol.knowledge_base.general.handler_knowledge_base_update                      import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
+from protocol.knowledge_base.general.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
 
-from protocol.knowledge_base.handler_protocol_research_agent_chat               import (handler_enter_protocol_research_agent_chat,
-                                                                                        handler_get_research_agent_conversations_for_protocol, 
-                                                                                        handler_get_research_agent_conversation_history, 
+from protocol.knowledge_base.research_agent.handler_knowledge_base_add                  import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
+from protocol.knowledge_base.research_agent.handler_protocol_research_agent_chat        import (handler_enter_protocol_research_agent_chat,
+                                                                                        handler_get_research_agent_conversations_for_protocol,
+                                                                                        handler_get_research_agent_conversation_history,
                                                                                         handler_research_agent_send_message)
+
+from protocol.knowledge_base.research_agent.handler_knowledge_base_agent_results_get    import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
+from protocol.knowledge_base.retrieve.handler_knowledge_base_smart_search               import handler as kb_smart_search_handler, GetRelevantResultsForm
+
+
 
 from protocol.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
 

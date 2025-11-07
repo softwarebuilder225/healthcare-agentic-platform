@@ -18,7 +18,6 @@ from docx.enum.style import WD_STYLE_TYPE
 
 from protocol._agents._base import BaseSectionAgent, SectionAgentDeps
 from protocol._agents._agent_config import AgentConfigManager, AgentConfigurationError
-from common.models.protocol.section_models import GatheredInformation
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +243,6 @@ class DocumentGenerationAgent(BaseSectionAgent):
     async def generate_final_section(
         self,
         ctx: RunContext[SectionAgentDeps],
-        gathered_info: GatheredInformation
     ) -> str:
         """Generate complete document from protocol sections"""
         return "Document generation completed successfully."
