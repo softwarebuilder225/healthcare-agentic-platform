@@ -150,7 +150,7 @@ async def handler_research_agent_send_message(
         # Save perplexity results to knowledge base if present
         if response.get('perplexity_results'):
             try:
-                from protocol.knowledge_base.knowledge_base_helper_functions import KnowledgeBaseHelper
+                from protocol.knowledge_base.research_agent.knowledge_base_helper_functions import KnowledgeBaseHelper
                 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
                 
                 kb_helper = KnowledgeBaseHelper(

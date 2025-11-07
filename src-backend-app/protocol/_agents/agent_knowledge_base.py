@@ -8,11 +8,6 @@ from typing import Dict, List, Any
 from pydantic_ai import RunContext
 from pydantic import Field
 
-from common.models.protocol.section_models import (
-    CompletenessAssessment, GatheredInformation,
-    LiteratureSource, RegulatoryReference, SimilarStudy, 
-    SafetyConsideration, EfficacyBenchmark, KnowledgeBaseSection
-)
 from common.models.protocol.knowledge_base_models  import (
     KnowledgeSearchResult,
     PerplexitySearchResultItem, 
@@ -110,28 +105,3 @@ class KnowledgeBaseAgent(BaseSectionAgent):
 
         # Register tools with automatic logging
         self._register_tool_with_logging(search_biomedical_literature)
-
-
-    async def extract_information(self, content: str) -> GatheredInformation:
-        """Extract structured information from knowledge base content"""
-        return GatheredInformation()
-
-    async def suggest_improvements(self, content: str) -> List[str]:
-        """Suggest improvements to knowledge base content"""
-        suggestions = []
-        content_lower = content.lower()
-        
-        if 'literature' not in content_lower:
-            suggestions.append("Include relevant literature review")
-        
-        if 'regulatory' not in content_lower:
-            suggestions.append("Add regulatory guidance references")
-        
-        if 'safety' not in content_lower:
-            suggestions.append("Include safety data from similar studies")
-        
-        return suggestions or ["Knowledge base appears comprehensive"]
-
-    async def validate_content(self, content: str) -> Dict[str, Any]:
-        """Validate knowledge base content against requirements"""
-        return {"is_valid": True, "validation_score": 0.8}
