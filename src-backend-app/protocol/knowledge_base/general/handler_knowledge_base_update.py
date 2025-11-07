@@ -42,36 +42,28 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession):
     try:
         logger.info(f"Updating knowledge base {form.knowledge_base_id} for protocol {form.protocol_id}")
         
-        # First verify protocol exists and belongs to organization
-        # protocol_query = select(MyProtocol).where(
-        #     MyProtocol.id == form.protocol_id,
-        #     MyProtocol.org_id == form.org_id
-        # )
-        # protocol_result = await db.execute(protocol_query)
-        # protocol = protocol_result.scalar_one_or_none()
-        
-        # if not protocol:
-        #     return StandardResponse(
-        #         status=ResponseStatus.ERROR,
-        #         message="Protocol not found or access denied",
-        #         data=None
-        #     )
-        
-        # Find the knowledge base entry by ID and protocol_id
-        kb_query = select(KnowledgeBase).where(
-            KnowledgeBase.id == form.knowledge_base_id,
-            KnowledgeBase.protocol_id == form.protocol_id
+        # Fetch knowledge base entry with protocol validation in one query
+        kb_query = (
+            select(KnowledgeBase, MyProtocol.id)
+            .join(MyProtocol, KnowledgeBase.protocol_id == MyProtocol.id)
+            .where(
+                KnowledgeBase.id == form.knowledge_base_id,
+                KnowledgeBase.protocol_id == form.protocol_id,
+                MyProtocol.org_id == form.org_id
+            )
         )
         
         result = await db.execute(kb_query)
-        knowledge_base = result.scalar_one_or_none()
+        row = result.first()
         
-        if not knowledge_base:
+        if not row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Knowledge base entry not found or access denied",
                 data=None
             )
+        
+        knowledge_base = row[0]
         
         # Track what fields are being updated
         updated_fields = []
@@ -116,11 +108,10 @@ if __name__ == "__main__":
     import os
     from common.utils.utils_test import test_handler
     
-    os.environ['TYPE'] = 'portal'
     os.environ['STAGE'] = 'dev'
     
     request = UpdateKnowledgeBaseForm(
-        knowledge_base_id=101,
+        knowledge_base_id=1,
         protocol_id=1,
         tags=["sglt2-inhibitors"],
         notes="Updated with comprehensive analysis of SGLT2 inhibitor cardiovascular outcomes. Key findings from multiple RCTs included.",

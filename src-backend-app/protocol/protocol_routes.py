@@ -1278,7 +1278,8 @@ async def delete_knowledge_base(
     user_context: CurrentUserContext,
     protocol_id: int,
     knowledge_base_id: int,
-    db: DBSession
+    db: DBSession,
+    permanent_delete: bool = Query(False, description="If True, permanently delete; if False, soft delete")
 ):
     """
     Delete a knowledge base entry for a given protocol.
@@ -1287,12 +1288,14 @@ async def delete_knowledge_base(
     - **active_org_id**: ID of the active organization
     - **protocol_id**: ID of the protocol to delete knowledge base from
     - **knowledge_base_id**: ID of the knowledge base entry to delete
+    - **permanent_delete**: If True, permanently delete the entry; if False, soft delete (default)
     """
     request_data = DeleteKnowledgeBaseForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         protocol_id=protocol_id,
-        knowledge_base_id=knowledge_base_id
+        knowledge_base_id=knowledge_base_id,
+        permanent_delete=permanent_delete
     )
 
     return await delete_knowledge_base_handler(request_data, db)
