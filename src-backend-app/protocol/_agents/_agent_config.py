@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload, aliased
 
 from common.sqlalchemy_models.protocol.agent import AgentMaster, AgentModelList
-from common.sqlalchemy_models.protocol.sections import SectionAgentRelation
+from common.sqlalchemy_models.protocol.sections import SectionAgentSettings
 
 logger = logging.getLogger(__name__)
 
@@ -79,25 +79,24 @@ class AgentConfigManager:
             
             stmt = (
                 select(
-                    SectionAgentRelation,
+                    SectionAgentSettings,
                     AgentMaster,
                     section_model_alias,
                     default_model_alias
                 )
-                .join(AgentMaster, SectionAgentRelation.agent_master_id == AgentMaster.id)
+                .join(AgentMaster, SectionAgentSettings.agent_master_id == AgentMaster.id)
                 .outerjoin(
-                    section_model_alias, 
-                    SectionAgentRelation.model_id == section_model_alias.id
+                    section_model_alias,
+                    SectionAgentSettings.model_id == section_model_alias.id
                 )
                 .outerjoin(
                     default_model_alias,
                     AgentMaster.default_model_id == default_model_alias.id
                 )
                 .where(
-                    SectionAgentRelation.protocol_id == protocol_id,
-                    SectionAgentRelation.section_id == section_id,
-                    AgentMaster.agent_type == agent_type,
-                    SectionAgentRelation.is_primary == True
+                    SectionAgentSettings.protocol_id == protocol_id,
+                    SectionAgentSettings.section_id == section_id,
+                    AgentMaster.agent_type == agent_type
                 )
             )
             
@@ -115,13 +114,13 @@ class AgentConfigManager:
             if not model:
                 raise AgentConfigurationError(
                     f"No model configured for agent_type '{agent_type}' in protocol {protocol_id}, section {section_id}. "
-                    f"Please configure a model in SectionAgentRelation or AgentMaster."
+                    f"Please configure a model in SectionAgentSettings or AgentMaster."
                 )
             
             if not master.default_system_prompt and not relation.system_prompt:
                 raise AgentConfigurationError(
                     f"No system prompt configured for agent_type '{agent_type}'. "
-                    f"Please set default_system_prompt in AgentMaster or system_prompt in SectionAgentRelation."
+                    f"Please set default_system_prompt in AgentMaster or system_prompt in SectionAgentSettings."
                 )
             
             return AgentRuntimeConfig(

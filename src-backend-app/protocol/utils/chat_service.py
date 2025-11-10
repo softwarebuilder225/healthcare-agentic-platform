@@ -59,12 +59,12 @@ from fastapi import HTTPException
 from pydantic_ai import UsageLimits
 
 from protocol.utils.utils_section_agents import (
-    get_primary_agent_for_section,
-    get_section_type_from_section_id
+    get_agent_for_section,
+    get_section_type_from_section_id,
+    get_latest_conversation_for_section
 )
 from protocol.utils.utils_conversation import (
     get_conversation_by_id,
-    get_latest_conversation_for_agent,
     create_conversation,
     initialize_agent_state,
     create_message,
@@ -110,20 +110,10 @@ class ChatService:
         Returns:
             Dict with conversation_id, is_new flag, and basic conversation data
         """
-        # Get primary agent for this section
-        primary_agent = await get_primary_agent_for_section(
-            self.db_session, self.protocol_id, section_id
-        )
-        if not primary_agent:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No primary agent found for section {section_id}"
-            )
-
         # Try to get existing conversation if not forcing new
         if not force_new:
-            existing = await get_latest_conversation_for_agent(
-                self.db_session, self.protocol_id, self.user_id, primary_agent.id
+            existing = await get_latest_conversation_for_section(
+                self.db_session, self.protocol_id, self.user_id, section_id
             )
             if existing:
                 return {
@@ -134,6 +124,16 @@ class ChatService:
                     "message_count": existing.message_count
                 }
 
+        # Get agent for this section (only when creating new conversation)
+        section_agent = await get_agent_for_section(
+            self.db_session, self.protocol_id, section_id
+        )
+        if not section_agent:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No agent found for section {section_id}"
+            )
+
         # Create new conversation
         section_type = await get_section_type_from_section_id(self.db_session, section_id)
         conversation_title = title or f"{section_type.replace('_', ' ').title()} Development"
@@ -142,7 +142,8 @@ class ChatService:
             self.db_session,
             user_id=self.user_id,
             protocol_id=self.protocol_id,
-            agent_id=primary_agent.id,
+            section_id=section_id,
+            agent_settings_id=section_agent.id,
             title=conversation_title
         )
         
@@ -248,16 +249,14 @@ class ChatService:
             self.db_session, conversation_id, self.user_id
         )
         
-        # Get section type and config
-        section_type = await get_section_type_from_section_id(
-            self.db_session, conversation.agent.section_id
-        )
+        # Get section type from relationship (no extra DB query!)
+        section_type = conversation.section.section_type.value
         
-        # Get agent config from cache (Redis - no DB query!)
+        # Get agent config from cache (Redis - no DB query in normal operation!)
         config = await cached_agent_service.get_section_specific_config(
             self.db_session,
             self.protocol_id,
-            conversation.agent.section_id,
+            conversation.section_id,
             section_type
         )
         
@@ -271,7 +270,7 @@ class ChatService:
             agent_instance=agent_class,
             db_session=self.db_session,
             protocol_id=self.protocol_id,
-            section_id=conversation.agent.section_id,
+            section_id=conversation.section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
         )
@@ -344,7 +343,7 @@ class ChatService:
         
         # Trigger background summarization check
         trigger_background_summarization(
-            self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
+            self.db_session, self.protocol_id, conversation_id, conversation.section_id
         )
         
         # Return standardized response format
@@ -382,16 +381,14 @@ class ChatService:
             self.db_session, conversation_id, self.user_id
         )
         
-        # Get section type and config
-        section_type = await get_section_type_from_section_id(
-            self.db_session, conversation.agent.section_id
-        )
+        # Get section type from relationship (no extra DB query!)
+        section_type = conversation.section.section_type.value
         
         # Get agent config from cache
         config = await cached_agent_service.get_section_specific_config(
             self.db_session,
             self.protocol_id,
-            conversation.agent.section_id,
+            conversation.section_id,
             section_type
         )
         
@@ -405,7 +402,7 @@ class ChatService:
             agent_instance=agent_class,
             db_session=self.db_session,
             protocol_id=self.protocol_id,
-            section_id=conversation.agent.section_id,
+            section_id=conversation.section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
         )
@@ -499,7 +496,7 @@ class ChatService:
         
         # Trigger background summarization check
         trigger_background_summarization(
-            self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
+            self.db_session, self.protocol_id, conversation_id, conversation.section_id
         )
         
         # Send done with metadata
@@ -561,16 +558,14 @@ class ChatService:
             self.db_session, conversation_id, self.user_id
         )
         
-        # Get section type and config
-        section_type = await get_section_type_from_section_id(
-            self.db_session, conversation.agent.section_id
-        )
+        # Get section type from relationship (no extra DB query!)
+        section_type = conversation.section.section_type.value
         
         # Get agent config from cache
         config = await cached_agent_service.get_section_specific_config(
             self.db_session,
             self.protocol_id,
-            conversation.agent.section_id,
+            conversation.section_id,
             section_type
         )
         
@@ -584,7 +579,7 @@ class ChatService:
             agent_instance=agent_class,
             db_session=self.db_session,
             protocol_id=self.protocol_id,
-            section_id=conversation.agent.section_id,
+            section_id=conversation.section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
         )
@@ -926,7 +921,7 @@ class ChatService:
             
             # Trigger background summarization check
             trigger_background_summarization(
-                self.db_session, self.protocol_id, conversation_id, conversation.agent.section_id
+                self.db_session, self.protocol_id, conversation_id, conversation.section_id
             )
             
             # Send done message with metadata so frontend can display it
@@ -1199,270 +1194,3 @@ class ChatService:
         
         # Update conversation counts
 
-    # ============================================================================
-    # RESEARCH AGENT / KNOWLEDGE BASE METHODS
-    # ============================================================================
-    
-    async def get_or_create_research_conversation(
-        self,
-        force_new: bool = False,
-        title: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """
-        Get or create conversation for research/knowledge base agent
-        
-        Research agent conversations have agent_id = None (no section association)
-        
-        Args:
-            force_new: Force creation of new conversation
-            title: Optional custom title
-            
-        Returns:
-            Dict with conversation_id, is_new flag, and conversation data
-        """
-        from protocol.utils.utils_conversation import (
-            get_latest_research_conversation,
-            get_all_research_conversations
-        )
-        from common.sqlalchemy_models.protocol.agent import AgentMaster
-        from common.sqlalchemy_models.protocol.enum import AgentType
-        from sqlalchemy import select
-        
-        # Try to get existing conversation if not forcing new
-        if not force_new:
-            existing_conv = await get_latest_research_conversation(
-                self.db_session, self.protocol_id, self.user_id
-            )
-            
-            if existing_conv:
-                # Get messages for existing conversation
-                messages = await get_messages_paginated(
-                    self.db_session, existing_conv.id, limit=50
-                )
-                
-                return {
-                    "conversation_id": existing_conv.id,
-                    "is_new": False,
-                    "title": existing_conv.title,
-                    "status": existing_conv.status.value if hasattr(existing_conv.status, 'value') else existing_conv.status,
-                    "message_count": existing_conv.message_count,
-                    "messages": messages["messages"],
-                    "has_more": messages["has_more"]
-                }
-        
-        # Create new conversation
-        # Get the master agent for knowledge base to get default model_id
-        master_agent_stmt = select(AgentMaster).where(
-            AgentMaster.agent_type == AgentType.KNOWLEDGE_BASE,
-            AgentMaster.is_active == True
-        )
-        result = await self.db_session.execute(master_agent_stmt)
-        master_agent = result.scalar_one_or_none()
-        
-        if not master_agent:
-            raise HTTPException(
-                status_code=404,
-                detail="No knowledge base master agent configured"
-            )
-        
-        conversation_title = title or "Knowledge Base Research"
-        
-        conversation = await create_conversation(
-            self.db_session,
-            user_id=self.user_id,
-            protocol_id=self.protocol_id,
-            agent_id=None,  # Research agent has no section
-            title=conversation_title
-        )
-        
-        # Initialize agent state (section_id = None for research agent)
-        await initialize_agent_state(self.db_session, conversation.id, section_id=None)
-        
-        # Send initial greeting with consistent metadata structure
-        greeting = (
-            "Hello! I'm your research assistant. I can help you search for regulatory guidance, "
-            "clinical trial precedents, and scientific literature relevant to your protocol. "
-            "What would you like to research?"
-        )
-        
-        await create_message(
-            self.db_session,
-            conversation_id=conversation.id,
-            role="agent",
-            content=greeting,
-            model_id=master_agent.default_model_id,
-            metadata={
-                "type": "greeting",
-                "follow_up_questions": [],
-                "references_list": []
-            }
-        )
-        
-        # Update conversation count
-        
-        # Commit all changes
-        await self.db_session.commit()
-        
-        # Get messages
-        messages = await get_messages_paginated(
-            self.db_session, conversation.id, limit=1
-        )
-        
-        return {
-            "conversation_id": conversation.id,
-            "is_new": True,
-            "title": conversation.title,
-            "status": conversation.status.value if hasattr(conversation.status, 'value') else conversation.status,
-            "message_count": 1,
-            "messages": messages["messages"],
-            "has_more": False
-        }
-    
-    async def get_research_conversations(self) -> List[Dict[str, Any]]:
-        """
-        Get all research/KB conversations for the protocol
-        
-        Returns:
-            List of conversation summaries
-        """
-        from protocol.utils.utils_conversation import get_all_research_conversations
-        
-        conversations = await get_all_research_conversations(
-            self.db_session, self.protocol_id, self.user_id
-        )
-        
-        return [
-            {
-                "conversation_id": conv.id,
-                "title": conv.title,
-                "status": conv.status.value if hasattr(conv.status, 'value') else conv.status,
-                "last_updated": conv.updated_at.isoformat(),
-                "message_count": conv.message_count
-            }
-            for conv in conversations
-        ]
-    
-    async def send_research_message(
-        self,
-        conversation_id: int,
-        message: str,
-        metadata: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
-        """
-        Send a message to research agent and get response
-        
-        Args:
-            conversation_id: Conversation ID
-            message: User message content
-            metadata: Optional additional metadata
-            
-        Returns:
-            Dict with agent response (KnowledgeSearchResult format)
-        """
-        from protocol._agents._main import SectionAgentFactory
-        from protocol._agents._base import create_agent_with_config
-        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-        from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
-        
-        # Validate access
-        conversation = await validate_conversation_access(
-            self.db_session, conversation_id, self.user_id
-        )
-        
-        # Verify this is a research conversation (agent_id should be None)
-        if conversation.agent_id is not None:
-            raise HTTPException(
-                status_code=400,
-                detail="This is not a research agent conversation"
-            )
-        
-        # Get agent config from cache for knowledge_base agent
-        config = await cached_agent_service.get_agent_config(
-            "knowledge_base", self.db_session
-        )
-        
-        # Create agent instance
-        factory = SectionAgentFactory()
-        agent_class = factory.get_agent_class("knowledge_base")
-        
-        knowledge_service = KnowledgeBaseService(
-            self.db_session, protocol_id=self.protocol_id
-        )
-        
-        agent, deps, _ = await create_agent_with_config(
-            agent_instance=agent_class,
-            db_session=self.db_session,
-            protocol_id=self.protocol_id,
-            section_id=None,  # No section for research agent
-            conversation_id=conversation_id,
-            knowledge_base_service=knowledge_service
-        )
-        
-        # Save user message
-        await create_message(
-            self.db_session,
-            conversation_id=conversation_id,
-            role="user",
-            content=message,
-            model_id=config.model_id,
-            metadata=metadata
-        )
-        await self.db_session.commit()
-        
-        # Configure model settings with max_output_tokens
-        model_settings = {
-            "max_tokens": config.max_output_tokens
-        }
-        
-        # Run agent
-        result = await agent.run(message, deps=deps, model_settings=model_settings)
-        
-        # Log usage
-        log_agent_result(logger, result, conversation_id=conversation_id)
-        
-        # Extract token count from Pydantic AI result
-        token_count = None
-        if hasattr(result, 'usage'):
-            usage = result.usage()
-            token_count = usage.total_tokens
-        
-        # Parse response
-        if hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
-            response_data = {
-                "message": result.output.message,
-                "source_type": result.output.source_type,
-                "perplexity_results": [
-                    res.model_dump() for res in result.output.perplexity_results
-                ] if result.output.perplexity_results else [],
-                "conversation_id": conversation_id
-            }
-        else:
-            # Fallback
-            response_data = {
-                "message": str(result.output) if hasattr(result, 'output') else str(result),
-                "source_type": "unknown",
-                "perplexity_results": [],
-                "conversation_id": conversation_id
-            }
-        
-        # Save agent response with token count
-        await create_message(
-            self.db_session,
-            conversation_id=conversation_id,
-            role="agent",
-            content=response_data["message"],
-            model_id=config.model_id,
-            metadata={
-                "source_type": response_data["source_type"],
-                "perplexity_count": len(response_data["perplexity_results"])
-            },
-            token_count=token_count
-        )
-        await self.db_session.commit()
-        
-        # Trigger background summarization (non-async call)
-        trigger_background_summarization(
-            self.db_session, self.protocol_id, conversation_id, None
-        )
-        
-        return response_data

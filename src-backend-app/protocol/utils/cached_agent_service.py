@@ -30,7 +30,7 @@ from sqlalchemy import select
 from pydantic_ai import Agent
 
 from common.sqlalchemy_models.protocol.agent import AgentMaster, AgentModelList
-from common.sqlalchemy_models.protocol.sections import SectionAgentRelation
+from common.sqlalchemy_models.protocol.sections import SectionAgentSettings
 from protocol._agents._main import SectionAgentFactory
 
 logger = logging.getLogger(__name__)
@@ -339,11 +339,15 @@ class CachedAgentService:
         
         This eliminates DB queries for section config in normal operation.
         
+        Note: We accept agent_type as parameter because callers already have it from
+        conversation.section.section_type.value (relationship - no query). This avoids
+        an extra DB query just to get agent_type.
+        
         Args:
             db_session: Database session (only used on cache miss)
             protocol_id: Protocol ID
             section_id: Section ID
-            agent_type: Agent type
+            agent_type: Agent type (caller already has this from section relationship)
             
         Returns:
             Agent configuration (either section-specific or default)
@@ -365,14 +369,12 @@ class CachedAgentService:
         logger.warning(f"⚠️ Section config cache MISS: {protocol_id}/{section_id}/{agent_type} - querying DB")
         
         stmt = (
-            select(SectionAgentRelation, AgentMaster, AgentModelList)
-            .join(AgentMaster, SectionAgentRelation.agent_master_id == AgentMaster.id)
-            .outerjoin(AgentModelList, SectionAgentRelation.model_id == AgentModelList.id)
+            select(SectionAgentSettings, AgentMaster, AgentModelList)
+            .join(AgentMaster, SectionAgentSettings.agent_master_id == AgentMaster.id)
+            .outerjoin(AgentModelList, SectionAgentSettings.model_id == AgentModelList.id)
             .where(
-                SectionAgentRelation.protocol_id == protocol_id,
-                SectionAgentRelation.section_id == section_id,
-                AgentMaster.agent_type == agent_type,
-                SectionAgentRelation.is_primary == True
+                SectionAgentSettings.protocol_id == protocol_id,
+                SectionAgentSettings.section_id == section_id
             )
         )
         

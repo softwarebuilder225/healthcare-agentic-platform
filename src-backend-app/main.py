@@ -154,11 +154,6 @@ app.include_router(manage_router                    , prefix="/manage"          
 app.include_router(site_selection_router            , prefix="/site-selection"  , tags=["site-selection"])
 app.include_router(my_trials_router                 , prefix="/my-trials"       , tags=["my-trials"])
 
-# Include local routes only in local environment
-if settings.RUN_LOCAL:
-    from protocol.protocol_routes_local import local_router
-    app.include_router(local_router, prefix="/protocol", tags=["local"])
-    logger.info("🧪 Local routes enabled at /protocol/local/*")
 
 @app.get("/")
 async def root():

@@ -101,15 +101,14 @@ async def handler(form: DeleteSectionForm, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import os
-    os.environ['TYPE'] = 'portal'
+
     from common.utils.utils_test import test_handler
     
     # Test deletion by section ID
     request = DeleteSectionForm(
         user_id=1,
         org_id=1,
-        protocol_id=4,
+        protocol_id=3,
         section_id=3
     )
     

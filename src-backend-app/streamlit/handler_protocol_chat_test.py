@@ -15,16 +15,6 @@ WS_BASE_URL = "ws://localhost:8000"
 DEFAULT_PROTOCOL_ID = 1
 DEFAULT_USER_ID = 1
 
-# Available section types
-SECTION_TYPES = [
-    "objectives_endpoints",
-    "study_design", 
-    "eligibility_criteria",
-    "study_intervention",
-    "schedule_activities",
-    "statistical_considerations"
-]
-
 # Initialize session state
 if 'ws_messages' not in st.session_state:
     st.session_state.ws_messages = []
@@ -48,8 +38,9 @@ def main():
         layout="wide"
     )
     
-    st.title("🤖 Protocol Chat Agent Tester - WebSocket Edition")
+    st.title("🤖 Protocol Chat Agent Tester - Unified Architecture")
     st.markdown("Test your protocol chat agents with **real-time WebSocket streaming** 🚀")
+    st.caption("All sections (Content, KB, General Chat) use the same unified API")
     
     # Check authentication first
     if not st.session_state.auth_token:
@@ -119,8 +110,18 @@ def main():
             st.session_state.show_section_selector = True
             st.rerun()
         
+        # Show selected section info
+        if 'selected_section_id' in st.session_state:
+            st.info("**📍 Selected Section**")
+            section_title = st.session_state.get('selected_section_title', 'Unknown')
+            section_type = st.session_state.get('selected_section_type', 'unknown')
+            emoji = get_section_emoji(section_type)
+            st.write(f"{emoji} {section_title}")
+            st.caption(f"Type: {section_type}")
+        
         # Display current session info
         if 'conversation_id' in st.session_state:
+            st.markdown("---")
             st.success("✅ **Active Conversation**")
             st.info(f"**ID:** `{st.session_state.conversation_id}`")
             st.info(f"**Protocol:** `{st.session_state.get('protocol_id', 'N/A')}`")
@@ -232,6 +233,16 @@ def show_welcome_screen():
     """Show welcome screen when no conversation is active"""
     st.info("👈 **Get Started:** Select a section and start a conversation from the sidebar")
     
+    st.markdown("### 🎯 Unified Architecture")
+    st.success("""
+    **All sections are treated identically!**
+    - 📄 Content sections (Objectives, Design, etc.)
+    - 📚 Knowledge Base section
+    - 💬 General Chat section
+    
+    → Same API, same chat experience, zero special cases!
+    """)
+    
     col1, col2, col3 = st.columns(3)
     
     with col1:
@@ -261,12 +272,17 @@ def show_welcome_screen():
         - ✅ Easy testing
         """)
     
-    with st.expander("� How to Use"):
+    with st.expander("📖 How to Use"):
         st.markdown("""
-        1. **Select a section** from the sidebar
+        1. **Select a section** from the sidebar (any type works!)
         2. **Start a new conversation**
         3. **Choose connection mode** (WebSocket recommended)
         4. **Send messages** and watch the streaming response!
+        
+        **All Section Types Supported:**
+        - 📄 Protocol Content Sections
+        - 📚 Knowledge Base (research and search)
+        - 💬 General Chat (Q&A about trials)
         
         **WebSocket Features:**
         - `thinking_delta`: See agent's reasoning in real-time
@@ -277,46 +293,102 @@ def show_welcome_screen():
         """)
 
 def show_section_selector(protocol_id: int):
-    """Show modal for selecting a section"""
+    """Show modal for selecting a section - Unified for all section types"""
     with st.container():
-        st.subheader("📋 Select a Protocol Section")
+        st.subheader("📋 Select a Section")
+        st.caption("All sections use the same unified chat API")
         
         # Get sections for protocol
         sections = get_protocol_sections(protocol_id)
         
-        if sections and sections.get('data', {}).get('sections'):
-            section_list = sections['data']['sections']
+        if sections and sections.get('data'):
+            data = sections['data']
             
-            for section in section_list:
-                col1, col2, col3 = st.columns([3, 2, 1])
-                
-                with col1:
-                    st.write(f"**{section.get('title', 'Untitled')}**")
-                    st.caption(f"Type: {section.get('section_type', 'N/A')}")
-                
-                with col2:
-                    status = section.get('status', 'draft')
-                    # Display status with color
-                    if status == 'active':
-                        st.success(f"✅ {status}")
-                    else:
-                        st.info(f"📝 {status}")
-                
-                with col3:
-                    if st.button("Select", key=f"select_{section['id']}"):
-                        st.session_state.selected_section_id = section['id']
-                        st.session_state.selected_section_title = section.get('title', 'Untitled')
-                        st.session_state.show_section_selector = False
-                        st.success(f"Selected: {section.get('title')}")
-                        st.rerun()
-                
+            # Extract content and virtual sections from response
+            content_sections = data.get('content', [])
+            virtual_sections = data.get('virtual', [])
+            
+            # Categorize virtual sections into special sections (KB, General Chat) and others
+            special_sections = []
+            for section in virtual_sections:
+                section_type = section.get('section_type', '').lower()
+                if section_type in ['knowledge_base', 'general_chat']:
+                    special_sections.append(section)
+            
+            # Display special sections first (KB, General Chat)
+            if special_sections:
+                st.markdown("### 🌟 Special Sections")
+                for section in special_sections:
+                    display_section_row(section)
                 st.markdown("---")
+            
+            # Display content sections
+            if content_sections:
+                st.markdown("### 📄 Protocol Sections")
+                for section in content_sections:
+                    display_section_row(section)
+            
+            if not content_sections and not special_sections:
+                st.warning("No sections found for this protocol")
         else:
             st.warning("No sections found for this protocol")
         
         if st.button("❌ Close"):
             st.session_state.show_section_selector = False
             st.rerun()
+
+def display_section_row(section: Dict[str, Any]):
+    """Display a single section row in the selector"""
+    col1, col2, col3, col4 = st.columns([3, 2, 1, 1])
+    
+    section_type = section.get('section_type', 'N/A')
+    
+    with col1:
+        # Add emoji based on section type
+        emoji = get_section_emoji(section_type)
+        st.write(f"{emoji} **{section.get('title', 'Untitled')}**")
+        st.caption(f"Type: {section_type}")
+    
+    with col2:
+        status = section.get('status', 'draft')
+        # Display status with color
+        if status == 'active':
+            st.success(f"✅ {status}")
+        elif status == 'completed':
+            st.info(f"✔️ {status}")
+        else:
+            st.warning(f"📝 {status}")
+    
+    with col3:
+        # Show section number if available
+        section_number = section.get('section_number', '')
+        if section_number:
+            st.caption(f"§ {section_number}")
+    
+    with col4:
+        if st.button("Select", key=f"select_{section['id']}"):
+            st.session_state.selected_section_id = section['id']
+            st.session_state.selected_section_title = section.get('title', 'Untitled')
+            st.session_state.selected_section_type = section_type
+            st.session_state.show_section_selector = False
+            st.success(f"✅ Selected: {section.get('title')}")
+            st.rerun()
+    
+    st.markdown("---")
+
+def get_section_emoji(section_type: str) -> str:
+    """Get emoji for section type"""
+    emoji_map = {
+        'knowledge_base': '📚',
+        'general_chat': '💬',
+        'objectives_endpoints': '🎯',
+        'study_design': '📐',
+        'eligibility_criteria': '✅',
+        'study_intervention': '💊',
+        'schedule_activities': '📅',
+        'statistical_considerations': '📊',
+    }
+    return emoji_map.get(section_type.lower(), '📄')
 
 def display_chat_messages(show_metadata: bool):
     """Display chat messages with streaming support"""
@@ -898,16 +970,6 @@ def load_conversation_history():
     except Exception as e:
         st.error(f"Error loading history: {e}")
         st.error(traceback.format_exc())
-
-def start_conversation(protocol_id: str, section_type: str) -> str:
-    """Legacy function - kept for compatibility"""
-    st.warning("This function is deprecated. Please use 'Start New Conversation' with section selection.")
-    return None
-
-def send_message(conversation_id: str, protocol_id: str, message: str) -> bool:
-    """Legacy function - kept for compatibility"""
-    st.warning("This function is deprecated. Please use the main send interface.")
-    return False
 
 def parse_sse_stream(response):
     """Parse Server-Sent Events stream"""

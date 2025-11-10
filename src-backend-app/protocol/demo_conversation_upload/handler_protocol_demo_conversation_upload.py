@@ -1,5 +1,10 @@
 """
 Script to insert conversation messages from JSON file into database
+
+UPDATED FOR UNIFIED ARCHITECTURE:
+- Conversations now use section_id (not agent_settings_id)
+- All sections treated identically (content sections, KB, general chat)
+- Simplified verification logic
 """
 import logging
 import json
@@ -12,12 +17,10 @@ from sqlalchemy import select, update, func
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentRelation
+from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage
-from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentRelation
 from common.sqlalchemy_models.protocol.approval import SectionContentVersion
-from common.sqlalchemy_models.protocol.agent import AgentMaster
-from common.sqlalchemy_models.protocol.enum import AgentType, ContentVersionStatus
+from common.sqlalchemy_models.protocol.enum import ContentVersionStatus
 from protocol.utils.utils_protocol import estimate_appr_token_count
 
 logger = logging.getLogger(__name__)
@@ -86,23 +89,12 @@ async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: in
     return protocol, section, None
 
 
-async def get_agent_id_from_section(db: DBSession, protocol_id: int, section_id: int, model_id: int) -> int:
-    """Get the agent ID from the section"""
-    query = select(SectionAgentRelation.id).where(
-        SectionAgentRelation.protocol_id == protocol_id,
-        SectionAgentRelation.section_id == section_id,
-        SectionAgentRelation.agent_master_id == model_id,
-        SectionAgentRelation.is_primary == True
-    )
-    result = await db.execute(query)
-    return result.scalar_one_or_none()
-
-async def verify_conversation_exists(db: DBSession, conversation_id: int, protocol_id: int, agent_id: int, user_id: int) -> bool:
-    """Verify that the conversation exists and belongs to the protocol"""
+async def verify_conversation_exists(db: DBSession, conversation_id: int, protocol_id: int, section_id: int, user_id: int) -> bool:
+    """Verify that the conversation exists and belongs to the protocol and section"""
     query = select(Conversation.id).where(
         Conversation.id == conversation_id,
         Conversation.protocol_id == protocol_id,
-        Conversation.agent_id == agent_id,
+        Conversation.section_id == section_id,
         Conversation.user_id == user_id
     )
     result = await db.execute(query)
@@ -174,12 +166,22 @@ async def handler(form: InsertMessagesForm, db: DBSession):
     """
     Handler to insert conversation messages from JSON file
     
+    UNIFIED ARCHITECTURE:
+    - Uses section_id to identify conversation (not agent_settings_id)
+    - Works identically for all section types (content, KB, general chat)
+    - Simplified verification - no agent lookup needed
+    
     Args:
-        form: InsertMessagesForm with json_file_path and protocol_id
+        form: InsertMessagesForm with json_file_path, protocol_id, section_id
         db: Database session
         
     Returns:
-        StandardResponse with insertion results
+        StandardResponse with insertion results including:
+        - conversation_id: ID of the conversation
+        - section_type: Type of section (for logging)
+        - messages_inserted: Number of messages inserted
+        - total_tokens: Total token count
+        - model_id: Model used
     """
     try:
         logger.info(f"Starting message insertion from {form.json_file_path}")
@@ -234,21 +236,18 @@ async def handler(form: InsertMessagesForm, db: DBSession):
 
         logger.info(f"✓ Protocol {protocol.id} and section {section.id} validated")
 
-        # Get agent_id for this section
-        agent_id = await get_agent_id_from_section(db, form.protocol_id, form.section_id, model_id)
-        if not agent_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"No primary agent found for section {section_type} in protocol {form.protocol_id}",
-                data=None
-            )
-
-        # Verify conversation exists and belongs to this protocol
-        conv_exists = await verify_conversation_exists(db, conversation_id, form.protocol_id, agent_id, user_id=form.user_id)
+        # Verify conversation exists and belongs to this protocol and section
+        conv_exists = await verify_conversation_exists(
+            db, 
+            conversation_id, 
+            form.protocol_id, 
+            form.section_id,
+            user_id=form.user_id
+        )
         if not conv_exists:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Conversation {conversation_id} not found or does not belong to protocol {form.protocol_id}",
+                message=f"Conversation {conversation_id} not found or does not belong to protocol {form.protocol_id} and section {form.section_id}",
                 data=None
             )
         
