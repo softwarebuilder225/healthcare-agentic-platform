@@ -690,26 +690,26 @@ if __name__ == "__main__":
     #     user_id=1,
     #     active_org_id=1,
     #     protocol_id=3,
-    #     section_id=4
+    #     section_id=10
     # )
     # result = test_handler(handler_enter_chat, request, stage='dev')
     # print(result)
 
     # Test 2: Get conversations for section
-    request = GetConversationsForm(
-        user_id=1,
-        protocol_id=3,
-        section_id=4
-    )
-    result = test_handler(handler_get_conversations, request, stage='dev')
-    print(result)
+    # request = GetConversationsForm(
+    #     user_id=1,
+    #     protocol_id=3,
+    #     section_id=4
+    # )
+    # result = test_handler(handler_get_conversations, request, stage='dev')
+    # print(result)
 
     # Test 3: Send message to section agent
     request = SendMessageForm(
         user_id=1,
         protocol_id=3,
-        conversation_id=4,
-        message="Could you walk me through what patient-reported pain endpoints the FDA has accepted in recent diabetic neuropathy trials, and which PRO instruments have qualified use contexts?",
+        conversation_id=17,
+        message= "Could you search for recent clinical trials involving CagriSema in diabetes treatment?",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')

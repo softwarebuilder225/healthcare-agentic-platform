@@ -71,8 +71,8 @@ from protocol.utils.utils_conversation import (
     get_messages_paginated,
     validate_conversation_access
 )
-from protocol.utils.cached_agent_service import cached_agent_service
-from protocol.utils.utils_conversation_summary import trigger_background_summarization
+from protocol.utils.cached_agent_service            import cached_agent_service
+from protocol.utils.utils_conversation_summary      import trigger_background_summarization
 
 from common.utils.utils_logging             import logger, log_agent_result
 
@@ -243,6 +243,7 @@ class ChatService:
         from protocol._agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from common.models.protocol.chat_models import ConversationResponse
+        from common.models.protocol.knowledge_base_models   import KnowledgeSearchResult
         
         # Validate access
         conversation = await validate_conversation_access(
@@ -285,9 +286,14 @@ class ChatService:
             metadata=metadata
         )
         
-        # All section agents: max 2 tool calls (2 KB searches per turn)
-        # This matches the agent-level tool usage limits
-        usage_limits = UsageLimits(tool_calls_limit=2)
+        # Set tool call limits based on agent type
+        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
+        # Other section agents: max 2 KB tool calls per turn
+        if section_type == "knowledge_base":
+            usage_limits = UsageLimits(tool_calls_limit=1)
+            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
+        else:
+            usage_limits = UsageLimits(tool_calls_limit=2)
         
         # Configure model settings with max_output_tokens from agent config
         model_settings = {
@@ -311,7 +317,10 @@ class ChatService:
             usage = result.usage()
             token_count = usage.total_tokens
         
-        # Parse response
+        # Parse response based on output type
+        
+        perplexity_results_to_save = None
+        
         if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
             response = result.output
             message_content = response.message
@@ -320,6 +329,17 @@ class ChatService:
                 "follow_up_questions": response.follow_up_questions,
                 "references_list": response.references_list
             }
+        elif hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
+            # Knowledge Base Agent response
+            kb_response = result.output
+            message_content = kb_response.message
+            metadata_dict = {
+                "follow_up_questions": kb_response.follow_up_questions or [],
+                "references_list": []
+            }
+            # Store Perplexity results for saving to DB
+            if kb_response.perplexity_results:
+                perplexity_results_to_save = kb_response.perplexity_results
         else:
             message_content = str(result.output) if hasattr(result, 'output') else str(result)
             metadata_dict = {
@@ -338,7 +358,14 @@ class ChatService:
             token_count=token_count
         )
         
-        # Commit
+        # Save Knowledge Base Agent results if present (atomic with message save)
+        if perplexity_results_to_save and section_type == "knowledge_base":
+            await kb_service.save_agent_results(
+                perplexity_results_to_save,
+                conversation_id
+            )
+        
+        # Commit all changes atomically (message + KB results)
         await self.db_session.commit()
         
         # Trigger background summarization check
@@ -375,6 +402,7 @@ class ChatService:
         from protocol._agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from common.models.protocol.chat_models import ConversationResponse
+        from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
         
         # Validate access
         conversation = await validate_conversation_access(
@@ -418,11 +446,18 @@ class ChatService:
         )
         await self.db_session.commit()
         
-        # All section agents: max 2 tool calls (2 KB searches per turn)
-        usage_limits = UsageLimits(tool_calls_limit=2)
+        # Set tool call limits based on agent type
+        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
+        # Other section agents: max 2 KB tool calls per turn
+        if section_type == "knowledge_base":
+            usage_limits = UsageLimits(tool_calls_limit=1)
+            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
+        else:
+            usage_limits = UsageLimits(tool_calls_limit=2)
         
         # Stream response with appropriate limits
         full_response = ""
+        perplexity_results_to_save = None  # Track KB results for DB storage
         metadata_dict = {
             "follow_up_questions": [],
             "references_list": []
@@ -472,6 +507,17 @@ class ChatService:
                     "follow_up_questions": result.output.follow_up_questions,
                     "references_list": result.output.references_list
                 }
+            elif hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
+                # Knowledge Base Agent response
+                kb_response = result.output
+                full_response = kb_response.message
+                metadata_dict = {
+                    "follow_up_questions": kb_response.follow_up_questions or [],
+                    "references_list": []
+                }
+                # Store Perplexity results for saving
+                if kb_response.perplexity_results:
+                    perplexity_results_to_save = kb_response.perplexity_results
             else:
                 full_response = str(result.output) if hasattr(result, 'output') else str(result)
             
@@ -492,6 +538,14 @@ class ChatService:
             metadata=metadata_dict,
             token_count=token_count
         )
+        
+        # Save KB results if present (in SAME transaction)
+        if perplexity_results_to_save and section_type == "knowledge_base":
+            await kb_service.save_agent_results(
+                perplexity_results_to_save,
+                conversation_id
+            )
+        
         await self.db_session.commit()
         
         # Trigger background summarization check
@@ -552,6 +606,7 @@ class ChatService:
             TextPartDelta,
         )
         from common.models.protocol.chat_models import ConversationResponse
+        from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
         
         # Validate access
         conversation = await validate_conversation_access(
@@ -595,8 +650,14 @@ class ChatService:
         )
         await self.db_session.commit()
         
-        # All section agents: max 2 tool calls (2 KB searches per turn)
-        usage_limits = UsageLimits(tool_calls_limit=2)
+        # Set tool call limits based on agent type
+        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
+        # Other section agents: max 2 KB tool calls per turn
+        if section_type == "knowledge_base":
+            usage_limits = UsageLimits(tool_calls_limit=1)
+            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
+        else:
+            usage_limits = UsageLimits(tool_calls_limit=2)
         
         # Configure model settings with max_output_tokens from agent config
         # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
@@ -610,6 +671,7 @@ class ChatService:
         # Then send the COMPLETE structured JSON response at the end (not chunks)
         # This ensures we get references, follow-up questions, and full metadata
         full_response_text = ""
+        perplexity_results_to_save = None  # Track KB results for DB storage
         agent_response = None
         
         try:
@@ -912,6 +974,28 @@ class ChatService:
                         "metadata": metadata_dict  # Include all structured data (refs, follow-ups)
                     }
                     
+                elif isinstance(agent_response.output, KnowledgeSearchResult):
+                    logger.info(f"Successfully parsed KnowledgeSearchResult with Perplexity data")
+                    kb_response = agent_response.output
+                    final_message = kb_response.message
+                    # Prepare metadata
+                    metadata_dict = {
+                        "follow_up_questions": kb_response.follow_up_questions or [],
+                        "references_list": []
+                    }
+                    # Store Perplexity results for saving
+                    if kb_response.perplexity_results:
+                        perplexity_results_to_save = kb_response.perplexity_results
+                        logger.info(f"Captured {len(perplexity_results_to_save)} Perplexity result(s) for DB storage")
+                    
+                    # Send output with metadata
+                    yield {
+                        "type": "output",
+                        "content": final_message,
+                        "conversation_id": conversation_id,
+                        "metadata": metadata_dict
+                    }
+                    
                 else:
                     logger.warning(f"Agent output is not ConversationResponse, type: {type(agent_response.output)}")
                     
@@ -976,6 +1060,14 @@ class ChatService:
                 metadata=metadata_dict,
                 token_count=token_count
             )
+            
+            # Save KB results if present (in SAME transaction)
+            if perplexity_results_to_save and section_type == "knowledge_base":
+                await kb_service.save_agent_results(
+                    perplexity_results_to_save,
+                    conversation_id
+                )
+            
             await self.db_session.commit()
             
             # Trigger background summarization check

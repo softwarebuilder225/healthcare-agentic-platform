@@ -428,8 +428,7 @@ async def initialize_auto_sections(
 
 
 if __name__ == "__main__":
-    if not os.environ.get('TYPE'):
-        os.environ['TYPE'] = 'website'
+
     from common.utils.utils_test import test_handler
     
     # Test section creation
@@ -437,10 +436,10 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         protocol_id=3,
-        section_type="objectives_endpoints",
-        additional_background="This section will establish primary and secondary objectives and endpoints.",
-        tags=["diabetes", "phase-2"],
-        notes="Objectives and endpoints definition"
+        section_type="knowledge_base",
+        # additional_background="This section will establish primary and secondary objectives and endpoints.",
+        # tags=["diabetes", "phase-2"],
+        # notes="Objectives and endpoints definition"
     )
     
     result = test_handler(handler, request, stage='dev')

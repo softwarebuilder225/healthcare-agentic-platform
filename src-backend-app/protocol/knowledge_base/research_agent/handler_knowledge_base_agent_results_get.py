@@ -43,6 +43,7 @@ class ConversationAgentResultResponse(BaseModel):
     title           : str
     date            : Optional[str] = None
     url             : str
+    summary         : Optional[str] = None
     in_kb           : bool
     is_active       : bool
 
@@ -93,6 +94,7 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
                 title=agent_result.title or "",
                 date=agent_result.date.isoformat() if agent_result.date else None,
                 url=agent_result.url,
+                summary=agent_result.summary,
                 in_kb=agent_result.in_kb,
                 is_active=kb.is_active if kb else False,
             )
@@ -110,15 +112,12 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
 
 
 if __name__ == "__main__":
-    import os
+
     from common.utils.utils_test import test_handler
 
-    os.environ['TYPE'] = 'portal'
-    os.environ['STAGE'] = 'dev'
-
     request = GetResearchAgentResultsForm(
-        protocol_id=1,
-        conversation_id=5,
+        protocol_id=3,
+        conversation_id=17,
         user_id=1,
         org_id=1
     )
