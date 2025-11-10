@@ -17,11 +17,14 @@ async def get_conversation_by_id(
     db_session: AsyncSession,
     conversation_id: int
 ) -> Optional[Conversation]:
-    """Get conversation by ID with eagerly loaded agent relationship"""
+    """Get conversation by ID with eagerly loaded agent and section relationships"""
     stmt = (
         select(Conversation)
         .where(Conversation.id == conversation_id)
-        .options(selectinload(Conversation.agent))  # Eagerly load agent to avoid lazy loading issues
+        .options(
+            selectinload(Conversation.agent),  # Eagerly load agent to avoid lazy loading issues
+            selectinload(Conversation.section)  # Eagerly load section to avoid lazy loading issues
+        )
     )
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
@@ -33,15 +36,18 @@ async def get_latest_conversation_for_agent(
     user_id: int,
     agent_id: int
 ) -> Optional[Conversation]:
-    """Get the most recent conversation for a specific agent with eagerly loaded agent"""
+    """Get the most recent conversation for a specific agent with eagerly loaded agent and section"""
     stmt = (
         select(Conversation)
         .where(
             Conversation.protocol_id == protocol_id,
             Conversation.user_id == user_id,
-            Conversation.agent_id == agent_id
+            Conversation.agent_settings_id == agent_id
         )
-        .options(selectinload(Conversation.agent))  # Eagerly load agent
+        .options(
+            selectinload(Conversation.agent),  # Eagerly load agent
+            selectinload(Conversation.section)  # Eagerly load section
+        )
         .order_by(desc(Conversation.updated_at))
         .limit(1)
     )
@@ -53,14 +59,16 @@ async def create_conversation(
     db_session: AsyncSession,
     user_id: int,
     protocol_id: int,
-    agent_id: Optional[int],
+    section_id: int,
+    agent_settings_id: int,
     title: str
 ) -> Conversation:
-    """Create a new conversation (agent_id can be None for research agent)"""
+    """Create a new conversation"""
     conversation = Conversation(
         user_id=user_id,
         protocol_id=protocol_id,
-        agent_id=agent_id,
+        section_id=section_id,
+        agent_settings_id=agent_settings_id,
         title=title
     )
     db_session.add(conversation)
@@ -73,13 +81,17 @@ async def get_latest_research_conversation(
     protocol_id: int,
     user_id: int
 ) -> Optional[Conversation]:
-    """Get the most recent research/KB conversation (where agent_id is None)"""
+    """Get the most recent research/KB conversation (knowledge_base section)"""
+    from common.sqlalchemy_models.protocol.sections import SectionList
+    from common.sqlalchemy_models.protocol.enum import SectionType
+    
     stmt = (
         select(Conversation)
+        .join(SectionList, Conversation.section_id == SectionList.id)
         .where(
             Conversation.protocol_id == protocol_id,
             Conversation.user_id == user_id,
-            Conversation.agent_id.is_(None)  # Research agent has no section agent
+            SectionList.section_type == SectionType.KNOWLEDGE_BASE
         )
         .order_by(desc(Conversation.updated_at))
         .limit(1)
@@ -94,12 +106,16 @@ async def get_all_research_conversations(
     user_id: int
 ) -> list[Conversation]:
     """Get all research/KB conversations for a protocol"""
+    from common.sqlalchemy_models.protocol.sections import SectionList
+    from common.sqlalchemy_models.protocol.enum import SectionType
+    
     stmt = (
         select(Conversation)
+        .join(SectionList, Conversation.section_id == SectionList.id)
         .where(
             Conversation.protocol_id == protocol_id,
             Conversation.user_id == user_id,
-            Conversation.agent_id.is_(None)
+            SectionList.section_type == SectionType.KNOWLEDGE_BASE
         )
         .order_by(desc(Conversation.updated_at))
     )

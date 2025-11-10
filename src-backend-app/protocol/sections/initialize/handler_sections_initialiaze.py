@@ -8,7 +8,7 @@ import os
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.sections import (
-    SectionList, SectionInfo, SectionAgentRelation
+    SectionList, SectionInfo, SectionAgentSettings
 )
 from common.sqlalchemy_models.protocol.approval import (
     WorkflowDefinition, WorkflowStage, WorkflowStageInstance
@@ -144,13 +144,16 @@ async def get_agent_master(db: DBSession, agent_type: AgentType) -> Optional[Age
     return result.scalar_one_or_none()
 
 
-async def create_section_agent_relations(
+async def create_section_agent_settings(
     db: DBSession,
     protocol_id: int,
     section_id: int,
     agent_assignments: List[Dict[str, Any]]
-) -> List[SectionAgentRelation]:
-    """Create section-agent relations based on assignments"""
+) -> List[SectionAgentSettings]:
+    """
+    Create agent settings for a section based on assignments.
+    Copies default settings from AgentMaster templates.
+    """
     relations = []
     
     for assignment in agent_assignments:
@@ -165,8 +168,6 @@ async def create_section_agent_relations(
         if not agent_master:
             logger.warning(f"No active agent master found for type: {agent_type_str}")
             continue
-            
-        is_primary = assignment.get("is_primary", False)
         
         instance_config = {
             "agent_type": agent_type_str
@@ -175,7 +176,7 @@ async def create_section_agent_relations(
         additional_config = assignment.get("additional_config", {})
         instance_config.update(additional_config)
             
-        relation = SectionAgentRelation(
+        relation = SectionAgentSettings(
             protocol_id=protocol_id,
             section_id=section_id,
             agent_master_id=agent_master.id,
@@ -184,7 +185,6 @@ async def create_section_agent_relations(
             model_id=agent_master.default_model_id,
             max_tokens=agent_master.default_max_tokens,
             temperature=agent_master.default_temperature,
-            is_primary=is_primary,
             instance_config=instance_config
         )
         
@@ -247,13 +247,16 @@ async def create_section_from_config(
             "workflow_instances_created": 0
         }
     
+    # Determine if this is a virtual section
+    is_virtual = section_definition.get("is_virtual", False)
+    
     # Create the section
     new_section = SectionList(
         protocol_id=form.protocol_id,
         section_type=form.section_type,
         section_number=section_definition["section_number"],
         title=section_definition["title"],
-        status=SectionStatus.NOT_STARTED,
+        status=SectionStatus.IN_PROGRESS,
         tags=form.tags or [],
         notes=form.notes
     )
@@ -271,22 +274,24 @@ async def create_section_from_config(
         )
         db.add(section_info)
     
-    # Create agent relations
+    # Create agent settings
     agent_assignments = section_definition.get("default_agent_assignments", [])
-    agent_relations = await create_section_agent_relations(
+    agent_relations = await create_section_agent_settings(
         db, form.protocol_id, new_section.id, agent_assignments
     )
     
-    # Get workflow stages from protocol's workflow definition and create instances with empty member lists
-    workflow_stages = await get_workflow_stages_for_protocol(db, form.protocol_id)
+    # For virtual sections, skip workflow instance creation
+    # For regular sections, create workflow instances with empty member lists
     workflow_instances = []
-    
-    if workflow_stages:
-        workflow_instances = await create_workflow_instances_empty(
-            db, form.protocol_id, new_section.id, workflow_stages
-        )
-    else:
-        logger.warning(f"No workflow stages found for protocol {form.protocol_id}. Section created without workflow instances.")
+    if not is_virtual:
+        workflow_stages = await get_workflow_stages_for_protocol(db, form.protocol_id)
+        
+        if workflow_stages:
+            workflow_instances = await create_workflow_instances_empty(
+                db, form.protocol_id, new_section.id, workflow_stages
+            )
+        else:
+            logger.warning(f"No workflow stages found for protocol {form.protocol_id}. Section created without workflow instances.")
     
     await db.flush()
     
@@ -295,7 +300,8 @@ async def create_section_from_config(
         "action": "created",
         "section_id": new_section.id,
         "agent_relations_created": len(agent_relations),
-        "workflow_instances_created": len(workflow_instances)
+        "workflow_instances_created": len(workflow_instances),
+        "is_virtual": is_virtual
     }
 
 
@@ -344,6 +350,83 @@ async def handler(form: InitializeSectionForm, db: DBSession):
         )
 
 
+async def initialize_auto_sections(
+    db: DBSession,
+    protocol_id: int,
+    org_id: Optional[int] = None
+) -> Dict[str, Any]:
+    """
+    Initialize all sections marked with auto_initialize=true for a protocol.
+    This is typically called when a new protocol is created to set up virtual sections.
+    
+    Args:
+        db: Database session
+        protocol_id: Protocol ID to initialize sections for
+        org_id: Optional organization ID for validation
+    
+    Returns:
+        Dict with summary of sections created
+    """
+    try:
+        config_data = await load_sections_config()
+        section_definitions = config_data.get("section_definitions", [])
+        
+        # Filter for auto-initialize sections
+        auto_sections = [s for s in section_definitions if s.get("auto_initialize", False)]
+        
+        created_sections = []
+        skipped_sections = []
+        total_agents = 0
+        total_workflows = 0
+        
+        for section_def in auto_sections:
+            try:
+                section_type = SectionType(section_def["section_type"])
+                
+                # Create form for this section
+                form = InitializeSectionForm(
+                    protocol_id=protocol_id,
+                    org_id=org_id,
+                    section_type=section_type,
+                    notes=section_def.get("description")
+                )
+                
+                # Create the section
+                result = await create_section_from_config(db, form, section_def)
+                
+                if result["action"] == "created":
+                    created_sections.append({
+                        "section_type": result["section_type"],
+                        "section_id": result["section_id"],
+                        "is_virtual": result.get("is_virtual", False)
+                    })
+                    total_agents += result["agent_relations_created"]
+                    total_workflows += result["workflow_instances_created"]
+                    logger.info(f"Auto-initialized section '{section_def['title']}' for protocol {protocol_id}")
+                else:
+                    skipped_sections.append(result["section_type"])
+                    
+            except ValueError as e:
+                logger.error(f"Invalid section type in config: {section_def.get('section_type')}: {str(e)}")
+                continue
+            except Exception as e:
+                logger.error(f"Error auto-initializing section {section_def.get('section_type')}: {str(e)}")
+                continue
+        
+        return {
+            "sections_created": len(created_sections),
+            "sections_skipped": len(skipped_sections),
+            "agent_relations_created": total_agents,
+            "workflow_instances_created": total_workflows,
+            "created_sections": created_sections,
+            "skipped_sections": skipped_sections
+        }
+        
+    except Exception as e:
+        logger.error(f"Error in initialize_auto_sections for protocol {protocol_id}: {str(e)}")
+        raise
+
+
 if __name__ == "__main__":
     if not os.environ.get('TYPE'):
         os.environ['TYPE'] = 'website'
@@ -351,9 +434,9 @@ if __name__ == "__main__":
     
     # Test section creation
     request = InitializeSectionForm(
-        user_id=55,
+        user_id=1,
         org_id=1,
-        protocol_id=1,
+        protocol_id=3,
         section_type="objectives_endpoints",
         additional_background="This section will establish primary and secondary objectives and endpoints.",
         tags=["diabetes", "phase-2"],

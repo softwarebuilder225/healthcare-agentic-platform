@@ -33,9 +33,10 @@ from protocol.sections.operations.handler_protocol_section_edit                 
 from protocol.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
 from protocol.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
 
-from protocol.sections.chat.handler_protocol_sections_chat                      import (
-    handler_enter_section_chat, handler_get_conversations_for_section, handler_get_conversation_history,
-    handler_send_message, handler_send_message_stream, handler_load_more_messages, handler_send_message_websocket,handler_send_message_websocket_tool,
+from protocol.chat.handler_protocol_chat import (
+    handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
+    handler_send_message, handler_send_message_stream, handler_load_more_messages, 
+    handler_send_message_websocket, handler_send_message_websocket_tool,
     handler_delete_conversation
 )
 
@@ -66,11 +67,6 @@ from protocol.knowledge_base.general.handler_knowledge_base_update              
 from protocol.knowledge_base.general.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
 
 from protocol.knowledge_base.research_agent.handler_knowledge_base_add                  import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
-from protocol.knowledge_base.research_agent.handler_protocol_research_agent_chat        import (handler_enter_protocol_research_agent_chat,
-                                                                                        handler_get_research_agent_conversations_for_protocol,
-                                                                                        handler_get_research_agent_conversation_history,
-                                                                                        handler_research_agent_send_message)
-
 from protocol.knowledge_base.research_agent.handler_knowledge_base_agent_results_get    import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
 from protocol.knowledge_base.retrieve.handler_knowledge_base_smart_search               import handler as kb_smart_search_handler, GetRelevantResultsForm
 
@@ -80,9 +76,11 @@ from protocol.generate.handler_protocol_generate                                
 
 from protocol.utils.utils_websocket                                             import websocket_manager, Message
 # Import models
-from common.models.protocol.chat_models                                         import (EnterSectionChatForm, GetConversationsForSectionForm,  GetConversationHistoryForm, 
-                                                                                         SendMessageForm, LoadMoreMessagesForm, EnterResearchAgentChatForm, GetResearchAgentConversationsForm,
-                                                                                         DeleteConversationForm)
+from common.models.protocol.chat_models import (
+    EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
+    SendMessageForm, LoadMoreMessagesForm, DeleteConversationForm
+)
+from common.sqlalchemy_models.protocol.enum import SectionType
 
 
 protocol_router = APIRouter()
@@ -288,31 +286,13 @@ async def add_protocol_section(
 async def get_section_list(
     user_context: CurrentUserContext,
     protocol_id: int,
-    db: DBSession,
-    section_type: Optional[List[str]] = Query(None, description="Filter by section type", alias="section_type[]"),
-    status: Optional[List[str]] = Query(None, description="Filter by protocol statuses", alias="status[]"),
-    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
-    notes: Optional[str] = Query(None, description="Search in notes"),
-    page: int = Query(0, description="Page number (0-based)"),
-    limit: int = Query(20, description="Max number of results"),
-    sort_by: str = Query("updated_at", description="Sort field"),
-    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
+    db: DBSession
 ):
-    """Get protocols for an organization with optional filtering"""
+    """Get all sections for a protocol separated into content and virtual sections"""
     form = SectionListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        protocol_id=protocol_id,
-        section_type=section_type,
-        status=status,
-        tags=tags,
-        notes=notes,
-        pagination={
-            "page": page,
-            "limit": limit,
-            "sort_by": sort_by,
-            "sort_dir": sort_dir
-        }
+        protocol_id=protocol_id
     )
     return await get_sections_handler(form, db)
 
@@ -471,15 +451,15 @@ async def enter_section_chat(
     section_id: int,
     db: DBSession
 ):
-    """Enter section chat"""
-    form = EnterSectionChatForm(
+    """Enter section chat (content section or virtual section)"""
+    form = EnterChatForm(
         user_id=user_context['user_id'],
         active_org_id=user_context['active_org_id'],
         protocol_id=protocol_id,
         section_id=section_id
     )
     
-    return await handler_enter_section_chat(form, db)
+    return await handler_enter_chat(form, db)
 
 
 @protocol_router.get("/chat/history/{protocol_id}/{section_id}")
@@ -490,14 +470,13 @@ async def get_conversations(
     db: DBSession
 ):
     """Get conversations for section"""
-    form = GetConversationsForSectionForm(
+    form = GetConversationsForm(
         user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
         protocol_id=protocol_id,
         section_id=section_id
     )
     
-    return await handler_get_conversations_for_section(form, db)
+    return await handler_get_conversations(form, db)
 
 
 @protocol_router.post("/chat/start/{protocol_id}/{section_id}")
@@ -511,7 +490,7 @@ async def start_conversation(
     message_limit: Optional[int] = 50
 ):
     """Start a new conversation"""
-    form = EnterSectionChatForm(
+    form = EnterChatForm(
         user_id=user_context['user_id'],
         active_org_id=user_context['active_org_id'],
         protocol_id=protocol_id,
@@ -521,7 +500,7 @@ async def start_conversation(
         title=title
     )
     
-    return await handler_enter_section_chat(form, db)
+    return await handler_enter_chat(form, db)
 
 
 @protocol_router.websocket("/{protocol_id}/ws")
@@ -1326,165 +1305,6 @@ async def add_knowledge_base_entry(
     return await add_knowledge_base_handler(request_data, db)
 
 
-@protocol_router.get("/knowledge-base/chat/enter/{protocol_id}")
-async def enter_research_agent_chat(
-    user_context: CurrentUserContext,
-    protocol_id: str,
-    db: DBSession
-):
-    """Enter knowledge base research agent chat"""
-    form = EnterResearchAgentChatForm(
-        user_id=user_context['user_id'],
-        active_org_id=user_context['active_org_id'],
-        protocol_id=protocol_id
-    )
-
-    return await handler_enter_protocol_research_agent_chat(form, db)
-
-
-@protocol_router.get("/knowledge-base/chat/history/{protocol_id}")
-async def get_research_agent_conversations(
-    user_context: CurrentUserContext,
-    protocol_id: int,
-    db: DBSession
-):
-    """Get conversations for protocol knowledge base"""
-    form = GetResearchAgentConversationsForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        protocol_id=protocol_id
-    )
-    
-    return await handler_get_research_agent_conversations_for_protocol(form, db)
-
-
-@protocol_router.post("/knowledge-base/chat/start/{protocol_id}")
-async def start_research_agent_conversation(
-    user_context: CurrentUserContext,
-    protocol_id: str,
-    db: DBSession,
-    force_new: bool = True,
-    title: Optional[str] = None,
-    message_limit: Optional[int] = 50
-):
-    """Start a new conversation for knowledge base research agent"""
-    form = EnterResearchAgentChatForm(
-        user_id=user_context['user_id'],
-        active_org_id=user_context['active_org_id'],
-        protocol_id=protocol_id,
-        message_limit=message_limit,
-        force_new=force_new,
-        title=title
-    )
-
-    return await handler_enter_protocol_research_agent_chat(form, db)
-
-
-@protocol_router.post("/knowledge-base/chat/send/{conversation_id}")
-async def send_research_agent_message(
-    user_context: CurrentUserContext,
-    conversation_id: int,
-    request_data: SendMessageForm,
-    db: DBSession
-):
-    """Send a message - MODERNIZED with simplified parameters"""
-    request_data.user_id = user_context['user_id']
-    request_data.conversation_id = conversation_id
-
-    return await handler_research_agent_send_message(request_data, db)
-
-
-@protocol_router.websocket("/knowledge-base/{protocol_id}/ws")
-async def send_message(
-    protocol_id: int,
-    websocket: WebSocket,
-    db: DBSession,
-    kitsa_access_token: Optional[str] = Cookie(None),
-):
-    """Send a message - MODERNIZED with simplified parameters"""
-    connection_id = uuid.uuid4().hex
-    
-    try:
-        # Connect the WebSocket
-        await websocket_manager.connect(websocket, connection_id)
-
-        if not kitsa_access_token:
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        current_user = decode_token(kitsa_access_token)
-
-        if not current_user or not current_user.get('sub'):
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        # Listen for messages
-        while True:
-            # Receive message from client
-            client_message = json.loads(await websocket.receive_text())
-
-            if not isinstance(client_message.get('conversation_id'), int):
-                await websocket_manager.send_message(
-                    connection_id,
-                    Message(
-                        type='error',
-                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
-                    )
-                )
-                continue
-
-            form_data = SendMessageForm(
-                protocol_id=protocol_id,
-                conversation_id=client_message['conversation_id'],
-                message=client_message.get('message'),
-                user_id = current_user['sub']
-            )
-
-            # Process the message (this creates a background task)
-            asyncio.create_task(handler_research_agent_send_message(
-                form_data, db,
-                connection_id
-            ))
-
-    except WebSocketDisconnect:
-        websocket_manager.disconnect(connection_id)
-        print(f"Client {connection_id} disconnected")
-        
-    except Exception as e:
-        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
-        websocket_manager.disconnect(connection_id)
-        await websocket.close()
-
-
-@protocol_router.get("/knowledge-base/chat/detail/{protocol_id}/{conversation_id}")
-async def get_research_agent_conversation_history(
-    protocol_id: int,
-    conversation_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession,
-    limit: Optional[int] = 50,
-    before_timestamp: Optional[str] = None,
-    include_metadata: Optional[bool] = True
-):
-    """Get conversation history with timestamp-based pagination support"""
-    form = GetConversationHistoryForm(
-        user_id=user_context['user_id'],
-        protocol_id=protocol_id,
-        conversation_id=conversation_id,
-        limit=limit,
-        before_timestamp=before_timestamp,
-        include_metadata=include_metadata
-    )
-
-    return await handler_get_research_agent_conversation_history(form, db)
 
 # ------------------------------------------------
 # Protocol Document Generation API

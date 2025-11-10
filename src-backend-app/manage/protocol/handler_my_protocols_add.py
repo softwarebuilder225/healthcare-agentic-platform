@@ -12,6 +12,8 @@ from common.sqlalchemy_models.protocol.my_protocol import (
 from common.sqlalchemy_models.protocol.approval import WorkflowDefinition
 from common.sqlalchemy_models.protocol.enum import WorkflowType
 
+from protocol.sections.initialize.handler_sections_initialiaze import initialize_auto_sections
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
@@ -87,6 +89,17 @@ async def handler(form: CreateProtocolForm, db: DBSession):
         db.add(new_protocol)
         await db.flush()  # Flush to get the ID
         
+        # Initialize auto-initialize sections (virtual sections like knowledge_base, general_chat)
+        try:
+            auto_init_result = await initialize_auto_sections(db, new_protocol.id, form.org_id)
+            logger.info(
+                f"Auto-initialized {auto_init_result['sections_created']} sections "
+                f"for protocol {new_protocol.id}"
+            )
+        except Exception as e:
+            logger.error(f"Error auto-initializing sections: {str(e)}")
+            # Continue - this is not critical for protocol creation
+        
         # Create trial info if provided
         trial_info_dict = None
         if any([form.trial_title, form.conditions, form.trial_info]):
@@ -148,7 +161,7 @@ if __name__ == "__main__":
     
     request = CreateProtocolForm(
         org_id=1,
-        trial_id="NCT06797869",
+        trial_id="KIT001",
         protocol_version_name="Version 1.0",
         workflow_definition_id=1,
         trial_info="This study will look at the effects of CagriSema in people with both type 2 diabetes and painful diabetic peripheral neuropathy, compared to placebo. Participants will either get an active medicine or a 'dummy' medicine (placebo). Which treatment participants get is decided by chance. In this study the active, investigational medicine is called CagriSema. Doctors cannot yet prescribe CagriSema. For each participant, the study will last for about 10 months.",

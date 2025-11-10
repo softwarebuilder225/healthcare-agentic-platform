@@ -2,24 +2,28 @@
 from typing                 import Dict, List, Any, Optional, AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy             import select, update, delete, desc, func, and_, or_
+from fastapi                import HTTPException, BackgroundTasks
 
 
-from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentRelation
-from common.sqlalchemy_models.protocol.chat import Conversation
-from fastapi                                    import HTTPException, BackgroundTasks
+from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentSettings
+from common.sqlalchemy_models.protocol.chat     import Conversation
+from common.sqlalchemy_models.protocol.enum     import SectionType
 
 
 
-async def get_primary_agent_for_section(
+
+async def get_agent_for_section(
     db_session: AsyncSession, 
     protocol_id: int, 
     section_id: int
-) -> Optional[SectionAgentRelation]:
-    """Get the primary agent for a section"""
-    stmt = select(SectionAgentRelation).where(
-        SectionAgentRelation.protocol_id == protocol_id,
-        SectionAgentRelation.section_id == section_id,
-        SectionAgentRelation.is_primary == True
+) -> Optional[SectionAgentSettings]:
+    """
+    Get the agent settings for a section.
+    Each section has exactly one agent (enforced by unique constraint).
+    """
+    stmt = select(SectionAgentSettings).where(
+        SectionAgentSettings.protocol_id == protocol_id,
+        SectionAgentSettings.section_id == section_id
     )
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
@@ -47,21 +51,18 @@ async def get_conversations_for_section(
     user_id: int,
     section_id: int
 ) -> List[Dict[str, Any]]:
-    """Get all conversations for a specific protocol section"""
-    # Get all agents for this section
-    agents_stmt = select(SectionAgentRelation).where(
-        SectionAgentRelation.protocol_id == protocol_id,
-        SectionAgentRelation.section_id == section_id
-    )
-    agents_result = await db_session.execute(agents_stmt)
-    agents = agents_result.scalars().all()
+    """
+    Get all conversations for a specific protocol section.
+    Direct query using section_id - no JOIN needed!
+    """
+    stmt = select(Conversation).where(
+        Conversation.protocol_id == protocol_id,
+        Conversation.user_id == user_id,
+        Conversation.section_id == section_id
+    ).order_by(desc(Conversation.updated_at))
     
-    if not agents:
-        return []
-    
-    # Get conversations for all agents of this section
-    agent_ids = [agent.id for agent in agents]
-    conversations = await get_all_conversations_for_agents(db_session, protocol_id, user_id, agent_ids)
+    result = await db_session.execute(stmt)
+    conversations = result.scalars().all()
     
     conversation_list = []
     for conv in conversations:
@@ -76,35 +77,18 @@ async def get_conversations_for_section(
     return conversation_list
 
 
-async def get_latest_conversation_for_agent(
+async def get_latest_conversation_for_section(
     db_session: AsyncSession,
     protocol_id: int,
     user_id: int,
-    agent_id: int
+    section_id: int
 ) -> Optional[Conversation]:
-    """Get the most recent conversation for a specific agent"""
+    """Get the most recent conversation for a specific section"""
     stmt = select(Conversation).where(
         Conversation.protocol_id == protocol_id,
-        Conversation.agent_id == agent_id,
+        Conversation.section_id == section_id,
         Conversation.user_id == user_id
     ).order_by(desc(Conversation.updated_at)).limit(1)
     
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
-
-
-async def get_all_conversations_for_agents(
-    db_session: AsyncSession,
-    protocol_id: int,
-    user_id: int,
-    agent_ids: List[int]
-) -> List[Conversation]:
-    """Get all conversations for multiple agents"""
-    stmt = select(Conversation).where(
-        Conversation.protocol_id == protocol_id,
-        Conversation.user_id == user_id,
-        Conversation.agent_id.in_(agent_ids)
-    ).order_by(desc(Conversation.updated_at))
-    
-    result = await db_session.execute(stmt)
-    return result.scalars().all()

@@ -91,3 +91,10 @@ python src-backend-app/streamlit/generate_token.py
 # Start Main App
 cd src-backend-app
 uvicorn main:app --reload
+
+
+
+# FOR A NEW ENVIRONMENT
+1. Initialize Workflow - src-backend-app/protocol/initialize/workflow/handler_initialize_workflow.py
+2. Initialize Models - src-backend-app/protocol/initialize/agents/handler_initialize_agent_models.py
+3. Initiliaze Agents - src-backend-app/protocol/initialize/agents/handler_initialize_agent_master.py

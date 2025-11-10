@@ -1,20 +1,28 @@
 {
   "section_definitions": [
     {
+      "section_type": "knowledge_base",
+      "section_number": "KB",
+      "title": "Knowledge Base Research",
+      "description": "Research assistant workspace",
+      "is_virtual": true,
+      "auto_initialize": true,
+      "default_agent_assignments": [
+        {
+          "agent_type": "knowledge_base"
+        }
+      ]
+    },
+    {
       "section_type": "objectives_endpoints",
       "section_number": "1.0",
       "title": "Objectives and Endpoints",
       "description": "Define primary and secondary objectives for the clinical trial, along with corresponding endpoints to measure efficacy and safety outcomes.",
+      "is_virtual": false,
+      "auto_initialize": false,
       "default_agent_assignments": [
         {
-          "agent_type": "objectives_endpoints",
-          "instance_description": "Primary agent for objectives and endpoints development",
-          "is_primary": true
-        },
-        {
-          "agent_type": "knowledge_base",
-          "instance_description": "Knowledge base support for regulatory guidance and literature",
-          "is_primary": false
+          "agent_type": "objectives_endpoints"
         }
       ]
     },
@@ -23,16 +31,11 @@
       "section_number": "2.0", 
       "title": "Study Design",
       "description": "Outline the overall study design including randomization strategy, blinding procedures, study phases, and treatment allocation methodology.",
+      "is_virtual": false,
+      "auto_initialize": false,
       "default_agent_assignments": [
         {
-          "agent_type": "study_design",
-          "instance_description": "Primary agent for study design and methodology",
-          "is_primary": true
-        },
-        {
-          "agent_type": "knowledge_base",
-          "instance_description": "Knowledge base support for design patterns and regulatory requirements",
-          "is_primary": false
+          "agent_type": "study_design"
         }
       ]
     },
@@ -41,16 +44,11 @@
       "section_number": "3.0",
       "title": "Eligibility Criteria", 
       "description": "Establish inclusion and exclusion criteria for patient enrollment, defining the target population and screening requirements for study participation.",
+      "is_virtual": false,
+      "auto_initialize": false,
       "default_agent_assignments": [
         {
-          "agent_type": "eligibility_criteria",
-          "instance_description": "Primary agent for eligibility criteria development",
-          "is_primary": true
-        },
-        {
-          "agent_type": "knowledge_base",
-          "instance_description": "Knowledge base support for safety profiles and regulatory guidance",
-          "is_primary": false
+          "agent_type": "eligibility_criteria"
         }
       ]
     },
@@ -59,16 +57,11 @@
       "section_number": "4.0",
       "title": "Study Intervention",
       "description": "Detail the investigational treatment, dosing regimens, administration procedures, and any concomitant medications or interventions.",
+      "is_virtual": false,
+      "auto_initialize": false,
       "default_agent_assignments": [
         {
-          "agent_type": "study_intervention", 
-          "instance_description": "Primary agent for intervention protocols and dosing",
-          "is_primary": true
-        },
-        {
-          "agent_type": "knowledge_base",
-          "instance_description": "Knowledge base support for pharmacology and safety data",
-          "is_primary": false
+          "agent_type": "study_intervention"
         }
       ]
     },
@@ -77,16 +70,11 @@
       "section_number": "5.0",
       "title": "Schedule of Activities",
       "description": "Provide a comprehensive timeline of all study visits, assessments, procedures, and data collection points throughout the trial duration.",
+      "is_virtual": false,
+      "auto_initialize": false,
       "default_agent_assignments": [
         {
-          "agent_type": "schedule_activities",
-          "instance_description": "Primary agent for visit schedules and assessment timelines",
-          "is_primary": true
-        },
-        {
-          "agent_type": "knowledge_base",
-          "instance_description": "Knowledge base support for assessment standards and regulatory requirements",
-          "is_primary": false
+          "agent_type": "schedule_activities"
         }
       ]
     },
@@ -95,16 +83,11 @@
       "section_number": "6.0", 
       "title": "Statistical Considerations",
       "description": "Outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
+      "is_virtual": false,
+      "auto_initialize": false,
       "default_agent_assignments": [
         {
-          "agent_type": "statistical_considerations",
-          "instance_description": "Primary agent for statistical analysis planning",
-          "is_primary": true
-        },
-        {
-          "agent_type": "knowledge_base",
-          "instance_description": "Knowledge base support for statistical methods and regulatory guidance",
-          "is_primary": false
+          "agent_type": "statistical_considerations"
         }
       ]
     }

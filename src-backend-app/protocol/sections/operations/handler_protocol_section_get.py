@@ -1,16 +1,12 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, and_, or_, desc, join
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy import select
 
 from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
-from common.utils.pagination import get_pagination_dict
+from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import (
-    SectionList, SectionInfo
-)
+from common.sqlalchemy_models.protocol.sections import SectionList
 from common.sqlalchemy_models.protocol.enum import SectionType, SectionStatus
 
 logger = logging.getLogger(__name__)
@@ -22,28 +18,13 @@ class SectionListForm(BaseModel):
     user_id         : int                           = Field(..., description="User ID")
     org_id          : int                           = Field(..., description="Organization ID")
     protocol_id     : int                           = Field(..., description="Protocol ID")
-    section_type    : Optional[List[str]]           = Field(None, description="List of section types to filter by")
-    status          : Optional[List[str]]           = Field(None, description="List of section statuses to filter by") 
-    tags            : Optional[List[str]]           = Field(None, description="List of tags to filter by")
-    notes           : Optional[str]                 = Field(None, description="Search notes field")
-    pagination      : PaginationRequest             = Field(default_factory=PaginationRequest, description="Pagination parameters")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "protocol_id": 789,
-                "section_type": ["objectives_endpoints", "study_design"],
-                "status": ["not_started", "in_review"],
-                "tags": ["oncology"],
-                "notes": "primary endpoint",
-                "pagination": {
-                    "page": 0,
-                    "limit": 20,
-                    "sort_by": "section_number",
-                    "sort_dir": "asc"
-                }
+                "protocol_id": 789
             }
         }
     }
@@ -61,10 +42,6 @@ class ProtocolSectionListItemResponse(BaseModel):
     notes: Optional[str] = None
     created_at: str
     updated_at: str
-    
-    # Optional section info summary
-    has_additional_info: bool = False
-    info_count: int = 0
 
 
 async def handler(form: SectionListForm, db: DBSession):
@@ -84,124 +61,30 @@ async def handler(form: SectionListForm, db: DBSession):
                 data=None
             )
         
-        # Build base query for sections
+        # Define content sections (sections that appear in protocol document)
+        content_section_types = [
+            SectionType.OBJECTIVES_ENDPOINTS,
+            SectionType.STUDY_DESIGN,
+            SectionType.ELIGIBILITY_CRITERIA,
+            SectionType.STUDY_INTERVENTION,
+            SectionType.SCHEDULE_ACTIVITIES,
+            SectionType.STATISTICAL_CONSIDERATIONS
+        ]
+        
+        # Build query for all sections - sorted by section_number
         query = select(SectionList).where(
             SectionList.protocol_id == form.protocol_id
-        )
-        
-        # Apply additional filters
-        filters = []
-        
-        # Section type filter
-        if form.section_type:
-            try:
-                section_type_enums = [SectionType(st) for st in form.section_type]
-                filters.append(SectionList.section_type.in_(section_type_enums))
-            except ValueError as e:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Invalid section type provided: {str(e)}",
-                    data=None
-                )
-        
-        # Status filter
-        if form.status:
-            try:
-                status_enums = [SectionStatus(status) for status in form.status]
-                filters.append(SectionList.status.in_(status_enums))
-            except ValueError as e:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Invalid status provided: {str(e)}",
-                    data=None
-                )
-        
-        # Tags filter (any tag matches) - case insensitive
-        if form.tags:
-            tag_conditions = []
-            for tag in form.tags:
-                # Use array_to_string and ILIKE for case-insensitive matching
-                tag_conditions.append(
-                    func.array_to_string(SectionList.tags, ',').ilike(f'%{tag.lower()}%')
-                )
-            if tag_conditions:
-                filters.append(or_(*tag_conditions))
-        
-        # Search query filter (search in notes and title)
-        if form.notes:
-            search_conditions = [
-                SectionList.notes.ilike(f"%{form.notes}%"),
-                SectionList.title.ilike(f"%{form.notes}%")
-            ]
-            filters.append(or_(*search_conditions))
-        
-        # Apply all filters
-        if filters:
-            query = query.where(and_(*filters))
-        
-        # Get total count for pagination
-        count_query = select(func.count(SectionList.id)).where(
-            SectionList.protocol_id == form.protocol_id
-        )
-        if filters:
-            count_query = count_query.where(and_(*filters))
-        
-        total_result = await db.execute(count_query)
-        total_sections = total_result.scalar() or 0
-        
-        # Apply sorting
-        sort_by = form.pagination.sort_by
-        sort_dir = form.pagination.sort_dir
-        
-        if sort_by == "section_number":
-            sort_column = SectionList.section_number
-        elif sort_by == "title":
-            sort_column = SectionList.title
-        elif sort_by == "section_type":
-            sort_column = SectionList.section_type
-        elif sort_by == "status":
-            sort_column = SectionList.status
-        elif sort_by == "created_at":
-            sort_column = SectionList.created_at
-        elif sort_by == "updated_at":
-            sort_column = SectionList.updated_at
-        else:
-            sort_column = SectionList.section_number  # Default sort by section number
-        
-        if sort_dir.lower() == "desc":
-            sort_column = desc(sort_column)
-        
-        query = query.order_by(sort_column)
-        
-        # Apply pagination
-        page = form.pagination.page
-        limit = form.pagination.limit
-        query = query.offset(page * limit).limit(limit)
+        ).order_by(SectionList.section_number)
         
         # Execute query
         result = await db.execute(query)
         sections = result.scalars().all()
         
-        # Get section info counts for each section (optional enhancement)
-        section_ids = [section.id for section in sections]
-        info_counts = {}
+        # Build response - separate content and virtual sections
+        content_sections = []
+        virtual_sections = []
         
-        if section_ids:
-            info_count_query = select(
-                SectionInfo.section_id,
-                func.count(SectionInfo.id).label('info_count')
-            ).where(
-                SectionInfo.section_id.in_(section_ids)
-            ).group_by(SectionInfo.section_id)
-            
-            info_count_result = await db.execute(info_count_query)
-            info_counts = {row.section_id: row.info_count for row in info_count_result}
-        
-        # Build response
-        section_responses = []
         for section in sections:
-            info_count = info_counts.get(section.id, 0)
-            
             section_item = ProtocolSectionListItemResponse(
                 id=section.id,
                 protocol_id=section.protocol_id,
@@ -212,26 +95,21 @@ async def handler(form: SectionListForm, db: DBSession):
                 tags=section.tags or [],
                 notes=section.notes,
                 created_at=section.created_at.isoformat(),
-                updated_at=section.updated_at.isoformat(),
-                has_additional_info=info_count > 0,
-                info_count=info_count
+                updated_at=section.updated_at.isoformat()
             )
             
-            section_responses.append(section_item.model_dump())
-        
-        # Get pagination metadata
-        pagination = get_pagination_dict(
-            total_count=total_sections,
-            page=page,
-            limit=limit
-        )
+            # Categorize: content sections vs everything else (virtual)
+            if section.section_type in content_section_types:
+                content_sections.append(section_item.model_dump())
+            else:
+                virtual_sections.append(section_item.model_dump())
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Protocol sections retrieved successfully",
             data={
-                "sections": section_responses,
-                "pagination": pagination
+                "content": content_sections,
+                "virtual": virtual_sections
             }
         )
         
@@ -246,23 +124,14 @@ async def handler(form: SectionListForm, db: DBSession):
 
 
 if __name__ == "__main__":
-    import os
-    os.environ['TYPE'] = 'portal'
+
     from common.utils.utils_test import test_handler
     
     # Test full featured handler
     request = SectionListForm(
         user_id=1,
         org_id=1,
-        protocol_id=2,
-        # section_type=["objectives_endpoints", "study_design"], # objectives_endpoints, study_design, eligibility_criteria,study_intervention, schedule_activities, statistical_considerations
-        # status=["not_started", "in_review"],
-        pagination={
-            "page": 0,
-            "limit": 20,
-            "sort_by": "section_number",
-            "sort_dir": "asc"
-        }
+        protocol_id=3
     )
     
     result = test_handler(handler, request, stage='dev')
