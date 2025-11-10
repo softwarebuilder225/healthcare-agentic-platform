@@ -190,7 +190,7 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
                         scope=KnowledgeBaseScope.PROTOCOL,
                         type=KnowledgeBaseType.RESEARCH_AGENT,
                         source_id=source_id,
-                        source_type="web_search",
+                        source_type="research_agent",
                         title=clean_title,
                         source_url=clean_url,
                         is_active=True,
