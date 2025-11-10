@@ -646,10 +646,18 @@ class ChatService:
                                             "conversation_id": conversation_id,
                                             "metadata": {}
                                         }
-                                    # DON'T stream text deltas - wait for complete JSON response
+                                    # ⭐ STREAM text deltas for real-time UX!
                                     elif isinstance(event.delta, TextPartDelta):
-                                        # Just accumulate, don't stream
+                                        # Accumulate for storage
                                         full_response_text += event.delta.content_delta
+                                        
+                                        # 🚀 ALSO stream to user for real-time feedback
+                                        yield {
+                                            "type": "output",
+                                            "content": event.delta.content_delta,
+                                            "conversation_id": conversation_id,
+                                            "metadata": {}
+                                        }
                                         
                                 elif isinstance(event, FinalResultEvent):
                                     # Don't break! Let the stream complete naturally
@@ -676,8 +684,20 @@ class ChatService:
                                     logger.warning("⚠️ Response truncated due to max_tokens limit")
                                     logger.warning(f"Token usage: {agent_response.usage if hasattr(agent_response, 'usage') else 'unknown'}")
                                     
-                                    # If we accumulated text, use it
-                                    if full_response_text:
+                                    # Try to extract any text from the truncated response first
+                                    truncated_text = None
+                                    if hasattr(agent_response, 'output') and hasattr(agent_response.output, 'parts'):
+                                        from pydantic_ai.messages import TextPart
+                                        text_parts = [p.content for p in agent_response.output.parts if isinstance(p, TextPart)]
+                                        if text_parts:
+                                            truncated_text = '\n'.join(text_parts).strip()
+                                    
+                                    # Combine any streamed text with truncated text
+                                    combined_text = full_response_text or truncated_text
+                                    
+                                    # If we have ANY text, use it
+                                    if combined_text:
+                                        logger.info(f"Using truncated response text: {len(combined_text)} chars")
                                         error_message = (
                                             "Note: My response was truncated due to length limits. "
                                             "Here's what I managed to generate:"
@@ -691,24 +711,26 @@ class ChatService:
                                         
                                         yield {
                                             "type": "output",
-                                            "content": full_response_text,
+                                            "content": combined_text,
                                             "conversation_id": conversation_id,
                                             "metadata": {"truncated": True}
                                         }
                                         
-                                        # Mark as validation error to skip normal output flow
+                                        full_response_text = combined_text
                                         validation_error_occurred = True
                                     else:
-                                        # No text accumulated, provide helpful message
+                                        # No text at all (only tool calls), provide helpful message
+                                        logger.warning("Response truncated with no text content - only tool calls")
                                         error_message = (
-                                            "I apologize, but my response exceeded the maximum length limit. "
-                                            "Could you please ask a more specific question or break this into smaller parts?"
+                                            "I apologize, but my response exceeded the maximum length limit before I could "
+                                            "provide an answer. Could you please ask a more specific question or break this "
+                                            "into smaller parts?"
                                         )
                                         yield {
                                             "type": "error",
                                             "content": error_message,
                                             "conversation_id": conversation_id,
-                                            "metadata": {"truncated": True, "reason": "max_tokens"}
+                                            "metadata": {"truncated": True, "reason": "max_tokens", "no_text": True}
                                         }
                                         validation_error_occurred = True
                                         full_response_text = error_message
@@ -717,9 +739,22 @@ class ChatService:
                                 elif hasattr(agent_response, 'output') and isinstance(agent_response.output, ConversationResponse):
                                     full_response_text = agent_response.output.message.strip()
                                 elif hasattr(agent_response, 'output'):
-                                    full_response_text = str(agent_response.output).strip()
+                                    # 🔥 IMPORTANT: Extract text from ModelResponse, don't stringify the whole object!
+                                    # If it's a ModelResponse with parts, extract the text parts
+                                    if hasattr(agent_response.output, 'parts'):
+                                        # It's a ModelResponse - extract TextPart content
+                                        from pydantic_ai.messages import TextPart
+                                        text_parts = [p.content for p in agent_response.output.parts if isinstance(p, TextPart)]
+                                        if text_parts:
+                                            full_response_text = '\n'.join(text_parts).strip()
+                                        else:
+                                            # No text parts found, use accumulated streamed text
+                                            full_response_text = full_response_text or "I apologize, but I couldn't generate a proper response."
+                                    else:
+                                        # Try to convert to string as fallback
+                                        full_response_text = str(agent_response.output).strip()
                                 else:
-                                    full_response_text = str(agent_response).strip()
+                                    full_response_text = full_response_text or str(agent_response).strip()
                                     
                             except Exception as validation_error:
                                 # Handle Pydantic validation errors gracefully
@@ -867,36 +902,60 @@ class ChatService:
                         "references_list": agent_response.output.references_list
                     }
                     
-                    # Send the COMPLETE structured JSON response as a single message
+                    # 🎯 Send ONLY metadata (message was already streamed!)
+                    # Don't send the full message again - it was streamed chunk by chunk above
                     yield {
-                        "type": "output",
-                        "content": final_message,
+                        "type": "done",
+                        "content": "",  # Empty - message already streamed
                         "conversation_id": conversation_id,
-                        "metadata": metadata_dict  # Include all structured data
+                        "metadata": metadata_dict  # Include all structured data (refs, follow-ups)
                     }
                     
                 else:
                     logger.warning(f"Agent output is not ConversationResponse, type: {type(agent_response.output)}")
-                    final_message = str(agent_response.output)
+                    
+                    # 🔥 IMPORTANT: Extract text from ModelResponse, don't stringify the whole object!
+                    if hasattr(agent_response.output, 'parts'):
+                        # It's a ModelResponse - extract TextPart content
+                        from pydantic_ai.messages import TextPart
+                        text_parts = [p.content for p in agent_response.output.parts if isinstance(p, TextPart)]
+                        if text_parts:
+                            final_message = '\n'.join(text_parts)
+                        else:
+                            # No text parts found, use accumulated streamed text
+                            final_message = full_response_text or "I apologize, but I couldn't generate a proper response."
+                            logger.warning(f"No TextParts found in ModelResponse, using full_response_text: {len(final_message)} chars")
+                    else:
+                        # Not a ModelResponse, try string conversion
+                        final_message = str(agent_response.output)
+                    
                     metadata_dict = {}
                     
-                    # Send text-only response
+                    # Message was already streamed, just send done signal
                     yield {
-                        "type": "output",
-                        "content": final_message,
+                        "type": "done",
+                        "content": "",
                         "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }
             else:
                 logger.warning(f"No agent_response or no output attribute, using full_response_text")
-                final_message = full_response_text
+                
+                # 🔥 CRITICAL: If full_response_text looks like a ModelResponse object string, clear it
+                if full_response_text and ('ModelResponse(' in full_response_text or 'ToolCallPart(' in full_response_text):
+                    logger.error(f"🔥 Detected ModelResponse object in full_response_text! Clearing it.")
+                    logger.error(f"🔥 Bad content preview: {full_response_text[:500]}")
+                    full_response_text = ""
+                
+                final_message = full_response_text or "I apologize, but I encountered an error generating a response."
                 metadata_dict = {}
                 
-                # Send whatever text we have
-                if final_message:
+                # If we have accumulated text but didn't stream it, send it now
+                # (This shouldn't happen with the new streaming approach, but safety net)
+                if final_message and not validation_error_occurred:
                     yield {
-                        "type": "output",
-                        "content": final_message,
+                        "type": "done",
+                        "content": "",
                         "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }

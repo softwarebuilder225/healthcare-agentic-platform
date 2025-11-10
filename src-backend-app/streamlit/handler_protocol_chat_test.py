@@ -446,7 +446,7 @@ def handle_send_message(message: str, connection_mode: str):
     })
     
     if connection_mode.startswith("🌐"):
-        # WebSocket mode
+        # WebSocket mode - this is BLOCKING and will rerun internally
         send_message_websocket(conversation_id, protocol_id, message)
     elif connection_mode.startswith("📡"):
         # SSE mode
@@ -455,8 +455,7 @@ def handle_send_message(message: str, connection_mode: str):
         # REST mode
         send_message_rest(conversation_id, protocol_id, message)
     
-    # Don't manually clear - let the rerun handle it
-    st.rerun()
+    # NOTE: Don't call st.rerun() here! The send functions handle it themselves
 
 def send_message_websocket(conversation_id: int, protocol_id: int, message: str):
     """Send message via WebSocket with real-time streaming"""
@@ -477,7 +476,8 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
         "status": "Connecting...",
         "messages": [],
         "error": None,
-        "metadata": {}  # Store metadata from done message
+        "metadata": {},  # Store metadata from done message
+        "thinking_log": []  # Store thinking deltas for display
     }
     
     try:
@@ -497,13 +497,27 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
                 
                 if msg_type == 'status':
                     status = msg_data.get('message', '')
-                    thread_data["status"] = f"Status: {status}"
-                    if status == 'complete':
+                    # Parse status if it's JSON string
+                    try:
+                        if isinstance(status, str) and status.startswith('{'):
+                            status_obj = json.loads(status)
+                            status_content = status_obj.get('content', status)
+                        else:
+                            status_content = status
+                    except json.JSONDecodeError:
+                        status_content = status
+                    
+                    thread_data["status"] = f"Status: {status_content}"
+                    if status_content == 'complete' or status == 'complete':
                         thread_data["is_done"] = True
                 
                 elif msg_type == 'thinking_delta':
                     content = json.loads(msg_data.get('message', '{}')).get('content', '')
-                    thread_data["status"] = f"💭 Thinking: {content[:50]}..."
+                    # Store thinking content for detailed view
+                    thread_data["thinking_log"].append(content)
+                    # Show thinking content in status (truncated for brevity)
+                    truncated = content[:80] + "..." if len(content) > 80 else content
+                    thread_data["status"] = f"💭 Agent is thinking: {truncated}"
                 
                 elif msg_type == 'tool_call_start':
                     content = json.loads(msg_data.get('message', '{}')).get('content', '')
@@ -514,8 +528,23 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
                     thread_data["status"] = f"🛠️ Using tool: {tool_name}"
                 
                 elif msg_type == 'output':
-                    chunk = json.loads(msg_data.get('message', '{}')).get('content', '')
-                    thread_data["current_response"] += chunk
+                    # This is the streaming content! Add it to response
+                    try:
+                        message_content = msg_data.get('message', '{}')
+                        # Debug: print what we received
+                        print(f"[DEBUG] Received output message: {message_content[:200]}")
+                        
+                        parsed_message = json.loads(message_content)
+                        chunk = parsed_message.get('content', '')
+                        
+                        # Debug: print the extracted chunk
+                        print(f"[DEBUG] Extracted chunk: {chunk[:100]}")
+                        
+                        thread_data["current_response"] += chunk
+                        thread_data["status"] = f"✍️ Generating response... ({len(thread_data['current_response'])} chars)"
+                    except Exception as e:
+                        print(f"[ERROR] Failed to parse output message: {e}")
+                        print(f"[ERROR] Raw message: {msg_data}")
                 
                 elif msg_type == 'done':
                     thread_data["is_done"] = True
@@ -523,7 +552,8 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
                     done_data = json.loads(msg_data.get('message', '{}'))
                     if 'metadata' in done_data:
                         thread_data["metadata"] = done_data['metadata']
-                    ws.close()
+                    # DON'T close here - let backend send final 'status: complete' message
+                    # ws.close() will be called when we get status='complete'
                 
                 elif msg_type == 'error':
                     error_msg = msg_data.get('message', 'Unknown error')
@@ -574,38 +604,62 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
         # Show a progress indicator
         progress_text = st.empty()
         response_placeholder = response_container.empty()
+        thinking_placeholder = st.empty()  # For showing thinking log
         
-        max_wait = 120  # 2 minutes timeout
+        max_wait = 600  # 10 minutes timeout (for complex queries with multiple tool calls)
         waited = 0
         last_update = time.time()
         
         progress_text.info("⏳ Waiting for response...")
         
         while not thread_data["is_done"] and waited < max_wait:
-            # Display current status
-            progress_text.info(thread_data["status"])
+            # Display current status with more context
+            elapsed_min = int(waited / 60)
+            elapsed_sec = int(waited % 60)
+            time_str = f"{elapsed_min}m {elapsed_sec}s" if elapsed_min > 0 else f"{elapsed_sec}s"
+            
+            status_msg = f"{thread_data['status']} | Elapsed: {time_str}"
+            progress_text.info(status_msg)
+            
+            # Show thinking log if available
+            if thread_data["thinking_log"]:
+                with thinking_placeholder.expander("💭 Agent's Reasoning Process", expanded=True):
+                    st.markdown("**What the agent is considering:**")
+                    for idx, thought in enumerate(thread_data["thinking_log"][-5:], 1):  # Show last 5 thoughts
+                        st.markdown(f"{idx}. {thought}")
             
             # Display streaming response with live updates
             if thread_data["current_response"]:
                 with response_placeholder.container():
                     with st.chat_message("assistant"):
+                        # Show live cursor to indicate streaming
                         st.markdown(thread_data["current_response"] + " ▌")
-            
-            # Show we're still alive
-            if time.time() - last_update > 1.0:
-                progress_text.info(f"{thread_data['status']} ({int(waited)}s)")
-                last_update = time.time()
             
             time.sleep(0.2)
             waited += 0.2
         
+        # Gracefully close WebSocket connection
+        try:
+            if ws and st.session_state.ws_connected:
+                # Give backend time to send final messages
+                time.sleep(0.5)
+                ws.close()
+                time.sleep(0.2)  # Wait for close to complete
+        except Exception as e:
+            pass  # Ignore close errors
+        
         # Clear placeholders
         progress_text.empty()
         response_placeholder.empty()
+        thinking_placeholder.empty()  # Clear thinking log
         
         # Copy thread data to session state for debugging
         st.session_state.ws_messages.extend(thread_data["messages"])
         st.session_state.current_response = thread_data["current_response"]
+        
+        # Debug output
+        print(f"[DEBUG] Final response length: {len(thread_data['current_response'])}")
+        print(f"[DEBUG] Final response preview: {thread_data['current_response'][:200]}")
         
         if waited >= max_wait:
             st.error("⏱️ Response timeout! The agent took too long to respond.")
@@ -615,15 +669,18 @@ def send_message_websocket(conversation_id: int, protocol_id: int, message: str)
         
         # Save final message
         if thread_data["current_response"]:
+            print(f"[DEBUG] Saving message to session state...")
             st.session_state.messages.append({
                 'role': 'assistant',
                 'content': thread_data["current_response"],
                 'timestamp': time.strftime('%Y-%m-%d %H:%M:%S'),
                 'metadata': thread_data.get("metadata", {})  # Use metadata from done message
             })
+            print(f"[DEBUG] Total messages in session: {len(st.session_state.messages)}")
             response_len = len(thread_data["current_response"])
             st.success(f"✅ Received response ({response_len} chars)")
         else:
+            print(f"[WARNING] No response content to save!")
             st.warning("⚠️ No response content received")
         
         st.session_state.streaming_complete = True
