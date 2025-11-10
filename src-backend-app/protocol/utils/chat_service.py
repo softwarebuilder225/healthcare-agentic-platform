@@ -902,11 +902,12 @@ class ChatService:
                         "references_list": agent_response.output.references_list
                     }
                     
-                    # 🎯 Send ONLY metadata (message was already streamed!)
-                    # Don't send the full message again - it was streamed chunk by chunk above
+                    # 🔥 FIX: With structured output (ConversationResponse), TextPartDelta events don't fire
+                    # So the message was NOT streamed. Send the complete response now!
+                    # ALWAYS send output when we have a ConversationResponse (even if message is empty string)
                     yield {
-                        "type": "done",
-                        "content": "",  # Empty - message already streamed
+                        "type": "output",
+                        "content": final_message,
                         "conversation_id": conversation_id,
                         "metadata": metadata_dict  # Include all structured data (refs, follow-ups)
                     }
@@ -931,10 +932,10 @@ class ChatService:
                     
                     metadata_dict = {}
                     
-                    # Message was already streamed, just send done signal
+                    # Send text-only output (no metadata for non-structured responses)
                     yield {
-                        "type": "done",
-                        "content": "",
+                        "type": "output",
+                        "content": final_message,
                         "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }
@@ -950,12 +951,11 @@ class ChatService:
                 final_message = full_response_text or "I apologize, but I encountered an error generating a response."
                 metadata_dict = {}
                 
-                # If we have accumulated text but didn't stream it, send it now
-                # (This shouldn't happen with the new streaming approach, but safety net)
-                if final_message and not validation_error_occurred:
+                # Send whatever text we have as output
+                if final_message:
                     yield {
-                        "type": "done",
-                        "content": "",
+                        "type": "output",
+                        "content": final_message,
                         "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }
