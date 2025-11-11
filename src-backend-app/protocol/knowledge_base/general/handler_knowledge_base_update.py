@@ -7,7 +7,12 @@ from fastapi import HTTPException
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.protocol.knowledge_base import (
+    KnowledgeBase,
+    KnowledgeBaseResearchAgent,
+    KnowledgeBasePrivateDataSources
+)
+from common.sqlalchemy_models.ctgov import CtgovContent
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

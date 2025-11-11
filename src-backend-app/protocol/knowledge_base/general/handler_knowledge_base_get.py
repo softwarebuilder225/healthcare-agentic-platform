@@ -1,14 +1,19 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, and_, or_, desc
+from sqlalchemy import select, func, and_, or_, desc, case
 from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.protocol.knowledge_base import (
+    KnowledgeBase,
+    KnowledgeBaseResearchAgent,
+    KnowledgeBasePrivateDataSources
+)
+from common.sqlalchemy_models.ctgov import CtgovContent
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -51,16 +56,17 @@ class KnowledgeBaseItemResponse(BaseModel):
     id              : int
     protocol_id     : int
     type            : str
-    source_id       : str
-    source_type     : str
+    scope           : str
     title           : Optional[str] = None
-    s3_url          : Optional[str] = None
-    source_url      : Optional[str] = None
+    url             : Optional[str] = None  # Can be source_url (research) or s3_url (private)
     is_active       : bool
     tags            : Optional[List[str]] = None
     notes           : Optional[str] = None
-    created_at      : str
-    updated_at      : str
+    
+    # Content-specific fields
+    content_id      : Optional[int] = None  # ID from the content table
+    nct_id          : Optional[str] = None  # For CTGov entries
+    file_name       : Optional[str] = None  # For private documents
 
 
 async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
@@ -83,24 +89,44 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 data=None
             )
 
-        # Build base query with required filters
-        query = select(KnowledgeBase).where(
-            and_(
-                KnowledgeBase.protocol_id == form.protocol_id,
-                KnowledgeBase.is_active == True
+        # Build base query with LEFT OUTER JOINs to get content details
+        query = (
+            select(
+                KnowledgeBase,
+                KnowledgeBaseResearchAgent.title.label('research_title'),
+                KnowledgeBaseResearchAgent.source_url.label('research_url'),
+                CtgovContent.trial_title.label('ctgov_trial_title'),
+                CtgovContent.nct_id,
+                KnowledgeBasePrivateDataSources.title.label('private_title'),
+                KnowledgeBasePrivateDataSources.s3_url,
+                KnowledgeBasePrivateDataSources.file_name
+            )
+            .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
+            .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
+            .outerjoin(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
+            .where(
+                and_(
+                    KnowledgeBase.protocol_id == form.protocol_id,
+                    KnowledgeBase.is_active == True
+                )
             )
         )
 
         # Build additional filters list
         filters = []
 
-        # Document name filter - case insensitive
+        # Document name filter - search across all title fields
         if form.document_name:
-            filters.append(KnowledgeBase.title.ilike(f"%{form.document_name}%"))
+            title_filters = or_(
+                KnowledgeBaseResearchAgent.title.ilike(f"%{form.document_name}%"),
+                CtgovContent.trial_title.ilike(f"%{form.document_name}%"),
+                KnowledgeBasePrivateDataSources.title.ilike(f"%{form.document_name}%")
+            )
+            filters.append(title_filters)
 
-        # Source type filter - case insensitive
+        # Source type filter - use the KB type enum
         if form.source_type:
-            filters.append(KnowledgeBase.source_type.ilike(f"%{form.source_type}%"))
+            filters.append(KnowledgeBase.type.ilike(f"%{form.source_type}%"))
 
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
@@ -122,12 +148,28 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             query = query.where(and_(*filters))
 
         # Get total count for pagination
-        count_query = select(func.count(KnowledgeBase.id)).where(
-            and_(
-                KnowledgeBase.protocol_id == form.protocol_id,
-                KnowledgeBase.is_active == True
+        count_query = (
+            select(func.count(KnowledgeBase.id))
+            .outerjoin(
+                KnowledgeBaseResearchAgent,
+                KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id
+            )
+            .outerjoin(
+                CtgovContent,
+                KnowledgeBase.ctgov_content_id == CtgovContent.id
+            )
+            .outerjoin(
+                KnowledgeBasePrivateDataSources,
+                KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id
+            )
+            .where(
+                and_(
+                    KnowledgeBase.protocol_id == form.protocol_id,
+                    KnowledgeBase.is_active == True
+                )
             )
         )
+        # Apply same filters to count query
         if filters:
             count_query = count_query.where(and_(*filters))
         
@@ -138,16 +180,19 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
         sort_by = form.pagination.sort_by
         sort_dir = form.pagination.sort_dir
         
-        if sort_by == "updated_at":
-            sort_column = KnowledgeBase.updated_at
-        elif sort_by == "created_at":
-            sort_column = KnowledgeBase.created_at
-        elif sort_by == "document_name":
-            sort_column = KnowledgeBase.title
+        if sort_by == "document_name":
+            # Sort by whichever title is populated
+            sort_column = case(
+                (KnowledgeBase.kb_research_agent_id != None, KnowledgeBaseResearchAgent.title),
+                (KnowledgeBase.ctgov_content_id != None, CtgovContent.trial_title),
+                (KnowledgeBase.kb_private_data_sources_id != None, KnowledgeBasePrivateDataSources.title),
+                else_=""
+            )
         elif sort_by == "source_type":
-            sort_column = KnowledgeBase.source_type
+            sort_column = KnowledgeBase.type
         else:
-            sort_column = KnowledgeBase.updated_at
+            # Default to KB id for sorting (since created_at/updated_at are in Base class)
+            sort_column = KnowledgeBase.id
         
         if sort_dir.lower() == "desc":
             sort_column = desc(sort_column)
@@ -161,25 +206,61 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
 
         # Execute query
         result = await db.execute(query)
-        records = result.scalars().all()
+        rows = result.all()
 
         # Convert SQLAlchemy objects to validated response models
         knowledge_base_items = []
-        for kb in records:
+        for row in rows:
+            # Extract the KnowledgeBase object and joined columns
+            kb = row[0]
+            research_title = row[1]
+            research_url = row[2]
+            ctgov_trial_title = row[3]
+            nct_id = row[4]
+            private_title = row[5]
+            s3_url = row[6]
+            file_name = row[7]
+            
+            # Determine which title and URL to use based on which FK is populated
+            if kb.kb_research_agent_id:
+                title = research_title
+                url = research_url
+                content_id = kb.kb_research_agent_id
+                nct_id_value = None
+                file_name_value = None
+            elif kb.ctgov_content_id:
+                title = ctgov_trial_title
+                url = None  # CTGov entries don't have URLs in the schema
+                content_id = kb.ctgov_content_id
+                nct_id_value = nct_id
+                file_name_value = None
+            elif kb.kb_private_data_sources_id:
+                title = private_title
+                url = s3_url
+                content_id = kb.kb_private_data_sources_id
+                nct_id_value = None
+                file_name_value = file_name
+            else:
+                # Fallback if no FK is set (shouldn't happen)
+                title = "Unknown"
+                url = None
+                content_id = None
+                nct_id_value = None
+                file_name_value = None
+            
             item = KnowledgeBaseItemResponse(
                 id=kb.id,
                 protocol_id=kb.protocol_id,
+                scope=kb.scope,
                 type=kb.type,
-                source_id=kb.source_id,
-                source_type=kb.source_type,
-                title=kb.title,
-                s3_url=kb.s3_url,
-                source_url=kb.source_url,
+                title=title,
+                url=url,
+                content_id=content_id,
+                nct_id=nct_id_value,
+                file_name=file_name_value,
                 is_active=kb.is_active,
                 tags=kb.tags if kb.tags else None,
-                notes=kb.notes,
-                created_at=kb.created_at.isoformat(),
-                updated_at=kb.updated_at.isoformat(),
+                notes=kb.notes
             )
             knowledge_base_items.append(item.model_dump())
 
