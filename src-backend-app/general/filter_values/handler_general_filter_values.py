@@ -7,6 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.enum import SectionStatus, SectionType
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
+from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBase
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 from common.sqlalchemy_models.my_trials.my_trials import MyTrials, MyTrialsStatus
@@ -209,6 +210,32 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 ]
             }
 
+        elif module == 'knowledge_base_dashboard':
+            if not form.protocol_id:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="protocol_id is required for knowledge_base_dashboard",
+                    data=None
+                )
+
+            # Get unique tags from knowledge base for the protocol
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(KnowledgeBase.tags, ','), 
+                    ','
+                )))
+            ).where(
+                KnowledgeBase.protocol_id == form.protocol_id,
+                KnowledgeBase.is_active == True
+            ).distinct()
+            
+            tags_result = await db.execute(tags_query)
+            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+
+            output = {
+                'tags': sorted(unique_tags),  # Sort tags alphabetically
+            }
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
@@ -257,6 +284,13 @@ if __name__ == "__main__":
         active_org_id=1,
     )
     
+    # Test knowledge_base_dashboard
+    request_knowledge_base_dashboard = GeneralFilterValuesForm(
+        module="knowledge_base_dashboard",
+        active_org_id=1,
+        protocol_id=1,
+    )
+    
     
     print("Testing my_protocol_dashboard:")
     result = test_handler(handler, request_protocol, stage='dev')
@@ -276,4 +310,8 @@ if __name__ == "__main__":
 
     print("\nTesting site_feasibility_dashboard:")
     result = test_handler(handler, request_site_feasibility_dashboard, stage='dev')
+    print(result)
+    
+    print("\nTesting knowledge_base_dashboard:")
+    result = test_handler(handler, request_knowledge_base_dashboard, stage='dev')
     print(result)
