@@ -8,7 +8,13 @@ from fastapi import HTTPException
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBaseAgentResults, KnowledgeBase
+from common.sqlalchemy_models.protocol.knowledge_base import (
+    KnowledgeBase,
+    KnowledgeBaseResearchAgent,
+    KnowledgeBasePrivateDataSources,
+    KnowledgeBaseResearchAgentResults
+)
+from common.sqlalchemy_models.ctgov import CtgovContent
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -49,10 +55,22 @@ class DeleteKnowledgeBaseResponse(BaseModel):
 async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
     try:
         
-        # Fetch knowledge base entry with protocol validation in one query
+        # Fetch knowledge base entry with content details for logging
         kb_query = (
-            select(KnowledgeBase, MyProtocol.id)
+            select(
+                KnowledgeBase,
+                MyProtocol.id,
+                KnowledgeBaseResearchAgent.title.label('research_title'),
+                KnowledgeBaseResearchAgent.source_url.label('research_url'),
+                CtgovContent.trial_title.label('ctgov_trial_title'),
+                CtgovContent.nct_id,
+                KnowledgeBasePrivateDataSources.title.label('private_title'),
+                KnowledgeBasePrivateDataSources.s3_url
+            )
             .join(MyProtocol, KnowledgeBase.protocol_id == MyProtocol.id)
+            .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
+            .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
+            .outerjoin(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
             .where(
                 KnowledgeBase.id == form.knowledge_base_id,
                 KnowledgeBase.protocol_id == form.protocol_id,
@@ -71,24 +89,45 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
             )
         
         knowledge_base = row[0]
-        source_url = knowledge_base.source_url
-        title = knowledge_base.title
+        research_title = row[2]
+        research_url = row[3]
+        ctgov_trial_title = row[4]
+        nct_id = row[5]
+        private_title = row[6]
+        s3_url = row[7]
+        
+        # Determine title and URL based on content type
+        if knowledge_base.kb_research_agent_id:
+            title = research_title
+            source_url = research_url
+        elif knowledge_base.ctgov_content_id:
+            title = ctgov_trial_title
+            source_url = None
+        elif knowledge_base.kb_private_data_sources_id:
+            title = private_title
+            source_url = s3_url
+        else:
+            title = "Unknown"
+            source_url = None
+        
         was_active = knowledge_base.is_active
         
         if form.permanent_delete:
-            # Permanently delete: remove from KnowledgeBase and mark agent results as not in KB
+            # Permanently delete: remove from KnowledgeBase
+            # Note: For research agent results, we need to update the in_kb flag
             
-            # Update KnowledgeBaseAgentResults to mark as not in KB
-            await db.execute(
-                update(KnowledgeBaseAgentResults)
-                .where(
-                    KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
-                    KnowledgeBaseAgentResults.url == source_url
+            if knowledge_base.kb_research_agent_id and research_url:
+                # Update KnowledgeBaseResearchAgentResults to mark as not in KB
+                await db.execute(
+                    update(KnowledgeBaseResearchAgentResults)
+                    .where(
+                        KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+                        KnowledgeBaseResearchAgentResults.url == research_url
+                    )
+                    .values(in_kb=False)
                 )
-                .values(in_kb=False)
-            )
             
-            # Delete from KnowledgeBase
+            # Delete from KnowledgeBase (content tables are NOT deleted as they're shared)
             await db.execute(
                 delete(KnowledgeBase).where(
                     KnowledgeBase.id == form.knowledge_base_id,
@@ -114,7 +153,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 data=response_data.model_dump()
             )
         else:
-            # Soft delete: update is_active and in_kb flags using bulk updates            
+            # Soft delete: update is_active flag           
             await db.execute(
                 update(KnowledgeBase)
                 .where(
@@ -124,15 +163,16 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 .values(is_active=False)
             )
             
-            # Update KnowledgeBaseAgentResults
-            await db.execute(
-                update(KnowledgeBaseAgentResults)
-                .where(
-                    KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
-                    KnowledgeBaseAgentResults.url == source_url
+            if knowledge_base.kb_research_agent_id and research_url:
+                # Update KnowledgeBaseResearchAgentResults
+                await db.execute(
+                    update(KnowledgeBaseResearchAgentResults)
+                    .where(
+                        KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+                        KnowledgeBaseResearchAgentResults.url == research_url
+                    )
+                    .values(in_kb=False)
                 )
-                .values(in_kb=False)
-            )
             
             await db.commit()
             logger.info(f"Successfully deactivated knowledge base entry {form.knowledge_base_id}")

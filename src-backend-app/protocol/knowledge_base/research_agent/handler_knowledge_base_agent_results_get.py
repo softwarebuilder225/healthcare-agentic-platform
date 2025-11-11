@@ -1,15 +1,16 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, and_
 from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.knowledge_base import (
-    KnowledgeBaseAgentResults,
-    KnowledgeBase
+    KnowledgeBaseResearchAgentResults,
+    KnowledgeBase,
+    KnowledgeBaseResearchAgent
 )
 
 logger = logging.getLogger(__name__)
@@ -69,17 +70,30 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
             )
 
         # Fetch agent results linked to the protocol and conversation
+        # Join with KnowledgeBaseResearchAgent to check if content exists
+        # Then join with KnowledgeBase to check if it's linked to this protocol
         logger.info(f"Fetching agent results for protocol {form.protocol_id} and conversation {form.conversation_id}")
         stmt = (
-            select(KnowledgeBaseAgentResults, KnowledgeBase)
+            select(
+                KnowledgeBaseResearchAgentResults,
+                KnowledgeBase.is_active.label('kb_is_active')
+            )
+            .outerjoin(
+                KnowledgeBaseResearchAgent,
+                KnowledgeBaseResearchAgent.source_url == KnowledgeBaseResearchAgentResults.url
+            )
             .outerjoin(
                 KnowledgeBase,
-                KnowledgeBase.source_url == KnowledgeBaseAgentResults.url
+                and_(
+                    KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id,
+                    KnowledgeBase.protocol_id == form.protocol_id
+                )
             )
             .where(
-                KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
-                KnowledgeBaseAgentResults.conversation_id == form.conversation_id
+                KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+                KnowledgeBaseResearchAgentResults.conversation_id == form.conversation_id
             )
+            .order_by(KnowledgeBaseResearchAgentResults.updated_at.desc())
         )
 
         result = await db.execute(stmt)
@@ -87,7 +101,7 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
 
         # Convert SQLAlchemy objects to validated response models
         agent_result_items = []
-        for agent_result, kb in records:
+        for agent_result, kb_is_active in records:
             item = ConversationAgentResultResponse(
                 id=agent_result.id,
                 protocol_id=form.protocol_id,
@@ -96,7 +110,7 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
                 url=agent_result.url,
                 summary=agent_result.summary,
                 in_kb=agent_result.in_kb,
-                is_active=kb.is_active if kb else False,
+                is_active=kb_is_active if kb_is_active is not None else False,
             )
             agent_result_items.append(item.model_dump())
 

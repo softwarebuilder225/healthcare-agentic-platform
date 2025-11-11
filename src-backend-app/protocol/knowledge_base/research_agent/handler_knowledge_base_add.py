@@ -1,6 +1,7 @@
 import logging
 import traceback
 import time
+import hashlib
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, insert, update, and_
@@ -8,7 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from tqdm import tqdm
 from fastapi import HTTPException
 
-from protocol.knowledge_base.research_agent.knowledge_base_helper_functions import KnowledgeBaseHelper
+from protocol.utils.utils_knowledge_base import KnowledgeBaseHelper, sanitize_text, generate_source_id_from_url
+from protocol.utils.util_openai_embed import OpenAIEmbedder
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -16,10 +18,10 @@ from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
 from common.sqlalchemy_models.protocol.enum import KnowledgeBaseType, KnowledgeBaseScope
 
 from common.sqlalchemy_models.protocol.knowledge_base import (
-    KnowledgeBaseAgentResults,
-    KnowledgeBaseEmbeddings,
-    KnowledgeBase,
-    KnowledgeBaseContent
+    KnowledgeBaseResearchAgentResults,
+    KnowledgeBaseResearchAgent,
+    KnowledgeBaseResearchAgentEmbedding,
+    KnowledgeBase
 )
 
 
@@ -85,10 +87,10 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         start_time = time.time()
 
         # Step 1: Fetch selected agent results
-        agent_results_query = select(KnowledgeBaseAgentResults).where(
-            KnowledgeBaseAgentResults.protocol_id == form.protocol_id,
-            KnowledgeBaseAgentResults.conversation_id == form.conversation_id,
-            KnowledgeBaseAgentResults.id.in_(form.agent_result_ids)
+        agent_results_query = select(KnowledgeBaseResearchAgentResults).where(
+            KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+            KnowledgeBaseResearchAgentResults.conversation_id == form.conversation_id,
+            KnowledgeBaseResearchAgentResults.id.in_(form.agent_result_ids)
         )
         agent_results_result = await db.execute(agent_results_query)
         agent_results = agent_results_result.scalars().all()
@@ -102,41 +104,66 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         
         logger.info(f"Found {len(agent_results)} agent results to process")
         
-        # Step 2: Check which sources already exist in knowledge base
+        # Step 2: Check which sources already exist in KnowledgeBaseResearchAgent content table
         agent_urls = [ar.url for ar in agent_results]
+        
+        # Check existing research agent content by URL hash
+        url_hashes = [hashlib.sha256(url.encode('utf-8')).hexdigest()[:64] for url in agent_urls]
+        existing_research_content_query = select(KnowledgeBaseResearchAgent).where(
+            KnowledgeBaseResearchAgent.source_id_hash.in_(url_hashes)
+        )
+        existing_research_content_result = await db.execute(existing_research_content_query)
+        existing_research_content = existing_research_content_result.scalars().all()
+        
+        # Create mapping of URL hash to content entries
+        existing_url_to_content = {rc.source_id_hash: rc for rc in existing_research_content}
+        
+        # Step 3: Check which of these are already linked to this protocol via KnowledgeBase
+        existing_content_ids = [rc.id for rc in existing_research_content]
         existing_kb_query = select(KnowledgeBase).where(
             KnowledgeBase.protocol_id == form.protocol_id,
-            KnowledgeBase.source_url.in_(agent_urls)
+            KnowledgeBase.kb_research_agent_id.in_(existing_content_ids)
         )
         existing_kb_result = await db.execute(existing_kb_query)
         existing_kb_entries = existing_kb_result.scalars().all()
         
-        # Create mapping of existing URLs to KB entries
-        existing_urls = {kb.source_url: kb for kb in existing_kb_entries}
+        # Create mapping of research content ID to KB entry
+        existing_content_to_kb = {kb.kb_research_agent_id: kb for kb in existing_kb_entries}
         
         # Separate into existing vs new sources
-        existing_sources = []
-        new_sources = []
+        existing_protocol_links = []  # Already linked to this protocol
+        existing_content_new_links = []  # Content exists but not linked to this protocol
+        new_sources = []  # Completely new content
         
         for agent_result in agent_results:
-            if agent_result.url in existing_urls:
-                existing_sources.append((agent_result, existing_urls[agent_result.url]))
+            url_hash = hashlib.sha256(agent_result.url.encode('utf-8')).hexdigest()[:64]
+            
+            if url_hash in existing_url_to_content:
+                research_content = existing_url_to_content[url_hash]
+                if research_content.id in existing_content_to_kb:
+                    # Already linked to this protocol - just activate
+                    existing_protocol_links.append((agent_result, existing_content_to_kb[research_content.id], research_content))
+                else:
+                    # Content exists but not linked to this protocol - create link
+                    existing_content_new_links.append((agent_result, research_content))
             else:
+                # Completely new content
                 new_sources.append(agent_result)
         
-        logger.info(f"Found {len(existing_sources)} existing sources and {len(new_sources)} new sources")
+        logger.info(f"Found {len(existing_protocol_links)} existing protocol links, {len(existing_content_new_links)} existing content needing new links, and {len(new_sources)} completely new sources")
         
-        # Initialize knowledge base service for new sources
-        if new_sources:
+        # Initialize knowledge base service and embedder for new sources
+        if new_sources or existing_content_new_links:
             knowledge_base_service = KnowledgeBaseHelper(
                 db, KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
             )
+            embedder = OpenAIEmbedder()
         
-        # Step 3: Handle existing sources - activate them
+        # Step 3: Handle existing protocol links - just activate them
         existing_activated = 0
-        if existing_sources:
-            existing_kb_ids = [kb.id for _, kb in existing_sources]
-            agent_result_ids_to_update = [ar.id for ar, _ in existing_sources]
+        if existing_protocol_links:
+            existing_kb_ids = [kb.id for _, kb, _ in existing_protocol_links]
+            agent_result_ids_to_update = [ar.id for ar, _, _ in existing_protocol_links]
             
             # Activate existing knowledge base entries
             await db.execute(
@@ -147,21 +174,53 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
             
             # Update agent results to mark as in_kb
             await db.execute(
-                update(KnowledgeBaseAgentResults)
-                .where(KnowledgeBaseAgentResults.id.in_(agent_result_ids_to_update))
+                update(KnowledgeBaseResearchAgentResults)
+                .where(KnowledgeBaseResearchAgentResults.id.in_(agent_result_ids_to_update))
                 .values(in_kb=True)
             )
             
-            existing_activated = len(existing_sources)
-            logger.info(f"Activated {existing_activated} existing knowledge base entries")
+            existing_activated = len(existing_protocol_links)
+            logger.info(f"Activated {existing_activated} existing knowledge base protocol links")
         
-        # Step 4: Handle new sources - create KB entries, summaries, and embeddings
+        # Step 4: Handle existing content needing new protocol links
+        new_links_created = 0
+        if existing_content_new_links:
+            logger.info(f"Creating protocol links for {len(existing_content_new_links)} existing content entries")
+            
+            for agent_result, research_content in existing_content_new_links:
+                try:
+                    # Create KB entry linking to existing research content
+                    new_kb_entry = KnowledgeBase(
+                        protocol_id=form.protocol_id,
+                        scope=KnowledgeBaseScope.GLOBAL,  # Shared content
+                        type=KnowledgeBaseType.RESEARCH_AGENT,
+                        kb_research_agent_id=research_content.id,
+                        is_active=True,
+                        tags=[],
+                        notes=""
+                    )
+                    
+                    db.add(new_kb_entry)
+                    
+                    # Update agent result to mark as in_kb
+                    agent_result.in_kb = True
+                    
+                    new_links_created += 1
+                    
+                except Exception as e:
+                    logger.error(f"Error creating protocol link for agent result {agent_result.id}: {e}")
+                    continue
+            
+            await db.flush()
+            logger.info(f"Created {new_links_created} new protocol links to existing content")
+        
+        # Step 5: Handle completely new sources - create content, embeddings, and KB entries
         new_kb_entries_created = 0
         summaries_generated = 0
         embeddings_created = 0
         
         if new_sources:
-            logger.info(f"Processing {len(new_sources)} new sources")
+            logger.info(f"Processing {len(new_sources)} completely new sources")
             
             # Generate summaries for new URLs using helper
             new_urls = [ar.url for ar in new_sources]
@@ -171,67 +230,73 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
             # Generate embeddings for successful summaries
             successful_summaries = {url: summary for url, summary in summaries.items() 
                                   if not summary.startswith("Error")}
-            embeddings = {}
+            embeddings_dict = {}
             if successful_summaries:
-                embeddings = knowledge_base_service.embedder.get_text_embeddings(list(successful_summaries.values()))
-                logger.info(f"Generated embeddings for {len(embeddings)} summaries")
+                embeddings_dict = embedder.get_text_embeddings(list(successful_summaries.values()))
+                logger.info(f"Generated embeddings for {len(embeddings_dict)} summaries")
             
             # Process each new source
             for agent_result in tqdm(new_sources, desc="Creating knowledge base entries"):
                 try:
-                    # Sanitize data using helper
-                    clean_title = knowledge_base_service._sanitize_text(agent_result.title)
-                    clean_url = knowledge_base_service._sanitize_text(agent_result.url)
-                    source_id = knowledge_base_service.generate_source_id_from_url(agent_result.url)
+                    # Sanitize data using shared utility functions
+                    clean_title = sanitize_text(agent_result.title)
+                    clean_url = sanitize_text(agent_result.url)
                     
-                    # Create knowledge base entry
-                    new_kb_entry = KnowledgeBase(
-                        protocol_id=form.protocol_id,
-                        scope=KnowledgeBaseScope.PROTOCOL,
-                        type=KnowledgeBaseType.RESEARCH_AGENT,
-                        source_id=source_id,
-                        source_type="research_agent",
-                        title=clean_title,
+                    # Calculate hashes for deduplication
+                    source_id_hash = hashlib.sha256(clean_url.encode('utf-8')).hexdigest()[:64]
+                    
+                    # Only create if we have a successful summary
+                    if agent_result.url not in successful_summaries:
+                        logger.warning(f"Skipping {agent_result.url} - no valid summary")
+                        continue
+                    
+                    summary_text = successful_summaries[agent_result.url]
+                    source_content_hash = hashlib.sha256(summary_text.encode('utf-8')).hexdigest()[:64]
+                    
+                    # Create Research Agent content entry (shared across all protocols)
+                    new_research_content = KnowledgeBaseResearchAgent(
+                        source_id_hash=source_id_hash,
                         source_url=clean_url,
-                        is_active=True,
-                        research_context={
-                            "conversation_id": form.conversation_id, 
+                        source_content_hash=source_content_hash,
+                        content=None,  # Raw content not available from agent results
+                        summary=summary_text,
+                        title=clean_title,
+                        additional_metadata={
+                            "conversation_id": form.conversation_id,
                             "agent_result_id": agent_result.id,
                             "added_by_user": form.user_id
-                        },
+                        }
+                    )
+                    
+                    db.add(new_research_content)
+                    await db.flush()  # Get the ID
+                    
+                    # Create embedding for the summary
+                    embedding_data = embeddings_dict[summary_text]
+                    new_embedding = KnowledgeBaseResearchAgentEmbedding(
+                        kb_research_agent_id=new_research_content.id,
+                        embedding_type='summary',
+                        chunk_index=None,
+                        text_content=summary_text,
+                        content_token_length=embedding_data["token_length"],
+                        embedding=embedding_data["embedding"]
+                    )
+                    
+                    db.add(new_embedding)
+                    embeddings_created += 1
+                    
+                    # Create KB entry linking protocol to this research content
+                    new_kb_entry = KnowledgeBase(
+                        protocol_id=form.protocol_id,
+                        scope=KnowledgeBaseScope.GLOBAL,  # Shared content
+                        type=KnowledgeBaseType.RESEARCH_AGENT,
+                        kb_research_agent_id=new_research_content.id,
+                        is_active=True,
                         tags=[],
                         notes=""
                     )
                     
                     db.add(new_kb_entry)
-                    await db.flush()  # Get the ID
-                    
-                    # Create content and embedding if summary exists and is successful
-                    if agent_result.url in successful_summaries:
-                        summary_text = successful_summaries[agent_result.url]
-                        
-                        # Create embedding
-                        embedding_data = embeddings[summary_text]
-                        new_embedding = KnowledgeBaseEmbeddings(
-                            knowledge_base_id=new_kb_entry.id,
-                            content_token_length=embedding_data["token_length"],
-                            embeddings=embedding_data["embedding"]
-                        )
-                        
-                        db.add(new_embedding)
-                        await db.flush()  # Get the embedding ID
-                        
-                        # Create content entry
-                        new_content = KnowledgeBaseContent(
-                            knowledge_base_id=new_kb_entry.id,
-                            content=None,  # Raw content not available from agent results
-                            summary=summary_text,
-                            structured_data={},
-                            embedding_id=new_embedding.id
-                        )
-                        
-                        db.add(new_content)
-                        embeddings_created += 1
                     
                     # Update agent result to mark as in_kb
                     agent_result.in_kb = True
@@ -240,6 +305,7 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
                     
                 except Exception as e:
                     logger.error(f"Error processing agent result {agent_result.id}: {e}")
+                    traceback.print_exc()
                     continue
         
         # Commit all changes
@@ -248,19 +314,22 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         elapsed_time = time.time() - start_time
         logger.info(f"Agent results added to knowledge base in {elapsed_time:.2f} seconds")
         
+        # Calculate total sources created/linked
+        total_sources_added = existing_activated + new_links_created + new_kb_entries_created
+        
         # Create response data
         response_data = AddAgentResultsToKBResponse(
             protocol_id=form.protocol_id,
             conversation_id=form.conversation_id,
             agent_results_processed=len(agent_results),
-            existing_sources_activated=existing_activated,
+            existing_sources_activated=existing_activated + new_links_created,  # Combined reactivation + new links
             new_sources_created=new_kb_entries_created,
             summaries_generated=summaries_generated,
             embeddings_created=embeddings_created,
             processing_time_seconds=elapsed_time
         )
         
-        message = f"Successfully processed {len(agent_results)} agent results: {existing_activated} existing sources activated, {new_kb_entries_created} new sources created"
+        message = f"Successfully processed {len(agent_results)} agent results: {existing_activated} existing links activated, {new_links_created} new protocol links created, {new_kb_entries_created} completely new sources created"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -276,9 +345,7 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
 
 
 if __name__ == "__main__":
-    import os
-    os.environ['TYPE'] = 'portal'
-    os.environ['STAGE'] = 'dev'
+
 
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config

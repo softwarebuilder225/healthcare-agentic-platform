@@ -689,8 +689,8 @@ if __name__ == "__main__":
     # request = EnterChatForm(
     #     user_id=1,
     #     active_org_id=1,
-    #     protocol_id=3,
-    #     section_id=10
+    #     protocol_id=5,
+    #     section_id=12
     # )
     # result = test_handler(handler_enter_chat, request, stage='dev')
     # print(result)
@@ -707,9 +707,9 @@ if __name__ == "__main__":
     # Test 3: Send message to section agent
     request = SendMessageForm(
         user_id=1,
-        protocol_id=3,
-        conversation_id=17,
-        message= "Could you search for recent clinical trials involving CagriSema in diabetes treatment?",
+        protocol_id=5,
+        conversation_id=54,
+        message= "Could you show me recent regulatory guidance on endpoint selection for my specific therapeutic area and how that's evolved over the past 2-3 years?",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')
