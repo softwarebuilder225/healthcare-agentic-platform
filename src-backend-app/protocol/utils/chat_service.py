@@ -288,12 +288,12 @@ class ChatService:
         
         # Set tool call limits based on agent type
         # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 2 KB tool calls per turn
+        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
         if section_type == "knowledge_base":
             usage_limits = UsageLimits(tool_calls_limit=1)
             logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
         else:
-            usage_limits = UsageLimits(tool_calls_limit=2)
+            usage_limits = UsageLimits(tool_calls_limit=3)
         
         # Configure model settings with max_output_tokens from agent config
         model_settings = {
@@ -448,12 +448,12 @@ class ChatService:
         
         # Set tool call limits based on agent type
         # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 2 KB tool calls per turn
+        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
         if section_type == "knowledge_base":
             usage_limits = UsageLimits(tool_calls_limit=1)
             logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
         else:
-            usage_limits = UsageLimits(tool_calls_limit=2)
+            usage_limits = UsageLimits(tool_calls_limit=3)
         
         # Stream response with appropriate limits
         full_response = ""
@@ -652,12 +652,12 @@ class ChatService:
         
         # Set tool call limits based on agent type
         # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 2 KB tool calls per turn
+        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
         if section_type == "knowledge_base":
             usage_limits = UsageLimits(tool_calls_limit=1)
             logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
         else:
-            usage_limits = UsageLimits(tool_calls_limit=2)
+            usage_limits = UsageLimits(tool_calls_limit=3)
         
         # Configure model settings with max_output_tokens from agent config
         # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
