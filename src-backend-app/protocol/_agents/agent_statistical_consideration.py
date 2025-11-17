@@ -177,12 +177,12 @@ WRITING REQUIREMENTS:
 - Pre-specify all analyses to avoid data-driven decisions
 
 DELIVER:
-1. `formal_section_text`: Complete section ready for protocol
+1. `message`: Complete section ready for protocol (including any necessary formatting)
 2. `references_list`: All citations in standard format (list of strings)
+3. `follow_up_questions`: Empty list []
 
 Do NOT include:
 - Conversational language or explanations
-- Follow-up questions
 - Alternative options or recommendations
 - Introductory or concluding remarks
 
@@ -197,7 +197,7 @@ Write the section now.
                 formal_agent = Agent(
                     model=ctx.deps.config.model_path,
                     output_type=FormalSectionDraftResponse,
-                    retries=1,
+                    retries=2,  # Increased from 1 to allow more attempts
                     system_prompt="You are an expert clinical protocol writer specializing in FDA/EMA-compliant protocol sections. Write in formal, regulatory-appropriate language."
                 )
                 
@@ -211,8 +211,9 @@ Write the section now.
                 logger.error(f"Failed to draft formal section: {e}", exc_info=True)
                 # Return a graceful error response
                 return FormalSectionDraftResponse(
-                    formal_section_text=f"Error generating formal section: {str(e)}",
-                    references_list=[]
+                    message=f"Error generating formal section: {str(e)}",
+                    references_list=[],
+                    follow_up_questions=[]
                 )
     
     async def generate_contextual_greeting(
