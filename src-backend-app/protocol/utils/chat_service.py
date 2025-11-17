@@ -741,6 +741,32 @@ class ChatService:
                                 # Note: request_stream.get() is NOT async, it's synchronous
                                 agent_response = request_stream.get()
                                 
+                                # ============================================================================
+                                # DEFENSE-IN-DEPTH: Multiple layers to prevent ModelResponse objects from
+                                # reaching the frontend. This is a rare race condition where the agent
+                                # response contains only tool calls, not text. We have 4 layers of defense:
+                                # 1. [HERE] Detect tool-only responses and skip text extraction
+                                # 2. [Line ~1031] Safety check after string conversion
+                                # 3. [Line ~1039] Final check before sending to frontend
+                                # 4. [Line ~870] Protection in exception handlers
+                                # ============================================================================
+                                
+                                # 🔥 LAYER 1: Check if this is a tool call response, not a final answer
+                                # If the ModelResponse only contains ToolCallPart objects, skip processing
+                                # and let the agent continue to the tool execution phase
+                                if hasattr(agent_response, 'parts'):
+                                    from pydantic_ai.messages import ToolCallPart, TextPart
+                                    # Check if ALL parts are tool calls (no text parts)
+                                    all_tool_calls = all(isinstance(p, ToolCallPart) for p in agent_response.parts)
+                                    if all_tool_calls:
+                                        logger.info(f"🔧 Agent is making {len(agent_response.parts)} tool call(s), skipping text extraction")
+                                        # Log which tools are being called for debugging
+                                        tool_names = [p.tool_name for p in agent_response.parts if isinstance(p, ToolCallPart)]
+                                        logger.info(f"🔧 Tools being called: {', '.join(tool_names)}")
+                                        # Don't try to extract text - this is a tool call request
+                                        # Continue to the next node (which will be the tool execution node)
+                                        continue
+                                
                                 # Check if response was truncated due to max_tokens
                                 if hasattr(agent_response, 'finish_reason') and agent_response.finish_reason == 'length':
                                     logger.warning("⚠️ Response truncated due to max_tokens limit")
@@ -853,6 +879,12 @@ class ChatService:
                                 
                                 # Send any text we managed to generate
                                 if full_response_text:
+                                    # 🔥 LAYER 4 DEFENSE: Protection in exception handlers
+                                    # Ensure we're not sending ModelResponse strings even during error handling
+                                    if 'ModelResponse(' in full_response_text or 'ToolCallPart(' in full_response_text:
+                                        logger.error(f"🔥 LAYER 4: ModelResponse object detected in error handler! Replacing.")
+                                        full_response_text = "I apologize, but I encountered an error processing that request."
+                                    
                                     logger.info(f"Yielding partial response: {len(full_response_text)} chars")
                                     yield {
                                         "type": "output",
@@ -1013,8 +1045,23 @@ class ChatService:
                     else:
                         # Not a ModelResponse, try string conversion
                         final_message = str(agent_response.output)
+                        
+                        # 🔥 LAYER 2 DEFENSE: Ensure we didn't stringify a ModelResponse object
+                        # This catches rare race conditions where tool calls slip through Layer 1
+                        if 'ModelResponse(' in final_message or 'ToolCallPart(' in final_message:
+                            logger.error(f"🔥 LAYER 2: Stringified ModelResponse detected in final_message!")
+                            logger.error(f"🔥 This should not happen - using full_response_text instead")
+                            final_message = full_response_text or "I apologize, but I encountered an error generating a response."
                     
                     metadata_dict = {}
+                    
+                    # 🔥 LAYER 3 DEFENSE: Final safety check before sending to frontend
+                    # Last line of defense - never let ModelResponse objects reach the user
+                    if 'ModelResponse(' in final_message or 'ToolCallPart(' in final_message:
+                        logger.error(f"🔥 LAYER 3 EMERGENCY: ModelResponse object detected in output! Replacing with error message.")
+                        logger.error(f"🔥 Bad content preview: {final_message[:200]}")
+                        final_message = "I apologize, but I encountered a technical error. Please try rephrasing your question."
+                        metadata_dict["error"] = "model_response_leak"
                     
                     # Send text-only output (no metadata for non-structured responses)
                     yield {
