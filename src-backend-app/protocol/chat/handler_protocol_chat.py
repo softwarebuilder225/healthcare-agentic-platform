@@ -689,8 +689,9 @@ if __name__ == "__main__":
     # request = EnterChatForm(
     #     user_id=1,
     #     active_org_id=1,
-    #     protocol_id=5,
-    #     section_id=12
+    #     protocol_id=3,
+    #     section_id=10,
+    #     force_new=True,
     # )
     # result = test_handler(handler_enter_chat, request, stage='dev')
     # print(result)
@@ -707,44 +708,10 @@ if __name__ == "__main__":
     # Test 3: Send message to section agent
     request = SendMessageForm(
         user_id=1,
-        protocol_id=5,
-        conversation_id=54,
-        message= "Could you show me recent regulatory guidance on endpoint selection for my specific therapeutic area and how that's evolved over the past 2-3 years?",
+        protocol_id=3,
+        conversation_id=74,
+        message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
         additional_metadata={}
     )
     result = test_handler(handler_send_message, request, stage='dev')
     print(result)
-    
-    # ========== RESEARCH AGENT TESTS ==========
-    
-    # Test 4: Enter research chat
-    # request = EnterChatForm(
-    #     user_id=64,
-    #     active_org_id=1,
-    #     protocol_id=15,
-    #     agent_type=AgentType.RESEARCH,
-    #     section_id=None
-    # )
-    # result = test_handler(handler_enter_chat, request, stage='dev')
-    # print(result)
-
-    # Test 5: Get research conversations
-    # request = GetConversationsForm(
-    #     user_id=64,
-    #     protocol_id=15,
-    #     agent_type=AgentType.RESEARCH,
-    #     section_id=None
-    # )
-    # result = test_handler(handler_get_conversations, request, stage='dev')
-    # print(result)
-
-    # Test 6: Send message to research agent
-    # request = SendMessageForm(
-    #     user_id=64,
-    #     protocol_id=15,
-    #     conversation_id=39,
-    #     message="I need to understand the landscape of SGLT2 inhibitors in cardiovascular diseases, especially any existing data on empagliflozin in heart failure or atherosclerosis.",
-    #     additional_metadata={}
-    # )
-    # result = test_handler(handler_send_message, request, stage='dev')
-    # print(result)
