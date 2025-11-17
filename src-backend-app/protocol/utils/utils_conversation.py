@@ -61,7 +61,8 @@ async def create_conversation(
     protocol_id: int,
     section_id: int,
     agent_settings_id: int,
-    title: str
+    title: str,
+    status: str = 'active'  # Default to 'active', but allow 'initializing' during creation
 ) -> Conversation:
     """Create a new conversation"""
     conversation = Conversation(
@@ -69,7 +70,8 @@ async def create_conversation(
         protocol_id=protocol_id,
         section_id=section_id,
         agent_settings_id=agent_settings_id,
-        title=title
+        title=title,
+        status=status
     )
     db_session.add(conversation)
     await db_session.flush()  # Get ID without committing

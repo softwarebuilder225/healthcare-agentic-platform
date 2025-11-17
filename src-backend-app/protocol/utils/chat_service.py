@@ -134,7 +134,7 @@ class ChatService:
                 detail=f"No agent found for section {section_id}"
             )
 
-        # Create new conversation
+        # Create new conversation with 'initializing' status
         section_type = await get_section_type_from_section_id(self.db_session, section_id)
         conversation_title = title or f"{section_type.replace('_', ' ').title()} Development"
         
@@ -144,17 +144,46 @@ class ChatService:
             protocol_id=self.protocol_id,
             section_id=section_id,
             agent_settings_id=section_agent.id,
-            title=conversation_title
+            title=conversation_title,
+            status='initializing'  # Set status to prevent duplicate initialization
         )
         
         # Initialize minimal agent state
         await initialize_agent_state(self.db_session, conversation.id, section_id)
         
-        # Send initial greeting message
-        await self._send_initial_message(conversation.id, section_type, section_id)
-        
-        # Commit all changes
-        await self.db_session.commit()
+        # Send initial greeting message (this is the slow part - 5 minutes)
+        try:
+            await self._send_initial_message(conversation.id, section_type, section_id)
+            
+            # Mark conversation as active now that initialization is complete
+            from sqlalchemy import update
+            from common.sqlalchemy_models.protocol.chat import Conversation
+            await self.db_session.execute(
+                update(Conversation)
+                .where(Conversation.id == conversation.id)
+                .values(status='active')
+            )
+            
+            # Commit all changes
+            await self.db_session.commit()
+            
+        except Exception as e:
+            logger.error(f"Failed to initialize conversation {conversation.id}: {e}")
+            # Rollback to prevent partial state
+            await self.db_session.rollback()
+            
+            # Mark as active anyway so user can retry (better than stuck in initializing)
+            from sqlalchemy import update
+            from common.sqlalchemy_models.protocol.chat import Conversation
+            await self.db_session.execute(
+                update(Conversation)
+                .where(Conversation.id == conversation.id)
+                .values(status='active')
+            )
+            await self.db_session.commit()
+            
+            # Re-raise to let handler deal with it
+            raise
         
         return {
             "conversation_id": conversation.id,
