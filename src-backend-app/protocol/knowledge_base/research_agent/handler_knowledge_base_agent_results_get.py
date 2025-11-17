@@ -44,7 +44,7 @@ class ConversationAgentResultResponse(BaseModel):
     title           : str
     date            : Optional[str] = None
     url             : str
-    summary         : Optional[str] = None
+    snippet         : Optional[str] = None
     in_kb           : bool
     is_active       : bool
 
@@ -106,9 +106,9 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
                 id=agent_result.id,
                 protocol_id=form.protocol_id,
                 title=agent_result.title or "",
-                date=agent_result.date.isoformat() if agent_result.date else None,
+                date=agent_result.date,  # date is already a string in the database
                 url=agent_result.url,
-                summary=agent_result.summary,
+                snippet=agent_result.snippet,
                 in_kb=agent_result.in_kb,
                 is_active=kb_is_active if kb_is_active is not None else False,
             )
@@ -131,7 +131,7 @@ if __name__ == "__main__":
 
     request = GetResearchAgentResultsForm(
         protocol_id=3,
-        conversation_id=17,
+        conversation_id=74,
         user_id=1,
         org_id=1
     )
