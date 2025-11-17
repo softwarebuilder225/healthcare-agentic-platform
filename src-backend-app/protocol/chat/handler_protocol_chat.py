@@ -98,11 +98,14 @@ async def handler_enter_chat(
     - Entry point when user opens a chat for any section
     - Gets or creates a conversation for the specified section
     - Returns conversation data with recent messages
+    - PREVENTS duplicate initialization if user refreshes during setup
     
     FLOW:
-    1. Get or create conversation for the section
-    2. Load recent messages (default: 50, configurable)
-    3. Return conversation metadata + messages
+    1. Check for existing conversation (even if initializing)
+    2. If initializing/in_progress, return that conversation (don't create new)
+    3. Otherwise get or create conversation
+    4. Load recent messages
+    5. Return conversation metadata + messages + chat_status
     
     RESPONSE:
     {
@@ -110,9 +113,10 @@ async def handler_enter_chat(
         "is_new": bool,
         "title": str,
         "status": str,
+        "chat_status": str,  # "initializing", "in_progress", "active"
         "message_count": int,
-        "messages": [...],  # List of recent messages
-        "has_more": bool    # True if more messages available
+        "messages": [...],
+        "has_more": bool
     }
     
     USAGE:
@@ -125,13 +129,68 @@ async def handler_enter_chat(
     the section_list table regardless of section type.
     """
     try:
+        from protocol.utils.utils_section_agents import get_latest_conversation_for_section
+        from datetime import datetime, timezone, timedelta
+        
+        # Only check for existing conversation if NOT force_new
+        # If force_new=True, user explicitly wants a new conversation
+        if not form.force_new:
+            existing = await get_latest_conversation_for_section(
+                db, form.protocol_id, form.user_id, form.section_id
+            )
+            
+            # If conversation exists and is initializing/in_progress, return it
+            # This prevents duplicate initialization if user refreshes
+            if existing and existing.status.value in ['initializing', 'in_progress']:
+                # Check if it's been too long (more than 10 minutes)
+                time_elapsed = datetime.now(timezone.utc) - existing.updated_at
+                if time_elapsed > timedelta(minutes=10):
+                    # Stuck conversation - mark as active and continue
+                    logger.warning(f"Conversation {existing.id} stuck in {existing.status.value} for {time_elapsed}. Resetting to active.")
+                    from sqlalchemy import update
+                    from common.sqlalchemy_models.protocol.chat import Conversation
+                    await db.execute(
+                        update(Conversation)
+                        .where(Conversation.id == existing.id)
+                        .values(status='active')
+                    )
+                    await db.commit()
+                else:
+                    # Still processing - return existing conversation
+                    logger.info(f"Conversation {existing.id} is {existing.status.value}. Returning existing conversation.")
+                    
+                    # Load messages for this conversation
+                    messages_data = await ChatService(
+                        db_session=db,
+                        user_id=form.user_id,
+                        protocol_id=form.protocol_id
+                    ).get_conversation_messages(
+                        conversation_id=existing.id,
+                        limit=50
+                    )
+                    
+                    return StandardResponse(
+                        status=ResponseStatus.SUCCESS,
+                        message=f"Conversation is currently {existing.status.value}",
+                        data={
+                            "conversation_id": existing.id,
+                            "is_new": False,
+                            "title": existing.title,
+                            "status": existing.status.value,
+                            "chat_status": existing.status.value,  # For frontend to block UI
+                            "message_count": existing.message_count,
+                            "messages": messages_data.get("messages", []),
+                            "has_more": messages_data.get("has_more", False)
+                        }
+                    )
+        
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
             protocol_id=form.protocol_id
         )
         
-        # Unified API: just pass section_id - ChatService handles everything
+        # Get or create conversation
         conversation_data = await chat_service.get_or_create_conversation(
             section_id=form.section_id,
             force_new=form.force_new,
@@ -158,6 +217,9 @@ async def handler_enter_chat(
             )
             conversation_data["messages"] = messages_data.get("messages", [])
             conversation_data["has_more"] = False
+        
+        # Add chat_status for frontend
+        conversation_data["chat_status"] = conversation_data.get("status", "active")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -536,13 +598,16 @@ async def handler_send_message_websocket_tool(
     - Send message with REAL-TIME streaming of agent's internal process
     - User sees tool calls, thinking deltas, and reasoning as they happen
     - Provides best UX for complex agent interactions
+    - Sets conversation status to prevent duplicate processing
     
     FLOW:
-    1. Send "processing" status
-    2. Stream "thinking_delta" messages (agent's reasoning)
-    3. Stream "tool_call" messages (when agent uses tools)
-    4. Stream "output" chunks (final response)
-    5. Send "complete" status
+    1. Set status to "in_progress"
+    2. Send "processing" status
+    3. Stream "thinking_delta" messages (agent's reasoning)
+    4. Stream "tool_call" messages (when agent uses tools)
+    5. Stream "output" chunks (final response)
+    6. Set status back to "active"
+    7. Send "complete" status
     
     USAGE:
     - Production chat interface with advanced UX
@@ -564,6 +629,9 @@ async def handler_send_message_websocket_tool(
     # Create a new database session for this background task
     from common.db.session import get_async_session
     from sqlalchemy.util import greenlet_spawn
+    from sqlalchemy import update
+    from common.sqlalchemy_models.protocol.chat import Conversation
+    import traceback
     
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
 
@@ -573,6 +641,15 @@ async def handler_send_message_websocket_tool(
         async with get_async_session() as db_session:
             # Force greenlet context initialization
             await db_session.connection()
+            
+            # Set conversation status to "in_progress" to prevent duplicate sends
+            await db_session.execute(
+                update(Conversation)
+                .where(Conversation.id == form.conversation_id)
+                .values(status='in_progress')
+            )
+            await db_session.commit()
+            
             logger.info(f"Creating ChatService with user_id={form.user_id}, protocol_id={form.protocol_id}")
             chat_service = ChatService(
                 db_session=db_session, 
@@ -597,6 +674,14 @@ async def handler_send_message_websocket_tool(
                 )
             
             logger.info(f"Streaming complete for conversation_id={form.conversation_id}")
+            
+            # Set conversation status back to "active"
+            await db_session.execute(
+                update(Conversation)
+                .where(Conversation.id == form.conversation_id)
+                .values(status='active')
+            )
+            await db_session.commit()
 
     except AgentConfigurationError as e:
         logger.error(f"Agent configuration error: {str(e)}")
@@ -607,12 +692,35 @@ async def handler_send_message_websocket_tool(
                 message=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
             )
         )
+        # Reset status to active on error
+        try:
+            async with get_async_session() as db_session:
+                await db_session.execute(
+                    update(Conversation)
+                    .where(Conversation.id == form.conversation_id)
+                    .values(status='active')
+                )
+                await db_session.commit()
+        except Exception as reset_error:
+            logger.error(f"Failed to reset conversation status: {reset_error}")
     except Exception as e:
         logger.error(f"Failed to send message: {str(e)}")
+        logger.error(f"Traceback: {traceback.format_exc()}")
         await websocket_manager.send_message(
             connection_id,
             Message(type='error', message=f"Failed to send message: {str(e)}")
         )
+        # Reset status to active on error
+        try:
+            async with get_async_session() as db_session:
+                await db_session.execute(
+                    update(Conversation)
+                    .where(Conversation.id == form.conversation_id)
+                    .values(status='active')
+                )
+                await db_session.commit()
+        except Exception as reset_error:
+            logger.error(f"Failed to reset conversation status: {reset_error}")
 
     await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
 
@@ -671,6 +779,98 @@ async def handler_send_message_stream(
 
 
 # ============================================================================
+# CONVERSATION STATUS CHECK (Heartbeat API)
+# ============================================================================
+
+async def handler_check_conversation_status(
+    conversation_id: int,
+    user_id: int,
+    protocol_id: int,
+    db: DBSession
+) -> Dict[str, Any]:
+    """
+    Check conversation status (heartbeat API for frontend polling)
+    
+    PURPOSE:
+    - Allow frontend to poll conversation status every 10 seconds
+    - Determine if conversation is ready for new messages
+    - Auto-release if conversation stuck in "in_progress" for > 10 minutes
+    
+    USAGE:
+    - Frontend polls this every 10 seconds when chat UI is blocked
+    - If status changes to "active", frontend unblocks UI
+    - If timeout detected, backend auto-resets to "active"
+    
+    RESPONSE:
+    {
+        "conversation_id": int,
+        "status": str,  # "initializing", "in_progress", "active"
+        "can_send_message": bool,  # True if status is "active"
+        "time_in_current_status_seconds": int,
+        "is_stuck": bool  # True if stuck for > 10 minutes
+    }
+    """
+    try:
+        from protocol.utils.utils_conversation import get_conversation_by_id, validate_conversation_access
+        from datetime import datetime, timezone, timedelta
+        from sqlalchemy import update
+        from common.sqlalchemy_models.protocol.chat import Conversation
+        
+        # Validate access
+        conversation = await validate_conversation_access(
+            db, conversation_id, user_id
+        )
+        
+        if not conversation:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        
+        # Calculate time in current status
+        time_elapsed = datetime.now(timezone.utc) - conversation.updated_at
+        time_in_status_seconds = int(time_elapsed.total_seconds())
+        
+        # Check if stuck (> 10 minutes in initializing/in_progress)
+        is_stuck = False
+        if conversation.status.value in ['initializing', 'in_progress']:
+            if time_elapsed > timedelta(minutes=10):
+                is_stuck = True
+                logger.warning(
+                    f"Conversation {conversation_id} stuck in {conversation.status.value} "
+                    f"for {time_elapsed}. Auto-resetting to active."
+                )
+                # Auto-reset to active
+                await db.execute(
+                    update(Conversation)
+                    .where(Conversation.id == conversation_id)
+                    .values(status='active')
+                )
+                await db.commit()
+                
+                # Update status for response
+                conversation.status = 'active'
+        
+        # Determine if can send message
+        can_send_message = conversation.status.value == 'active'
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Conversation status retrieved",
+            data={
+                "conversation_id": conversation_id,
+                "status": conversation.status.value if hasattr(conversation.status, 'value') else conversation.status,
+                "can_send_message": can_send_message,
+                "time_in_current_status_seconds": time_in_status_seconds,
+                "is_stuck": is_stuck
+            }
+        )
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to check conversation status: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to check conversation status: {str(e)}")
+
+
+# ============================================================================
 # TESTING
 # ============================================================================
 
@@ -686,15 +886,15 @@ if __name__ == "__main__":
     # ========== SECTION AGENT TESTS ==========
     
     # Test 1: Enter section chat
-    # request = EnterChatForm(
-    #     user_id=1,
-    #     active_org_id=1,
-    #     protocol_id=3,
-    #     section_id=10,
-    #     force_new=True,
-    # )
-    # result = test_handler(handler_enter_chat, request, stage='dev')
-    # print(result)
+    request = EnterChatForm(
+        user_id=1,
+        active_org_id=1,
+        protocol_id=3,
+        section_id=10,
+        force_new=True,
+    )
+    result = test_handler(handler_enter_chat, request, stage='dev')
+    print(result)
 
     # Test 2: Get conversations for section
     # request = GetConversationsForm(
@@ -706,12 +906,12 @@ if __name__ == "__main__":
     # print(result)
 
     # Test 3: Send message to section agent
-    request = SendMessageForm(
-        user_id=1,
-        protocol_id=3,
-        conversation_id=74,
-        message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
-        additional_metadata={}
-    )
-    result = test_handler(handler_send_message, request, stage='dev')
-    print(result)
+    # request = SendMessageForm(
+    #     user_id=1,
+    #     protocol_id=3,
+    #     conversation_id=74,
+    #     message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
+    #     additional_metadata={}
+    # )
+    # result = test_handler(handler_send_message, request, stage='dev')
+    # print(result)

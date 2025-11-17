@@ -37,7 +37,7 @@ from protocol.chat.handler_protocol_chat import (
     handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
     handler_send_message, handler_send_message_stream, handler_load_more_messages, 
     handler_send_message_websocket, handler_send_message_websocket_tool,
-    handler_delete_conversation
+    handler_delete_conversation, handler_check_conversation_status
 )
 
 from protocol.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
@@ -720,6 +720,30 @@ async def delete_conversation(
     )
     
     return await handler_delete_conversation(form, db)
+
+
+@protocol_router.get("/chat/status/{protocol_id}/{conversation_id}")
+async def check_conversation_status(
+    protocol_id: int,
+    conversation_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Check conversation status (heartbeat API for frontend polling)
+    
+    Returns:
+        - status: "initializing", "in_progress", or "active"
+        - can_send_message: bool indicating if ready for new messages
+        - time_in_current_status_seconds: elapsed time
+        - is_stuck: True if stuck for > 10 minutes (auto-resets)
+    """
+    return await handler_check_conversation_status(
+        conversation_id=conversation_id,
+        user_id=user_context['user_id'],
+        protocol_id=protocol_id,
+        db=db
+    )
 
 # ------------------------------------------------
 # Section Content Management APIs
