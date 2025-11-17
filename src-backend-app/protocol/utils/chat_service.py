@@ -151,6 +151,10 @@ class ChatService:
         # Initialize minimal agent state
         await initialize_agent_state(self.db_session, conversation.id, section_id)
         
+        # ⭐ COMMIT NOW - This makes the conversation visible to other requests
+        # This prevents duplicate creation if user refreshes during initialization
+        await self.db_session.commit()
+        
         # Send initial greeting message (this is the slow part - 5 minutes)
         try:
             await self._send_initial_message(conversation.id, section_type, section_id)
@@ -164,15 +168,14 @@ class ChatService:
                 .values(status='active')
             )
             
-            # Commit all changes
+            # Commit status change
             await self.db_session.commit()
             
         except Exception as e:
             logger.error(f"Failed to initialize conversation {conversation.id}: {e}")
-            # Rollback to prevent partial state
-            await self.db_session.rollback()
             
-            # Mark as active anyway so user can retry (better than stuck in initializing)
+            # Don't rollback - conversation already created and committed
+            # Just mark as active so user can retry
             from sqlalchemy import update
             from common.sqlalchemy_models.protocol.chat import Conversation
             await self.db_session.execute(
@@ -180,6 +183,7 @@ class ChatService:
                 .where(Conversation.id == conversation.id)
                 .values(status='active')
             )
+            await self.db_session.commit()
             await self.db_session.commit()
             
             # Re-raise to let handler deal with it
