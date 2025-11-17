@@ -302,24 +302,19 @@ class KnowledgeBaseService:
                     continue
                 processed_urls.add(item.url)
                 
-                # Parse date
-                try:
-                    date_obj = datetime.strptime(item.date, "%Y-%m-%d").replace(tzinfo=timezone.utc) if item.date else datetime.now(timezone.utc)
-                except Exception:
-                    date_obj = datetime.now(timezone.utc)
-                
                 # Sanitize text to prevent encoding errors
                 clean_title = sanitize_text(item.title)
                 clean_url = sanitize_text(item.url)
-                clean_summary = sanitize_text(item.summary) if item.summary else None
+                clean_snippet = sanitize_text(item.summary) if item.summary else None
+                clean_date = sanitize_text(item.date) if item.date else None
                 
                 values.append({
                     "protocol_id": self.protocol_id,
                     "conversation_id": conversation_id,
                     "title": clean_title,
                     "url": clean_url,
-                    "date": date_obj,
-                    "summary": clean_summary,
+                    "snippet": clean_snippet,  # Use 'snippet' column name, not 'summary'
+                    "date": clean_date,  # Add date from Perplexity results
                     "in_kb": False  # Not yet added to knowledge base
                 })
             
@@ -329,15 +324,14 @@ class KnowledgeBaseService:
             
             # Bulk insert with upsert on conflict
             # If URL already exists for this protocol+conversation, update the record with new data
-            # This refreshes the updated_at timestamp and updates title/summary if they changed
+            # This refreshes the updated_at timestamp and updates title/snippet if they changed
             stmt = insert(KnowledgeBaseResearchAgentResults).values(values)
             stmt = stmt.on_conflict_do_update(
                 index_elements=['protocol_id', 'url', 'conversation_id'],
                 set_={
                     'title': stmt.excluded.title,
-                    'summary': stmt.excluded.summary,
-                    'date': stmt.excluded.date,
-                    'updated_at': func.now()  # Refresh timestamp to show it was found again
+                    'snippet': stmt.excluded.snippet,  # Use 'snippet' column name, not 'summary'
+                    'date': stmt.excluded.date,  # Update date if it changed
                 }
             )
             
