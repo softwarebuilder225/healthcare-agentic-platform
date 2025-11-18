@@ -47,12 +47,12 @@ async def should_create_summary(db_session: AsyncSession, conversation_id: int) 
             return False
         
         # Create summary when tokens exceed 80% of context window
-        should_summarize = stats.total_tokens > stats.max_context_length * 0.8
+        should_summarize = stats.total_tokens > stats.max_context_length * 0.25
         
         if should_summarize:
             logger.info(
                 f"Summarization needed for conversation {conversation_id}: "
-                f"{stats.total_tokens} tokens > {stats.max_context_length * 0.8} (80% threshold)"
+                f"{stats.total_tokens} tokens > {stats.max_context_length * 0.25} (25% threshold)"
             )
         
         return should_summarize
@@ -117,7 +117,54 @@ async def create_conversation_summary(
             return False
         
         summary_response = result.output
-        summary_token_count = estimate_appr_token_count(summary_response.content)
+        
+        # Get actual token count from LLM usage (output tokens only - what goes into context)
+        summary_token_count = None
+        if hasattr(result, 'usage'):
+            usage = result.usage()
+            summary_token_count = usage.output_tokens
+            logger.info(
+                f"Summary token usage for conversation {conversation_id}: "
+                f"output={usage.output_tokens}, input={usage.input_tokens}, total={usage.total_tokens}"
+            )
+        
+        # Fallback to estimation if usage not available (shouldn't happen with Pydantic AI)
+        if summary_token_count is None:
+            logger.warning(f"No usage metadata available, estimating token count for conversation {conversation_id}")
+            # Build the full context string as it will appear (matching _base.py format)
+            context_parts = [summary_response.content]
+            
+            if summary_response.key_topics:
+                topics_text = ", ".join(summary_response.key_topics) if isinstance(summary_response.key_topics, list) else str(summary_response.key_topics)
+                context_parts.append(f"Key Topics Discussed:\n{topics_text}")
+            
+            if summary_response.important_facts:
+                facts_text = "\n".join(f"  • {fact}" for fact in summary_response.important_facts) if isinstance(summary_response.important_facts, list) else str(summary_response.important_facts)
+                context_parts.append(f"Important Facts & Decisions:\n{facts_text}")
+            
+            if summary_response.user_preferences:
+                context_parts.append(f"User Preferences & Constraints:\n{str(summary_response.user_preferences)}")
+            
+            full_summary_text = "\n\n".join(context_parts)
+            summary_token_count = estimate_appr_token_count(full_summary_text)
+        
+        logger.info(
+            f"Summary token count for conversation {conversation_id}: {summary_token_count} tokens"
+        )
+        
+        # Debug: Log the metadata
+        logger.info(
+            f"Summary metadata for conversation {conversation_id}: "
+            f"start_msg={summary_metadata['start_message_index']}, "
+            f"end_msg={summary_metadata['last_message_index']}, "
+            f"count={summary_metadata['message_count']}, "
+            f"version={summary_metadata['summary_version']}"
+        )
+        
+        # Validate that we have valid message IDs (check for None, not falsy, as 0 could be valid)
+        if summary_metadata["start_message_index"] is None or summary_metadata["last_message_index"] is None:
+            logger.warning(f"Cannot create summary for conversation {conversation_id}: no messages to summarize")
+            return False
         
         # Create summary record
         summary = ConversationSummary(
@@ -160,7 +207,6 @@ async def create_conversation_summary(
 
 
 async def background_check_and_summarize(
-    db_session: AsyncSession,
     protocol_id: int,
     conversation_id: int,
     section_id: Optional[int]
@@ -168,21 +214,29 @@ async def background_check_and_summarize(
     """
     Background task to check if summary is needed and create it
     
+    Creates its own database session to avoid concurrent session usage.
+    
     Args:
-        db_session: Database session
         protocol_id: Protocol ID
         conversation_id: Conversation ID
         section_id: Section ID (None for research agent conversations)
     """
+    from common.db.session import get_async_session
+    
     try:
         logger.info(f"Background: Checking summarization for conversation {conversation_id}")
         
-        if await should_create_summary(db_session, conversation_id):
-            await create_conversation_summary(
-                db_session, protocol_id, conversation_id, section_id
-            )
-        else:
-            logger.info(f"No summarization needed for conversation {conversation_id}")
+        # Create independent DB session for this background task
+        async with get_async_session() as db_session:
+            # Force greenlet context initialization
+            await db_session.connection()
+            
+            if await should_create_summary(db_session, conversation_id):
+                await create_conversation_summary(
+                    db_session, protocol_id, conversation_id, section_id
+                )
+            else:
+                logger.info(f"No summarization needed for conversation {conversation_id}")
             
     except Exception as e:
         logger.error(
@@ -192,7 +246,6 @@ async def background_check_and_summarize(
 
 
 def trigger_background_summarization(
-    db_session: AsyncSession,
     protocol_id: int,
     conversation_id: int,
     section_id: Optional[int]
@@ -200,15 +253,16 @@ def trigger_background_summarization(
     """
     Trigger background summarization task (non-blocking)
     
+    Creates a background task that will use its own database session.
+    
     Args:
-        db_session: Database session
         protocol_id: Protocol ID
         conversation_id: Conversation ID
         section_id: Section ID (None for research agent conversations)
     """
     asyncio.create_task(
         background_check_and_summarize(
-            db_session, protocol_id, conversation_id, section_id
+            protocol_id, conversation_id, section_id
         )
     )
     logger.debug(f"Triggered background summarization check for conversation {conversation_id}")
