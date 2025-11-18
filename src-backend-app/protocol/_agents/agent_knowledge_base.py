@@ -101,35 +101,45 @@ class KnowledgeBaseAgent(BaseSectionAgent):
                 usage_limits=UsageLimits(tool_calls_limit=0)  # No tool calls for greeting
             )
             
+            # Extract token count from usage
+            output_token_count = None
+            if hasattr(result, 'usage'):
+                usage = result.usage()
+                output_token_count = usage.output_tokens
+            
             # Extract response from KnowledgeSearchResult
             if hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
                 return {
                     "message": result.output.message,
                     "follow_up_questions": result.output.follow_up_questions or [],
-                    "references_list": []
+                    "references_list": [],
+                    "token_count": output_token_count
                 }
             elif hasattr(result, 'output') and isinstance(result.output, str):
                 # Fallback if response is just a string
                 return {
                     "message": result.output,
                     "follow_up_questions": [],
-                    "references_list": []
+                    "references_list": [],
+                    "token_count": output_token_count
                 }
             else:
                 greeting_text = str(result.output) if hasattr(result, 'output') else str(result)
                 return {
                     "message": greeting_text,
                     "follow_up_questions": [],
-                    "references_list": []
+                    "references_list": [],
+                    "token_count": output_token_count
                 }
                 
         except Exception as e:
             logger.error(f"Error generating contextual greeting: {e}", exc_info=True)
-            # Fallback to simple greeting
+            # Fallback to simple greeting (no token count for fallback)
             return {
                 "message": "Hello! I'm your Knowledge Base Specialist. I can help you find research evidence, regulatory guidance, and clinical trial precedents for your protocol. What would you like to research?",
                 "follow_up_questions": [],
-                "references_list": []
+                "references_list": [],
+                "token_count": None
             }
     
     def _build_greeting_prompt(self, background_context: Optional[str]) -> str:

@@ -156,8 +156,16 @@ async def create_message(
     Create a new message and automatically update conversation counts
     
     Args:
-        token_count: Optional token count for the message (from Pydantic AI result.usage())
+        token_count: Optional token count for the message content (output tokens that go into context).
+                    For LLM responses, this is typically the output_tokens from result.usage().
+                    For user messages, estimate from content length.
     """
+    from protocol.utils.utils_protocol import estimate_appr_token_count
+    
+    # Estimate token count if not provided
+    if token_count is None:
+        token_count = estimate_appr_token_count(content)
+    
     # Create the message
     message = ConversationMessage(
         conversation_id=conversation_id,
@@ -170,14 +178,21 @@ async def create_message(
     db_session.add(message)
     
     # Automatically update conversation counts
-    # Use table column reference for proper SQL increment: SET message_count = message_count + 1
+    # Use table column reference for proper SQL increment
+    # Note: updated_at is automatically handled by SQLAlchemy's onupdate=func.now() in base_class.py
+    update_values = {
+        'message_count': Conversation.__table__.c.message_count + 1
+    }
+    
+    # Update total_tokens if we have a token_count
+    # This tracks the cumulative tokens in the conversation context
+    if token_count:
+        update_values['total_tokens'] = Conversation.__table__.c.total_tokens + token_count
+    
     stmt = (
         Conversation.__table__.update()
         .where(Conversation.__table__.c.id == conversation_id)
-        .values(
-            message_count=Conversation.__table__.c.message_count + 1,
-            updated_at=func.now()
-        )
+        .values(**update_values)
     )
     await db_session.execute(stmt)
     

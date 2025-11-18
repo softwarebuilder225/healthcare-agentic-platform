@@ -289,26 +289,35 @@ Write the section now.
                 usage_limits=UsageLimits(tool_calls_limit=2)  # Max 2 tool calls
             )
             
+            # Extract token count from usage
+            output_token_count = None
+            if hasattr(result, 'usage'):
+                usage = result.usage()
+                output_token_count = usage.output_tokens
+            
             # Extract response from ConversationResponse
             if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
                 return {
                     "message": result.output.message,
                     "follow_up_questions": result.output.follow_up_questions or [],
-                    "references_list": result.output.references_list or []
+                    "references_list": result.output.references_list or [],
+                    "token_count": output_token_count
                 }
             elif hasattr(result, 'output') and isinstance(result.output, str):
                 # Fallback if response is just a string
                 return {
                     "message": result.output,
                     "follow_up_questions": [],
-                    "references_list": []
+                    "references_list": [],
+                    "token_count": output_token_count
                 }
             else:
                 greeting_text = str(result.output) if hasattr(result, 'output') else str(result)
                 return {
                     "message": greeting_text,
                     "follow_up_questions": [],
-                    "references_list": []
+                    "references_list": [],
+                    "token_count": output_token_count
                 }
             
         except Exception as e:
