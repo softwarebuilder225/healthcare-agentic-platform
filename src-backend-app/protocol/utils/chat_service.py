@@ -345,10 +345,12 @@ class ChatService:
         log_agent_result(logger, result, conversation_id=conversation_id)
         
         # Extract token count from Pydantic AI result
-        token_count = None
+        # For context tracking, we need the OUTPUT tokens (agent's response content)
+        # This is what fills up the context window for future messages
+        output_token_count = None
         if hasattr(result, 'usage'):
             usage = result.usage()
-            token_count = usage.total_tokens
+            output_token_count = usage.output_tokens  # Output tokens from the LLM response
         
         # Parse response based on output type
         
@@ -380,7 +382,7 @@ class ChatService:
                 "references_list": []
             }
         
-        # Save agent response with token count
+        # Save agent response with output token count
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
@@ -388,7 +390,7 @@ class ChatService:
             content=message_content,
             model_id=config.model_id,
             metadata=metadata_dict,
-            token_count=token_count
+            token_count=output_token_count  # Use output tokens for context tracking
         )
         
         # Save Knowledge Base Agent results if present (atomic with message save)
@@ -403,7 +405,7 @@ class ChatService:
         
         # Trigger background summarization check
         trigger_background_summarization(
-            self.db_session, self.protocol_id, conversation_id, conversation.section_id
+            self.protocol_id, conversation_id, conversation.section_id
         )
         
         # Return standardized response format
@@ -529,9 +531,11 @@ class ChatService:
             log_agent_result(logger, result, conversation_id=conversation_id)
             
             # Extract token count from Pydantic AI result
+            # For context tracking, we need the OUTPUT tokens (agent's response content)
+            output_token_count = None
             if hasattr(result, 'usage'):
                 usage = result.usage()
-                token_count = usage.total_tokens
+                output_token_count = usage.output_tokens  # Output tokens from the LLM response
             
             # Parse response for metadata
             if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
@@ -561,7 +565,7 @@ class ChatService:
                 "metadata": metadata_dict
             }
         
-        # Save agent response with token count
+        # Save agent response with output token count
         await create_message(
             self.db_session,
             conversation_id=conversation_id,
@@ -569,7 +573,7 @@ class ChatService:
             content=full_response,
             model_id=config.model_id,
             metadata=metadata_dict,
-            token_count=token_count
+            token_count=output_token_count  # Use output tokens for context tracking
         )
         
         # Save KB results if present (in SAME transaction)
@@ -583,7 +587,7 @@ class ChatService:
         
         # Trigger background summarization check
         trigger_background_summarization(
-            self.db_session, self.protocol_id, conversation_id, conversation.section_id
+            self.protocol_id, conversation_id, conversation.section_id
         )
         
         # Send done with metadata
@@ -1002,11 +1006,12 @@ class ChatService:
             logger.info(f"🔥 full_response_text preview: {full_response_text[:500] if full_response_text else 'EMPTY'}")
             
             # Extract token count from Pydantic AI result
-            token_count = None
+            # For context tracking, we need the OUTPUT tokens (agent's response content)
+            output_token_count = None
             if agent_response and hasattr(agent_response, 'usage'):
                 usage = agent_response.usage()
-                token_count = usage.total_tokens
-                logger.info(f"Captured token count: {token_count}")
+                output_token_count = usage.output_tokens  # Output tokens from the LLM response
+                logger.info(f"Captured output token count: {output_token_count}")
             
             if agent_response and hasattr(agent_response, 'output'):
                 logger.info(f"🔥 Attempting to parse agent_response.output")
@@ -1130,7 +1135,7 @@ class ChatService:
                 final_message = "I apologize, but I encountered an error generating a response."
                 metadata_dict = {"error": "empty_response"}
             
-            # Save agent response with token count
+            # Save agent response with output token count
             await create_message(
                 self.db_session,
                 conversation_id=conversation_id,
@@ -1138,7 +1143,7 @@ class ChatService:
                 content=final_message,
                 model_id=config.model_id,
                 metadata=metadata_dict,
-                token_count=token_count
+                token_count=output_token_count  # Use output tokens for context tracking
             )
             
             # Save KB results if present (in SAME transaction)
@@ -1152,7 +1157,7 @@ class ChatService:
             
             # Trigger background summarization check
             trigger_background_summarization(
-                self.db_session, self.protocol_id, conversation_id, conversation.section_id
+                self.protocol_id, conversation_id, conversation.section_id
             )
             
             # Send done message with metadata so frontend can display it
@@ -1368,11 +1373,13 @@ class ChatService:
             greeting = greeting_response["message"]
             follow_up_questions = greeting_response.get("follow_up_questions", [])
             references_list = greeting_response.get("references_list", [])
+            greeting_token_count = greeting_response.get("token_count")  # Get token count from LLM
             
         except Exception as e:
             logger.error(f"Failed to generate contextual greeting for {section_type}: {e}", exc_info=True)
             
             # Fallback to simple greetings if generation fails
+            greeting_token_count = None  # No token count for fallback greetings
             fallback_greetings = {
                 "objectives_endpoints": (
                     "Hello! I'm here to help you develop the study objectives and endpoints section. "
@@ -1420,7 +1427,8 @@ class ChatService:
             metadata={
                 "follow_up_questions": follow_up_questions,
                 "references_list": references_list
-            }
+            },
+            token_count=greeting_token_count  # Pass token count from LLM (or None for estimation)
         )
         
         # Update conversation counts

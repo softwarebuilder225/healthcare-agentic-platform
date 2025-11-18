@@ -90,21 +90,19 @@ class BaseSectionAgent:
             logger.info(f"Created {self.agent_type} agent with {deps.config.model_name}")
         
         summary_metadata = {
-            "start_message_index": 0,
-            "last_message_index": 0,
+            "start_message_index": None,
+            "last_message_index": None,
             "summary_version": 0,
             "message_count": 0,
             "has_summary": False
         }
         
         if deps.conversation_id:
-            latest_summary = await self._get_latest_summary(deps.conversation_id, deps.db_session)
-            if latest_summary:
-                # Get message range from conversation history metadata
-                _, history_metadata = await self.prepare_conversation_history_context(
-                    deps.conversation_id, deps.db_session
-                )
-                summary_metadata = history_metadata
+            # Always get message metadata if we have a conversation
+            _, history_metadata = await self.prepare_conversation_history_context(
+                deps.conversation_id, deps.db_session
+            )
+            summary_metadata = history_metadata
         
         return self._agent_instance, summary_metadata
     
@@ -181,29 +179,88 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
         messages = list(reversed(result.scalars().all()))
         
         # Calculate metadata for summary creation
-        start_message_index = messages[0].id if messages else 0
-        last_message_index = messages[-1].id if messages else 0
+        # For summarization: track range of messages actually being summarized
+        if latest_summary:
+            # Rolling summary: preserve start from previous summary, extend to latest message
+            start_message_index = latest_summary.start_message_id
+            last_message_index = messages[-1].id if messages else latest_summary.end_message_id
+            message_count = len(messages)  # Count of NEW messages in this summary version
+        else:
+            # First summary: range is all messages
+            start_message_index = messages[0].id if messages else None
+            last_message_index = messages[-1].id if messages else None
+            message_count = len(messages)
+        
         metadata = {
             "start_message_index": start_message_index,
             "last_message_index": last_message_index,
             "summary_version": summary_version,
-            "message_count": len(messages),
+            "message_count": message_count,
             "has_summary": latest_summary is not None
         }
         
         # Build context string
         if latest_summary and messages:
+            # Include summary with structured metadata
             context_parts.extend([
                 "=== CONVERSATION SUMMARY ===",
                 latest_summary.content,
-                "",
-                "=== RECENT MESSAGES SINCE SUMMARY ===",
+                ""
             ])
+            
+            # Add structured metadata if available
+            if latest_summary.key_topics:
+                context_parts.extend([
+                    "Key Topics Discussed:",
+                    ", ".join(latest_summary.key_topics) if isinstance(latest_summary.key_topics, list) else str(latest_summary.key_topics),
+                    ""
+                ])
+            
+            if latest_summary.important_facts:
+                context_parts.extend([
+                    "Important Facts & Decisions:",
+                    "\n".join(f"  • {fact}" for fact in latest_summary.important_facts) if isinstance(latest_summary.important_facts, list) else str(latest_summary.important_facts),
+                    ""
+                ])
+            
+            if latest_summary.user_preferences:
+                context_parts.extend([
+                    "User Preferences & Constraints:",
+                    str(latest_summary.user_preferences),
+                    ""
+                ])
+            
+            context_parts.append("=== RECENT MESSAGES SINCE SUMMARY ===")
+            
         elif latest_summary:
+            # Summary only, no new messages
             context_parts.extend([
                 "=== CONVERSATION SUMMARY ===",
                 latest_summary.content,
+                ""
             ])
+            
+            # Add structured metadata if available
+            if latest_summary.key_topics:
+                context_parts.extend([
+                    "Key Topics Discussed:",
+                    ", ".join(latest_summary.key_topics) if isinstance(latest_summary.key_topics, list) else str(latest_summary.key_topics),
+                    ""
+                ])
+            
+            if latest_summary.important_facts:
+                context_parts.extend([
+                    "Important Facts & Decisions:",
+                    "\n".join(f"  • {fact}" for fact in latest_summary.important_facts) if isinstance(latest_summary.important_facts, list) else str(latest_summary.important_facts),
+                    ""
+                ])
+            
+            if latest_summary.user_preferences:
+                context_parts.extend([
+                    "User Preferences & Constraints:",
+                    str(latest_summary.user_preferences),
+                    ""
+                ])
         else:
             context_parts.append("=== CONVERSATION HISTORY ===")
         
