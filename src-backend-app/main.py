@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from common.security.security_headers_middleware import SecurityHeadersMiddleware, SecurityHeadersConfig
 
 # Import routers
 from protocol.protocol_routes               import protocol_router
@@ -104,6 +105,14 @@ app.add_middleware(
     minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
 
+# Add Security Headers middleware (VAPT compliance)
+security_config = SecurityHeadersConfig.get_balanced_config()
+app.add_middleware(
+    SecurityHeadersMiddleware,
+    **security_config
+)
+logger.info(f"Security headers middleware enabled for {settings.STAGE} environment")
+
 # Add Auto Token Refresh Middleware - should be added early in the middleware stack
 # Only add if auto refresh is enabled
 if is_auto_refresh_enabled():
@@ -118,13 +127,28 @@ if is_auto_refresh_enabled():
 else:
     logger.info("Auto token refresh middleware disabled")
 
-# Add CORS middleware with environment-specific origins
+# Add CORS middleware with enhanced security configuration
+# CORS configuration varies by environment for security
+if settings.STAGE == "dev":
+    # Development: More permissive for local development
+    cors_max_age = 86400  # 24 hours for dev convenience
+    cors_methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"]
+else:
+    # Staging/Production: More restrictive
+    cors_max_age = 7200   # 2 hours for tighter security
+    cors_methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
+
+# Get security headers that should be exposed based on current environment
+from common.security.security_headers_middleware import get_security_headers_for_cors
+security_headers_for_cors = get_security_headers_for_cors(environment=settings.STAGE)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,  # Environment-specific allowed origins
     allow_credentials=True,               # Required for cookie-based auth
-    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_methods=cors_methods,
     allow_headers=[
+        # Core authentication and content headers
         "Authorization", 
         "Content-Type", 
         "Accept", 
@@ -132,17 +156,47 @@ app.add_middleware(
         "User-Agent",
         "X-Requested-With",
         "X-CSRF-Token",
-        # Add headers for real client forwarding
+        # Security headers for VAPT compliance
         "X-Forwarded-For",
         "X-Real-IP", 
         "X-Client-IP",
         "X-Forwarded-Proto",
         "X-Forwarded-Host",
-        "X-User-Agent"
+        "X-User-Agent",
+        # Custom context headers for media access (CloudFront compatible)
+        "X-Org-Context",
+        "X-User-Context",
+        # Cache validation and control headers
+        "If-None-Match",
+        "If-Modified-Since",
+        "Cache-Control",
+        "Pragma",
+        # Additional security headers
+        "DNT",
+        "X-Content-Type-Options",
+        "X-Frame-Options"
     ],
-    expose_headers=["Set-Cookie"],        # Allow frontend to see cookies
-    max_age=600,                         # Cache preflight requests for 10 minutes
+    expose_headers=[
+        # Application-specific headers
+        "Set-Cookie",
+        "X-Token-Refreshed",     # Allow frontend to detect token refresh
+        "X-Token-Expires-In",    # Token expiration info
+        "X-RateLimit-Remaining", # Rate limiting info (if implemented)
+        "X-RateLimit-Reset",     # Rate limiting reset time
+        # Custom context headers for debugging/monitoring
+        "X-Org-Context",
+        "X-User-Context",
+        # Cache-related headers
+        "ETag",
+        "Last-Modified",
+        "Cache-Control",
+        "Expires"
+        # Security headers are automatically added below
+    ] + security_headers_for_cors,  # Dynamically include enabled security headers
+    max_age=cors_max_age,                # Environment-specific cache duration
 )
+logger.info(f"CORS middleware configured for {settings.STAGE} environment with {len(settings.CORS_ORIGINS)} allowed origins")
+logger.info(f"Security headers exposed via CORS: {', '.join(security_headers_for_cors)}")
 
 # ------------------------------------
 # INCLUDE ALL ROUTERS HERE
