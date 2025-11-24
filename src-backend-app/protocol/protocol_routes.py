@@ -510,8 +510,25 @@ async def send_message(
     db: DBSession,
     kitsa_access_token: Optional[str] = Cookie(None),
 ):
-    """Send a message - MODERNIZED with simplified parameters"""
-    connection_id = uuid.uuid4().hex
+    """Send a message (simple status updates) over WebSocket.
+
+    Connection ID is derived deterministically from the access token: ws-{org_id}-{user_id}.
+    This yields a single persistent channel per (org,user); refreshing the page replaces
+    the previous socket automatically.
+    """
+    # Derive deterministic connection_id from access token
+    connection_id = None
+    if kitsa_access_token:
+        try:
+            token_user = decode_token(kitsa_access_token)
+            org_id = token_user.get('active_org_id') if token_user else None
+            user_id = token_user.get('sub') if token_user else None
+            if org_id and user_id:
+                connection_id = f"ws-{org_id}-{user_id}"
+        except Exception:
+            pass
+    if not connection_id:
+        connection_id = f"ws-unauth-{uuid.uuid4().hex}"  # fallback (should rarely happen)
     
     try:
         # Connect the WebSocket
@@ -579,8 +596,22 @@ async def send_message(
     db: DBSession,
     kitsa_access_token: Optional[str] = Cookie(None),
 ):
-    """Send a message - MODERNIZED with simplified parameters"""
-    connection_id = uuid.uuid4().hex
+    """Send a message (tool streaming) over WebSocket.
+
+    Deterministic connection_id: ws-{org_id}-{user_id}. Refresh replaces existing socket.
+    """
+    connection_id = None
+    if kitsa_access_token:
+        try:
+            token_user = decode_token(kitsa_access_token)
+            org_id = token_user.get('active_org_id') if token_user else None
+            user_id = token_user.get('sub') if token_user else None
+            if org_id and user_id:
+                connection_id = f"ws-{org_id}-{user_id}"
+        except Exception:
+            pass
+    if not connection_id:
+        connection_id = f"ws-unauth-{uuid.uuid4().hex}"
     
     try:
         # Connect the WebSocket
