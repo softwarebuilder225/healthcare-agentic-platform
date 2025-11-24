@@ -34,14 +34,37 @@ class Message:
 
 class ConnectionManager:
     def __init__(self):
+        # Map of connection_id -> WebSocket instance
         self.active_connections: Dict[str, WebSocket] = {}
 
     async def connect(self, websocket: WebSocket, connection_id: str):
+        """Connect a websocket. If the connection_id already exists, replace the old
+        websocket (user refreshed page) and close the previous socket gracefully.
+
+        Allows clients to persist a connection_id (localStorage/cookie) and reuse it
+        after refresh without leaking server-side connections.
+        """
         try:
             await websocket.accept()
+
+            if connection_id in self.active_connections:
+                old_ws = self.active_connections[connection_id]
+                try:
+                    await old_ws.close(code=1000)
+                    logger.info(f"Closed previous WebSocket for reconnection: {connection_id}")
+                except Exception as close_err:
+                    logger.warning(f"Failed closing previous WebSocket for {connection_id}: {close_err}")
+                logger.info(f"Replacing existing WebSocket with new instance for connection_id={connection_id}")
+            else:
+                logger.info(f"New WebSocket connection established: {connection_id}")
+
             self.active_connections[connection_id] = websocket
-            
-            logger.info(f"WebSocket connected: {connection_id}")
+
+            # Handshake so client knows definitive connection_id (persist it client-side)
+            try:
+                await websocket.send_text(json.dumps({"type": "handshake", "connection_id": connection_id}))
+            except Exception as handshake_err:
+                logger.warning(f"Failed sending handshake for {connection_id}: {handshake_err}")
         except Exception as e:
             logger.error(f"Error connecting WebSocket {connection_id}: {e}")
             raise
