@@ -29,8 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic_ai import Agent
 
-from common.sqlalchemy_models.protocol.agent import AgentMaster, AgentModelList
-from common.sqlalchemy_models.protocol.sections import SectionAgentSettings
+from common.sqlalchemy_models.my_trials.protocol.agent import AgentMaster, AgentModelList
+from common.sqlalchemy_models.my_trials.protocol.sections import SectionAgentSettings
 from _agents._main import SectionAgentFactory
 
 logger = logging.getLogger(__name__)

@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentComment
-from common.sqlalchemy_models.protocol.enum import CommentType
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
+from common.sqlalchemy_models.my_trials.protocol.approval import SectionContentComment
+from common.sqlalchemy_models.my_trials.protocol.enum import CommentType
 
 from protocol.approval.comments.section_comment_helpers import soft_delete_comment_and_replies
 

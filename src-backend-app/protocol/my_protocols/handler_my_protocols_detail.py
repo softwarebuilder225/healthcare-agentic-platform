@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, ProtocolTrialInfo, ProtocolTeamMember
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol, ProtocolTrialInfo, ProtocolTeamMember
 from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)

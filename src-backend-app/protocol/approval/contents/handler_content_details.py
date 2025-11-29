@@ -5,10 +5,10 @@ from sqlalchemy import select, and_, desc, func
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentVersion, WorkflowStageInstance, WorkflowStage
-from common.sqlalchemy_models.protocol.enum import ContentVersionStatus, WorkflowStageType
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
+from common.sqlalchemy_models.my_trials.protocol.approval import SectionContentVersion, WorkflowStageInstance, WorkflowStage
+from common.sqlalchemy_models.my_trials.protocol.enum import ContentVersionStatus, WorkflowStageType
 
 logger = logging.getLogger(__name__)
 

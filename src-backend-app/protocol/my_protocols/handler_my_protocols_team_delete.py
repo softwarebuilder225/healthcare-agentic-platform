@@ -6,7 +6,7 @@ from sqlalchemy import select, and_, delete
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import (
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import (
     MyProtocol, ProtocolTeamMember
 )
 

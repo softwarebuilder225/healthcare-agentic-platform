@@ -6,11 +6,11 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import (
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.sections import (
     SectionList, SectionInfo
 )
-from common.sqlalchemy_models.protocol.enum import (
+from common.sqlalchemy_models.my_trials.protocol.enum import (
     SectionStatus
 )
 

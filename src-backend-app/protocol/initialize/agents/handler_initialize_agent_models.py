@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.agent import AgentModelList
+from common.sqlalchemy_models.my_trials.protocol.agent import AgentModelList
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
 
