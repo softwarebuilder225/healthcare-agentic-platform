@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
+from common.sqlalchemy_models.my_trials.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

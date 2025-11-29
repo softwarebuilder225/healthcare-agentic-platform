@@ -5,9 +5,9 @@ from sqlalchemy import func, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.enum import SectionStatus, SectionType
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol, SectionList
-from common.sqlalchemy_models.protocol.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.my_trials.protocol.enum import SectionStatus, SectionType
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol, SectionList
+from common.sqlalchemy_models.my_trials.protocol.knowledge_base import KnowledgeBase
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 from common.sqlalchemy_models.my_trials.my_trials import MyTrials, MyTrialsStatus

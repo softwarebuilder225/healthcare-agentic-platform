@@ -9,8 +9,8 @@ from sqlalchemy import select, desc, func, delete
 from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
-from common.sqlalchemy_models.protocol.chat import Conversation, ConversationMessage, ConversationSummary
-from common.sqlalchemy_models.protocol.agent import AgentState
+from common.sqlalchemy_models.my_trials.protocol.chat import Conversation, ConversationMessage, ConversationSummary
+from common.sqlalchemy_models.my_trials.protocol.agent import AgentState
 
 
 async def get_conversation_by_id(
@@ -84,8 +84,8 @@ async def get_latest_research_conversation(
     user_id: int
 ) -> Optional[Conversation]:
     """Get the most recent research/KB conversation (knowledge_base section)"""
-    from common.sqlalchemy_models.protocol.sections import SectionList
-    from common.sqlalchemy_models.protocol.enum import SectionType
+    from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
+    from common.sqlalchemy_models.my_trials.protocol.enum import SectionType
     
     stmt = (
         select(Conversation)
@@ -108,8 +108,8 @@ async def get_all_research_conversations(
     user_id: int
 ) -> list[Conversation]:
     """Get all research/KB conversations for a protocol"""
-    from common.sqlalchemy_models.protocol.sections import SectionList
-    from common.sqlalchemy_models.protocol.enum import SectionType
+    from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
+    from common.sqlalchemy_models.my_trials.protocol.enum import SectionType
     
     stmt = (
         select(Conversation)
@@ -322,7 +322,7 @@ async def get_trial_background(
     protocol_id: int
 ) -> Optional[Dict[str, Any]]:
     """Fetch trial background information from ProtocolTrialInfo"""
-    from common.sqlalchemy_models.protocol.my_protocol import ProtocolTrialInfo
+    from common.sqlalchemy_models.my_trials.protocol.my_protocol import ProtocolTrialInfo
     
     stmt = select(ProtocolTrialInfo).where(
         ProtocolTrialInfo.protocol_id == protocol_id
@@ -346,7 +346,7 @@ async def get_section_background(
     section_id: int
 ) -> Optional[list[Dict[str, str]]]:
     """Fetch section-specific background information from SectionInfo"""
-    from common.sqlalchemy_models.protocol.sections import SectionInfo
+    from common.sqlalchemy_models.my_trials.protocol.sections import SectionInfo
     
     stmt = select(SectionInfo).where(
         SectionInfo.protocol_id == protocol_id,

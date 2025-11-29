@@ -6,10 +6,10 @@ from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.sections import SectionList
-from common.sqlalchemy_models.protocol.approval import WorkflowStageInstance, WorkflowStage
-from common.sqlalchemy_models.protocol.enum import WorkflowStageType, WorkflowStatus
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
+from common.sqlalchemy_models.my_trials.protocol.approval import WorkflowStageInstance, WorkflowStage
+from common.sqlalchemy_models.my_trials.protocol.enum import WorkflowStageType, WorkflowStatus
 
 logger = logging.getLogger(__name__)
 
