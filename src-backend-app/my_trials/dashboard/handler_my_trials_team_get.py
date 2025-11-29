@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.my_trials import MyTrials, MyTrialsTeamMember
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials, MyTrialsTeamMember
 from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)

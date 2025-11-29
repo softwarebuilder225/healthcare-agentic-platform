@@ -7,8 +7,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 
-from common.sqlalchemy_models.my_trials.my_trials import MyTrials, MyTrialsInfo, MyTrialsTeamMember
-from common.sqlalchemy_models.my_trials.my_trials import MyTrialsStatus
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials, MyTrialsInfo, MyTrialsTeamMember
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsStatus
 from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)

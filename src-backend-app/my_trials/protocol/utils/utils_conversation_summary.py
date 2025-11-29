@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from pydantic_ai import UsageLimits
 
-from common.sqlalchemy_models.my_trials.protocol.chat import Conversation, ConversationSummary, ConversationMessage
+from common.sqlalchemy_models.my_trials._general.chat import Conversation, ConversationSummary, ConversationMessage
 from common.models.protocol.chat_models import ConversationSummaryResponse
 from my_trials.protocol.utils.utils_protocol import estimate_appr_token_count
 
