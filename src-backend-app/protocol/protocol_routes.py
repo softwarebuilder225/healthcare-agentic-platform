@@ -1,6 +1,5 @@
 import os
 import json
-import uuid
 import asyncio
 from typing import Annotated, Optional, AsyncGenerator, List
 
@@ -74,7 +73,7 @@ from protocol.knowledge_base.retrieve.handler_knowledge_base_smart_search       
 
 from protocol.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
 
-from protocol.utils.utils_websocket                                             import websocket_manager, Message
+from common.utils.utils_websocket                                               import websocket_manager, Message
 # Import models
 from common.models.protocol.chat_models import (
     EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
@@ -510,12 +509,16 @@ async def send_message(
     db: DBSession,
     kitsa_access_token: Optional[str] = Cookie(None),
 ):
-    """Send a message - MODERNIZED with simplified parameters"""
-    connection_id = uuid.uuid4().hex
+    """Send a message (simple status updates) over WebSocket.
+
+    Connection ID is derived deterministically from the access token: ws-{org_id}-{user_id}.
+    This yields a single persistent channel per (org,user); refreshing the page replaces
+    the previous socket automatically.
+    """
     
     try:
-        # Connect the WebSocket
-        await websocket_manager.connect(websocket, connection_id)
+        # Connect the WebSocket and get connection_id
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
 
         if not kitsa_access_token:
             await websocket_manager.send_message(
@@ -579,12 +582,14 @@ async def send_message(
     db: DBSession,
     kitsa_access_token: Optional[str] = Cookie(None),
 ):
-    """Send a message - MODERNIZED with simplified parameters"""
-    connection_id = uuid.uuid4().hex
+    """Send a message (tool streaming) over WebSocket.
+
+    Deterministic connection_id: ws-{org_id}-{user_id}. Refresh replaces existing socket.
+    """
     
     try:
-        # Connect the WebSocket
-        await websocket_manager.connect(websocket, connection_id)
+        # Connect the WebSocket and get connection_id
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
 
         if not kitsa_access_token:
             await websocket_manager.send_message(
