@@ -479,7 +479,7 @@ async def add_my_trial(
     return await add_my_trials_handler(trial_data, db)
 
 
-@manage_router.delete("/my-trials/delete/{org_id}/{my_trials_id}")
+@manage_router.delete("/my-trials/delete/{org_id}/{trial_id}")
 async def delete_my_trial(
     org_id: int,
     trial_id: int,
