@@ -31,7 +31,7 @@ from pydantic_ai import Agent
 
 from common.sqlalchemy_models.protocol.agent import AgentMaster, AgentModelList
 from common.sqlalchemy_models.protocol.sections import SectionAgentSettings
-from protocol._agents._main import SectionAgentFactory
+from _agents._main import SectionAgentFactory
 
 logger = logging.getLogger(__name__)
 

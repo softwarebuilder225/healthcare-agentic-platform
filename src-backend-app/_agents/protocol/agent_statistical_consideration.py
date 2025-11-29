@@ -1,5 +1,5 @@
 """
-Schedule of Activities Agent
+Statistical Considerations Agent
 """
 import logging
 from typing import Dict, List, Any, Optional
@@ -8,15 +8,15 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.protocol.chat_models import ConversationResponse, FormalSectionDraftResponse
-from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
+from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 logger = logging.getLogger(__name__)
 
 
-class ScheduleActivitiesAgent(BaseSectionAgent):
+class StatisticalConsiderationsAgent(BaseSectionAgent):
     
     def __init__(self):
-        super().__init__("schedule_activities", ConversationResponse)
+        super().__init__("statistical_considerations", ConversationResponse)
     
     def _register_dynamic_instructions(self):
         """Provide conversation state metadata to support phase-based behavior"""
@@ -53,7 +53,7 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
         @self.agent_instance.tool(retries=1)  # Allow 1 retry on tool failure (2 attempts total per call)
         async def get_knowledge_context(
             ctx: RunContext[SectionAgentDeps],
-            query: str = Field(description="Search query for regulatory guidance, schedule precedents, or visit optimization best practices"),
+            query: str = Field(description="Search query for regulatory guidance, statistical methodology precedents, or analysis best practices"),
             max_results: int = Field(default=3, ge=1, le=5, description="Number of results (1-5)")
         ) -> List[Dict[str, Any]]:
             """
@@ -64,10 +64,10 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             
             Use when user asks about:
             - Regulatory guidance (FDA, EMA, ICH)
-            - Examples of visit schedules from similar trials
-            - Assessment timing and patient burden considerations
-            - Precedents for specific therapeutic area or study phase
-            - Visit window recommendations
+            - Examples of statistical approaches from similar trials
+            - Sample size calculations and power analysis
+            - Precedents for specific therapeutic area or endpoint type
+            - Missing data handling strategies
             
             Returns documents with title, summary, similarity score, source type.
             """
@@ -87,19 +87,19 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             ctx: RunContext[SectionAgentDeps]
         ) -> FormalSectionDraftResponse:
             """
-            Generate formal, FDA-compliant Schedule of Activities section text.
+            Generate formal, FDA-compliant Statistical Considerations section text.
             
             ⚠️ CRITICAL: This tool should ONLY be called when:
             1. User explicitly asks to draft/write the final section
             2. You have gathered sufficient information through the conversation
-            3. You understand the visit schedule, assessment timing/windows, and visit burden
+            3. You understand the sample size calculation, statistical methods, and analysis populations
             
             This tool produces FORMAL PROTOCOL LANGUAGE suitable for FDA submission.
             
             WHEN TO USE:
-            - User says: "Draft the final section", "Write the schedule of activities", 
+            - User says: "Draft the final section", "Write the statistical considerations section", 
               "Can you now create the formal section?", etc.
-            - You have enough context from the conversation to write complete visit schedule
+            - You have enough context from the conversation to write complete statistical plan
             
             WHEN NOT TO USE:
             - During information gathering discussions
@@ -114,22 +114,26 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             NO FOLLOW-UP QUESTIONS: This tool returns final deliverable text only.
             """
             try:
-                logger.info("Drafting formal Schedule of Activities section")
+                logger.info("Drafting formal Statistical Considerations section")
                 
                 # Get conversation history to extract all relevant information
                 conversation_history = ctx.deps.conversation_history or ""
                 
                 # Construct a specialized prompt for formal section writing
                 formal_prompt = f"""
-You are now writing the FORMAL Schedule of Activities section for a clinical trial protocol.
+You are now writing the FORMAL Statistical Considerations section for a clinical trial protocol.
 
 Based on the conversation history below, create a complete, FDA-compliant section that includes:
 
-1. **SCHEDULE OF ACTIVITIES TABLE**: Comprehensive matrix showing all visits and assessments
-2. **VISIT DESCRIPTIONS**: Detailed description of procedures at each visit
-3. **VISIT WINDOWS**: Acceptable timing windows for each visit
-4. **ASSESSMENT PROCEDURES**: Specific details for key assessments
-5. **EARLY TERMINATION/UNSCHEDULED VISITS**: Procedures for off-schedule visits
+1. **SAMPLE SIZE DETERMINATION**: Sample size calculation with assumptions and justification
+2. **ANALYSIS POPULATIONS**: Definitions of ITT, PP, Safety, and other analysis sets
+3. **STATISTICAL METHODS**: 
+   - Primary endpoint analysis method
+   - Secondary endpoint analysis methods
+   - Handling of missing data
+   - Multiplicity adjustments (if applicable)
+4. **INTERIM ANALYSES** (if applicable): Timing, stopping rules, alpha spending
+5. **SUBGROUP ANALYSES** (if planned): Pre-specified subgroups and methods
 
 CONVERSATION CONTEXT:
 {conversation_history}
@@ -139,40 +143,41 @@ WRITING REQUIREMENTS:
 **Language & Style:**
 - Use formal clinical protocol language (similar to protocols on ClinicalTrials.gov)
 - Write in third person
-- Use precise medical and regulatory terminology
+- Use precise statistical and regulatory terminology
 - Be clear, concise, and unambiguous
 - Follow FDA/EMA/ICH guidelines for protocol sections
 
 **Structure:**
-- Present Schedule of Activities as a formatted table
-- List all study visits chronologically (Screening, Baseline, Treatment, Follow-up)
-- List all assessments/procedures in rows
-- Use "X" or similar to indicate when assessment occurs
-- Include footnotes for clarifications
+- Use clear section headings with numbering
+- Present sample size calculation with assumptions clearly
+- Define analysis populations before describing methods
+- Separate primary, secondary, and exploratory analyses
+- Include equations/formulas where appropriate
 
 **Content Requirements:**
-- Define visit windows precisely (e.g., ±3 days, ±7 days)
-- Specify timing relative to dosing for PK/PD assessments
-- Include all safety assessments (vitals, labs, ECG, AEs)
-- List all efficacy assessments with timing
-- Note fasting requirements, time-of-day restrictions
-- Specify procedures for early termination visit
-- Include follow-up visit(s) after treatment ends
+- State null and alternative hypotheses
+- Specify Type I error rate (alpha) and power (1-beta)
+- List all assumptions (effect size, variance, dropout rate)
+- Justify sample size adequacy
+- Define primary estimand and sensitivity analyses
+- Describe missing data handling approach (e.g., multiple imputation)
+- Address multiplicity if multiple primary endpoints or interim looks
+- Specify software to be used (e.g., SAS, R)
 
 **Citations:**
 - Cite all FDA/EMA guidance documents referenced
-- Include NCT numbers for precedent trials mentioned
-- Reference assessment validation papers if applicable
+- Reference ICH E9 (Statistical Principles) and E9(R1) (Estimands)
+- Include relevant statistical methodology papers
 - Follow standard citation format
 
 **Regulatory Compliance:**
-- Ensure adequate safety monitoring per ICH E6 (GCP)
-- Balance data collection with patient burden
-- Include appropriate follow-up duration
-- Ensure schedule supports endpoint measurement
+- Ensure alignment with ICH E9 and E9(R1)
+- Address FDA guidance on adaptive designs (if applicable)
+- Ensure methods match objectives and endpoints
+- Pre-specify all analyses to avoid data-driven decisions
 
 DELIVER:
-1. `message`: Complete section ready for protocol (including formatted table)
+1. `message`: Complete section ready for protocol (including any necessary formatting)
 2. `references_list`: All citations in standard format (list of strings)
 3. `follow_up_questions`: Empty list []
 
@@ -237,11 +242,11 @@ Write the section now.
                 - follow_up_questions: List of suggested questions
                 - references_list: List of references used
         """
-        from protocol._agents._base import create_agent_with_config
+        from _agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from protocol.utils.utils_conversation import get_trial_background, get_section_background
         
-        logger.info(f"Generating contextual greeting for schedule_activities")
+        logger.info(f"Generating contextual greeting for statistical_considerations")
         
         # Fetch background information
         trial_info = await get_trial_background(db_session, protocol_id)
@@ -327,27 +332,27 @@ Write the section now.
     def _build_greeting_prompt(self, background_context: Optional[str]) -> str:
         """Build the prompt for generating a contextual greeting with empowering follow-up questions"""
         
-        base_instruction = """You are starting a new conversation to help develop the Schedule of Activities section of a clinical trial protocol.
+        base_instruction = """You are starting a new conversation to help develop the Statistical Considerations section of a clinical trial protocol.
 
     Your task is to:
     1. Review the trial background and section information provided below
     2. Provide a warm, professional greeting
     3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
-    4. Share your initial observations or considerations about the schedule of activities for this trial
+    4. Share your initial observations or considerations about statistical methodology for this trial
         - Base observations on regulatory principles and best practices
         - Frame potential optimization opportunities as areas to explore together
-        - Focus on balancing data collection needs, patient burden, and operational feasibility
+        - Focus on statistical rigor, power, and regulatory acceptability
     5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
         - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
         - These should reveal insights they wouldn't have thought to explore
 
     Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
 
-    Your goal: Help the user see immediate value, feel confident about optimizing their visit schedule, and know what sophisticated questions to ask.
+    Your goal: Help the user see immediate value, feel confident about optimizing their statistical approach, and know what sophisticated questions to ask.
 
     Example follow-up question suggestions:
-    - "You might want to ask me: 'Could you show me how similar trials balanced safety monitoring frequency with patient burden?'"
-    - "You could also explore: 'Can you explain the rationale for visit windows in studies with similar primary endpoints?'"
+    - "You might want to ask me: 'Could you show me how similar trials powered their studies for this type of endpoint?'"
+    - "You could also explore: 'Can you explain the trade-offs between fixed-sample and adaptive designs for this indication?'"
 
     Remember: Empower the user by showing them what they don't know they should be asking."""
 
@@ -360,6 +365,6 @@ Write the section now.
         else:
             return f"""{base_instruction}
 
-    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in schedule of activities development.
+    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in statistical considerations development.
 
     Generate your initial greeting now:"""

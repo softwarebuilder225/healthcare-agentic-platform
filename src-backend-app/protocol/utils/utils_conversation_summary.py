@@ -80,8 +80,8 @@ async def create_conversation_summary(
     Returns:
         True if summary created successfully
     """
-    from protocol._agents._main import SectionAgentFactory
-    from protocol._agents._base import create_agent_with_config
+    from _agents._main import SectionAgentFactory
+    from _agents._base import create_agent_with_config
     from protocol.utils.utils_knowledge_base import KnowledgeBaseService
     
     try:
