@@ -8,7 +8,7 @@ import os
 import logging
 
 from common.models.protocol.chat_models import ProtocolGenerationResponse
-from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
+from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 logger = logging.getLogger(__name__)
 

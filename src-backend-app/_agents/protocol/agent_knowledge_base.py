@@ -14,7 +14,7 @@ from common.models.protocol.knowledge_base_models  import (
     PerplexitySearchResultItem, 
     PerplexitySearchResult
 )
-from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
+from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class KnowledgeBaseAgent(BaseSectionAgent):
                 - follow_up_questions: List of suggested research queries tailored to the trial
                 - references_list: List of references used
         """
-        from protocol._agents._base import create_agent_with_config
+        from _agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from protocol.utils.utils_conversation import get_trial_background, get_section_background
         

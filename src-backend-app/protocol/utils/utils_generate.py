@@ -16,8 +16,8 @@ from docx.shared import Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.style import WD_STYLE_TYPE
 
-from protocol._agents._base import BaseSectionAgent, SectionAgentDeps
-from protocol._agents._agent_config import AgentConfigManager, AgentConfigurationError
+from _agents._base import BaseSectionAgent, SectionAgentDeps
+from _agents._agent_config import AgentConfigManager, AgentConfigurationError
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +266,7 @@ class DocumentGenerationService:
         """Get document generation agent with database configuration"""
         try:
             from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-            from protocol._agents._base import create_agent_with_config
+            from _agents._base import create_agent_with_config
             
             # Create knowledge service (required for agent dependencies)
             knowledge_service = KnowledgeBaseService(self.db_session, user_id=1, protocol_id=None)

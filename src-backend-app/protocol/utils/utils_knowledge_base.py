@@ -362,7 +362,7 @@ class KnowledgeBaseHelper:
         self.db_session = db_session
         if knowledge_base_deps is None:
             # Lazy import to avoid circular dependency
-            from protocol._agents._base import SectionAgentDeps
+            from _agents._base import SectionAgentDeps
             knowledge_base_deps = SectionAgentDeps()
         self.knowledge_base_deps = knowledge_base_deps
         self.max_workers = max_workers or KnowledgeBaseConfig.MAX_WORKERS

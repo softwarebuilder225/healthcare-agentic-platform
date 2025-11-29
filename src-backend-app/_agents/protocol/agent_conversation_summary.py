@@ -1,7 +1,7 @@
 """
 Conversation Summary Agent - Creates summaries of protocol development conversations
 """
-from protocol._agents._base import BaseSectionAgent
+from _agents._base import BaseSectionAgent
 from common.models.protocol.chat_models import ConversationSummaryResponse
 
 
