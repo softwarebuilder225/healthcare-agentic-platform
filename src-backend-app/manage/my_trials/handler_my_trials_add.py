@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.my_trials import (
+from common.sqlalchemy_models.my_trials._general.my_trials import (
     MyTrials, MyTrialsInfo, MyTrialsStatus
 )
 

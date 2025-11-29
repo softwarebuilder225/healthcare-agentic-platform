@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload, aliased
 
-from common.sqlalchemy_models.my_trials.protocol.agent import AgentMaster, AgentModelList
-from common.sqlalchemy_models.my_trials.protocol.sections import SectionAgentSettings
+from common.sqlalchemy_models.my_trials._general.agent import AgentMaster, AgentModelList
+from common.sqlalchemy_models.my_trials._general.sections import SectionAgentSettings
 
 logger = logging.getLogger(__name__)
 

@@ -148,7 +148,7 @@ async def handler_enter_chat(
                     # Stuck conversation - mark as active and continue
                     logger.warning(f"Conversation {existing.id} stuck in {existing.status.value} for {time_elapsed}. Resetting to active.")
                     from sqlalchemy import update
-                    from common.sqlalchemy_models.my_trials.protocol.chat import Conversation
+                    from common.sqlalchemy_models.my_trials._general.chat import Conversation
                     await db.execute(
                         update(Conversation)
                         .where(Conversation.id == existing.id)
@@ -630,7 +630,7 @@ async def handler_send_message_websocket_tool(
     from common.db.session import get_async_session
     from sqlalchemy.util import greenlet_spawn
     from sqlalchemy import update
-    from common.sqlalchemy_models.my_trials.protocol.chat import Conversation
+    from common.sqlalchemy_models.my_trials._general.chat import Conversation
     import traceback
     
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
@@ -814,7 +814,7 @@ async def handler_check_conversation_status(
         from protocol.utils.utils_conversation import get_conversation_by_id, validate_conversation_access
         from datetime import datetime, timezone, timedelta
         from sqlalchemy import update
-        from common.sqlalchemy_models.my_trials.protocol.chat import Conversation
+        from common.sqlalchemy_models.my_trials._general.chat import Conversation
         
         # Validate access
         conversation = await validate_conversation_access(
