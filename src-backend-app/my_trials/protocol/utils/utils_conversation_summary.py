@@ -16,7 +16,7 @@ from pydantic_ai import UsageLimits
 
 from common.sqlalchemy_models.my_trials.protocol.chat import Conversation, ConversationSummary, ConversationMessage
 from common.models.protocol.chat_models import ConversationSummaryResponse
-from protocol.utils.utils_protocol import estimate_appr_token_count
+from my_trials.protocol.utils.utils_protocol import estimate_appr_token_count
 
 logger = logging.getLogger(__name__)
 

@@ -76,7 +76,7 @@ from common.models.protocol.chat_models     import (
     GetConversationHistoryForm, LoadMoreMessagesForm, DeleteConversationForm
 )
 
-from protocol.utils.chat_service            import ChatService
+from my_trials.protocol.utils.chat_service            import ChatService
 from common.utils.utils_websocket           import websocket_manager, Message
 from _agents._base                 import AgentConfigurationError
 

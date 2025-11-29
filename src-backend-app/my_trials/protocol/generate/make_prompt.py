@@ -1,7 +1,7 @@
 import logging
 from typing import Optional, List, Dict, Any
 
-from protocol.generate.prompts.one_shot_example_protocol    import one_shot_example_protocol_document
+from my_trials.protocol.generate.prompts.one_shot_example_protocol    import one_shot_example_protocol_document
 
 from common.sqlalchemy_models.my_trials.protocol.enum                 import SectionType
 

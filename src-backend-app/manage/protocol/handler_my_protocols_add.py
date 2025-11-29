@@ -12,7 +12,7 @@ from common.sqlalchemy_models.my_trials.protocol.my_protocol import (
 from common.sqlalchemy_models.my_trials.protocol.approval import WorkflowDefinition
 from common.sqlalchemy_models.my_trials.protocol.enum import WorkflowType
 
-from protocol.sections.initialize.handler_sections_initialiaze import initialize_auto_sections
+from my_trials.protocol.sections.initialize.handler_sections_initialiaze import initialize_auto_sections
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
