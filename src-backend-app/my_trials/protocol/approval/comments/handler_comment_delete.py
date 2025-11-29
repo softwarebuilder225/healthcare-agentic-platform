@@ -10,7 +10,7 @@ from common.sqlalchemy_models.my_trials.protocol.enum     import CommentType
 from common.sqlalchemy_models.my_trials.protocol.sections import SectionList
 from common.sqlalchemy_models.my_trials.protocol.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
-from protocol.approval.comments.section_comment_helpers import soft_delete_comment_and_replies
+from my_trials.protocol.approval.comments.section_comment_helpers import soft_delete_comment_and_replies
 
 
 logger = logging.getLogger(__name__)

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from pydantic_ai import RunContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from my_trials.protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from _agents._agent_config import AgentRuntimeConfig
 
 from _agents._base import SectionAgentDeps, BaseSectionAgent

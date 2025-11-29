@@ -12,13 +12,13 @@ from manage.protocol.handler_my_protocols_delete                    import handl
 from manage.protocol.handler_my_protocols_list                      import handler as list_protocols_handler, ProtocolListForm
 
 from my_trials.dashboard.handler_my_trials_edit import EditMyTrialsForm
-from protocol.my_protocols.handler_my_protocols_detail              import handler as get_protocol_detail_handler, ProtocolDetailForm
-from protocol.my_protocols.handler_my_protocols_edit                import handler as edit_protocol_handler, EditProtocolForm
-from protocol.my_protocols.handler_my_protocols_update              import handler as update_protocol_handler, UpdateProtocolForm
-from protocol.my_protocols.handler_my_protocols_team_get            import handler as get_team_members_handler, GetTeamMembersForm as GetProtocolTeamMembersForm
-from protocol.my_protocols.handler_my_protocols_team_add            import handler as add_team_members_handler, AddTeamMembersForm as AddProtocolTeamMembersForm
-from protocol.my_protocols.handler_my_protocols_team_update         import handler as update_team_members_handler, UpdateTeamMembersForm as UpdateProtocolTeamMembersForm
-from protocol.my_protocols.handler_my_protocols_team_delete         import handler as delete_team_members_handler, DeleteTeamMembersForm as DeleteProtocolTeamMembersForm
+from my_trials.protocol.my_protocols.handler_my_protocols_detail              import handler as get_protocol_detail_handler, ProtocolDetailForm
+from my_trials.protocol.my_protocols.handler_my_protocols_edit                import handler as edit_protocol_handler, EditProtocolForm
+from my_trials.protocol.my_protocols.handler_my_protocols_update              import handler as update_protocol_handler, UpdateProtocolForm
+from my_trials.protocol.my_protocols.handler_my_protocols_team_get            import handler as get_team_members_handler, GetTeamMembersForm as GetProtocolTeamMembersForm
+from my_trials.protocol.my_protocols.handler_my_protocols_team_add            import handler as add_team_members_handler, AddTeamMembersForm as AddProtocolTeamMembersForm
+from my_trials.protocol.my_protocols.handler_my_protocols_team_update         import handler as update_team_members_handler, UpdateTeamMembersForm as UpdateProtocolTeamMembersForm
+from my_trials.protocol.my_protocols.handler_my_protocols_team_delete         import handler as delete_team_members_handler, DeleteTeamMembersForm as DeleteProtocolTeamMembersForm
 
 # Site Selection Handlers
 from manage.site_selection.handler_my_site_selection_add                                import handler as add_site_selection_handler, CreateSiteSelectionForm

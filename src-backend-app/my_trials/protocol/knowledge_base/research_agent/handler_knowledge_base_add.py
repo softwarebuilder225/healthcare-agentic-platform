@@ -9,8 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from tqdm import tqdm
 from fastapi import HTTPException
 
-from protocol.utils.utils_knowledge_base import KnowledgeBaseHelper, sanitize_text, generate_source_id_from_url
-from protocol.utils.util_openai_embed import OpenAIEmbedder
+from my_trials.protocol.utils.utils_knowledge_base import KnowledgeBaseHelper, sanitize_text, generate_source_id_from_url
+from my_trials.protocol.utils.util_openai_embed import OpenAIEmbedder
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus

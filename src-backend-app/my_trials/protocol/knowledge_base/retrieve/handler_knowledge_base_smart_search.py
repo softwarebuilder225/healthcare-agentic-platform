@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func, literal, desc
 from fastapi import HTTPException
 
-from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+from my_trials.protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
