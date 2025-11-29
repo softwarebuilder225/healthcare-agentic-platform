@@ -1,5 +1,5 @@
 """
-Objectives and Endpoints Agent
+Study Design Agent
 """
 import logging
 from typing import Dict, List, Any, Optional
@@ -8,15 +8,15 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.protocol.chat_models import ConversationResponse, FormalSectionDraftResponse
-from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
+from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 logger = logging.getLogger(__name__)
 
 
-class ObjectivesEndpointsAgent(BaseSectionAgent):
+class StudyDesignAgent(BaseSectionAgent):
     
     def __init__(self):
-        super().__init__("objectives_endpoints", ConversationResponse)
+        super().__init__("study_design", ConversationResponse)
     
     def _register_dynamic_instructions(self):
         """Provide conversation state metadata to support phase-based behavior"""
@@ -53,7 +53,7 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
         @self.agent_instance.tool(retries=1)  # Allow 1 retry on tool failure (2 attempts total per call)
         async def get_knowledge_context(
             ctx: RunContext[SectionAgentDeps],
-            query: str = Field(description="Search query for regulatory guidance, trial precedents, or endpoint recommendations"),
+            query: str = Field(description="Search query for regulatory guidance, study design precedents, or methodological best practices"),
             max_results: int = Field(default=3, ge=1, le=5, description="Number of results (1-5)")
         ) -> List[Dict[str, Any]]:
             """
@@ -64,9 +64,10 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             
             Use when user asks about:
             - Regulatory guidance (FDA, EMA, ICH)
-            - Examples of endpoints from similar trials
-            - Endpoint validation or feasibility
-            - Precedents for specific therapeutic area
+            - Examples of study designs from similar trials
+            - Randomization and blinding methodologies
+            - Precedents for specific therapeutic area or phase
+            - Design considerations for specific endpoints
             
             Returns documents with title, summary, similarity score, source type.
             """
@@ -86,19 +87,19 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             ctx: RunContext[SectionAgentDeps]
         ) -> FormalSectionDraftResponse:
             """
-            Generate formal, FDA-compliant Objectives and Endpoints section text.
+            Generate formal, FDA-compliant Study Design section text.
             
             ⚠️ CRITICAL: This tool should ONLY be called when:
             1. User explicitly asks to draft/write the final section
             2. You have gathered sufficient information through the conversation
-            3. You understand the trial's therapeutic area, phase, design, and key endpoints
+            3. You understand the trial's design approach, randomization, blinding, and rationale
             
             This tool produces FORMAL PROTOCOL LANGUAGE suitable for FDA submission.
             
             WHEN TO USE:
-            - User says: "Draft the final section", "Write the objectives section", 
+            - User says: "Draft the final section", "Write the study design section", 
               "Can you now create the formal section?", etc.
-            - You have enough context from the conversation to write complete objectives and endpoints
+            - You have enough context from the conversation to write complete study design
             
             WHEN NOT TO USE:
             - During information gathering discussions
@@ -109,28 +110,28 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             The tool will generate:
             1. Formal section text written in clinical protocol style
             2. All references cited in the section
-            3. Regulatory notes on compliance and best practices
             
             NO FOLLOW-UP QUESTIONS: This tool returns final deliverable text only.
             """
             try:
-                logger.info("Drafting formal Objectives & Endpoints section")
+                logger.info("Drafting formal Study Design section")
                 
                 # Get conversation history to extract all relevant information
                 conversation_history = ctx.deps.conversation_history or ""
                 
                 # Construct a specialized prompt for formal section writing
                 formal_prompt = f"""
-You are now writing the FORMAL Objectives and Endpoints section for a clinical trial protocol.
+You are now writing the FORMAL Study Design section for a clinical trial protocol.
 
 Based on the conversation history below, create a complete, FDA-compliant section that includes:
 
-1. **PRIMARY OBJECTIVE(S)**: Clearly stated primary objective(s)
-2. **SECONDARY OBJECTIVE(S)**: All secondary objectives  
-3. **EXPLORATORY OBJECTIVE(S)** (if applicable): Any exploratory objectives discussed
-4. **PRIMARY ENDPOINT(S)**: Precisely defined primary endpoint(s) with measurement details
-5. **SECONDARY ENDPOINT(S)**: All secondary endpoints with measurement details
-6. **EXPLORATORY ENDPOINT(S)** (if applicable): Any exploratory endpoints
+1. **STUDY DESIGN OVERVIEW**: Overall design description (e.g., randomized, double-blind, placebo-controlled)
+2. **STUDY SCHEMA/DIAGRAM**: Textual description of study flow (screening, randomization, treatment, follow-up)
+3. **RANDOMIZATION**: Randomization methodology, stratification factors, allocation ratio
+4. **BLINDING**: Blinding procedures, unblinding criteria and procedures
+5. **TREATMENT GROUPS**: Detailed description of each treatment arm
+6. **STUDY DURATION**: Overall study duration, treatment duration, follow-up period
+7. **DESIGN RATIONALE**: Scientific and regulatory justification for design choices
 
 CONVERSATION CONTEXT:
 {conversation_history}
@@ -145,29 +146,30 @@ WRITING REQUIREMENTS:
 - Follow FDA/EMA/ICH guidelines for protocol sections
 
 **Structure:**
-- Use clear section headings (e.g., "5.1 Primary Objective", "5.2 Secondary Objectives")
-- Number objectives and endpoints systematically
-- Group related endpoints together
-- Present in order of importance/priority
+- Use clear section headings with numbering
+- Present information in logical sequence
+- Include all relevant design elements
+- Ensure consistency throughout
 
 **Content Requirements:**
-- Define each objective clearly with rationale
-- Specify how each endpoint will be measured
-- Include timing of assessments
-- Cite relevant regulatory guidance where applicable
-- Ensure objectives align with endpoints
+- Define design type clearly (Phase, randomization, blinding)
+- Specify randomization methodology and any stratification
+- Detail blinding procedures and emergency unblinding
+- Describe each treatment arm with dosing and schedule
+- Provide rationale for design choices
+- Include timing of all study phases
 
 **Citations:**
 - Cite all FDA/EMA guidance documents referenced
 - Include NCT numbers for precedent trials mentioned
-- Reference published literature supporting endpoint choices
+- Reference published literature supporting design choices
 - Follow standard citation format
 
 **Regulatory Compliance:**
-- Ensure alignment with ICH E9 (Statistical Principles)
-- Address FDA guidance on endpoint selection
-- Consider multiplicity if multiple primary endpoints
-- Note any biomarker qualification status
+- Ensure alignment with ICH E8 (General Considerations for Clinical Trials)
+- Address FDA guidance on study design
+- Consider appropriate control group selection
+- Ensure design supports study objectives
 
 DELIVER:
 1. `message`: Complete section ready for protocol (including any necessary formatting)
@@ -235,11 +237,11 @@ Write the section now.
                 - follow_up_questions: List of suggested questions
                 - references_list: List of references used
         """
-        from protocol._agents._base import create_agent_with_config
+        from _agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from protocol.utils.utils_conversation import get_trial_background, get_section_background
         
-        logger.info(f"Generating contextual greeting for objectives_endpoints")
+        logger.info(f"Generating contextual greeting for study_design")
         
         # Fetch background information
         trial_info = await get_trial_background(db_session, protocol_id)
@@ -325,27 +327,27 @@ Write the section now.
     def _build_greeting_prompt(self, background_context: Optional[str]) -> str:
         """Build the prompt for generating a contextual greeting with empowering follow-up questions"""
         
-        base_instruction = """You are starting a new conversation to help develop the Objectives and Endpoints section of a clinical trial protocol.
+        base_instruction = """You are starting a new conversation to help develop the Study Design section of a clinical trial protocol.
 
     Your task is to:
     1. Review the trial background and section information provided below
     2. Provide a warm, professional greeting
     3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
-    4. Share your initial observations or considerations about objectives/endpoints for this trial
+    4. Share your initial observations or considerations about study design for this trial
         - Base observations on regulatory principles and best practices
         - Frame potential optimization opportunities as areas to explore together
-        - Focus on value creation and efficiency improvements
+        - Focus on methodological rigor, feasibility, and regulatory acceptability
     5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
         - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
         - These should reveal insights they wouldn't have thought to explore
 
     Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
 
-    Your goal: Help the user see immediate value, feel confident about optimizing their protocol, and know what sophisticated questions to ask.
+    Your goal: Help the user see immediate value, feel confident about optimizing their study design, and know what sophisticated questions to ask.
 
     Example follow-up question suggestions:
-    - "You might want to ask me: 'Could you show me how similar compounds handled biomarker endpoints in their Phase 2 trials?'"
-    - "You could also explore: 'Can you explain the trade-offs between time-to-event and response rate endpoints for this indication?'"
+    - "You might want to ask me: 'Could you show me how similar Phase 2 trials in this indication handled randomization and blinding?'"
+    - "You could also explore: 'Can you explain the trade-offs between open-label and blinded designs for this type of intervention?'"
 
     Remember: Empower the user by showing them what they don't know they should be asking."""
 
@@ -358,6 +360,6 @@ Write the section now.
         else:
             return f"""{base_instruction}
 
-    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in objectives/endpoints development.
+    NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in study design development.
 
     Generate your initial greeting now:"""

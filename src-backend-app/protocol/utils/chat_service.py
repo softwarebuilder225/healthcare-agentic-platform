@@ -272,8 +272,8 @@ class ChatService:
         Returns:
             Dict with agent response and metadata
         """
-        from protocol._agents._main import SectionAgentFactory
-        from protocol._agents._base import create_agent_with_config
+        from _agents._main import SectionAgentFactory
+        from _agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from common.models.protocol.chat_models import ConversationResponse
         from common.models.protocol.knowledge_base_models   import KnowledgeSearchResult
@@ -433,8 +433,8 @@ class ChatService:
         Yields:
             Chunks of agent response
         """
-        from protocol._agents._main import SectionAgentFactory
-        from protocol._agents._base import create_agent_with_config
+        from _agents._main import SectionAgentFactory
+        from _agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from common.models.protocol.chat_models import ConversationResponse
         from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
@@ -629,8 +629,8 @@ class ChatService:
             - {"type": "error", "content": "..."} - Error messages
             - {"type": "done", "conversation_id": int} - Completion signal
         """
-        from protocol._agents._main import SectionAgentFactory
-        from protocol._agents._base import create_agent_with_config
+        from _agents._main import SectionAgentFactory
+        from _agents._base import create_agent_with_config
         from protocol.utils.utils_knowledge_base import KnowledgeBaseService
         from pydantic_ai import (
             Agent,
@@ -1357,7 +1357,7 @@ class ChatService:
         
         # All section agents now have generate_contextual_greeting method
         try:
-            from protocol._agents._main import SectionAgentFactory
+            from _agents._main import SectionAgentFactory
             
             factory = SectionAgentFactory()
             agent_class = factory.get_agent_class(section_type)

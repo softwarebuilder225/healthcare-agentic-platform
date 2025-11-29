@@ -8,20 +8,20 @@ from pydantic_ai import RunContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-from protocol._agents._agent_config import AgentRuntimeConfig
+from _agents._agent_config import AgentRuntimeConfig
 
-from protocol._agents._base import SectionAgentDeps, BaseSectionAgent
+from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 # Import all individual agents (after base classes are defined)
-from protocol._agents.agent_conversation_summary import ConversationSummaryAgent
-from protocol._agents.agent_objectives_endpoints import ObjectivesEndpointsAgent
-from protocol._agents.agent_eligibility_criteria import EligibilityCriteriaAgent
-from protocol._agents.agent_study_design import StudyDesignAgent
-from protocol._agents.agent_study_intervention import StudyInterventionAgent
-from protocol._agents.agent_schedule_activities import ScheduleActivitiesAgent
-from protocol._agents.agent_statistical_consideration import StatisticalConsiderationsAgent
-from protocol._agents.agent_knowledge_base import KnowledgeBaseAgent
-from protocol._agents.agent_protocol_generation import ProtocolGenerationAgent
+from _agents.protocol.agent_conversation_summary import ConversationSummaryAgent
+from _agents.protocol.agent_objectives_endpoints import ObjectivesEndpointsAgent
+from _agents.protocol.agent_eligibility_criteria import EligibilityCriteriaAgent
+from _agents.protocol.agent_study_design import StudyDesignAgent
+from _agents.protocol.agent_study_intervention import StudyInterventionAgent
+from _agents.protocol.agent_schedule_activities import ScheduleActivitiesAgent
+from _agents.protocol.agent_statistical_consideration import StatisticalConsiderationsAgent
+from _agents.protocol.agent_knowledge_base import KnowledgeBaseAgent
+from _agents.protocol.agent_protocol_generation import ProtocolGenerationAgent
 
 
 class SectionAgentFactory:
