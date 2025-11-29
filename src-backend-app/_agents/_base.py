@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 
-from common.sqlalchemy_models.protocol.chat import ConversationSummary, ConversationMessage
+from common.sqlalchemy_models.my_trials.protocol.chat import ConversationSummary, ConversationMessage
 from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from protocol.utils.utils_conversation import get_section_background, get_trial_background

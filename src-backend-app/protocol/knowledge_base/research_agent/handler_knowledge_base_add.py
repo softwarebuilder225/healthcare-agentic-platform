@@ -14,10 +14,10 @@ from protocol.utils.util_openai_embed import OpenAIEmbedder
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.protocol.enum import KnowledgeBaseType, KnowledgeBaseScope
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.enum import KnowledgeBaseType, KnowledgeBaseScope
 
-from common.sqlalchemy_models.protocol.knowledge_base import (
+from common.sqlalchemy_models.my_trials.protocol.knowledge_base import (
     KnowledgeBaseResearchAgentResults,
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentEmbedding,

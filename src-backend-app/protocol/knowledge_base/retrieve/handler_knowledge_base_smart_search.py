@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from protocol.utils.utils_knowledge_base import KnowledgeBaseService
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

@@ -5,9 +5,9 @@ from sqlalchemy             import select, update, delete, desc, func, and_, or_
 from fastapi                import HTTPException, BackgroundTasks
 
 
-from common.sqlalchemy_models.protocol.sections import SectionList, SectionAgentSettings
-from common.sqlalchemy_models.protocol.chat     import Conversation
-from common.sqlalchemy_models.protocol.enum     import SectionType
+from common.sqlalchemy_models.my_trials.protocol.sections import SectionList, SectionAgentSettings
+from common.sqlalchemy_models.my_trials.protocol.chat     import Conversation
+from common.sqlalchemy_models.my_trials.protocol.enum     import SectionType
 
 
 
