@@ -77,7 +77,7 @@ from common.models.protocol.chat_models     import (
 )
 
 from protocol.utils.chat_service            import ChatService
-from protocol.utils.utils_websocket         import websocket_manager, Message
+from common.utils.utils_websocket           import websocket_manager, Message
 from protocol._agents._base                 import AgentConfigurationError
 
 logger = logging.getLogger(__name__)
