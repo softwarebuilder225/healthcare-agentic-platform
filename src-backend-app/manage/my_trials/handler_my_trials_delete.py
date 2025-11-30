@@ -14,14 +14,14 @@ class DeleteMyTrialsForm(BaseModel):
     """Request model for deleting a trial"""
     user_id: int = Field(..., description="ID of the user requesting the deletion")
     org_id: int = Field(..., description="Organization ID")
-    trial_id: int = Field(..., description="Trial ID to delete")
+    my_trials_id: int = Field(..., description="Trial ID to delete")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "trial_id": 1
+                "my_trials_id": 1
             }
         }
     }
@@ -31,7 +31,7 @@ async def handler(form: DeleteMyTrialsForm, db: DBSession):
     try:
         # Find the trial by ID and org_id
         query = select(MyTrials).where(
-            MyTrials.id == form.trial_id,
+            MyTrials.id == form.my_trials_id,
             MyTrials.org_id == form.org_id
         )
         
@@ -48,7 +48,7 @@ async def handler(form: DeleteMyTrialsForm, db: DBSession):
         # Delete the trial directly without relying on cascade
         # This avoids issues with missing related tables
         delete_stmt = delete(MyTrials).where(
-            MyTrials.id == form.trial_id,
+            MyTrials.id == form.my_trials_id,
             MyTrials.org_id == form.org_id
         )
         
@@ -77,7 +77,7 @@ if __name__ == "__main__":
     request = DeleteMyTrialsForm(
         user_id=41,
         org_id=1,
-        trial_id=1
+        my_trials_id=1
     )
     
     result = test_handler(handler, request, stage='dev')

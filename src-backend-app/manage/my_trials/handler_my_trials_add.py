@@ -25,7 +25,6 @@ class CreateMyTrialsForm(BaseModel):
     # Trial information (only fields that exist in MyTrialsInfo model)
     trial_title             : Optional[str] = Field(None, description="Title of the trial")
     conditions              : Optional[List[str]] = Field(None, description="Medical conditions")
-    trial_info              : Optional[str] = Field(None, description="Trial information")
     
     model_config = {
         "json_schema_extra": {
@@ -35,7 +34,6 @@ class CreateMyTrialsForm(BaseModel):
                 "my_trials_version_name": "Version 1.0",
                 "trial_title": "A Phase III Study of Drug X in Patients with Condition Y",
                 "conditions": ["Breast Cancer", "Metastatic Cancer"],
-                "trial_info": "This trial aims to evaluate the safety and efficacy of Drug X...",
                 "tags": ["oncology", "breast-cancer", "phase-3"],
                 "notes": "Initial trial draft"
             }
@@ -81,24 +79,22 @@ async def handler(form: CreateMyTrialsForm, db: DBSession):
         
         # Create trial info if provided
         trial_info_dict = None
-        if any([form.trial_title, form.conditions, form.trial_info]):
+        if any([form.trial_title, form.conditions]):
             # Convert conditions list to set to remove duplicates, then back to list
             unique_conditions = list(set(form.conditions)) if form.conditions else []
             
-            trial_info = MyTrialsInfo(
+            new_trial_info = MyTrialsInfo(
                 my_trials_id            = new_trial.id,
                 trial_title             = form.trial_title,
                 conditions              = unique_conditions,
-                trial_info              = form.trial_info,
             )
             
-            db.add(trial_info)
+            db.add(new_trial_info)
             
             # Build trial info dict for response
             trial_info_dict = {
-                "trial_title": trial_info.trial_title,
-                "conditions": trial_info.conditions,
-                "trial_info": trial_info.trial_info,
+                "trial_title": new_trial_info.trial_title,
+                "conditions": new_trial_info.conditions,
             }
         
         # Commit all changes
@@ -137,9 +133,8 @@ if __name__ == "__main__":
 
     request = CreateMyTrialsForm(
         org_id=1,
-        trial_id="NCT04567890",
+        trial_id="KIT0001",
         my_trials_version_name="Version 1.0",
-        trial_info="This study will evaluate the safety and efficacy of Drug X in patients with Condition Y.",
         trial_title="A Phase III Study of Drug X in Patients with Condition Y",
         conditions=["Breast Cancer", "Metastatic Cancer"],
         tags=["oncology", "phase-3"]
