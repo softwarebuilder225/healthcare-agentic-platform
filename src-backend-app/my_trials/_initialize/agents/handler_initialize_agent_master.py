@@ -27,20 +27,33 @@ class AgentMasterInitResponse(BaseModel):
 
 
 async def load_agent_master_config() -> Dict[str, Any]:
-    """Load agent master configuration from JSON file"""
+    """Load agent master configuration from JSON files (protocol and CSR)"""
     try:
         # Get the directory where this handler file is located
         current_dir = Path(__file__).parent
-        config_file = current_dir / "agent_master_init.json"
         
-        with open(config_file, 'r', encoding='utf-8') as f:
-            config_data = json.load(f)
+        # Load protocol agents
+        protocol_config_file = current_dir / "agent_master_init_protocol.json"
+        with open(protocol_config_file, 'r', encoding='utf-8') as f:
+            protocol_config = json.load(f)
+        logger.info(f"Loaded protocol agent configuration from {protocol_config_file}")
         
-        logger.info(f"Loaded agent master configuration from {config_file}")
-        return config_data
+        # Load CSR agents
+        csr_config_file = current_dir / "agent_master_init_csr.json"
+        with open(csr_config_file, 'r', encoding='utf-8') as f:
+            csr_config = json.load(f)
+        logger.info(f"Loaded CSR agent configuration from {csr_config_file}")
+        
+        # Combine both configurations
+        combined_config = {
+            "agent_masters": protocol_config.get("agent_masters", []) + csr_config.get("agent_masters", [])
+        }
+        
+        logger.info(f"Combined {len(protocol_config.get('agent_masters', []))} protocol agents and {len(csr_config.get('agent_masters', []))} CSR agents")
+        return combined_config
     
-    except FileNotFoundError:
-        logger.error(f"Agent master configuration file not found: {config_file}")
+    except FileNotFoundError as e:
+        logger.error(f"Agent master configuration file not found: {str(e)}")
         raise
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON in agent master configuration: {str(e)}")

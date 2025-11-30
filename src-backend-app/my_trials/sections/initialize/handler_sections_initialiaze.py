@@ -45,16 +45,23 @@ class SectionInitResponse(BaseModel):
     details: List[Dict[str, Any]]
 
 
-async def load_sections_config() -> Dict[str, Any]:
-    """Load sections configuration from JSON file"""
+async def load_sections_config(deliverable_uq_id: str) -> Dict[str, Any]:
+    """Load sections configuration from JSON file based on deliverable type"""
     try:
         current_dir = Path(__file__).parent
-        config_file = current_dir / "sections_init.json"
+        
+        # Determine which config file to load based on deliverable type
+        if deliverable_uq_id == "full_protocol":
+            config_file = current_dir / "sections_init_protocol.json"
+        elif deliverable_uq_id == "clinical_study_report":
+            config_file = current_dir / "sections_init_csr.json"
+        else:
+            raise ValueError(f"Unsupported deliverable type: {deliverable_uq_id}. Supported types: full_protocol, clinical_study_report")
         
         with open(config_file, 'r') as f:
             config_data = json.load(f)
         
-        logger.info(f"Loaded sections configuration from {config_file}")
+        logger.info(f"Loaded sections configuration from {config_file} for deliverable type {deliverable_uq_id}")
         return config_data
     
     except FileNotFoundError:
@@ -77,10 +84,10 @@ async def get_section_definition(config_data: Dict[str, Any], section_type: Sect
     return None
 
 
-async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id: Optional[int] = None) -> Optional[MyTrialsDeliverables]:
+async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id: Optional[int] = None) -> Optional[tuple[MyTrialsDeliverables, str]]:
     """
     Validate that the deliverable exists and optionally belongs to the specified organization
-    Returns the deliverable if valid, None otherwise
+    Returns tuple of (deliverable, deliverable_uq_id) if valid, None otherwise
     """
     conditions = [MyTrialsDeliverables.id == deliverable_id]
     
@@ -96,8 +103,15 @@ async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id
             logger.error(f"Deliverable {deliverable_id} not found for organization {org_id}")
         else:
             logger.error(f"Deliverable {deliverable_id} not found")
+        return None
     
-    return deliverable
+    # Get deliverable_uq_id from the deliverable_type enum
+    deliverable_uq_id = deliverable.deliverable_type.value if deliverable.deliverable_type else None
+    if not deliverable_uq_id:
+        logger.error(f"Deliverable {deliverable_id} has no deliverable_type set")
+        return None
+    
+    return (deliverable, deliverable_uq_id)
 
 
 async def check_section_exists(db: DBSession, deliverable_id: int, section_type: SectionType) -> bool:
@@ -227,14 +241,16 @@ async def create_section_from_config(
     """Create a complete section with all its relations"""
     
     # Validate deliverable exists and belongs to organization
-    deliverable = await validate_deliverable_exists(db, form.deliverable_id, form.org_id)
-    if not deliverable:
+    validation_result = await validate_deliverable_exists(db, form.deliverable_id, form.org_id)
+    if not validation_result:
         error_msg = f"Deliverable {form.deliverable_id}"
         if form.org_id:
             error_msg += f" not found for organization {form.org_id}"
         else:
             error_msg += " not found"
         raise ValueError(error_msg)
+    
+    deliverable, deliverable_uq_id = validation_result
     
     # Check if section already exists
     section_exists = await check_section_exists(db, form.deliverable_id, form.section_type)
@@ -306,9 +322,26 @@ async def create_section_from_config(
 
 
 async def handler(form: InitializeSectionForm, db: DBSession):
-    """Main handler for creating protocol sections"""
+    """Main handler for creating protocol/CSR sections based on deliverable type"""
     try:
-        config_data = await load_sections_config()
+        # First validate deliverable and get its type
+        validation_result = await validate_deliverable_exists(db, form.deliverable_id, form.org_id)
+        if not validation_result:
+            error_msg = f"Deliverable {form.deliverable_id}"
+            if form.org_id:
+                error_msg += f" not found for organization {form.org_id}"
+            else:
+                error_msg += " not found"
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                data=None,
+                message=error_msg
+            )
+        
+        deliverable, deliverable_uq_id = validation_result
+        
+        # Load appropriate config based on deliverable type
+        config_data = await load_sections_config(deliverable_uq_id)
         section_definition = await get_section_definition(config_data, form.section_type)
         
         if not section_definition:
@@ -368,7 +401,20 @@ async def initialize_auto_sections(
         Dict with summary of sections created
     """
     try:
-        config_data = await load_sections_config()
+        # First validate deliverable and get its type
+        validation_result = await validate_deliverable_exists(db, deliverable_id, org_id)
+        if not validation_result:
+            error_msg = f"Deliverable {deliverable_id}"
+            if org_id:
+                error_msg += f" not found for organization {org_id}"
+            else:
+                error_msg += " not found"
+            raise ValueError(error_msg)
+        
+        deliverable, deliverable_uq_id = validation_result
+        
+        # Load appropriate config based on deliverable type
+        config_data = await load_sections_config(deliverable_uq_id)
         section_definitions = config_data.get("section_definitions", [])
         
         # Filter for auto-initialize sections
