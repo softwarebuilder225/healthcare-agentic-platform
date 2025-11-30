@@ -5,9 +5,9 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials.protocol.approval import SectionContentVersion
+from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

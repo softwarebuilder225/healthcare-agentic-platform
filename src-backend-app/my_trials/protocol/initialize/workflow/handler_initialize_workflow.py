@@ -6,10 +6,10 @@ from pydantic import BaseModel
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.protocol.approval import (
+from common.sqlalchemy_models.my_trials._general.approval import (
     WorkflowDefinition, WorkflowStage
 )
-from common.sqlalchemy_models.my_trials.protocol.enum import (
+from common.sqlalchemy_models.my_trials._general.enum import (
     WorkflowType, WorkflowStageType
 )
 from sqlalchemy import select, func

@@ -7,8 +7,8 @@ from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.my_trials.protocol.knowledge_base import (
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
     KnowledgeBasePrivateDataSources,

@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials.protocol.approval import (
+from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
     SectionEventLog,
@@ -17,7 +17,7 @@ from common.sqlalchemy_models.my_trials.protocol.approval import (
     SectionCommentAnchor,
     SectionContentComment
 )
-from common.sqlalchemy_models.my_trials.protocol.enum import (
+from common.sqlalchemy_models.my_trials._general.enum import (
     ContentVersionStatus, 
     WorkflowStatus,
     WorkflowStageType,

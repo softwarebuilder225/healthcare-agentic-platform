@@ -85,7 +85,7 @@ async def get_latest_research_conversation(
 ) -> Optional[Conversation]:
     """Get the most recent research/KB conversation (knowledge_base section)"""
     from common.sqlalchemy_models.my_trials._general.sections import SectionList
-    from common.sqlalchemy_models.my_trials.protocol.enum import SectionType
+    from common.sqlalchemy_models.my_trials._general.enum import SectionType
     
     stmt = (
         select(Conversation)
@@ -109,7 +109,7 @@ async def get_all_research_conversations(
 ) -> list[Conversation]:
     """Get all research/KB conversations for a protocol"""
     from common.sqlalchemy_models.my_trials._general.sections import SectionList
-    from common.sqlalchemy_models.my_trials.protocol.enum import SectionType
+    from common.sqlalchemy_models.my_trials._general.enum import SectionType
     
     stmt = (
         select(Conversation)
@@ -321,8 +321,8 @@ async def get_trial_background(
     db_session: AsyncSession,
     protocol_id: int
 ) -> Optional[Dict[str, Any]]:
-    """Fetch trial background information from ProtocolTrialInfo"""
-    from common.sqlalchemy_models.my_trials.protocol.my_protocol import ProtocolTrialInfo
+    """Fetch trial background information from MyTrialsInfo"""
+    from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsInfo as ProtocolTrialInfo
     
     stmt = select(ProtocolTrialInfo).where(
         ProtocolTrialInfo.protocol_id == protocol_id
