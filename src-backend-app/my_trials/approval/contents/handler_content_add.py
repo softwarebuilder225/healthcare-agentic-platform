@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
 from common.sqlalchemy_models.my_trials._general.chat import ConversationMessage, Conversation
@@ -19,7 +19,7 @@ class CopyMessageToSectionForm(BaseModel):
     """Request model for copying conversation message content to section content"""
     user_id         : int = Field(..., description="User ID of the requester")
     org_id          : int = Field(..., description="Organization ID")
-    protocol_id     : int = Field(..., description="Protocol ID")
+    deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID to copy content to")
     conversation_id : int = Field(..., description="Conversation ID")
     message_id      : int = Field(..., description="Message ID to copy content from")
@@ -33,7 +33,7 @@ class CopyMessageToSectionForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "conversation_id": 456,
                 "message_id": 123,
@@ -49,7 +49,7 @@ class ContentResponse(BaseModel):
     """Response model for added content details"""
     id: int
     section_id: int
-    protocol_id: int
+    deliverable_id: int
     version_number: int
     version_name: Optional[str] = None
     content: str
@@ -63,24 +63,24 @@ class ContentResponse(BaseModel):
 async def handler(form: CopyMessageToSectionForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id       == form.protocol_id,
-            MyProtocol.org_id   == form.org_id
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id       == form.deliverable_id,
+            MyTrialsDeliverables.org_id   == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Find the protocol section by ID and protocol_id
+        # Find the section by ID and deliverable_id
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -96,7 +96,7 @@ async def handler(form: CopyMessageToSectionForm, db: DBSession):
         # Verify conversation exists and belongs to the protocol section
         conversation_query = select(Conversation).where(
             Conversation.id == form.conversation_id,
-            Conversation.protocol_id == form.protocol_id,
+            Conversation.deliverable_id == form.deliverable_id,
             Conversation.section_id == form.section_id
         )
         
@@ -202,7 +202,7 @@ async def handler(form: CopyMessageToSectionForm, db: DBSession):
         response = ContentResponse(
             id=new_version.id,
             section_id=new_version.section_id,
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             version_number=new_version.version_number,
             version_name=new_version.version_name,
             content=new_version.content,
@@ -239,7 +239,7 @@ if __name__ == "__main__":
     request = CopyMessageToSectionForm(
         user_id=1,
         org_id=1,
-        protocol_id=4,
+        deliverable_id=4,
         section_id=1,
         conversation_id=2,
         message_id=57,

@@ -11,7 +11,7 @@ Caching Strategy:
 
 What's Cached:
 1. Default agent configs (agent_config:{agent_type})
-2. Section-specific configs (section_config:{protocol_id}:{section_id}:{agent_type})
+2. Section-specific configs (section_config:{deliverable_id}:{section_id}:{agent_type})
 3. "No override" markers (to prevent repeated DB queries for sections without custom configs)
 
 Key Benefits:
@@ -80,7 +80,7 @@ class CachedAgentService:
     
     Redis Key Patterns:
     - agent_config:{agent_type} → Default config for an agent type
-    - section_config:{protocol_id}:{section_id}:{agent_type} → Section-specific config OR "no override" marker
+    - section_config:{deliverable_id}:{section_id}:{agent_type} → Section-specific config OR "no override" marker
     """
     
     _instance: Optional['CachedAgentService'] = None
@@ -124,7 +124,7 @@ class CachedAgentService:
     
     async def _save_section_config_to_redis(
         self, 
-        protocol_id: int, 
+        deliverable_id: int, 
         section_id: int, 
         agent_type: str, 
         config: Optional[CachedAgentConfig]
@@ -138,7 +138,7 @@ class CachedAgentService:
         try:
             redis = await self._get_redis_client()
             if redis:
-                key = f"section_config:{protocol_id}:{section_id}:{agent_type}"
+                key = f"section_config:{deliverable_id}:{section_id}:{agent_type}"
                 if config:
                     await redis.setex(key, REDIS_CACHE_TTL, json.dumps(config.to_dict()))
                     logger.debug(f"Saved section-specific config to Redis: {key}")
@@ -165,7 +165,7 @@ class CachedAgentService:
     
     async def _load_section_config_from_redis(
         self, 
-        protocol_id: int, 
+        deliverable_id: int, 
         section_id: int, 
         agent_type: str
     ) -> Optional[CachedAgentConfig]:
@@ -180,7 +180,7 @@ class CachedAgentService:
         try:
             redis = await self._get_redis_client()
             if redis:
-                key = f"section_config:{protocol_id}:{section_id}:{agent_type}"
+                key = f"section_config:{deliverable_id}:{section_id}:{agent_type}"
                 data = await redis.get(key)
                 if data:
                     parsed = json.loads(data)
@@ -325,7 +325,7 @@ class CachedAgentService:
     async def get_section_specific_config(
         self,
         db_session: AsyncSession,
-        protocol_id: int,
+        deliverable_id: int,
         section_id: int,
         agent_type: str
     ) -> CachedAgentConfig:
@@ -345,7 +345,7 @@ class CachedAgentService:
         
         Args:
             db_session: Database session (only used on cache miss)
-            protocol_id: Protocol ID
+            deliverable_id: Deliverable ID
             section_id: Section ID
             agent_type: Agent type (caller already has this from section relationship)
             
@@ -353,27 +353,27 @@ class CachedAgentService:
             Agent configuration (either section-specific or default)
         """
         # Try Redis first for section-specific config
-        cached_config = await self._load_section_config_from_redis(protocol_id, section_id, agent_type)
+        cached_config = await self._load_section_config_from_redis(deliverable_id, section_id, agent_type)
         
         if cached_config is False:
             # We cached "no override exists" - use default config
-            logger.debug(f"✅ Section config cache HIT (no override): {protocol_id}/{section_id}/{agent_type}")
+            logger.debug(f"✅ Section config cache HIT (no override): {deliverable_id}/{section_id}/{agent_type}")
             return await self.get_agent_config(agent_type, db_session)
         
         if cached_config:
-            # We cached the section-specific config
-            logger.debug(f"✅ Section config cache HIT (custom config): {protocol_id}/{section_id}/{agent_type}")
+            # Found section-specific config in Redis
+            logger.debug(f"✅ Section config cache HIT (custom config): {deliverable_id}/{section_id}/{agent_type}")
             return cached_config
         
         # Redis miss - query database
-        logger.warning(f"⚠️ Section config cache MISS: {protocol_id}/{section_id}/{agent_type} - querying DB")
+        logger.warning(f"⚠️ Section config cache MISS: {deliverable_id}/{section_id}/{agent_type} - querying DB")
         
         stmt = (
             select(SectionAgentSettings, AgentMaster, AgentModelList)
             .join(AgentMaster, SectionAgentSettings.agent_master_id == AgentMaster.id)
             .outerjoin(AgentModelList, SectionAgentSettings.model_id == AgentModelList.id)
             .where(
-                SectionAgentSettings.protocol_id == protocol_id,
+                SectionAgentSettings.deliverable_id == deliverable_id,
                 SectionAgentSettings.section_id == section_id
             )
         )
@@ -383,7 +383,7 @@ class CachedAgentService:
         
         # If no section-specific relation exists, cache "no override" and use default
         if not row:
-            await self._save_section_config_to_redis(protocol_id, section_id, agent_type, None)
+            await self._save_section_config_to_redis(deliverable_id, section_id, agent_type, None)
             return await self.get_agent_config(agent_type, db_session)
         
         relation, master, section_model = row
@@ -396,8 +396,8 @@ class CachedAgentService:
         )
         
         if not has_custom_settings:
-            # Relation exists but no custom settings - cache "no override"
-            await self._save_section_config_to_redis(protocol_id, section_id, agent_type, None)
+            # No custom settings - cache "no override" and use default
+            await self._save_section_config_to_redis(deliverable_id, section_id, agent_type, None)
             return await self.get_agent_config(agent_type, db_session)
         
         # Build section-specific config
@@ -432,7 +432,7 @@ class CachedAgentService:
         )
         
         # Cache the section-specific config
-        await self._save_section_config_to_redis(protocol_id, section_id, agent_type, custom_config)
+        await self._save_section_config_to_redis(deliverable_id, section_id, agent_type, custom_config)
         
         return custom_config
     

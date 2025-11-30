@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentComment
 from common.sqlalchemy_models.my_trials._general.enum import CommentType
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 class UpdateSectionFeedbackForm(BaseModel):
     """Get all feedbacks for a protocol section across all conversations"""
-    protocol_id     : Optional[int] = Field(None, description="Protocol ID")
+    deliverable_id  : Optional[int] = Field(None, description="Deliverable ID")
     section_id      : Optional[int] = Field(None, description="Section ID")
     feedback_id     : Optional[int] = Field(None, description="Feedback(comment) ID")
 
@@ -33,7 +33,7 @@ class UpdateSectionFeedbackForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "section_id": 10,
                 "is_resolved": True
             }
@@ -41,29 +41,29 @@ class UpdateSectionFeedbackForm(BaseModel):
     }
 
 
-async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
-    """Validate that protocol and section exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
+    """Validate that deliverable and section exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, "Protocol section not found or access denied"
+        return deliverable, None, "Section not found or access denied"
     
-    return protocol, section, None
+    return deliverable, section, None
 
 
 # Main handler function
@@ -72,7 +72,7 @@ async def handler(form: UpdateSectionFeedbackForm, db: DBSession):
     try:
         # Validate protocol and section
         protocol, section, error = await _validate_protocol_section(
-            db, form.org_id, form.protocol_id, form.section_id
+            db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
             return StandardResponse(
@@ -140,7 +140,7 @@ async def handler(form: UpdateSectionFeedbackForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message=f"Updated feedback for section",
             data={
-                'protocol_id': form.protocol_id,
+                'deliverable_id': form.deliverable_id,
                 'section_id': form.section_id,
                 'feedback_id': form.feedback_id,
             }
@@ -163,7 +163,7 @@ if __name__ == "__main__":
     feedbacks_request = UpdateSectionFeedbackForm(
         org_id=1,
         user_id=47,
-        protocol_id=6,
+        deliverable_id=6,
         section_id=8,
         feedback_id=28,
         is_resolved=False

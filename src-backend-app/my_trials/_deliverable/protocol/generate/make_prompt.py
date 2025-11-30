@@ -45,7 +45,7 @@ async def make_input_prompt(protocol_info: Dict[str, Any], section_contents: Lis
         ValueError: If required sections are missing or protocol info is invalid
     """
     try: 
-        logger.info(f"Creating input prompt for protocol {protocol_info.protocol_id}")
+        logger.info(f"Creating input prompt for deliverable {protocol_info.deliverable_id}")
             
         # Validate inputs
         if not protocol_info:

@@ -39,21 +39,21 @@ USAGE EXAMPLES:
 # Content Section (Statistical Design):
 form = EnterChatForm(
     user_id=1,
-    protocol_id=15,
+    deliverable_id=15,
     section_id=27  # Objectives section from section_list table
 )
 
 # Knowledge Base Section:
 form = EnterChatForm(
     user_id=1,
-    protocol_id=15,
+    deliverable_id=15,
     section_id=123  # KB section from section_list table (section_type=KNOWLEDGE_BASE)
 )
 
 # General Chat Section:
 form = EnterChatForm(
     user_id=1,
-    protocol_id=15,
+    deliverable_id=15,
     section_id=124  # General section from section_list table (section_type=GENERAL_CHAT)
 )
 
@@ -136,7 +136,7 @@ async def handler_enter_chat(
         # If force_new=True, user explicitly wants a new conversation
         if not form.force_new:
             existing = await get_latest_conversation_for_section(
-                db, form.protocol_id, form.user_id, form.section_id
+                db, form.deliverable_id, form.user_id, form.section_id
             )
             
             # If conversation exists and is initializing/in_progress, return it
@@ -163,7 +163,7 @@ async def handler_enter_chat(
                     messages_data = await ChatService(
                         db_session=db,
                         user_id=form.user_id,
-                        protocol_id=form.protocol_id
+                        deliverable_id=form.deliverable_id
                     ).get_conversation_messages(
                         conversation_id=existing.id,
                         limit=50
@@ -187,7 +187,7 @@ async def handler_enter_chat(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         # Get or create conversation
@@ -268,7 +268,7 @@ async def handler_get_conversations(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
 
         # Unified API: get conversations for any section type
@@ -318,7 +318,7 @@ async def handler_get_conversation_history(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         conversation_data = await chat_service.get_conversation_messages(
@@ -365,7 +365,7 @@ async def handler_load_more_messages(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         messages_data = await chat_service.get_conversation_messages(
@@ -407,7 +407,7 @@ async def handler_delete_conversation(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         await chat_service.delete_conversation(form.conversation_id)
@@ -467,7 +467,7 @@ async def handler_send_message(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         # Unified API: ChatService routes to correct agent automatically
@@ -537,7 +537,7 @@ async def handler_send_message_websocket(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         # Determine agent type from conversation
@@ -650,11 +650,11 @@ async def handler_send_message_websocket_tool(
             )
             await db_session.commit()
             
-            logger.info(f"Creating ChatService with user_id={form.user_id}, protocol_id={form.protocol_id}")
+            logger.info(f"Creating ChatService with user_id={form.user_id}, deliverable_id={form.deliverable_id}")
             chat_service = ChatService(
                 db_session=db_session, 
                 user_id=form.user_id, 
-                protocol_id=form.protocol_id
+                deliverable_id=form.deliverable_id
             )
             
             logger.info(f"Starting message streaming for conversation_id={form.conversation_id}")
@@ -761,7 +761,7 @@ async def handler_send_message_stream(
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
-            protocol_id=form.protocol_id
+            deliverable_id=form.deliverable_id
         )
         
         # Unified API: ChatService routes to correct agent automatically
@@ -785,7 +785,7 @@ async def handler_send_message_stream(
 async def handler_check_conversation_status(
     conversation_id: int,
     user_id: int,
-    protocol_id: int,
+    deliverable_id: int,
     db: DBSession
 ) -> Dict[str, Any]:
     """
@@ -889,7 +889,7 @@ if __name__ == "__main__":
     request = EnterChatForm(
         user_id=1,
         active_org_id=1,
-        protocol_id=3,
+        deliverable_id=3,
         section_id=10,
         force_new=True,
     )
@@ -899,7 +899,7 @@ if __name__ == "__main__":
     # Test 2: Get conversations for section
     # request = GetConversationsForm(
     #     user_id=1,
-    #     protocol_id=3,
+    #     deliverable_id=3,
     #     section_id=4
     # )
     # result = test_handler(handler_get_conversations, request, stage='dev')
@@ -908,7 +908,7 @@ if __name__ == "__main__":
     # Test 3: Send message to section agent
     # request = SendMessageForm(
     #     user_id=1,
-    #     protocol_id=3,
+    #     deliverable_id=3,
     #     conversation_id=74,
     #     message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
     #     additional_metadata={}

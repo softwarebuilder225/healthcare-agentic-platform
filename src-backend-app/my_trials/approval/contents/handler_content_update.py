@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
 from common.sqlalchemy_models.my_trials._general.enum import ContentVersionStatus
@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSectionContentForm(BaseModel):
     """Request model for updating section content"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID to update")
     content_version_id  : int = Field(..., description="Version number to update or create")
     content             : str = Field(..., description="Section content")
@@ -29,7 +29,7 @@ class UpdateSectionContentForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "content_version_id": 1,
                 "content": "This is the updated section content with new requirements..."
@@ -40,12 +40,12 @@ class UpdateSectionContentForm(BaseModel):
 
 async def handler(form: UpdateSectionContentForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id       == form.protocol_id,
-            MyProtocol.org_id   == form.org_id
+        # First verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id       == form.deliverable_id,
+            MyTrialsDeliverables.org_id   == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
+        deliverable_result = await db.execute(deliverable_query)
         protocol = protocol_result.scalar_one_or_none()
         
         if not protocol:
@@ -55,10 +55,10 @@ async def handler(form: UpdateSectionContentForm, db: DBSession):
                 data=None
             )
         
-        # Find the protocol section by ID and protocol_id
+        # Find the section by ID and deliverable_id
         section_query = select(SectionList).where(
-            SectionList.id  == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.id == form.section_id,
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -146,7 +146,7 @@ if __name__ == "__main__":
     request = UpdateSectionContentForm(
         user_id=1,
         org_id=1,
-        protocol_id=2,
+        deliverable_id=2,
         section_id=10,
         content_version_id=2,
         content="test content updated with new requirements...",

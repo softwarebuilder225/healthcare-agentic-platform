@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import WorkflowStageInstance
 
@@ -15,7 +15,7 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateWorkflowStageInstanceForm(BaseModel):
     """Request model for updating workflow stage instance editability"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
     workflow_stage_id   : int = Field(..., description="Workflow Stage ID")
     is_editable         : bool = Field(..., description="Whether the workflow stage should be editable")
@@ -27,7 +27,7 @@ class UpdateWorkflowStageInstanceForm(BaseModel):
             "example": {
                 "org_id": 1,
                 "user_id": 1,
-                "protocol_id": 4,
+                "deliverable_id": 4,
                 "section_id": 5,
                 "workflow_stage_id": 10,
                 "is_editable": True
@@ -38,25 +38,25 @@ class UpdateWorkflowStageInstanceForm(BaseModel):
 
 async def handler(form: UpdateWorkflowStageInstanceForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # First verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
 
-        # Find the protocol section by ID and protocol_id
+        # Find the section by ID and deliverable_id
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -65,13 +65,13 @@ async def handler(form: UpdateWorkflowStageInstanceForm, db: DBSession):
         if not section:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
+                message="Section not found or access denied",
                 data=None
             )
         
-        # Find the workflow stage instance by protocol_id, section_id, and workflow_stage_id
+        # Find the workflow stage instance by deliverable_id, section_id, and workflow_stage_id
         workflow_stage_query = select(WorkflowStageInstance).where(
-            WorkflowStageInstance.protocol_id == form.protocol_id,
+            WorkflowStageInstance.deliverable_id == form.deliverable_id,
             WorkflowStageInstance.section_id == form.section_id,
             WorkflowStageInstance.workflow_stage_id == form.workflow_stage_id
         )
@@ -116,7 +116,7 @@ if __name__ == "__main__":
     request = UpdateWorkflowStageInstanceForm(
         org_id=1,
         user_id=55,
-        protocol_id=6,
+        deliverable_id=6,
         section_id=8,
         workflow_stage_id=2,
         is_editable=False

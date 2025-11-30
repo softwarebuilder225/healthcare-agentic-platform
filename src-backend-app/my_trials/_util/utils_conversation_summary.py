@@ -64,7 +64,7 @@ async def should_create_summary(db_session: AsyncSession, conversation_id: int) 
 
 async def create_conversation_summary(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     conversation_id: int,
     section_id: Optional[int]
 ) -> bool:
@@ -73,7 +73,7 @@ async def create_conversation_summary(
     
     Args:
         db_session: Database session
-        protocol_id: Protocol ID
+        deliverable_id: Deliverable ID
         conversation_id: Conversation ID
         section_id: Section ID (None for research agent conversations)
         
@@ -91,13 +91,13 @@ async def create_conversation_summary(
         factory = SectionAgentFactory()
         agent_class = factory.get_agent_class("conversation_summary")
         
-        kb_service = KnowledgeBaseService(db_session, protocol_id=protocol_id)
+        kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id)
         
         # Get configured agent with conversation context
         agent, deps, summary_metadata = await create_agent_with_config(
             agent_instance=agent_class,
             db_session=db_session,
-            protocol_id=protocol_id,
+            deliverable_id=deliverable_id,
             section_id=section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
@@ -207,7 +207,7 @@ async def create_conversation_summary(
 
 
 async def background_check_and_summarize(
-    protocol_id: int,
+    deliverable_id: int,
     conversation_id: int,
     section_id: Optional[int]
 ):
@@ -217,7 +217,7 @@ async def background_check_and_summarize(
     Creates its own database session to avoid concurrent session usage.
     
     Args:
-        protocol_id: Protocol ID
+        deliverable_id: Deliverable ID
         conversation_id: Conversation ID
         section_id: Section ID (None for research agent conversations)
     """
@@ -233,7 +233,7 @@ async def background_check_and_summarize(
             
             if await should_create_summary(db_session, conversation_id):
                 await create_conversation_summary(
-                    db_session, protocol_id, conversation_id, section_id
+                    db_session, deliverable_id, conversation_id, section_id
                 )
             else:
                 logger.info(f"No summarization needed for conversation {conversation_id}")
@@ -246,7 +246,7 @@ async def background_check_and_summarize(
 
 
 def trigger_background_summarization(
-    protocol_id: int,
+    deliverable_id: int,
     conversation_id: int,
     section_id: Optional[int]
 ):
@@ -256,13 +256,13 @@ def trigger_background_summarization(
     Creates a background task that will use its own database session.
     
     Args:
-        protocol_id: Protocol ID
+        deliverable_id: Deliverable ID
         conversation_id: Conversation ID
         section_id: Section ID (None for research agent conversations)
     """
     asyncio.create_task(
         background_check_and_summarize(
-            protocol_id, conversation_id, section_id
+            deliverable_id, conversation_id, section_id
         )
     )
     logger.debug(f"Triggered background summarization check for conversation {conversation_id}")

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
@@ -23,7 +23,7 @@ class GetKnowledgeBaseForm(BaseModel):
     """Form for fetching knowledge base entries for a protocol."""
     user_id             : Optional[int]         = Field(None, description="ID of user making the request")
     org_id              : Optional[int]         = Field(None, description="Organization ID")
-    protocol_id         : int                   = Field(..., description="Protocol ID to fetch knowledge base entries for")
+    deliverable_id         : int                   = Field(..., description="Protocol ID to fetch knowledge base entries for")
     document_name       : Optional[str]         = Field(None, description="Search Document Name")
     source_type         : Optional[str]         = Field(None, description="Search Source Type")
     tags                : Optional[List[str]]   = Field(None, description="List of tags to filter by")
@@ -33,7 +33,7 @@ class GetKnowledgeBaseForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "user_id": 1,
                 "org_id": 1,
                 "document_name": "clinical",
@@ -54,7 +54,7 @@ class GetKnowledgeBaseForm(BaseModel):
 class KnowledgeBaseItemResponse(BaseModel):
     """Response model for knowledge base entries"""
     id              : int
-    protocol_id     : int
+    deliverable_id     : int
     type            : str
     scope           : str
     title           : Optional[str] = None
@@ -75,9 +75,9 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
     """
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        protocol_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
         protocol_result = await db.execute(protocol_query)
         protocol = protocol_result.scalar_one_or_none()
@@ -106,7 +106,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             .outerjoin(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
             .where(
                 and_(
-                    KnowledgeBase.protocol_id == form.protocol_id,
+                    KnowledgeBase.deliverable_id == form.deliverable_id,
                     KnowledgeBase.is_active == True
                 )
             )
@@ -164,7 +164,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             )
             .where(
                 and_(
-                    KnowledgeBase.protocol_id == form.protocol_id,
+                    KnowledgeBase.deliverable_id == form.deliverable_id,
                     KnowledgeBase.is_active == True
                 )
             )
@@ -250,7 +250,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             
             item = KnowledgeBaseItemResponse(
                 id=kb.id,
-                protocol_id=kb.protocol_id,
+                deliverable_id=kb.deliverable_id,
                 scope=kb.scope,
                 type=kb.type,
                 title=title,
@@ -297,7 +297,7 @@ if __name__ == "__main__":
     os.environ['STAGE'] = 'dev'
 
     request = GetKnowledgeBaseForm(
-        protocol_id=1,
+        deliverable_id=1,
         user_id=1,
         org_id=1,
         # document_name="clinical",
