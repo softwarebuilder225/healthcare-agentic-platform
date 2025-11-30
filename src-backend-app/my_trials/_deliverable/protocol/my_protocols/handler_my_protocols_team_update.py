@@ -6,7 +6,7 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.my_trials import (
-    MyTrials as MyProtocol, MyTrialsTeamMember as ProtocolTeamMember
+    MyTrials, MyTrialsTeamMember
 )
 from common.sqlalchemy_models.user.user import User
 
@@ -23,16 +23,16 @@ class TeamMemberInput(BaseModel):
 
 
 class UpdateTeamMembersForm(BaseModel):
-    """Request model for adding team members to a protocol"""
-    protocol_id:    Optional[int] = Field(None, description="Protocol ID to add team members to")
-    team_members:   List[TeamMemberInput] = Field(..., description="List of team members to add")
+    """Request model for updating team members for a protocol. This will add new members, update existing ones, and remove any not in the list."""
+    trial_id:       Optional[int] = Field(None, description="MyTrials ID (protocol's trial) to update team members for")
+    team_members:   List[TeamMemberInput] = Field(..., description="Complete list of team members - will add new, update existing, and remove others")
     user_id:        Optional[int] = Field(None, description='USER ID')
     org_id:         Optional[int] = Field(None, description='Active Organization ID')
 
     model_config = {
         "json_schema_extra": {
             "example": {
-                "protocol_id": 123,
+                "trial_id": 123,
                 "team_members": [
                     {
                         "user_id": 456,
@@ -45,12 +45,6 @@ class UpdateTeamMembersForm(BaseModel):
                         "role": "contributor",
                         "can_edit": True,
                         "can_manage_team": False
-                    },
-                    {
-                        "user_id": 101,
-                        "role": "admin",
-                        "can_edit": True,
-                        "can_manage_team": True
                     }
                 ]
             }
@@ -67,88 +61,144 @@ class TeamMemberDetail(BaseModel):
     created_at: str
     updated_at: str
 
+
+class DeletedMemberDetail(BaseModel):
+    """Details of a deleted team member"""
+    user_id: int
+    role: str
+
+
 class UpdateTeamMembersResponse(BaseModel):
-    """Response model for adding team members"""
-    protocol_id: int
+    """Response model for updating team members"""
+    trial_id: int
+    added_members: List[TeamMemberDetail] = Field(default_factory=list, description="Successfully added team members")
     updated_members: List[TeamMemberDetail] = Field(default_factory=list, description="Successfully updated team members")
-    not_found_members: List[Dict[str, Any]] = Field(default_factory=list, description="Members that don't exist in the team")
+    deleted_members: List[DeletedMemberDetail] = Field(default_factory=list, description="Successfully deleted team members")
     invalid_members: List[Dict[str, Any]] = Field(default_factory=list, description="Members that don't exist in the system")
+    total_added: int = Field(description="Total number of members added")
     total_updated: int = Field(description="Total number of members updated")
-    total_not_found: int = Field(description="Total number of members not found in team")
+    total_deleted: int = Field(description="Total number of members deleted")
     total_invalid: int = Field(description="Total number of invalid members")
 
 
 async def handler(form: UpdateTeamMembersForm, db: DBSession):
     try:
-        # First, verify the protocol exists
-        protocol_query = select(MyProtocol).where(MyProtocol.id == form.protocol_id)
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        # First, verify the trial exists
+        trial_query = select(MyTrials).where(MyTrials.id == form.trial_id)
+        trial_result = await db.execute(trial_query)
+        trial = trial_result.scalar_one_or_none()
         
-        if not protocol:
+        if not trial:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Protocol with ID {form.protocol_id} not found",
+                message=f"Trial with ID {form.trial_id} not found",
                 data=None
             )
         
-         # Get all user IDs from the request
-        requested_user_ids = [member.user_id for member in form.team_members]
+        # Get requested user IDs from the form
+        requested_user_ids = {member.user_id for member in form.team_members}
         
-        # Verify all users exist in the User table
+        # Verify all requested users exist in the system
         users_query = select(User.id).where(User.id.in_(requested_user_ids))
         users_result = await db.execute(users_query)
         valid_user_ids = {user_id for (user_id,) in users_result.fetchall()}
-
-        # Get existing team members to avoid duplicates
-        existing_members_query = select(ProtocolTeamMember).where(
-            ProtocolTeamMember.protocol_id == form.protocol_id
-        )
-        existing_result = await db.execute(existing_members_query)
-        existing_members = existing_result.scalars().all()
-        existing_user_ids = {member.user_id: member for member in existing_members}
         
-        updated_members = []
-        not_found_members = []
+        # Track invalid users
         invalid_members = []
-        
-        # Process each team member
         for member_input in form.team_members:
-             # Check if user exists in User table
             if member_input.user_id not in valid_user_ids:
                 invalid_members.append({
                     "user_id": member_input.user_id,
                     "reason": "User does not exist in the system"
                 })
-                logger.warning(f"User {member_input.user_id} does not exist - cannot update in Protocol {form.protocol_id}")
-                continue
-
-            # Check if user is a team member
-            if member_input.user_id not in existing_user_ids:
-                not_found_members.append({
-                    "user_id": member_input.user_id,
-                    "reason": "User is not a team member of this Protocol"
-                })
-                logger.info(f"User {member_input.user_id} is not a team member of Protocol {form.protocol_id}")
-                continue
-
-            # Update existing team member
-            member = existing_user_ids[member_input.user_id]
-            member.role = member_input.role
-            member.can_edit = member_input.can_edit
-            member.can_manage_team = member_input.can_manage_team
-
-            updated_members.append(member)
-            logger.info(f"Updating user {member_input.user_id} with role '{member_input.role}' to protocol {form.protocol_id}")
-
-        # Commit changes if any updates were made
-        if updated_members:
-            await db.commit()
-            # Refresh all updated members to ensure we have latest data
-            for member in updated_members:
-                await db.refresh(member)
+                logger.warning(f"User {member_input.user_id} does not exist - cannot add/update for Trial {form.trial_id}")
+        
+        # Filter out invalid users from requested list
+        valid_requested_user_ids = requested_user_ids & valid_user_ids
+        
+        # Get all existing team members for this trial
+        existing_members_query = select(MyTrialsTeamMember).where(
+            MyTrialsTeamMember.my_trials_id == form.trial_id
+        )
+        existing_result = await db.execute(existing_members_query)
+        existing_members = existing_result.scalars().all()
+        existing_members_map = {member.user_id: member for member in existing_members}
+        existing_user_ids = set(existing_members_map.keys())
+        
+        added_members = []
+        updated_members = []
+        deleted_members = []
+        
+        # Determine who to add, update, and delete
+        users_to_add = valid_requested_user_ids - existing_user_ids
+        users_to_update = valid_requested_user_ids & existing_user_ids
+        users_to_delete = existing_user_ids - valid_requested_user_ids
+        
+        # Create a map of requested members for easy lookup
+        requested_members_map = {member.user_id: member for member in form.team_members if member.user_id in valid_user_ids}
+        
+        # Add new members
+        for user_id in users_to_add:
+            member_input = requested_members_map[user_id]
+            new_member = MyTrialsTeamMember(
+                my_trials_id=form.trial_id,
+                user_id=user_id,
+                role=member_input.role,
+                can_edit=member_input.can_edit,
+                can_manage_team=member_input.can_manage_team
+            )
+            db.add(new_member)
+            added_members.append(new_member)
+            logger.info(f"Adding user {user_id} with role '{member_input.role}' to trial {form.trial_id}")
+        
+        # Update existing members
+        for user_id in users_to_update:
+            member_input = requested_members_map[user_id]
+            existing_member = existing_members_map[user_id]
+            
+            existing_member.role = member_input.role
+            existing_member.can_edit = member_input.can_edit
+            existing_member.can_manage_team = member_input.can_manage_team
+            
+            updated_members.append(existing_member)
+            logger.info(f"Updating user {user_id} with role '{member_input.role}' for trial {form.trial_id}")
+        
+        # Delete members not in the new list
+        for user_id in users_to_delete:
+            existing_member = existing_members_map[user_id]
+            deleted_members.append(
+                DeletedMemberDetail(
+                    user_id=existing_member.user_id,
+                    role=existing_member.role
+                )
+            )
+            await db.delete(existing_member)
+            logger.info(f"Deleting user {user_id} from trial {form.trial_id}")
+        
+        # Flush to get IDs and timestamps for added members
+        if added_members:
+            await db.flush()
+        
+        # Commit all changes
+        await db.commit()
+        
+        # Refresh all members to get updated timestamps
+        for member in updated_members:
+            await db.refresh(member)
         
         # Prepare response data
+        added_member_details = [
+            TeamMemberDetail(
+                user_id=member.user_id,
+                role=member.role,
+                can_edit=member.can_edit,
+                can_manage_team=member.can_manage_team,
+                created_at=member.created_at.isoformat(),
+                updated_at=member.updated_at.isoformat()
+            )
+            for member in added_members
+        ]
+        
         updated_member_details = [
             TeamMemberDetail(
                 user_id=member.user_id,
@@ -162,16 +212,18 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
         ]
         
         response = UpdateTeamMembersResponse(
-            protocol_id=form.protocol_id,
+            trial_id=form.trial_id,
+            added_members=added_member_details,
             updated_members=updated_member_details,
-            not_found_members=not_found_members,
+            deleted_members=deleted_members,
             invalid_members=invalid_members,
+            total_added=len(added_members),
             total_updated=len(updated_members),
-            total_not_found=len(not_found_members),
+            total_deleted=len(deleted_members),
             total_invalid=len(invalid_members)
         )
-
-        message = f"Successfully processed team members for protocol {form.protocol_id}. Updated: {len(updated_members)}, Not Found: {len(not_found_members)}, Invalid: {len(invalid_members)}"
+        
+        message = f"Successfully processed team members for trial {form.trial_id}. Added: {len(added_members)}, Updated: {len(updated_members)}, Deleted: {len(deleted_members)}, Invalid: {len(invalid_members)}"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -180,11 +232,11 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
         )
         
     except Exception as e:
-        logger.error(f"Error adding team members to protocol {form.protocol_id}: {str(e)}")
+        logger.error(f"Error updating team members for trial {form.trial_id}: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error adding team members: {str(e)}",
+            message=f"Error updating team members: {str(e)}",
             data=None
         )
 
@@ -195,7 +247,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = UpdateTeamMembersForm(
-        protocol_id=1,
+        trial_id=1,
         team_members=[
             {
                 "user_id": 1,
@@ -208,15 +260,9 @@ if __name__ == "__main__":
                 "role": "Editor",
                 "can_edit": True,
                 "can_manage_team": False
-            },
-            {
-                "user_id": 5,
-                "role": "Reviewer",
-                "can_edit": False,
-                "can_manage_team": False
             }
         ]
     )
     
     result = test_handler(handler, request, stage='dev')
-    print("Add team members result:", result)
+    print("Update team members result:", result)

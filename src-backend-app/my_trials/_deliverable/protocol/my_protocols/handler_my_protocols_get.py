@@ -8,19 +8,19 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.my_trials._general.my_trials import (
-    MyTrials as MyProtocol, MyTrialsInfo as ProtocolTrialInfo, MyTrialsTeamMember as ProtocolTeamMember
+    MyTrials, MyTrialsInfo, MyTrialsDeliverables
 )
-from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus as ProtocolStatus
+from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus, DeliverableType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
 class ProtocolListForm(BaseModel):
-    """Request model for retrieving a list of protocols"""
+    """Request model for retrieving a list of trials with protocol deliverables"""
     org_id      : int                   = Field(None, description="Organization ID")
     trial_id    : Optional[str]         = Field(None, description="Search with trial ID")
-    status      : Optional[List[str]]   = Field(None, description="List of protocol statuses to filter by")
+    status      : Optional[List[str]]   = Field(None, description="List of trial statuses to filter by")
     tags        : Optional[List[str]]   = Field(None, description="List of tags to filter by")
     notes       : Optional[str]         = Field(None, description="Search notes field")
     pagination  : PaginationRequest     = Field(default_factory=PaginationRequest, description="Pagination parameters")
@@ -44,7 +44,7 @@ class ProtocolListForm(BaseModel):
 
 
 class ProtocolListItemResponse(BaseModel):
-    """Response model for a protocol list item"""
+    """Response model for a trial with protocol deliverable"""
     id: int
     protocol_uq_id: str
     org_id: int
@@ -62,16 +62,41 @@ class ProtocolListItemResponse(BaseModel):
 async def handler(form: ProtocolListForm, db: DBSession):
     try:
         # Build base query with required org_id filter
-        query = select(MyProtocol, ProtocolTrialInfo).outerjoin(
-            ProtocolTrialInfo, MyProtocol.id == ProtocolTrialInfo.protocol_id
-        ).where(MyProtocol.org_id == form.org_id)
+        # Select specific columns from each table for clarity
+        query = select(
+            # From MyTrials
+            MyTrials.id.label('trial_id'),
+            MyTrials.my_trials_uq_id,
+            MyTrials.org_id,
+            MyTrials.trial_id.label('trial_nct_id'),
+            MyTrials.my_trials_version_name,
+            # From MyTrialsInfo
+            MyTrialsInfo.trial_title,
+            MyTrialsInfo.conditions,
+            # From MyTrialsDeliverables (protocol)
+            MyTrialsDeliverables.id.label('deliverable_id'),
+            MyTrialsDeliverables.status.label('deliverable_status'),
+            MyTrialsDeliverables.name.label('deliverable_name'),
+            MyTrialsDeliverables.tags.label('deliverable_tags'),
+            MyTrialsDeliverables.notes.label('deliverable_notes'),
+            MyTrialsDeliverables.created_at.label('deliverable_created_at'),
+            MyTrialsDeliverables.updated_at.label('deliverable_updated_at'),
+        ).outerjoin(
+            MyTrialsInfo, MyTrials.id == MyTrialsInfo.my_trials_id
+        ).join(
+            MyTrialsDeliverables, 
+            and_(
+                MyTrials.id == MyTrialsDeliverables.my_trials_id,
+                MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
+            )
+        ).where(MyTrials.org_id == form.org_id)
         
         # Apply additional filters
         filters = []
         
         # Status filter - simple string comparison
         if form.status:
-            filters.append(MyProtocol.status.in_(form.status))
+            filters.append(MyTrialsDeliverables.status.in_(form.status))
         
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
@@ -80,47 +105,53 @@ async def handler(form: ProtocolListForm, db: DBSession):
                 # Use array_to_string and ILIKE for case-insensitive matching
                 # This avoids set-returning functions in WHERE clause
                 tag_conditions.append(
-                    func.array_to_string(MyProtocol.tags, ',').ilike(f'%{tag.lower()}%')
+                    func.array_to_string(MyTrialsDeliverables.tags, ',').ilike(f'%{tag.lower()}%')
                 )
             if tag_conditions:
                 filters.append(or_(*tag_conditions))
 
-        # Search query filter (search in notes)
+        # Search query filter (search in trial_id)
         if form.trial_id:
             filters.append(
-                MyProtocol.trial_id.ilike(f"%{form.trial_id}%")
+                MyTrials.trial_id.ilike(f"%{form.trial_id}%")
             )
         
         # Search query filter (search in notes)
         if form.notes:
             filters.append(
-                MyProtocol.notes.ilike(f"%{form.notes}%")
+                MyTrialsDeliverables.notes.ilike(f"%{form.notes}%")
             )
         
         # Apply all filters
         if filters:
             query = query.where(and_(*filters))
         
-        # Get total count for pagination
-        count_query = select(func.count(MyProtocol.id)).where(MyProtocol.org_id == form.org_id)
+        # Get total count for pagination with proper joins
+        count_query = select(func.count(MyTrials.id)).join(
+            MyTrialsDeliverables,
+            and_(
+                MyTrials.id == MyTrialsDeliverables.my_trials_id,
+                MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
+            )
+        ).where(MyTrials.org_id == form.org_id)
         if filters:
             count_query = count_query.where(and_(*filters))
         
         total_result = await db.execute(count_query)
-        total_protocols = total_result.scalar() or 0
+        total_trials = total_result.scalar() or 0
         
         # Apply sorting
         sort_by = form.pagination.sort_by
         sort_dir = form.pagination.sort_dir
         
         if sort_by == "updated_at":
-            sort_column = MyProtocol.updated_at
+            sort_column = MyTrialsDeliverables.updated_at
         elif sort_by == "created_at":
-            sort_column = MyProtocol.created_at
+            sort_column = MyTrialsDeliverables.created_at
         elif sort_by == "status":
-            sort_column = MyProtocol.status
+            sort_column = MyTrialsDeliverables.status
         else:
-            sort_column = MyProtocol.updated_at
+            sort_column = MyTrialsDeliverables.updated_at
         
         if sort_dir.lower() == "desc":
             sort_column = desc(sort_column)
@@ -134,34 +165,33 @@ async def handler(form: ProtocolListForm, db: DBSession):
         
         # Execute query
         result = await db.execute(query)
-        protocols = result.all()
+        trials = result.all()
         
         # Build response
-        protocol_responses = []
-        for protocol, trial_info in protocols:                   
-            protocol_item = ProtocolListItemResponse(
-                id=protocol.id,
-                protocol_uq_id=protocol.protocol_uq_id,
-                org_id=protocol.org_id,
-                trial_id=protocol.trial_id,
-                protocol_version_name=protocol.protocol_version_name,
-                status=protocol.status.value,
-                tags=protocol.tags or [],
-                notes=protocol.notes,
+        trial_responses = []
+        for row in trials:
+            trial_item = ProtocolListItemResponse(
+                id=row.trial_id,
+                protocol_uq_id=row.my_trials_uq_id,
+                org_id=row.org_id,
+                trial_id=row.trial_nct_id,
+                protocol_version_name=row.my_trials_version_name,
+                status=row.deliverable_status.value,
+                tags=row.deliverable_tags or [],
+                notes=row.deliverable_notes,
                 trial_info={
-                    "trial_title": trial_info.trial_title,
-                    "conditions": trial_info.conditions,
-                    "trial_info": trial_info.trial_info,
-                } if trial_info else {},
-                created_at=protocol.created_at.isoformat(),
-                updated_at=protocol.updated_at.isoformat(),
+                    "trial_title": row.trial_title,
+                    "conditions": row.conditions,
+                } if row.trial_title else {},
+                created_at=row.deliverable_created_at.isoformat(),
+                updated_at=row.deliverable_updated_at.isoformat(),
             )
             
-            protocol_responses.append(protocol_item.model_dump())
+            trial_responses.append(trial_item.model_dump())
         
         # Get pagination metadata
         pagination = get_pagination_dict(
-            total_count=total_protocols,
+            total_count=total_trials,
             page=page,
             limit=limit
         )
@@ -170,7 +200,7 @@ async def handler(form: ProtocolListForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="Protocols retrieved successfully",
             data={
-                "protocols": protocol_responses,
+                "protocols": trial_responses,
                 "pagination": pagination
             }
         )
@@ -190,7 +220,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = ProtocolListForm(
-        org_id=1,
+        org_id=149,
         status=["draft", "in_progress"],
         pagination={
             "page": 0,

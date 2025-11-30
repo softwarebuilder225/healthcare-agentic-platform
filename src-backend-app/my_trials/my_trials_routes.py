@@ -15,10 +15,7 @@ from my_trials._general.dashboard.handler_my_trials_get import handler as get_tr
 from my_trials._general.dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
 from my_trials._general.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
 from my_trials._general.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
-from my_trials._general.dashboard.handler_my_trials_team_get import handler as get_team_members_handler, GetTeamMembersForm
-from my_trials._general.dashboard.handler_my_trials_team_add import handler as add_team_members_handler, AddTeamMembersForm
 from my_trials._general.dashboard.handler_my_trials_team_update import handler as update_team_members_handler, UpdateTeamMembersForm
-from my_trials._general.dashboard.handler_my_trials_team_delete import handler as delete_team_members_handler, DeleteTeamMembersForm
 
 # Import deliverables handlers
 from my_trials._general.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
@@ -132,49 +129,6 @@ async def update_trial(
 # Team Member APIs
 # ------------------------------------------------
 
-@my_trials_router.get("/team/{my_trials_id}")
-async def get_team_members(
-    my_trials_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Get team members for a trial
-    
-    - **my_trials_id**: Trial ID to get team members for
-    """
-    
-    form = GetTeamMembersForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        my_trials_id=my_trials_id
-    )
-    
-    return await get_team_members_handler(form, db)
-
-
-@my_trials_router.post("/team/{my_trials_id}")
-async def add_team_members(
-    add_data: AddTeamMembersForm,
-    my_trials_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Add team members to a trial
-    
-    - **my_trials_id**: Trial ID to add team members to
-    - **add_data**: List of team members to add
-    """
-    
-    # Ensure the my_trials_id from the path is used
-    add_data.my_trials_id = my_trials_id
-    add_data.user_id = user_context['user_id']
-    add_data.org_id = user_context['active_org_id']
-    
-    return await add_team_members_handler(add_data, db)
-
-
 @my_trials_router.put("/team/{my_trials_id}")
 async def update_team_members(
     update_data: UpdateTeamMembersForm,
@@ -183,10 +137,10 @@ async def update_team_members(
     db: DBSession
 ):
     """
-    Update team members of a trial
+    Sync team members for a trial - adds new members, updates existing ones, and removes those not in the list
     
     - **my_trials_id**: Trial ID to update team members for
-    - **update_data**: List of team members to update
+    - **update_data**: Complete list of team members (will add new, update existing, remove others)
     """
     
     # Ensure the my_trials_id from the path is used
@@ -195,28 +149,6 @@ async def update_team_members(
     update_data.org_id = user_context['active_org_id']
     
     return await update_team_members_handler(update_data, db)
-
-
-@my_trials_router.delete("/team/{my_trials_id}")
-async def delete_team_members(
-    delete_data: DeleteTeamMembersForm,
-    my_trials_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Delete team members from a trial
-    
-    - **my_trials_id**: Trial ID to delete team members from
-    - **delete_data**: List of user IDs to remove from the team
-    """
-    
-    # Ensure the my_trials_id from the path is used
-    delete_data.my_trials_id = my_trials_id
-    delete_data.user_id = user_context['user_id']
-    delete_data.org_id = user_context['active_org_id']
-    
-    return await delete_team_members_handler(delete_data, db)
 
 
 # ------------------------------------------------
