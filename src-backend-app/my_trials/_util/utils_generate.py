@@ -269,14 +269,14 @@ class DocumentGenerationService:
             from _agents._base import create_agent_with_config
             
             # Create knowledge service (required for agent dependencies)
-            knowledge_service = KnowledgeBaseService(self.db_session, user_id=1, protocol_id=None)
+            knowledge_service = KnowledgeBaseService(self.db_session, user_id=1, deliverable_id=None)
             
             # Create agent with database configuration
             agent_class = DocumentGenerationAgent()
             agent, deps = await create_agent_with_config(
                 agent_class=agent_class,
                 db_session=self.db_session,
-                protocol_id=1,  # Use default protocol or make configurable
+                deliverable_id=1,  # Use default deliverable or make configurable
                 section_id=1,   # Use appropriate section ID
                 conversation_id=1,  # Use appropriate conversation ID
                 knowledge_service=knowledge_service
@@ -293,38 +293,38 @@ class DocumentGenerationService:
     
     async def generate_protocol_document(
         self,
-        protocol_id: str,
+        deliverable_id: str,
         template_id: str,
         sections_to_include: List[str] = None
     ) -> str:
-        """Generate a complete protocol Word document"""
+        """Generate a complete deliverable Word document"""
         
         try:
             # Get configured agent
             agent, deps = await self._get_configured_agent()
             
             # Get all approved sections
-            approved_sections = await self._get_approved_sections(protocol_id)
+            approved_sections = await self._get_approved_sections(deliverable_id)
             
             # Load template
             template_path = os.path.join(self.template_directory, f"{template_id}.docx")
             doc = Document(template_path) if os.path.exists(template_path) else Document()
             
-            # Protocol header information
-            await self._add_protocol_header(doc, protocol_id)
+            # Deliverable header information
+            await self._add_deliverable_header(doc, deliverable_id)
             
             # Add each section using the configured agent
             for section in approved_sections:
                 await self._add_section_to_document(doc, section, agent, deps)
             
             # Save document
-            output_filename = f"protocol_{protocol_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
+            output_filename = f"deliverable_{deliverable_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
             output_path = os.path.join(self.output_directory, output_filename)
             
             doc.save(output_path)
             
             # Save generation record
-            await self._save_generation_record(protocol_id, template_id, output_path)
+            await self._save_generation_record(deliverable_id, template_id, output_path)
             
             return output_path
             
@@ -332,8 +332,8 @@ class DocumentGenerationService:
             logger.error(f"Error generating protocol document: {e}")
             raise
     
-    async def _get_approved_sections(self, protocol_id: str) -> List[Dict[str, Any]]:
-        """Get all approved sections for a protocol"""
+    async def _get_approved_sections(self, deliverable_id: str) -> List[Dict[str, Any]]:
+        """Get all approved sections for a deliverable"""
         
         # Mock implementation - replace with actual imports and queries
         return [
@@ -344,11 +344,11 @@ class DocumentGenerationService:
             }
         ]
     
-    async def _add_protocol_header(self, doc: Document, protocol_id: str):
-        """Add protocol header information"""
+    async def _add_deliverable_header(self, doc: Document, deliverable_id: str):
+        """Add deliverable header information"""
         
-        # Mock protocol data - replace with actual database query
-        protocol_data = {
+        # Mock deliverable data - replace with actual database query
+        deliverable_data = {
             "title": "Sample Protocol",
             "molecule_name": "Sample Molecule",
             "indication": "Sample Indication",
@@ -358,17 +358,17 @@ class DocumentGenerationService:
         
         # Title page
         title_paragraph = doc.add_paragraph()
-        title_run = title_paragraph.add_run(protocol_data["title"])
+        title_run = title_paragraph.add_run(deliverable_data["title"])
         title_run.bold = True
         title_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
         
-        # Protocol information
+        # Deliverable information
         doc.add_paragraph()
-        doc.add_paragraph(f"Investigational Product: {protocol_data['molecule_name']}")
-        doc.add_paragraph(f"Indication: {protocol_data['indication']}")
-        doc.add_paragraph(f"Study Phase: {protocol_data['study_phase']}")
-        doc.add_paragraph(f"Sponsor: {protocol_data['sponsor']}")
-        doc.add_paragraph(f"Protocol Version: 1.0")
+        doc.add_paragraph(f"Investigational Product: {deliverable_data['molecule_name']}")
+        doc.add_paragraph(f"Indication: {deliverable_data['indication']}")
+        doc.add_paragraph(f"Study Phase: {deliverable_data['study_phase']}")
+        doc.add_paragraph(f"Sponsor: {deliverable_data['sponsor']}")
+        doc.add_paragraph(f"Document Version: 1.0")
         doc.add_paragraph(f"Date: {datetime.now().strftime('%B %d, %Y')}")
         
         # Page break
@@ -462,14 +462,14 @@ class DocumentGenerationService:
     
     async def _save_generation_record(
         self,
-        protocol_id: str,
+        deliverable_id: str,
         template_id: str,
         output_path: str
     ):
         """Save document generation record to database"""
         
         # Mock implementation - replace with actual database operations
-        logger.info(f"Saved generation record: {protocol_id} -> {output_path}")
+        logger.info(f"Saved generation record: {deliverable_id} -> {output_path}")
     
     async def get_available_templates(self) -> List[Dict[str, Any]]:
         """Get list of available document templates"""

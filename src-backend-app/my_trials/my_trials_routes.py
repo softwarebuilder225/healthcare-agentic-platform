@@ -1,14 +1,16 @@
 import os
+import json
+import asyncio
 from typing import Annotated, Optional, List
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, Cookie
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Set default TYPE for my_trials routes
 # os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, KitsaAdminContext
+from common.auth.dependencies import CurrentUserContext, KitsaAdminContext, decode_token
 
 # Import handlers
 from my_trials._general.dashboard.handler_my_trials_get import handler as get_trials_handler, TrialListForm
@@ -20,6 +22,55 @@ from my_trials._general.dashboard.handler_my_trials_team_update import handler a
 # Import deliverables handlers
 from my_trials._general.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
 from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverables_handler, UpdateMyTrialsDeliverablesForm
+
+# Import section handlers
+from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
+from my_trials.sections.operations.handler_my_trials_section_get                  import handler as get_sections_handler, SectionListForm
+from my_trials.sections.operations.handler_my_trials_section_delete               import handler as delete_section_handler, DeleteSectionForm
+from my_trials.sections.operations.handler_my_trials_section_update               import handler as update_section_handler, UpdateSectionForm
+from my_trials.sections.operations.handler_my_trials_section_detail               import handler as get_section_detail_handler, SectionDetailForm
+from my_trials.sections.operations.handler_my_trials_section_edit                 import handler as edit_section_handler, EditSectionForm
+from my_trials.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
+from my_trials.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
+
+# Import chat handlers
+from my_trials.chat.handler_protocol_chat import (
+    handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
+    handler_send_message, handler_send_message_stream, handler_load_more_messages, 
+    handler_send_message_websocket, handler_send_message_websocket_tool,
+    handler_delete_conversation, handler_check_conversation_status
+)
+
+# Import approval handlers
+from my_trials.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
+from my_trials.approval.comments.handler_comment_reply_add                       import handler as add_reply_comment_handler, AddReplyCommentForm
+from my_trials.approval.comments.handler_comment_delete                          import handler as delete_comment_handler, DeleteSectionCommentForm
+from my_trials.approval.comments.handler_comment_details                         import handler as get_comment_detail_handler, GetContentCommentsForm
+from my_trials.approval.comments.handler_comment_edit                            import handler as edit_comment_handler, EditSectionCommentForm
+
+from my_trials.approval.comments.handler_feedback_details                        import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
+from my_trials.approval.comments.handler_feedback_update                         import handler as update_feedback_handler, UpdateSectionFeedbackForm
+from my_trials.approval.comments.handler_feedback_delete                         import handler as delete_feedback_handler, DeleteSectionFeedbackForm
+
+from my_trials.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
+from my_trials.approval.contents.handler_content_details                         import handler as get_content_handler, GetContentForm
+from my_trials.approval.contents.handler_content_update                          import handler as update_content_handler, UpdateSectionContentForm
+from my_trials.approval.contents.handler_lock_status_update                      import handler as update_content_lock_status_handler, LockUnlockContentForm
+from my_trials.approval.contents.handler_content_edit                            import handler as content_edit_handler, StartEditContentForm
+from my_trials.approval.contents.handler_content_edit_finish                     import handler as content_finish_edit_handler, FinishEditContentForm
+
+from my_trials.approval.workflow.handler_workflow_event_logs                     import handler as get_section_event_logs_handler, GetSectionEventLogs
+from my_trials.approval.workflow.handler_workflow_status_updates                 import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
+from my_trials.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
+
+# Import utilities
+from common.utils.utils_websocket                                               import websocket_manager, Message
+
+# Import models
+from common.models.protocol.chat_models import (
+    EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
+    SendMessageForm, LoadMoreMessagesForm, DeleteConversationForm
+)
 
 
 my_trials_router = APIRouter()
@@ -196,3 +247,919 @@ async def update_deliverables(
     update_data.org_id = user_context['active_org_id']
     
     return await update_deliverables_handler(update_data, db)
+
+
+# ------------------------------------------------
+# Section APIs (General - works for all deliverables)
+# ------------------------------------------------
+
+@my_trials_router.post("/section/add")
+async def add_section(
+    section_data: InitializeSectionForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Create a new section"""
+    section_data.org_id = user_context['active_org_id']
+    section_data.user_id = user_context['user_id']
+    return await initialize_section_handler(section_data, db)
+
+
+@my_trials_router.get("/section/list/{deliverable_id}")
+async def get_section_list(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    db: DBSession
+):
+    """Get all sections for a deliverable separated into content and virtual sections"""
+    form = SectionListForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id
+    )
+    return await get_sections_handler(form, db)
+
+
+@my_trials_router.get("/section/detail/{deliverable_id}/{section_id}")
+async def get_section_detail(
+    deliverable_id: int,
+    section_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get detailed information for a specific section
+    
+    - **org_id**: Organization ID
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID to retrieve details for
+    """
+    
+    # Create the form object with the request parameters
+    form = SectionDetailForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id
+    )
+    
+    return await get_section_detail_handler(form, db)
+
+
+@my_trials_router.put("/section/update/{deliverable_id}/{section_id}")
+async def update_section(
+    update_data: UpdateSectionForm,
+    deliverable_id: int,
+    section_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update a section's tags, status, and/or notes
+    
+    - **org_id**: Organization ID
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID to update
+    - **tags**: Optional list of tags to update
+    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
+    - **notes**: Optional notes to update
+    """
+    update_data.deliverable_id = deliverable_id
+    update_data.section_id = section_id
+    update_data.org_id = user_context['active_org_id']
+    update_data.user_id = user_context['user_id']
+    
+    return await update_section_handler(update_data, db)
+
+
+@my_trials_router.put("/section/edit/{deliverable_id}/{section_id}")
+async def edit_section(
+    edit_data: EditSectionForm,
+    deliverable_id: int,
+    section_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Edit a section with comprehensive updates
+    
+    - **org_id**: Organization ID  
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID to edit
+    """
+    edit_data.deliverable_id = deliverable_id
+    edit_data.section_id = section_id
+    edit_data.org_id = user_context['active_org_id']
+    edit_data.user_id = user_context['user_id']
+    
+    return await edit_section_handler(edit_data, db)
+
+
+@my_trials_router.delete("/section/delete/{deliverable_id}/{section_id}")
+async def delete_section(
+    deliverable_id: int,
+    section_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete a section
+    
+    - **org_id**: Organization ID
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID to delete
+    """
+    form = DeleteSectionForm(
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id']
+    )
+    
+    return await delete_section_handler(form, db)
+
+
+@my_trials_router.put("/section/update-members/{deliverable_id}/{section_id}")
+async def update_section_members(
+    update_data: UpdateWorkflowStageMembersForm,
+    deliverable_id: int,
+    section_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update section members
+    
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID
+    """
+    update_data.deliverable_id = deliverable_id
+    update_data.section_id = section_id
+    update_data.org_id = user_context['active_org_id']
+    update_data.user_id = user_context['user_id']
+    
+    return await update_section_members_handler(update_data, db)
+
+
+@my_trials_router.put("/section/update-workflow-stage-instance/{deliverable_id}/{section_id}/{workflow_stage_id}")
+async def update_workflow_stage_instance(
+    update_data: UpdateWorkflowStageInstanceForm,
+    deliverable_id: int,
+    section_id: int,
+    workflow_stage_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update workflow stage instance properties such as editability
+    
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID
+    - **workflow_stage_id**: Workflow Stage ID
+    - **is_editable**: Boolean to set if the stage is editable
+    """
+    update_data.deliverable_id = deliverable_id
+    update_data.section_id = section_id
+    update_data.workflow_stage_id = workflow_stage_id
+    update_data.org_id = user_context['active_org_id']
+    update_data.user_id = user_context['user_id']
+    
+    return await update_workflow_stage_instance_handler(update_data, db)
+
+
+# ------------------------------------------------
+# Agent Chat APIs (General - works for all deliverables)
+# ------------------------------------------------
+
+@my_trials_router.get("/chat/enter/{deliverable_id}/{section_id}")
+async def enter_section_chat(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db: DBSession
+):
+    """Enter section chat (content section or virtual section)"""
+    form = EnterChatForm(
+        user_id=user_context['user_id'],
+        active_org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id
+    )
+    
+    return await handler_enter_chat(form, db)
+
+
+@my_trials_router.get("/chat/history/{deliverable_id}/{section_id}")
+async def get_conversations(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db: DBSession
+):
+    """Get conversations for section"""
+    form = GetConversationsForm(
+        user_id=user_context['user_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id
+    )
+    
+    return await handler_get_conversations(form, db)
+
+
+@my_trials_router.post("/chat/start/{deliverable_id}/{section_id}")
+async def start_conversation(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db: DBSession,
+    force_new: bool = True,
+    title: Optional[str] = None,
+    message_limit: Optional[int] = 50
+):
+    """Start a new conversation"""
+    form = EnterChatForm(
+        user_id=user_context['user_id'],
+        active_org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        message_limit=message_limit,
+        force_new=force_new,
+        title=title
+    )
+    
+    return await handler_enter_chat(form, db)
+
+
+@my_trials_router.websocket("/{deliverable_id}/ws")
+async def send_message(
+    deliverable_id: int,
+    websocket: WebSocket,
+    db: DBSession,
+    kitsa_access_token: Optional[str] = Cookie(None),
+):
+    """Send a message (simple status updates) over WebSocket.
+
+    Connection ID is derived deterministically from the access token: ws-{org_id}-{user_id}.
+    This yields a single persistent channel per (org,user); refreshing the page replaces
+    the previous socket automatically.
+    """
+    
+    try:
+        # Connect the WebSocket and get connection_id
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
+
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = decode_token(kitsa_access_token)
+
+        if not current_user or not current_user.get('sub'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        # Listen for messages
+        while True:
+            # Receive message from client
+            client_message = json.loads(await websocket.receive_text())
+
+            if not isinstance(client_message.get('conversation_id'), int):
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
+                    )
+                )
+                continue
+
+            form_data = SendMessageForm(
+                deliverable_id=deliverable_id,
+                conversation_id=client_message['conversation_id'],
+                message=client_message.get('message'),
+                user_id = current_user['sub']
+            )
+
+            # Process the message (this creates a background task)
+            asyncio.create_task(handler_send_message_websocket(
+                form_data, db,
+                connection_id
+            ))
+
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(connection_id)
+        print(f"Client {connection_id} disconnected")
+        
+    except Exception as e:
+        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
+        websocket_manager.disconnect(connection_id)
+        await websocket.close()
+
+
+@my_trials_router.websocket("/{deliverable_id}/ws/tool")
+async def send_message_tool(
+    deliverable_id: int,
+    websocket: WebSocket,
+    db: DBSession,
+    kitsa_access_token: Optional[str] = Cookie(None),
+):
+    """Send a message (tool streaming) over WebSocket.
+
+    Deterministic connection_id: ws-{org_id}-{user_id}. Refresh replaces existing socket.
+    """
+    
+    try:
+        # Connect the WebSocket and get connection_id
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
+
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = decode_token(kitsa_access_token)
+
+        if not current_user or not current_user.get('sub'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        # Listen for messages
+        while True:
+            # Receive message from client
+            client_message = json.loads(await websocket.receive_text())
+
+            if not isinstance(client_message.get('conversation_id'), int):
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
+                    )
+                )
+                continue
+
+            form_data = SendMessageForm(
+                deliverable_id=deliverable_id,
+                conversation_id=client_message['conversation_id'],
+                message=client_message.get('message'),
+                user_id = current_user['sub']
+            )
+
+            # Process the message (this creates a background task)
+            # NOTE: We don't pass 'db' because the handler creates its own session
+            # to avoid SQLAlchemy state errors when the parent session closes
+            asyncio.create_task(handler_send_message_websocket_tool(
+                form_data,
+                connection_id
+            ))
+
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(connection_id)
+        print(f"Client {connection_id} disconnected")
+        
+    except Exception as e:
+        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
+        websocket_manager.disconnect(connection_id)
+        await websocket.close()
+
+
+@my_trials_router.post("/chat/send/{conversation_id}")
+async def send_message_post(
+    user_context: CurrentUserContext,
+    conversation_id: int,
+    request_data: SendMessageForm,
+    db: DBSession
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    request_data.user_id = user_context['user_id']
+    request_data.conversation_id = conversation_id
+    
+    return await handler_send_message(request_data, db)
+
+
+@my_trials_router.post("/chat/stream/{conversation_id}")
+async def send_message_stream(
+    user_context: CurrentUserContext,
+    conversation_id: int,
+    request_data: SendMessageForm,
+    db: DBSession
+):
+    """Send a message with streaming response - MODERNIZED"""
+    request_data.user_id = user_context['user_id']
+    request_data.conversation_id = conversation_id
+    
+    return await handler_send_message_stream(request_data, db)
+
+
+@my_trials_router.post("/chat/messages/load-more")
+async def load_more_messages(
+    user_context: CurrentUserContext,
+    request_data: LoadMoreMessagesForm,
+    db: DBSession
+):
+    """Load more messages for a conversation (timestamp-based pagination)"""
+    request_data.user_id = user_context['user_id']
+    
+    return await handler_load_more_messages(request_data, db)
+
+
+@my_trials_router.get("/chat/detail/{deliverable_id}/{conversation_id}")
+async def get_conversation_history(
+    deliverable_id: int,
+    conversation_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    limit: Optional[int] = 50,
+    before_timestamp: Optional[str] = None,
+    include_metadata: Optional[bool] = True
+):
+    """Get conversation history with timestamp-based pagination support"""
+    form = GetConversationHistoryForm(
+        user_id=user_context['user_id'],
+        deliverable_id=deliverable_id,
+        conversation_id=conversation_id,
+        limit=limit,
+        before_timestamp=before_timestamp,
+        include_metadata=include_metadata
+    )
+    
+    return await handler_get_conversation_history(form, db)
+
+
+@my_trials_router.delete("/chat/delete/{deliverable_id}/{conversation_id}")
+async def delete_conversation(
+    deliverable_id: int,
+    conversation_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Delete a conversation and all associated data"""
+    form = DeleteConversationForm(
+        user_id=user_context['user_id'],
+        deliverable_id=deliverable_id,
+        conversation_id=conversation_id
+    )
+    
+    return await handler_delete_conversation(form, db)
+
+
+@my_trials_router.get("/chat/status/{deliverable_id}/{conversation_id}")
+async def check_conversation_status(
+    deliverable_id: int,
+    conversation_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Check conversation status (heartbeat API for frontend polling)
+    
+    Returns:
+        - status: "initializing", "in_progress", or "active"
+        - can_send_message: bool indicating if ready for new messages
+        - time_in_current_status_seconds: elapsed time
+        - is_stuck: True if stuck for > 10 minutes (auto-resets)
+    """
+    return await handler_check_conversation_status(
+        conversation_id=conversation_id,
+        user_id=user_context['user_id'],
+        deliverable_id=deliverable_id,
+        db=db
+    )
+
+
+# ------------------------------------------------
+# Section Content Management APIs (General - works for all deliverables)
+# ------------------------------------------------
+
+@my_trials_router.get("/content/detail/{deliverable_id}/{section_id}")
+async def get_section_content(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db: DBSession,
+    content_version_id: Optional[int] = None,
+):
+    """
+    Get current content details for a specific section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Optional content version ID to retrieve specific version, if not provided will return latest version
+    """
+    request_data = GetContentForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id= content_version_id
+    )
+
+    return await get_content_handler(request_data, db)
+
+
+@my_trials_router.get("/content/edit/{deliverable_id}/{section_id}/{content_version_id}")
+async def edit_check_content(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    db: DBSession
+):
+    """
+    Check if content is editable for a specific section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID within the section
+    """
+    request_data = StartEditContentForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await content_edit_handler(request_data, db)
+
+
+@my_trials_router.put("/content/update/{deliverable_id}/{section_id}/{content_version_id}")
+async def update_section_content(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    request_data: UpdateSectionContentForm,
+    db: DBSession
+):
+    """
+    Update content for a section
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to update
+    """
+    
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.content_version_id = content_version_id
+
+    return await update_content_handler(request_data, db)
+
+
+@my_trials_router.put("/content/finish-edit/{deliverable_id}/{section_id}/{content_version_id}")
+async def finish_edit_content(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    db: DBSession
+):
+    """
+    Finish editing content for a specific section (unlock content)
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID within the section
+    """
+    request_data = FinishEditContentForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await content_finish_edit_handler(request_data, db)
+
+
+@my_trials_router.put("/content/lock-status/{deliverable_id}/{section_id}/{content_version_id}")
+async def update_content_lock_status(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    request_data: LockUnlockContentForm,
+    db: DBSession
+):
+    """
+    Update lock status for a section content
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to update lock status for
+    """
+    
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.content_version_id = content_version_id
+
+    return await update_content_lock_status_handler(request_data, db)
+
+
+# ------------------------------------------------
+# Section Comment APIs (General - works for all deliverables)
+# ------------------------------------------------
+
+@my_trials_router.post("/comments/add/{deliverable_id}/{section_id}/{content_version_id}")
+async def add_section_comment(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    request_data: AddSectionCommentForm,
+    db: DBSession
+):
+    """
+    Add a comment to a section
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to add the comment to
+    """
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.content_version_id = content_version_id
+
+    return await add_comment_handler(request_data, db)
+
+
+@my_trials_router.post("/comments/reply/{deliverable_id}/{section_id}/{parent_comment_id}")
+async def add_reply_comment(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    parent_comment_id: int,
+    request_data: AddReplyCommentForm,
+    db: DBSession
+):
+    """
+    Add a reply to an existing comment in a section
+
+    - **parent_comment_id**: Parent comment ID to reply to
+    """
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.parent_comment_id = parent_comment_id
+
+    return await add_reply_comment_handler(request_data, db)
+
+
+@my_trials_router.delete("/comments/delete/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
+async def delete_section_comment(
+    user_context: CurrentUserContext,
+    deliverable_id: str,
+    section_id: int,
+    content_version_id: int,
+    comment_id: int,
+    db: DBSession
+):
+    """
+    Delete a comment from a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to delete the comment from
+    - **comment_id**: Comment ID to delete
+    """
+
+    request_data = DeleteSectionCommentForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id=content_version_id,
+        comment_id=comment_id
+    )
+
+    return await delete_comment_handler(request_data, db)
+
+
+@my_trials_router.get("/comments/detail/{deliverable_id}/{section_id}/{content_version_id}")
+async def get_content_comments(
+    user_context: CurrentUserContext,
+    deliverable_id: str,
+    section_id: int,
+    content_version_id: int,
+    db: DBSession
+):
+    """
+    Get comments for a specific content version
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to retrieve comments for
+    """
+    request_data = GetContentCommentsForm(
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await get_comment_detail_handler(request_data, db)
+
+
+@my_trials_router.put("/comments/edit/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
+async def edit_section_comment(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    comment_id: int,
+    request_data: EditSectionCommentForm,
+    db: DBSession
+):
+    """
+    Edit a comment in a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to edit the comment in
+    - **comment_id**: Comment ID to edit
+    """
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.content_version_id = content_version_id
+    request_data.comment_id = comment_id
+
+    return await edit_comment_handler(request_data, db)
+
+
+@my_trials_router.get("/feedback/detail/{deliverable_id}/{section_id}")
+async def get_section_feedbacks(
+    user_context: CurrentUserContext,
+    deliverable_id: str,
+    section_id: int,
+    db: DBSession
+):
+    """
+    Get feedbacks for a specific section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    """
+    request_data = GetSectionFeedbacksForm(
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id
+    )
+
+    return await get_feedback_detail_handler(request_data, db)
+
+
+@my_trials_router.patch("/feedback/update/{deliverable_id}/{section_id}/{feedback_id}")
+async def updated_section_feedback(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    feedback_id: int,
+    request_data: UpdateSectionFeedbackForm,
+    db: DBSession
+):
+    """
+    Edit a comment in a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to edit the comment in
+    - **feedback_id**: Comment ID to edit
+    """
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.feedback_id = feedback_id
+
+    return await update_feedback_handler(request_data, db)
+
+
+@my_trials_router.delete("/feedback/delete/{deliverable_id}/{section_id}/{feedback_id}")
+async def delete_section_feedback(
+    user_context: CurrentUserContext,
+    deliverable_id: str,
+    section_id: int,
+    feedback_id: int,
+    db: DBSession
+):
+    """
+    Delete a feedback from a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **feedback_id**: Comment ID to delete
+    """
+
+    request_data = DeleteSectionFeedbackForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        feedback_id=feedback_id
+    )
+
+    return await delete_feedback_handler(request_data, db)
+
+
+# ------------------------------------------------
+# Approval Workflow Management APIs (General - works for all deliverables)
+# ------------------------------------------------
+
+@my_trials_router.get("/workflow/detail/{deliverable_id}/{section_id}")
+async def get_workflow_details(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db: DBSession
+):
+    """
+    Get workflow details for a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    """
+    request_data = GetWorkflowDetailsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id
+    )
+
+    return await get_workflow_detail_handler(request_data, db)
+
+
+@my_trials_router.get("/workflow/event-logs/{deliverable_id}/{section_id}")
+async def get_section_event_logs(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db: DBSession,
+    content_version_id: Optional[int] = Query(None, description="Search by content_version_id"),
+):
+    """
+    Get workflow event logs for a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID within the section
+    """
+    
+    request_data = GetSectionEventLogs(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await get_section_event_logs_handler(request_data, db)
+
+
+@my_trials_router.put("/workflow/status-update/{deliverable_id}/{section_id}/{content_version_id}")
+async def update_workflow_status(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    content_version_id: int,
+    request_data: WorkflowStatusUpdateForm,
+    db: DBSession
+):
+    """
+    Update workflow status for a section
+
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID to update status for
+    """
+    
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    request_data.content_version_id = content_version_id
+
+    return await update_workflow_status_handler(request_data, db)

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
@@ -21,7 +21,7 @@ logging.basicConfig(level=logging.INFO)
 class UpdateKnowledgeBaseForm(BaseModel):
     """Request model for updating knowledge base entry tags and notes"""
     knowledge_base_id   : int = Field(..., description="Knowledge base ID to update")
-    protocol_id         : int = Field(..., description="Protocol ID for access validation")
+    deliverable_id         : int = Field(..., description="Protocol ID for access validation")
     
     tags                : Optional[List[str]] = Field(None, description="Tags to update")
     notes               : Optional[str] = Field(None, description="Notes to update")
@@ -33,7 +33,7 @@ class UpdateKnowledgeBaseForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "knowledge_base_id": 123,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "tags": ["cardiology", "diabetes", "clinical-trial"],
                 "notes": "Updated with additional research context and findings",
                 "user_id": 1,
@@ -45,16 +45,16 @@ class UpdateKnowledgeBaseForm(BaseModel):
 
 async def handler(form: UpdateKnowledgeBaseForm, db: DBSession):
     try:
-        logger.info(f"Updating knowledge base {form.knowledge_base_id} for protocol {form.protocol_id}")
+        logger.info(f"Updating knowledge base {form.knowledge_base_id} for protocol {form.deliverable_id}")
         
         # Fetch knowledge base entry with protocol validation in one query
         kb_query = (
-            select(KnowledgeBase, MyProtocol.id)
-            .join(MyProtocol, KnowledgeBase.protocol_id == MyProtocol.id)
+            select(KnowledgeBase, MyTrialsDeliverables.id)
+            .join(MyTrialsDeliverables, KnowledgeBase.deliverable_id == MyTrialsDeliverables.id)
             .where(
                 KnowledgeBase.id == form.knowledge_base_id,
-                KnowledgeBase.protocol_id == form.protocol_id,
-                MyProtocol.org_id == form.org_id
+                KnowledgeBase.deliverable_id == form.deliverable_id,
+                MyTrialsDeliverables.org_id == form.org_id
             )
         )
         
@@ -117,7 +117,7 @@ if __name__ == "__main__":
     
     request = UpdateKnowledgeBaseForm(
         knowledge_base_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         tags=["sglt2-inhibitors"],
         notes="Updated with comprehensive analysis of SGLT2 inhibitor cardiovascular outcomes. Key findings from multiple RCTs included.",
         user_id=1,

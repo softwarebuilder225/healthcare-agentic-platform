@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # Request Model
 class GetSectionEventLogs(BaseModel):
     """Get audit history for a section"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
 
     user_id             : Optional[int] = Field(None, description="User ID of the requester")
@@ -33,7 +33,7 @@ class GetSectionEventLogs(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 4,
+                "deliverable_id": 4,
                 "section_id": 1,
                 "content_version_id": None
             }
@@ -73,29 +73,29 @@ class SectionEventLogResponse(BaseModel):
     total_events: int
     events: List[EventLogEntry]
 
-async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
-    """Validate that protocol and section exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
+    """Validate that deliverable and section exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, "Protocol section not found or access denied"
+        return deliverable, None, "Deliverable section not found or access denied"
     
-    return protocol, section, None
+    return deliverable, section, None
 
 
 def _format_timestamp(timestamp: datetime) -> str:
@@ -112,9 +112,9 @@ def _format_timestamp(timestamp: datetime) -> str:
 async def handler(form: GetSectionEventLogs, db: DBSession):
     """Get comprehensive audit history for a section"""
     try:
-        # Validate protocol and section
-        protocol, section, error = await _validate_protocol_section(
-            db, form.org_id, form.protocol_id, form.section_id
+        # Validate deliverable and section
+        deliverable, section, error = await _validate_deliverable_section(
+            db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
             return StandardResponse(
@@ -275,7 +275,7 @@ if __name__ == "__main__":
     # print("=== Test 1: Get All Event Logs for Section ===")
     # event_logs_request = GetSectionEventLogs(
     #     org_id=1,
-    #     protocol_id=4,
+    #     deliverable_id=4,
     #     section_id=1
     # )
     # result = test_handler(handler, event_logs_request, stage='dev')
@@ -286,7 +286,7 @@ if __name__ == "__main__":
     version_event_logs_request = GetSectionEventLogs(
         user_id=55,
         org_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         section_id=1,
         content_version_id=2
     )

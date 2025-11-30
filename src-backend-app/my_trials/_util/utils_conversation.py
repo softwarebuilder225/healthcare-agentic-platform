@@ -32,7 +32,7 @@ async def get_conversation_by_id(
 
 async def get_latest_conversation_for_agent(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     user_id: int,
     agent_id: int
 ) -> Optional[Conversation]:
@@ -40,7 +40,7 @@ async def get_latest_conversation_for_agent(
     stmt = (
         select(Conversation)
         .where(
-            Conversation.protocol_id == protocol_id,
+            Conversation.deliverable_id == deliverable_id,
             Conversation.user_id == user_id,
             Conversation.agent_settings_id == agent_id
         )
@@ -58,7 +58,7 @@ async def get_latest_conversation_for_agent(
 async def create_conversation(
     db_session: AsyncSession,
     user_id: int,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     agent_settings_id: int,
     title: str,
@@ -67,7 +67,7 @@ async def create_conversation(
     """Create a new conversation"""
     conversation = Conversation(
         user_id=user_id,
-        protocol_id=protocol_id,
+        deliverable_id=deliverable_id,
         section_id=section_id,
         agent_settings_id=agent_settings_id,
         title=title,
@@ -80,7 +80,7 @@ async def create_conversation(
 
 async def get_latest_research_conversation(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     user_id: int
 ) -> Optional[Conversation]:
     """Get the most recent research/KB conversation (knowledge_base section)"""
@@ -91,7 +91,7 @@ async def get_latest_research_conversation(
         select(Conversation)
         .join(SectionList, Conversation.section_id == SectionList.id)
         .where(
-            Conversation.protocol_id == protocol_id,
+            Conversation.deliverable_id == deliverable_id,
             Conversation.user_id == user_id,
             SectionList.section_type == SectionType.KNOWLEDGE_BASE
         )
@@ -104,10 +104,10 @@ async def get_latest_research_conversation(
 
 async def get_all_research_conversations(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     user_id: int
 ) -> list[Conversation]:
-    """Get all research/KB conversations for a protocol"""
+    """Get all research/KB conversations for a deliverable"""
     from common.sqlalchemy_models.my_trials._general.sections import SectionList
     from common.sqlalchemy_models.my_trials._general.enum import SectionType
     
@@ -115,7 +115,7 @@ async def get_all_research_conversations(
         select(Conversation)
         .join(SectionList, Conversation.section_id == SectionList.id)
         .where(
-            Conversation.protocol_id == protocol_id,
+            Conversation.deliverable_id == deliverable_id,
             Conversation.user_id == user_id,
             SectionList.section_type == SectionType.KNOWLEDGE_BASE
         )
@@ -319,13 +319,13 @@ async def delete_conversation_data(
 
 async def get_trial_background(
     db_session: AsyncSession,
-    protocol_id: int
+    deliverable_id: int
 ) -> Optional[Dict[str, Any]]:
     """Fetch trial background information from MyTrialsInfo"""
-    from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsInfo as ProtocolTrialInfo
+    from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsInfo as DeliverableTrialInfo
     
-    stmt = select(ProtocolTrialInfo).where(
-        ProtocolTrialInfo.protocol_id == protocol_id
+    stmt = select(DeliverableTrialInfo).where(
+        DeliverableTrialInfo.deliverable_id == deliverable_id
     )
     result = await db_session.execute(stmt)
     trial_info = result.scalar_one_or_none()
@@ -342,14 +342,14 @@ async def get_trial_background(
 
 async def get_section_background(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int
 ) -> Optional[list[Dict[str, str]]]:
     """Fetch section-specific background information from SectionInfo"""
     from common.sqlalchemy_models.my_trials._general.sections import SectionInfo
     
     stmt = select(SectionInfo).where(
-        SectionInfo.protocol_id == protocol_id,
+        SectionInfo.deliverable_id == deliverable_id,
         SectionInfo.section_id == section_id
     )
     result = await db_session.execute(stmt)

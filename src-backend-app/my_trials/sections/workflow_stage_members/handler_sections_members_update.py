@@ -5,9 +5,9 @@ import os
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables, MyTrialsTeamMember
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import WorkflowStageInstance, WorkflowStage
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsTeamMember as ProtocolTeamMember
 from common.sqlalchemy_models.my_trials._general.enum import WorkflowStageType
 from sqlalchemy import select, and_
 
@@ -23,7 +23,7 @@ class WorkflowStageMemberUpdate(BaseModel):
 
 class UpdateWorkflowStageMembersForm(BaseModel):
     """Request model for updating workflow stage members"""
-    protocol_id: int = Field(..., description="Protocol ID")
+    deliverable_id: int = Field(..., description="Deliverable ID")
     section_id: int = Field(..., description="Section ID")
     stage_updates: List[WorkflowStageMemberUpdate] = Field(..., description="Stage member updates")
 
@@ -31,22 +31,22 @@ class UpdateWorkflowStageMembersForm(BaseModel):
     org_id  : Optional[int] = Field(None, description="Organization ID")
 
 
-async def validate_protocol_team_members(
+async def validate_trial_team_members(
     db: DBSession, 
-    protocol_id: int, 
+    trial_id: int, 
     member_ids: List[int]
 ) -> tuple[List[int], List[int]]:
     """
-    Validate that member IDs are part of the protocol team
+    Validate that member IDs are part of the trial team
     Returns: (valid_member_ids, invalid_member_ids)
     """
     if not member_ids:
         return [], []
     
-    query = select(ProtocolTeamMember.user_id).where(
+    query = select(MyTrialsTeamMember.user_id).where(
         and_(
-            ProtocolTeamMember.protocol_id == protocol_id,
-            ProtocolTeamMember.user_id.in_(member_ids)
+            MyTrialsTeamMember.trial_id == trial_id,
+            MyTrialsTeamMember.user_id.in_(member_ids)
         )
     )
     result = await db.execute(query)
@@ -59,14 +59,14 @@ async def validate_protocol_team_members(
 
 async def get_workflow_stage_instance(
     db: DBSession,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int, 
     stage_id: int
 ) -> Optional[WorkflowStageInstance]:
     """Get workflow stage instance by section and stage ID"""
     query = select(WorkflowStageInstance).where(
         and_(
-            WorkflowStageInstance.protocol_id == protocol_id,
+            WorkflowStageInstance.deliverable_id == deliverable_id,
             WorkflowStageInstance.section_id == section_id,
             WorkflowStageInstance.id == stage_id
         )
@@ -112,18 +112,31 @@ async def update_workflow_stage_members(
 ) -> Dict[str, Any]:
     """Update workflow stage members for multiple stages"""
     
-    # Verify section exists and belongs to protocol
+    # Verify deliverable exists and get trial_id
+    deliverable_query = select(MyTrialsDeliverables).where(
+        and_(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
+        )
+    )
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
+    
+    if not deliverable:
+        raise ValueError(f"Deliverable {form.deliverable_id} not found or access denied")
+    
+    # Verify section exists and belongs to deliverable
     section_query = select(SectionList).where(
         and_(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        raise ValueError(f"Section {form.section_id} not found for protocol {form.protocol_id}")
+        raise ValueError(f"Section {form.section_id} not found for deliverable {form.deliverable_id}")
     
     stages_updated = 0
     total_members_validated = 0
@@ -133,7 +146,7 @@ async def update_workflow_stage_members(
     for stage_update in form.stage_updates:
         # Get workflow stage instance
         stage_instance = await get_workflow_stage_instance(
-            db, form.protocol_id, form.section_id, stage_update.stage_id
+            db, form.deliverable_id, form.section_id, stage_update.stage_id
         )
         
         if not stage_instance:
@@ -146,9 +159,9 @@ async def update_workflow_stage_members(
             })
             continue
         
-        # Validate team members
-        valid_members, invalid_members = await validate_protocol_team_members(
-            db, form.protocol_id, stage_update.member_ids
+        # Validate team members (team members are at trial level)
+        valid_members, invalid_members = await validate_trial_team_members(
+            db, deliverable.trial_id, stage_update.member_ids
         )
         
         all_invalid_members.extend(invalid_members)
@@ -182,7 +195,7 @@ async def update_workflow_stage_members(
     unique_invalid_members = list(set(all_invalid_members))
     
     return {
-        "protocol_id": form.protocol_id,
+        "deliverable_id": form.deliverable_id,
         "section_id": form.section_id,
         "stages_updated": stages_updated,
         "members_validated": total_members_validated,
@@ -195,7 +208,7 @@ async def update_workflow_stage_members(
 async def handler(form: UpdateWorkflowStageMembersForm, db: DBSession):
     """Main handler for updating workflow stage members"""
     try:
-        logger.info(f"Updating workflow stage members for protocol {form.protocol_id}, section {form.section_id}")
+        logger.info(f"Updating workflow stage members for deliverable {form.deliverable_id}, section {form.section_id}")
         
         response_data = await update_workflow_stage_members(db, form)
         
@@ -236,7 +249,7 @@ if __name__ == "__main__":
     # API JSON format
     api_request_json = {
         "user_id": 55,
-        "protocol_id": 1,
+        "deliverable_id": 1,
         "section_id": 1,
         "stage_updates": {
             "1": [55],
@@ -253,7 +266,7 @@ if __name__ == "__main__":
     
     request = UpdateWorkflowStageMembersForm(
         user_id=api_request_json["user_id"],
-        protocol_id=api_request_json["protocol_id"],
+        deliverable_id=api_request_json["deliverable_id"],
         section_id=api_request_json["section_id"],
         stage_updates=stage_updates_list
     )

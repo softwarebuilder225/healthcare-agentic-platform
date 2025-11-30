@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
@@ -23,7 +23,7 @@ logging.basicConfig(level=logging.INFO)
 class DeleteKnowledgeBaseForm(BaseModel):
     """Request model for soft deleting or permanently deleting knowledge base entry"""
     knowledge_base_id   : int = Field(..., description="Knowledge base ID to delete")
-    protocol_id         : int = Field(..., description="Protocol ID for access validation")
+    deliverable_id         : int = Field(..., description="Protocol ID for access validation")
     
     org_id              : Optional[int] = Field(None, description="Organization ID")
     user_id             : Optional[int] = Field(None, description="ID of user making the request")
@@ -33,7 +33,7 @@ class DeleteKnowledgeBaseForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "knowledge_base_id": 123,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "user_id": 1,
                 "org_id": 1,
                 "permanent_delete": False
@@ -45,7 +45,7 @@ class DeleteKnowledgeBaseForm(BaseModel):
 class DeleteKnowledgeBaseResponse(BaseModel):
     """Response model for knowledge base deletion operation"""
     knowledge_base_id   : int
-    protocol_id         : int
+    deliverable_id         : int
     title               : Optional[str] = None
     source_url          : Optional[str] = None
     was_active          : bool
@@ -59,7 +59,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
         kb_query = (
             select(
                 KnowledgeBase,
-                MyProtocol.id,
+                MyTrialsDeliverables.id,
                 KnowledgeBaseResearchAgent.title.label('research_title'),
                 KnowledgeBaseResearchAgent.source_url.label('research_url'),
                 CtgovContent.trial_title.label('ctgov_trial_title'),
@@ -67,14 +67,14 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 KnowledgeBasePrivateDataSources.title.label('private_title'),
                 KnowledgeBasePrivateDataSources.s3_url
             )
-            .join(MyProtocol, KnowledgeBase.protocol_id == MyProtocol.id)
+            .join(MyTrialsDeliverables, KnowledgeBase.deliverable_id == MyTrialsDeliverables.id)
             .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
             .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
             .outerjoin(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
             .where(
                 KnowledgeBase.id == form.knowledge_base_id,
-                KnowledgeBase.protocol_id == form.protocol_id,
-                MyProtocol.org_id == form.org_id
+                KnowledgeBase.deliverable_id == form.deliverable_id,
+                MyTrialsDeliverables.org_id == form.org_id
             )
         )
         
@@ -121,7 +121,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 await db.execute(
                     update(KnowledgeBaseResearchAgentResults)
                     .where(
-                        KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+                        KnowledgeBaseResearchAgentResults.deliverable_id == form.deliverable_id,
                         KnowledgeBaseResearchAgentResults.url == research_url
                     )
                     .values(in_kb=False)
@@ -131,7 +131,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
             await db.execute(
                 delete(KnowledgeBase).where(
                     KnowledgeBase.id == form.knowledge_base_id,
-                    KnowledgeBase.protocol_id == form.protocol_id
+                    KnowledgeBase.deliverable_id == form.deliverable_id
                 )
             )
             
@@ -140,7 +140,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
             
             response_data = DeleteKnowledgeBaseResponse(
                 knowledge_base_id=form.knowledge_base_id,
-                protocol_id=form.protocol_id,
+                deliverable_id=form.deliverable_id,
                 title=title,
                 source_url=source_url,
                 was_active=was_active,
@@ -158,7 +158,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 update(KnowledgeBase)
                 .where(
                     KnowledgeBase.id == form.knowledge_base_id,
-                    KnowledgeBase.protocol_id == form.protocol_id
+                    KnowledgeBase.deliverable_id == form.deliverable_id
                 )
                 .values(is_active=False)
             )
@@ -168,7 +168,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 await db.execute(
                     update(KnowledgeBaseResearchAgentResults)
                     .where(
-                        KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+                        KnowledgeBaseResearchAgentResults.deliverable_id == form.deliverable_id,
                         KnowledgeBaseResearchAgentResults.url == research_url
                     )
                     .values(in_kb=False)
@@ -179,7 +179,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
             
             response_data = DeleteKnowledgeBaseResponse(
                 knowledge_base_id=form.knowledge_base_id,
-                protocol_id=form.protocol_id,
+                deliverable_id=form.deliverable_id,
                 title=title,
                 source_url=source_url,
                 was_active=was_active,
@@ -207,7 +207,7 @@ if __name__ == "__main__":
     
     request = DeleteKnowledgeBaseForm(
         knowledge_base_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         user_id=43,
         org_id=1
     )

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # Request Model
 class GetSectionFeedbacksForm(BaseModel):
     """Get all feedbacks for a protocol section across all conversations"""
-    protocol_id     : int = Field(..., description="Protocol ID")
+    deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
     include_deleted : bool = Field(default=False, description="Whether to include soft-deleted feedbacks")
 
@@ -32,7 +32,7 @@ class GetSectionFeedbacksForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "section_id": 10,
                 "include_deleted": False
             }
@@ -111,7 +111,7 @@ class ConversationFeedbacks(BaseModel):
 class SectionFeedbacksResponse(BaseModel):
     """Response model for section feedbacks across all conversations"""
     section_id: int
-    protocol_id: int
+    deliverable_id: int
     org_id: int
     
     # Overall statistics across all content versions
@@ -131,29 +131,29 @@ class SectionFeedbacksResponse(BaseModel):
 FeedbackEntry.model_rebuild()
 
 
-async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
-    """Validate that protocol and section exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
+    """Validate that deliverable and section exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, "Protocol section not found or access denied"
+        return deliverable, None, "Section not found or access denied"
     
-    return protocol, section, None
+    return deliverable, section, None
 
 
 async def _get_section_content_versions(db: DBSession, section_id: int):
@@ -345,7 +345,7 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
     try:
         # Validate protocol and section
         protocol, section, error = await _validate_protocol_section(
-            db, form.org_id, form.protocol_id, form.section_id
+            db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
             return StandardResponse(
@@ -360,7 +360,7 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
         if not content_versions:
             response = SectionFeedbacksResponse(
                 section_id=form.section_id,
-                protocol_id=form.protocol_id,
+                deliverable_id=form.deliverable_id,
                 org_id=form.org_id,
                 total_content_versions=0,
                 total_feedbacks=0,
@@ -421,7 +421,7 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
         if not feedback_rows:
             response = SectionFeedbacksResponse(
                 section_id=form.section_id,
-                protocol_id=form.protocol_id,
+                deliverable_id=form.deliverable_id,
                 org_id=form.org_id,
                 total_content_versions=len(content_versions),
                 total_feedbacks=0,
@@ -533,7 +533,7 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
         # Create response
         response = SectionFeedbacksResponse(
             section_id=form.section_id,
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             org_id=form.org_id,
             total_content_versions=len(content_versions_feedbacks),
             total_feedbacks=total_feedbacks,
@@ -569,7 +569,7 @@ if __name__ == "__main__":
     print("=== Test: Get Section Feedbacks Across All Conversations ===")
     feedbacks_request = GetSectionFeedbacksForm(
         org_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         section_id=1,
         include_deleted=False
     )

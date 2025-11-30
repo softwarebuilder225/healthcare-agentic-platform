@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
 
@@ -15,7 +15,7 @@ logging.basicConfig(level=logging.INFO)
 
 class FinishEditContentForm(BaseModel):
     """Request model for finishing content edit (triggered by Finish Edit button)"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to unlock")
 
@@ -27,7 +27,7 @@ class FinishEditContentForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "section_id": 10,
                 "content_version_id": 2
             }
@@ -39,7 +39,7 @@ class FinishEditResponse(BaseModel):
     """Response model for finish edit action"""
     content_version_id: int
     section_id: int
-    protocol_id: int
+    deliverable_id: int
     version_number: float
     version_name: Optional[str] = None
     content: str
@@ -64,11 +64,11 @@ async def handler(form: FinishEditContentForm, db: DBSession):
     """
     try:
         # Verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
+        deliverable_result = await db.execute(deliverable_query)
         protocol = protocol_result.scalar_one_or_none()
         
         if not protocol:
@@ -81,7 +81,7 @@ async def handler(form: FinishEditContentForm, db: DBSession):
         # Verify the protocol section exists and belongs to the protocol
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -154,7 +154,7 @@ async def handler(form: FinishEditContentForm, db: DBSession):
         response = FinishEditResponse(
             content_version_id=content_version.id,
             section_id=content_version.section_id,
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             version_number=content_version.version_number,
             version_name=content_version.version_name,
             content=content_version.content,
@@ -193,7 +193,7 @@ if __name__ == "__main__":
     request = FinishEditContentForm(
         user_id=1,
         org_id=1,
-        protocol_id=2,
+        deliverable_id=2,
         section_id=14,
         content_version_id=7
     )

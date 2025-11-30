@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
@@ -40,7 +40,7 @@ class WorkflowActionData(BaseModel):
 
 class WorkflowStatusUpdateForm(BaseModel):
     """Single form to handle all workflow status updates"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID")
     workflow_action     : Dict[str, WorkflowActionData] = Field(..., description="Workflow action object")
@@ -53,7 +53,7 @@ class WorkflowStatusUpdateForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_id": 4,
+                "deliverable_id": 4,
                 "section_id": 1,
                 "content_version_id": 1,
                 "user_id": 123,
@@ -71,29 +71,29 @@ class WorkflowStatusUpdateForm(BaseModel):
 
 
 # Helper Functions
-async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
-    """Validate that protocol and section exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
+    """Validate that deliverable and section exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, "Protocol section not found or access denied"
+        return deliverable, None, "Deliverable section not found or access denied"
     
-    return protocol, section, None
+    return deliverable, section, None
 
 
 async def _validate_content_version(db: DBSession, content_version_id: int, section_id: int):
@@ -438,9 +438,9 @@ def _determine_workflow_action_type(workflow_action: Dict[str, Any]) -> tuple:
 async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
     """Single handler for all workflow status updates with dynamic workflow actions"""
     try:
-        # Validate Protocol and Section
-        protocol, section, error = await _validate_protocol_section(
-            db, form.org_id, form.protocol_id, form.section_id
+        # Validate Deliverable and Section
+        deliverable, section, error = await _validate_deliverable_section(
+            db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
             return StandardResponse(
@@ -705,7 +705,7 @@ if __name__ == "__main__":
     # print("\n=== Test: Forward Stage Action ===")
     # forward_request = WorkflowStatusUpdateForm(
     #     org_id=1,
-    #     protocol_id=1,
+    #     deliverable_id=1,
     #     section_id=1,
     #     content_version_id=1,
     #     user_id=55,
@@ -725,7 +725,7 @@ if __name__ == "__main__":
     print("\n=== Test: Backward Stage Action ===")
     forward_request = WorkflowStatusUpdateForm(
         org_id=1,
-        protocol_id=6,
+        deliverable_id=6,
         section_id=14,
         content_version_id=141,
         user_id=43,
@@ -745,7 +745,7 @@ if __name__ == "__main__":
     # print("\n=== Test: Approve Action ===")
     # approve_request = WorkflowStatusUpdateForm(
     #     org_id=1,
-    #     protocol_id=6,
+    #     deliverable_id=6,
     #     section_id=10,
     #     content_version_id=121,
     #     user_id=43,

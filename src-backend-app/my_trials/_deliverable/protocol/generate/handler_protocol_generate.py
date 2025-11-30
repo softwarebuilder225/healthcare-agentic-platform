@@ -11,7 +11,7 @@ from botocore.exceptions import ClientError, NoCredentialsError
 
 from common.db.dependencies                             import DBSession
 from common.models.api_models                           import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials        import MyTrials as MyProtocol, MyTrialsInfo as ProtocolTrialInfo
+from common.sqlalchemy_models.my_trials._general.my_trials        import MyTrialsDeliverables, MyTrialsDeliverablesTrialContext, MyTrialsInfo
 from common.sqlalchemy_models.my_trials._general.sections         import SectionList
 from common.sqlalchemy_models.my_trials._general.approval         import SectionContentVersion
 from common.sqlalchemy_models.my_trials._general.enum             import ContentVersionStatus
@@ -42,7 +42,7 @@ class GenerateProtocolDocumentForm(BaseModel):
     """Request model for generating final protocol document"""
     user_id                             : int = Field(..., description="User ID of the requester")
     org_id                              : int = Field(..., description="Organization ID")
-    protocol_id                         : int = Field(..., description="Protocol ID to generate document for")
+    deliverable_id                         : int = Field(..., description="Protocol ID to generate document for")
     output_format                       : Optional[str] = Field("docx", description="Output format: markdown or docx")
 
     model_config = {
@@ -50,7 +50,7 @@ class GenerateProtocolDocumentForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "output_format": "docx"
             }
         }
@@ -58,7 +58,7 @@ class GenerateProtocolDocumentForm(BaseModel):
 
 class ProtocolInfo(BaseModel):
     """Model for protocol information data"""
-    protocol_id: int
+    deliverable_id: int
     protocol_uq_id: str
     trial_id: str
     protocol_version_name: str
@@ -81,7 +81,7 @@ class SectionContent(BaseModel):
 
 class GeneratedDocumentResponse(BaseModel):
     """Response model for generated document"""
-    protocol_id: int
+    deliverable_id: int
     protocol_title: str
     filename: str
     s3_key: Optional[str]  # Added S3 key field
@@ -130,7 +130,7 @@ def upload_to_s3(file_bytes: bytes, filename: str, protocol_info: ProtocolInfo, 
                 Body=file_bytes,
                 ContentType=content_type,
                 Metadata={
-                    'protocol_id': str(protocol_info.protocol_id),
+                    'deliverable_id': str(protocol_info.deliverable_id),
                     'protocol_uq_id': protocol_info.protocol_uq_id,
                     'trial_id': protocol_info.trial_id,
                     'trial_title': protocol_info.trial_title or "N/A",
@@ -157,43 +157,59 @@ def upload_to_s3(file_bytes: bytes, filename: str, protocol_info: ProtocolInfo, 
         return None
 
 
-async def get_protocol_information(db: DBSession, protocol_id: int, org_id: int) -> Optional[ProtocolInfo]:
-    """Retrieve comprehensive protocol information including trial info"""
+async def get_protocol_information(db: DBSession, deliverable_id: int, org_id: int) -> Optional[ProtocolInfo]:
+    """Retrieve comprehensive protocol information including trial info from deliverable contexts"""
     try:
-        # Query protocol with trial info
-        query = select(
-            MyProtocol,
-            ProtocolTrialInfo
-        ).outerjoin(
-            ProtocolTrialInfo, MyProtocol.id == ProtocolTrialInfo.protocol_id
-        ).where(
+        # Query deliverable
+        deliverable_query = select(MyTrialsDeliverables).where(
             and_(
-                MyProtocol.id == protocol_id,
-                MyProtocol.org_id == org_id
+                MyTrialsDeliverables.id == deliverable_id,
+                MyTrialsDeliverables.org_id == org_id
             )
         )
         
-        result = await db.execute(query)
-        row = result.first()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not row:
+        if not deliverable:
             return None
         
-        protocol, trial_info = row
+        # Query all trial contexts for this deliverable
+        trial_context_query = select(MyTrialsDeliverablesTrialContext).where(
+            MyTrialsDeliverablesTrialContext.deliverable_id == deliverable_id
+        ).order_by(MyTrialsDeliverablesTrialContext.id)
+        
+        trial_context_result = await db.execute(trial_context_query)
+        trial_contexts = trial_context_result.scalars().all()
+        
+        # Concatenate all trial_info fields with separators
+        concatenated_trial_info = None
+        if trial_contexts:
+            trial_info_parts = [tc.trial_info for tc in trial_contexts if tc.trial_info and tc.trial_info.strip()]
+            if trial_info_parts:
+                concatenated_trial_info = "\n\n".join(trial_info_parts)
+        
+        # Query trial info from parent my_trials for trial_title and conditions
+        trial_info_query = select(MyTrialsInfo).where(
+            MyTrialsInfo.my_trials_id == deliverable.my_trials_id
+        )
+        trial_info_result = await db.execute(trial_info_query)
+        trial_info = trial_info_result.scalar_one_or_none()
         
         # Build protocol info object
         protocol_info = ProtocolInfo(
-            protocol_id=protocol.id,
-            protocol_uq_id=protocol.protocol_uq_id,
-            trial_id=protocol.trial_id,
-            protocol_version_name=protocol.protocol_version_name,
-            status=protocol.status.value,
-            tags=protocol.tags or [],
-            notes=protocol.notes,
-            # Trial info (will be None if no trial_info exists)
+            deliverable_id=deliverable.id,
+            protocol_uq_id=f"DEL-{deliverable.id}",  # Generate a unique ID for deliverable
+            trial_id=str(deliverable.my_trials_id),
+            protocol_version_name=deliverable.name,
+            status=deliverable.status.value,
+            tags=deliverable.tags or [],
+            notes=deliverable.notes,
+            # Trial info from parent my_trials
             trial_title=trial_info.trial_title if trial_info else None,
             conditions=trial_info.conditions or [] if trial_info else [],
-            trial_info=trial_info.trial_info if trial_info else None,
+            # Concatenated trial info from deliverable contexts
+            trial_info=concatenated_trial_info,
         )
         
         return protocol_info
@@ -202,7 +218,7 @@ async def get_protocol_information(db: DBSession, protocol_id: int, org_id: int)
         raise
 
 
-async def get_approved_section_contents(db: DBSession, protocol_id: int) -> List[SectionContent]:
+async def get_approved_section_contents(db: DBSession, deliverable_id: int) -> List[SectionContent]:
     """Retrieve all approved (or current) section contents for a protocol"""
     try:
         # Define acceptable statuses
@@ -220,7 +236,7 @@ async def get_approved_section_contents(db: DBSession, protocol_id: int) -> List
             SectionList, SectionContentVersion.section_id == SectionList.id
         ).where(
             and_(
-                SectionList.protocol_id == protocol_id,
+                SectionList.deliverable_id == deliverable_id,
                 SectionContentVersion.is_current == True,
                 SectionContentVersion.status.in_(acceptable_statuses)
             )
@@ -251,7 +267,7 @@ async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> Standard
     """Main handler for generating protocol document"""
     try:
         # Get comprehensive protocol information
-        protocol_info = await get_protocol_information(db, form.protocol_id, form.org_id)
+        protocol_info = await get_protocol_information(db, form.deliverable_id, form.org_id)
 
         if not protocol_info:
             return StandardResponse(
@@ -261,7 +277,7 @@ async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> Standard
             )
         
         # Get all approved section contents
-        section_contents = await get_approved_section_contents(db, form.protocol_id)
+        section_contents = await get_approved_section_contents(db, form.deliverable_id)
 
         if not section_contents:
             return StandardResponse(
@@ -344,7 +360,7 @@ async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> Standard
         ]
         
         response_data = GeneratedDocumentResponse(
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             protocol_title=protocol_title,
             filename=filename,
             s3_key=s3_key,
@@ -383,7 +399,7 @@ if __name__ == "__main__":
     request = GenerateProtocolDocumentForm(
         user_id=1,
         org_id=1,
-        protocol_id=16,
+        deliverable_id=16,
         output_format="docx"
     )
     

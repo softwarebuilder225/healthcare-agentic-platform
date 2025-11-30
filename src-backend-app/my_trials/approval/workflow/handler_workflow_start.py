@@ -6,7 +6,7 @@ from datetime import datetime
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion, WorkflowStageInstance, WorkflowStage
 from common.sqlalchemy_models.my_trials._general.chat import ConversationMessage, Conversation
@@ -20,7 +20,7 @@ class StartApprovalWorkflowForm(BaseModel):
     """Request model for starting an approval workflow"""
     user_id         : int = Field(..., description="User ID of the requester")
     org_id          : int = Field(..., description="Organization ID")
-    protocol_id     : int = Field(..., description="Protocol ID")
+    deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID to copy content to")
     conversation_id : Optional[int] = Field(None, description="Conversation ID")
     message_id      : Optional[int] = Field(None, description="Message ID to copy content from")
@@ -34,7 +34,7 @@ class StartApprovalWorkflowForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "conversation_id": 456,
                 "message_id": 123,
@@ -50,7 +50,7 @@ class ContentResponse(BaseModel):
     """Response model for added content details"""
     id: int
     section_id: int
-    protocol_id: int
+    deliverable_id: int
     version_number: float  # Changed from int to float
     version_name: Optional[str] = None
     content: str
@@ -64,24 +64,24 @@ class ContentResponse(BaseModel):
 async def handler(form: StartApprovalWorkflowForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id       == form.protocol_id,
-            MyProtocol.org_id   == form.org_id
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id       == form.deliverable_id,
+            MyTrialsDeliverables.org_id   == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Find the protocol section by ID and protocol_id
+        # Find the section by ID and deliverable_id
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -142,7 +142,7 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
             # Verify conversation exists and belongs to the protocol section
             conversation_query = select(Conversation).where(
                 Conversation.id == form.conversation_id,
-                Conversation.protocol_id == form.protocol_id,
+                Conversation.deliverable_id == form.deliverable_id,
                 Conversation.section_id == form.section_id
             )
             
@@ -216,7 +216,7 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
             author_stage_query = select(WorkflowStageInstance).join(
                 WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
             ).where(
-                WorkflowStageInstance.protocol_id == form.protocol_id,
+                WorkflowStageInstance.deliverable_id == form.deliverable_id,
                 WorkflowStageInstance.section_id == form.section_id,
                 WorkflowStage.stage_type == WorkflowStageType.AUTHOR
             )
@@ -227,7 +227,7 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
             if author_stage_instance:
                 # First, set all workflow stage instances for this section to not current
                 all_stages_query = select(WorkflowStageInstance).where(
-                    WorkflowStageInstance.protocol_id == form.protocol_id,
+                    WorkflowStageInstance.deliverable_id == form.deliverable_id,
                     WorkflowStageInstance.section_id == form.section_id,
                     WorkflowStageInstance.is_current == True
                 )
@@ -265,7 +265,7 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
         response = ContentResponse(
             id=new_version.id,
             section_id=new_version.section_id,
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             version_number=new_version.version_number,
             version_name=new_version.version_name,
             content=new_version.content,
@@ -308,7 +308,7 @@ if __name__ == "__main__":
     request = StartApprovalWorkflowForm(
         user_id=55,
         org_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         section_id=1,
         # conversation_id=2,
         # message_id=57,

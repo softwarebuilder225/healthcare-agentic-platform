@@ -14,7 +14,7 @@ from my_trials._util.util_openai_embed import OpenAIEmbedder
 from common.models.protocol.knowledge_base_models import KnowledgeBaseDeps
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.enum import KnowledgeBaseType, KnowledgeBaseScope
 
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
@@ -31,7 +31,7 @@ logging.basicConfig(level=logging.INFO)
 
 class AddAgentResultsToKBForm(BaseModel):
     """Form for adding selected agent results to knowledge base."""
-    protocol_id         : int = Field(..., description="Protocol ID to add sources to")
+    deliverable_id      : int = Field(..., description="Deliverable ID to add sources to")
     conversation_id     : int = Field(..., description="Conversation ID to get agent results from")
     agent_result_ids    : List[int] = Field(..., description="List of agent result IDs to add to knowledge base")
     
@@ -41,7 +41,7 @@ class AddAgentResultsToKBForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "conversation_id": 6,
                 "agent_result_ids": [45, 46, 47],
                 "user_id": 1,
@@ -53,7 +53,7 @@ class AddAgentResultsToKBForm(BaseModel):
 
 class AddAgentResultsToKBResponse(BaseModel):
     """Response model for adding agent results to knowledge base"""
-    protocol_id             : int
+    deliverable_id          : int
     conversation_id         : int
     agent_results_processed : int
     existing_sources_activated : int
@@ -68,27 +68,27 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
     Adds selected agent results to the knowledge base by creating new entries or activating existing ones.
     """
     try:
-        # Verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # Verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        logger.info(f"Adding agent results {form.agent_result_ids} to knowledge base for protocol {form.protocol_id}")
+        logger.info(f"Adding agent results {form.agent_result_ids} to knowledge base for deliverable {form.deliverable_id}")
         start_time = time.time()
 
         # Step 1: Fetch selected agent results
         agent_results_query = select(KnowledgeBaseResearchAgentResults).where(
-            KnowledgeBaseResearchAgentResults.protocol_id == form.protocol_id,
+            KnowledgeBaseResearchAgentResults.deliverable_id == form.deliverable_id,
             KnowledgeBaseResearchAgentResults.conversation_id == form.conversation_id,
             KnowledgeBaseResearchAgentResults.id.in_(form.agent_result_ids)
         )
@@ -118,10 +118,10 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         # Create mapping of URL hash to content entries
         existing_url_to_content = {rc.source_id_hash: rc for rc in existing_research_content}
         
-        # Step 3: Check which of these are already linked to this protocol via KnowledgeBase
+        # Step 3: Check which of these are already linked to this deliverable via KnowledgeBase
         existing_content_ids = [rc.id for rc in existing_research_content]
         existing_kb_query = select(KnowledgeBase).where(
-            KnowledgeBase.protocol_id == form.protocol_id,
+            KnowledgeBase.deliverable_id == form.deliverable_id,
             KnowledgeBase.kb_research_agent_id.in_(existing_content_ids)
         )
         existing_kb_result = await db.execute(existing_kb_query)
@@ -131,8 +131,8 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         existing_content_to_kb = {kb.kb_research_agent_id: kb for kb in existing_kb_entries}
         
         # Separate into existing vs new sources
-        existing_protocol_links = []  # Already linked to this protocol
-        existing_content_new_links = []  # Content exists but not linked to this protocol
+        existing_protocol_links = []  # Already linked to this deliverable
+        existing_content_new_links = []  # Content exists but not linked to this deliverable
         new_sources = []  # Completely new content
         
         for agent_result in agent_results:
@@ -141,10 +141,10 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
             if url_hash in existing_url_to_content:
                 research_content = existing_url_to_content[url_hash]
                 if research_content.id in existing_content_to_kb:
-                    # Already linked to this protocol - just activate
+                    # Already linked to this deliverable - just activate
                     existing_protocol_links.append((agent_result, existing_content_to_kb[research_content.id], research_content))
                 else:
-                    # Content exists but not linked to this protocol - create link
+                    # Content exists but not linked to this deliverable - create link
                     existing_content_new_links.append((agent_result, research_content))
             else:
                 # Completely new content
@@ -155,7 +155,7 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         # Initialize knowledge base service and embedder for new sources
         if new_sources or existing_content_new_links:
             knowledge_base_service = KnowledgeBaseHelper(
-                db, KnowledgeBaseDeps(user_id=form.user_id, protocol_id=form.protocol_id)
+                db, KnowledgeBaseDeps(user_id=form.user_id, deliverable_id=form.deliverable_id)
             )
             embedder = OpenAIEmbedder()
         
@@ -185,13 +185,13 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         # Step 4: Handle existing content needing new protocol links
         new_links_created = 0
         if existing_content_new_links:
-            logger.info(f"Creating protocol links for {len(existing_content_new_links)} existing content entries")
+            logger.info(f"Creating deliverable links for {len(existing_content_new_links)} existing content entries")
             
             for agent_result, research_content in existing_content_new_links:
                 try:
                     # Create KB entry linking to existing research content
                     new_kb_entry = KnowledgeBase(
-                        protocol_id=form.protocol_id,
+                        deliverable_id=form.deliverable_id,
                         scope=KnowledgeBaseScope.GLOBAL,  # Shared content
                         type=KnowledgeBaseType.RESEARCH_AGENT,
                         kb_research_agent_id=research_content.id,
@@ -285,9 +285,9 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
                     db.add(new_embedding)
                     embeddings_created += 1
                     
-                    # Create KB entry linking protocol to this research content
+                    # Create KB entry linking deliverable to this research content
                     new_kb_entry = KnowledgeBase(
-                        protocol_id=form.protocol_id,
+                        deliverable_id=form.deliverable_id,
                         scope=KnowledgeBaseScope.GLOBAL,  # Shared content
                         type=KnowledgeBaseType.RESEARCH_AGENT,
                         kb_research_agent_id=new_research_content.id,
@@ -319,7 +319,7 @@ async def handler(form: AddAgentResultsToKBForm, db: DBSession) -> Dict[str, Any
         
         # Create response data
         response_data = AddAgentResultsToKBResponse(
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             conversation_id=form.conversation_id,
             agent_results_processed=len(agent_results),
             existing_sources_activated=existing_activated + new_links_created,  # Combined reactivation + new links
@@ -354,7 +354,7 @@ if __name__ == "__main__":
 
 
     request = AddAgentResultsToKBForm(
-        protocol_id=1,
+        deliverable_id=1,
         conversation_id=6,
         agent_result_ids=[260, 261, 262],
         user_id=1,

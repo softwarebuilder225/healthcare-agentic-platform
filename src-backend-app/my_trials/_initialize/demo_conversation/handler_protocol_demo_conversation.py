@@ -16,7 +16,7 @@ from sqlalchemy import select, update, func
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.chat import Conversation, ConversationMessage
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
@@ -39,7 +39,7 @@ class InsertMessagesForm(BaseModel):
     
     org_id: Optional[int] = Field(None, description="Organization ID")
     user_id: Optional[int] = Field(None, description="User ID")
-    protocol_id: int = Field(..., description="Protocol ID")
+    deliverable_id: int = Field(..., description="Deliverable ID")
     section_id: int = Field(..., description="Section ID")
     conversation_id: int = Field(..., description="Conversation ID")
     json_file_path: str = Field(..., description="Path to JSON file containing conversation data")
@@ -49,7 +49,7 @@ class InsertMessagesForm(BaseModel):
             "example": {
                 "org_id": 1,
                 "user_id": 1,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "json_file_path": "./conversation_86.json"
             }
         }
@@ -64,43 +64,43 @@ class InsertMessagesResponse(BaseModel):
     total_tokens: int
     model_id: int
 
-async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
-    """Validate that protocol and section exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
+    """Validate that deliverable and section exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, "Protocol section not found or access denied"
+        return deliverable, None, "Deliverable section not found or access denied"
     
-    return protocol, section, None
+    return deliverable, section, None
 
 
-async def verify_conversation_exists(db: DBSession, conversation_id: int, protocol_id: int, section_id: int, user_id: int) -> bool:
-    """Verify that the conversation exists and belongs to the protocol and section"""
+async def verify_conversation_exists(db: DBSession, conversation_id: int, deliverable_id: int, section_id: int, user_id: int) -> bool:
+    """Verify that the conversation exists and belongs to the deliverable and section"""
     query = select(Conversation.id).where(
         Conversation.id == conversation_id,
-        Conversation.protocol_id == protocol_id,
+        Conversation.deliverable_id == deliverable_id,
         Conversation.section_id == section_id,
         Conversation.user_id == user_id
     )
     result = await db.execute(query)
     return result.scalar_one_or_none() is not None
 
-async def add_content_for_approval(db: DBSession, section_id: int, protocol_id: int, content: str, created_by: int) -> SectionContentVersion:
+async def add_content_for_approval(db: DBSession, section_id: int, deliverable_id: int, content: str, created_by: int) -> SectionContentVersion:
     try:
         # Get highest version number for this section
         max_version_query = select(SectionContentVersion.version_number).where(
@@ -172,7 +172,7 @@ async def handler(form: InsertMessagesForm, db: DBSession):
     - Simplified verification - no agent lookup needed
     
     Args:
-        form: InsertMessagesForm with json_file_path, protocol_id, section_id
+        form: InsertMessagesForm with json_file_path, deliverable_id, section_id
         db: Database session
         
     Returns:
@@ -223,9 +223,9 @@ async def handler(form: InsertMessagesForm, db: DBSession):
         
         logger.info(f"Processing conversation {conversation_id} with {len(messages)} messages")
 
-        # Validate protocol and section
-        protocol, section, error = await _validate_protocol_section(
-            db, form.org_id, form.protocol_id, form.section_id
+        # Validate deliverable and section
+        deliverable, section, error = await _validate_deliverable_section(
+            db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
             return StandardResponse(
@@ -234,20 +234,20 @@ async def handler(form: InsertMessagesForm, db: DBSession):
                 data=None
             )
 
-        logger.info(f"✓ Protocol {protocol.id} and section {section.id} validated")
+        logger.info(f"✓ Deliverable {deliverable.id} and section {section.id} validated")
 
-        # Verify conversation exists and belongs to this protocol and section
+        # Verify conversation exists and belongs to this deliverable and section
         conv_exists = await verify_conversation_exists(
             db, 
             conversation_id, 
-            form.protocol_id, 
+            form.deliverable_id, 
             form.section_id,
             user_id=form.user_id
         )
         if not conv_exists:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Conversation {conversation_id} not found or does not belong to protocol {form.protocol_id} and section {form.section_id}",
+                message=f"Conversation {conversation_id} not found or does not belong to deliverable {form.deliverable_id} and section {form.section_id}",
                 data=None
             )
         
@@ -305,7 +305,7 @@ async def handler(form: InsertMessagesForm, db: DBSession):
             new_version = await add_content_for_approval(
                 db,
                 section_id=form.section_id,
-                protocol_id=form.protocol_id,
+                deliverable_id=form.deliverable_id,
                 content=content_for_approval,
                 created_by=form.user_id
             )
@@ -355,7 +355,7 @@ if __name__ == "__main__":
     request = InsertMessagesForm(
         org_id=1,
         user_id=55,
-        protocol_id=11,
+        deliverable_id=11,
         section_id=17,
         conversation_id=86,
         json_file_path="C:\\Users\\manik\\Desktop\\Kitsa\\git_repository\\kitsa-agentic-platform\\src-backend-app\\protocol_section_conversations_upload\\test_conversation_86.json"  # Update this path
