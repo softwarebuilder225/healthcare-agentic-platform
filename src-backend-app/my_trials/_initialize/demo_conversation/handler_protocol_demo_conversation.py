@@ -21,7 +21,7 @@ from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.chat import Conversation, ConversationMessage
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
 from common.sqlalchemy_models.my_trials._general.enum import ContentVersionStatus
-from my_trials.protocol.utils.utils_protocol import estimate_appr_token_count
+from common.utils.util_openai import estimate_appr_token_count
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
