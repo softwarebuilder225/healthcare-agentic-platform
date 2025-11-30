@@ -3,7 +3,7 @@ from typing import List, Optional
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import CurrentUserContext, KitsaAdminContext
+from common.auth.dependencies   import KitsaAdminContext, KitsaViewerContext
 
 
 # Site Selection Handlers
@@ -65,7 +65,7 @@ async def delete_site_selection(
 
 @manage_router.get("/site-selection/list")
 async def list_site_selections(
-    user_context: KitsaAdminContext,
+    user_context: KitsaViewerContext,
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
@@ -98,7 +98,7 @@ async def list_site_selections(
 async def get_site_selection_detail(
     org_id: int,
     site_selection_id: int,
-    user_context: KitsaAdminContext,
+    user_context: KitsaViewerContext,
     db: DBSession
 ):
     """Get detailed information about a specific site selection"""
@@ -170,7 +170,7 @@ async def update_site_selection(
 async def get_site_selection_team_members(
     org_id: int,
     site_selection_id: int,
-    user_context: KitsaAdminContext,
+    user_context: KitsaViewerContext,
     db: DBSession
 ):
     """Get team members for a site selection"""
@@ -278,7 +278,7 @@ async def delete_my_trial(
 
 @manage_router.get("/my-trials/list")
 async def list_my_trials(
-    user_context: KitsaAdminContext,
+    user_context: KitsaViewerContext,
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
@@ -311,7 +311,7 @@ async def list_my_trials(
 @manage_router.get("/my-trials/detail/{my_trials_id}")
 async def get_trial_detail(
     my_trials_id: int,
-    user_context: CurrentUserContext,
+    user_context: KitsaViewerContext,
     db: DBSession
 ):
     """
@@ -334,7 +334,7 @@ async def get_trial_detail(
 async def edit_trial(
     edit_data: EditMyTrialsForm,
     my_trials_id: int,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession
 ):
     """
@@ -356,7 +356,7 @@ async def edit_trial(
 async def update_trial(
     update_data: UpdateMyTrialsForm,
     my_trials_id: int,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db: DBSession
 ):
     """
