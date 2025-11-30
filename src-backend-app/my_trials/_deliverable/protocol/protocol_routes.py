@@ -14,64 +14,64 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, decode_token
 
 # Import handlers
-from my_trials.protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
-from my_trials.protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
-from my_trials.protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
-from my_trials.protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
-from my_trials.protocol.my_protocols.handler_my_protocols_team_get                        import handler as get_team_members_handler, GetTeamMembersForm
-from my_trials.protocol.my_protocols.handler_my_protocols_team_add                        import handler as add_team_members_handler, AddTeamMembersForm
-from my_trials.protocol.my_protocols.handler_my_protocols_team_update                     import handler as update_team_members_handler, UpdateTeamMembersForm
-from my_trials.protocol.my_protocols.handler_my_protocols_team_delete                     import handler as delete_team_members_handler, DeleteTeamMembersForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_get                        import handler as get_team_members_handler, GetTeamMembersForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_add                        import handler as add_team_members_handler, AddTeamMembersForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_update                     import handler as update_team_members_handler, UpdateTeamMembersForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_delete                     import handler as delete_team_members_handler, DeleteTeamMembersForm
 
-from my_trials.protocol.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
-from my_trials.protocol.sections.operations.handler_protocol_section_get                  import handler as get_sections_handler, SectionListForm
-from my_trials.protocol.sections.operations.handler_protocol_section_delete               import handler as delete_section_handler, DeleteSectionForm
-from my_trials.protocol.sections.operations.handler_protocol_section_update               import handler as update_section_handler, UpdateSectionForm
-from my_trials.protocol.sections.operations.handler_protocol_section_detail               import handler as get_section_detail_handler, SectionDetailForm
-from my_trials.protocol.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
-from my_trials.protocol.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
-from my_trials.protocol.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
+from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
+from my_trials.sections.operations.handler_protocol_section_get                  import handler as get_sections_handler, SectionListForm
+from my_trials.sections.operations.handler_protocol_section_delete               import handler as delete_section_handler, DeleteSectionForm
+from my_trials.sections.operations.handler_protocol_section_update               import handler as update_section_handler, UpdateSectionForm
+from my_trials.sections.operations.handler_protocol_section_detail               import handler as get_section_detail_handler, SectionDetailForm
+from my_trials.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
+from my_trials.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
+from my_trials.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
 
-from my_trials.protocol.chat.handler_protocol_chat import (
+from my_trials.chat.handler_protocol_chat import (
     handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
     handler_send_message, handler_send_message_stream, handler_load_more_messages, 
     handler_send_message_websocket, handler_send_message_websocket_tool,
     handler_delete_conversation, handler_check_conversation_status
 )
 
-from my_trials.protocol.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
-from my_trials.protocol.approval.comments.handler_comment_reply_add                       import handler as add_reply_comment_handler, AddReplyCommentForm
-from my_trials.protocol.approval.comments.handler_comment_delete                          import handler as delete_comment_handler, DeleteSectionCommentForm
-from my_trials.protocol.approval.comments.handler_comment_details                         import handler as get_comment_detail_handler, GetContentCommentsForm
-from my_trials.protocol.approval.comments.handler_comment_edit                            import handler as edit_comment_handler, EditSectionCommentForm
+from my_trials.approval.comments.handler_comment_add                             import handler as add_comment_handler, AddSectionCommentForm
+from my_trials.approval.comments.handler_comment_reply_add                       import handler as add_reply_comment_handler, AddReplyCommentForm
+from my_trials.approval.comments.handler_comment_delete                          import handler as delete_comment_handler, DeleteSectionCommentForm
+from my_trials.approval.comments.handler_comment_details                         import handler as get_comment_detail_handler, GetContentCommentsForm
+from my_trials.approval.comments.handler_comment_edit                            import handler as edit_comment_handler, EditSectionCommentForm
 
-from my_trials.protocol.approval.comments.handler_feedback_details                        import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
-from my_trials.protocol.approval.comments.handler_feedback_update                         import handler as update_feedback_handler, UpdateSectionFeedbackForm
-from my_trials.protocol.approval.comments.handler_feedback_delete                         import handler as delete_feedback_handler, DeleteSectionFeedbackForm
+from my_trials.approval.comments.handler_feedback_details                        import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
+from my_trials.approval.comments.handler_feedback_update                         import handler as update_feedback_handler, UpdateSectionFeedbackForm
+from my_trials.approval.comments.handler_feedback_delete                         import handler as delete_feedback_handler, DeleteSectionFeedbackForm
 
-from my_trials.protocol.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
-from my_trials.protocol.approval.contents.handler_content_details                         import handler as get_content_handler, GetContentForm
-from my_trials.protocol.approval.contents.handler_content_update                          import handler as update_content_handler, UpdateSectionContentForm
-from my_trials.protocol.approval.contents.handler_lock_status_update                      import handler as update_content_lock_status_handler, LockUnlockContentForm
-from my_trials.protocol.approval.contents.handler_content_edit                            import handler as content_edit_handler, StartEditContentForm
-from my_trials.protocol.approval.contents.handler_content_edit_finish                     import handler as content_finish_edit_handler, FinishEditContentForm
+from my_trials.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
+from my_trials.approval.contents.handler_content_details                         import handler as get_content_handler, GetContentForm
+from my_trials.approval.contents.handler_content_update                          import handler as update_content_handler, UpdateSectionContentForm
+from my_trials.approval.contents.handler_lock_status_update                      import handler as update_content_lock_status_handler, LockUnlockContentForm
+from my_trials.approval.contents.handler_content_edit                            import handler as content_edit_handler, StartEditContentForm
+from my_trials.approval.contents.handler_content_edit_finish                     import handler as content_finish_edit_handler, FinishEditContentForm
 
-from my_trials.protocol.approval.workflow.handler_workflow_event_logs                     import handler as get_section_event_logs_handler, GetSectionEventLogs
-from my_trials.protocol.approval.workflow.handler_workflow_status_updates                 import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
-from my_trials.protocol.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
-
-
-from my_trials.protocol.knowledge_base.general.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
-from my_trials.protocol.knowledge_base.general.handler_knowledge_base_update                      import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
-from my_trials.protocol.knowledge_base.general.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
-
-from my_trials.protocol.knowledge_base.research_agent.handler_knowledge_base_add                  import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
-from my_trials.protocol.knowledge_base.research_agent.handler_knowledge_base_agent_results_get    import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
-from my_trials.protocol.knowledge_base.retrieve.handler_knowledge_base_smart_search               import handler as kb_smart_search_handler, GetRelevantResultsForm
+from my_trials.approval.workflow.handler_workflow_event_logs                     import handler as get_section_event_logs_handler, GetSectionEventLogs
+from my_trials.approval.workflow.handler_workflow_status_updates                 import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
+from my_trials.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
 
 
+from my_trials._deliverable.protocol.knowledge_base.general.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
+from my_trials._deliverable.protocol.knowledge_base.general.handler_knowledge_base_update                      import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
+from my_trials._deliverable.protocol.knowledge_base.general.handler_knowledge_base_delete                      import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
 
-from my_trials.protocol.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
+from my_trials._deliverable.protocol.knowledge_base.research_agent.handler_knowledge_base_add                  import handler as add_knowledge_base_handler, AddAgentResultsToKBForm
+from my_trials._deliverable.protocol.knowledge_base.research_agent.handler_knowledge_base_agent_results_get    import handler as get_kb_agent_results_handler, GetResearchAgentResultsForm
+from my_trials._deliverable.protocol.knowledge_base.retrieve.handler_knowledge_base_smart_search               import handler as kb_smart_search_handler, GetRelevantResultsForm
+
+
+
+from my_trials._deliverable.protocol.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
 
 from common.utils.utils_websocket                                               import websocket_manager, Message
 # Import models
