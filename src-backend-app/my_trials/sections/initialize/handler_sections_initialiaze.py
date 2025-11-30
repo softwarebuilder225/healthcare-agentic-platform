@@ -14,7 +14,7 @@ from common.sqlalchemy_models.my_trials._general.approval import (
     WorkflowDefinition, WorkflowStage, WorkflowStageInstance
 )
 from common.sqlalchemy_models.my_trials._general.agent import AgentMaster
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.enum import (
     SectionType, SectionStatus, WorkflowType, WorkflowStageType, WorkflowStatus, AgentType
 )
@@ -25,10 +25,10 @@ logging.basicConfig(level=logging.INFO)
 
 
 class InitializeSectionForm(BaseModel):
-    """Request model for creating protocol sections"""
+    """Request model for creating deliverable sections"""
     user_id: Optional[int] = Field(None, description="User ID of the person creating the section")
     org_id: Optional[int] = Field(None, description="Organization ID")
-    protocol_id: int = Field(..., description="Protocol ID")
+    deliverable_id: int = Field(..., description="Deliverable ID")
     section_type: SectionType = Field(..., description="Section Type")
     
     tags: Optional[List[str]] = Field(None, description="Tags for categorization")
@@ -77,33 +77,33 @@ async def get_section_definition(config_data: Dict[str, Any], section_type: Sect
     return None
 
 
-async def validate_protocol_exists(db: DBSession, protocol_id: int, org_id: Optional[int] = None) -> Optional[MyProtocol]:
+async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id: Optional[int] = None) -> Optional[MyTrialsDeliverables]:
     """
-    Validate that the protocol exists and optionally belongs to the specified organization
-    Returns the protocol if valid, None otherwise
+    Validate that the deliverable exists and optionally belongs to the specified organization
+    Returns the deliverable if valid, None otherwise
     """
-    conditions = [MyProtocol.id == protocol_id]
+    conditions = [MyTrialsDeliverables.id == deliverable_id]
     
     if org_id is not None:
-        conditions.append(MyProtocol.org_id == org_id)
+        conditions.append(MyTrialsDeliverables.org_id == org_id)
     
-    query = select(MyProtocol).where(and_(*conditions))
+    query = select(MyTrialsDeliverables).where(and_(*conditions))
     result = await db.execute(query)
-    protocol = result.scalar_one_or_none()
+    deliverable = result.scalar_one_or_none()
     
-    if not protocol:
+    if not deliverable:
         if org_id is not None:
-            logger.error(f"Protocol {protocol_id} not found for organization {org_id}")
+            logger.error(f"Deliverable {deliverable_id} not found for organization {org_id}")
         else:
-            logger.error(f"Protocol {protocol_id} not found")
+            logger.error(f"Deliverable {deliverable_id} not found")
     
-    return protocol
+    return deliverable
 
 
-async def check_section_exists(db: DBSession, protocol_id: int, section_type: SectionType) -> bool:
-    """Check if a section already exists for this protocol and type"""
+async def check_section_exists(db: DBSession, deliverable_id: int, section_type: SectionType) -> bool:
+    """Check if a section already exists for this deliverable and type"""
     query = select(SectionList).where(
-        SectionList.protocol_id == protocol_id,
+        SectionList.deliverable_id == deliverable_id,
         SectionList.section_type == section_type
     )
     result = await db.execute(query)
@@ -111,24 +111,24 @@ async def check_section_exists(db: DBSession, protocol_id: int, section_type: Se
     return existing_section is not None
 
 
-async def get_protocol_workflow_definition(db: DBSession, protocol_id: int) -> Optional[WorkflowDefinition]:
-    """Get the workflow definition for a specific protocol"""
+async def get_deliverable_workflow_definition(db: DBSession, deliverable_id: int) -> Optional[WorkflowDefinition]:
+    """Get the workflow definition for a specific deliverable"""
     query = select(WorkflowDefinition).join(
-        MyProtocol, MyProtocol.workflow_definition_id == WorkflowDefinition.id
+        MyTrialsDeliverables, MyTrialsDeliverables.workflow_definition_id == WorkflowDefinition.id
     ).where(
-        MyProtocol.id == protocol_id,
+        MyTrialsDeliverables.id == deliverable_id,
         WorkflowDefinition.is_active == True
     )
     result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
-async def get_workflow_stages_for_protocol(db: DBSession, protocol_id: int) -> List[WorkflowStage]:
-    """Get workflow stages for a specific protocol ordered by stage_order"""
+async def get_workflow_stages_for_deliverable(db: DBSession, deliverable_id: int) -> List[WorkflowStage]:
+    """Get workflow stages for a specific deliverable ordered by stage_order"""
     query = select(WorkflowStage).join(
-        MyProtocol, MyProtocol.workflow_definition_id == WorkflowStage.workflow_definition_id
+        MyTrialsDeliverables, MyTrialsDeliverables.workflow_definition_id == WorkflowStage.workflow_definition_id
     ).where(
-        MyProtocol.id == protocol_id
+        MyTrialsDeliverables.id == deliverable_id
     ).order_by(WorkflowStage.stage_order)
     result = await db.execute(query)
     return result.scalars().all()
@@ -146,7 +146,7 @@ async def get_agent_master(db: DBSession, agent_type: AgentType) -> Optional[Age
 
 async def create_section_agent_settings(
     db: DBSession,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     agent_assignments: List[Dict[str, Any]]
 ) -> List[SectionAgentSettings]:
@@ -177,7 +177,7 @@ async def create_section_agent_settings(
         instance_config.update(additional_config)
             
         relation = SectionAgentSettings(
-            protocol_id=protocol_id,
+            deliverable_id=deliverable_id,
             section_id=section_id,
             agent_master_id=agent_master.id,
             instance_description=assignment.get("instance_description"),
@@ -196,7 +196,7 @@ async def create_section_agent_settings(
 
 async def create_workflow_instances_empty(
     db: DBSession,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int, 
     workflow_stages: List[WorkflowStage]
 ) -> List[WorkflowStageInstance]:
@@ -205,7 +205,7 @@ async def create_workflow_instances_empty(
     
     for stage in workflow_stages:
         instance = WorkflowStageInstance(
-            protocol_id=protocol_id,
+            deliverable_id=deliverable_id,
             section_id=section_id,
             workflow_stage_id=stage.id,
             member_ids=[],  # Start with empty member list
@@ -226,10 +226,10 @@ async def create_section_from_config(
 ) -> Dict[str, Any]:
     """Create a complete section with all its relations"""
     
-    # Validate protocol exists and belongs to organization
-    protocol = await validate_protocol_exists(db, form.protocol_id, form.org_id)
-    if not protocol:
-        error_msg = f"Protocol {form.protocol_id}"
+    # Validate deliverable exists and belongs to organization
+    deliverable = await validate_deliverable_exists(db, form.deliverable_id, form.org_id)
+    if not deliverable:
+        error_msg = f"Deliverable {form.deliverable_id}"
         if form.org_id:
             error_msg += f" not found for organization {form.org_id}"
         else:
@@ -237,7 +237,7 @@ async def create_section_from_config(
         raise ValueError(error_msg)
     
     # Check if section already exists
-    section_exists = await check_section_exists(db, form.protocol_id, form.section_type)
+    section_exists = await check_section_exists(db, form.deliverable_id, form.section_type)
     if section_exists:
         return {
             "section_type": form.section_type.value,
@@ -252,7 +252,7 @@ async def create_section_from_config(
     
     # Create the section
     new_section = SectionList(
-        protocol_id=form.protocol_id,
+        deliverable_id=form.deliverable_id,
         section_type=form.section_type,
         section_number=section_definition["section_number"],
         title=section_definition["title"],
@@ -267,7 +267,7 @@ async def create_section_from_config(
     # Create section info if background provided
     if form.additional_background:
         section_info = SectionInfo(
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             section_id=new_section.id,
             info_type="background",
             info_content=form.additional_background
@@ -277,21 +277,21 @@ async def create_section_from_config(
     # Create agent settings
     agent_assignments = section_definition.get("default_agent_assignments", [])
     agent_relations = await create_section_agent_settings(
-        db, form.protocol_id, new_section.id, agent_assignments
+        db, form.deliverable_id, new_section.id, agent_assignments
     )
     
     # For virtual sections, skip workflow instance creation
     # For regular sections, create workflow instances with empty member lists
     workflow_instances = []
     if not is_virtual:
-        workflow_stages = await get_workflow_stages_for_protocol(db, form.protocol_id)
+        workflow_stages = await get_workflow_stages_for_deliverable(db, form.deliverable_id)
         
         if workflow_stages:
             workflow_instances = await create_workflow_instances_empty(
-                db, form.protocol_id, new_section.id, workflow_stages
+                db, form.deliverable_id, new_section.id, workflow_stages
             )
         else:
-            logger.warning(f"No workflow stages found for protocol {form.protocol_id}. Section created without workflow instances.")
+            logger.warning(f"No workflow stages found for deliverable {form.deliverable_id}. Section created without workflow instances.")
     
     await db.flush()
     
@@ -352,16 +352,16 @@ async def handler(form: InitializeSectionForm, db: DBSession):
 
 async def initialize_auto_sections(
     db: DBSession,
-    protocol_id: int,
+    deliverable_id: int,
     org_id: Optional[int] = None
 ) -> Dict[str, Any]:
     """
-    Initialize all sections marked with auto_initialize=true for a protocol.
-    This is typically called when a new protocol is created to set up virtual sections.
+    Initialize all sections marked with auto_initialize=true for a deliverable.
+    This is typically called when a new deliverable is created to set up virtual sections.
     
     Args:
         db: Database session
-        protocol_id: Protocol ID to initialize sections for
+        deliverable_id: Deliverable ID to initialize sections for
         org_id: Optional organization ID for validation
     
     Returns:
@@ -385,7 +385,7 @@ async def initialize_auto_sections(
                 
                 # Create form for this section
                 form = InitializeSectionForm(
-                    protocol_id=protocol_id,
+                    deliverable_id=deliverable_id,
                     org_id=org_id,
                     section_type=section_type,
                     notes=section_def.get("description")
@@ -402,7 +402,7 @@ async def initialize_auto_sections(
                     })
                     total_agents += result["agent_relations_created"]
                     total_workflows += result["workflow_instances_created"]
-                    logger.info(f"Auto-initialized section '{section_def['title']}' for protocol {protocol_id}")
+                    logger.info(f"Auto-initialized section '{section_def['title']}' for deliverable {deliverable_id}")
                 else:
                     skipped_sections.append(result["section_type"])
                     
@@ -423,7 +423,7 @@ async def initialize_auto_sections(
         }
         
     except Exception as e:
-        logger.error(f"Error in initialize_auto_sections for protocol {protocol_id}: {str(e)}")
+        logger.error(f"Error in initialize_auto_sections for deliverable {deliverable_id}: {str(e)}")
         raise
 
 
@@ -435,8 +435,8 @@ if __name__ == "__main__":
     request = InitializeSectionForm(
         user_id=1,
         org_id=1,
-        protocol_id=3,
-        section_type="knowledge_base",
+        deliverable_id=42,
+        section_type="objectives_endpoints",
         # additional_background="This section will establish primary and secondary objectives and endpoints.",
         # tags=["diabetes", "phase-2"],
         # notes="Objectives and endpoints definition"

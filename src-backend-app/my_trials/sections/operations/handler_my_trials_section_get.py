@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.enum import SectionType, SectionStatus
 
@@ -14,26 +14,26 @@ logging.basicConfig(level=logging.INFO)
 
 
 class SectionListForm(BaseModel):
-    """Request model for retrieving a list of protocol sections"""
+    """Request model for retrieving a list of deliverable sections"""
     user_id         : int                           = Field(..., description="User ID")
     org_id          : int                           = Field(..., description="Organization ID")
-    protocol_id     : int                           = Field(..., description="Protocol ID")
+    deliverable_id  : int                           = Field(..., description="Deliverable ID")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "protocol_id": 789
+                "deliverable_id": 789
             }
         }
     }
 
 
-class ProtocolSectionListItemResponse(BaseModel):
-    """Response model for a protocol section list item"""
+class DeliverableSectionListItemResponse(BaseModel):
+    """Response model for a deliverable section list item"""
     id: int
-    protocol_id: int
+    deliverable_id: int
     section_type: str
     section_number: str
     title: str
@@ -46,22 +46,22 @@ class ProtocolSectionListItemResponse(BaseModel):
 
 async def handler(form: SectionListForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # First verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Define content sections (sections that appear in protocol document)
+        # Define content sections (sections that appear in deliverable document)
         content_section_types = [
             SectionType.OBJECTIVES_ENDPOINTS,
             SectionType.STUDY_DESIGN,
@@ -73,7 +73,7 @@ async def handler(form: SectionListForm, db: DBSession):
         
         # Build query for all sections - sorted by section_number
         query = select(SectionList).where(
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         ).order_by(SectionList.section_number)
         
         # Execute query
@@ -85,9 +85,9 @@ async def handler(form: SectionListForm, db: DBSession):
         virtual_sections = []
         
         for section in sections:
-            section_item = ProtocolSectionListItemResponse(
+            section_item = DeliverableSectionListItemResponse(
                 id=section.id,
-                protocol_id=section.protocol_id,
+                deliverable_id=section.deliverable_id,
                 section_type=section.section_type.value,
                 section_number=section.section_number,
                 title=section.title,
@@ -106,7 +106,7 @@ async def handler(form: SectionListForm, db: DBSession):
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Protocol sections retrieved successfully",
+            message="Deliverable sections retrieved successfully",
             data={
                 "content": content_sections,
                 "virtual": virtual_sections
@@ -114,10 +114,10 @@ async def handler(form: SectionListForm, db: DBSession):
         )
         
     except Exception as e:
-        logger.error(f"Error retrieving protocol sections: {str(e)}")
+        logger.error(f"Error retrieving deliverable sections: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving protocol sections: {str(e)}",
+            message=f"Error retrieving deliverable sections: {str(e)}",
             data=None
         )
 
@@ -131,7 +131,7 @@ if __name__ == "__main__":
     request = SectionListForm(
         user_id=1,
         org_id=1,
-        protocol_id=3
+        deliverable_id=3
     )
     
     result = test_handler(handler, request, stage='dev')
