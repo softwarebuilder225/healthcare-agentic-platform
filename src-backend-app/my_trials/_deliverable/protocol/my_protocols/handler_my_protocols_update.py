@@ -14,7 +14,7 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateProtocolForm(BaseModel):
     """Request model for updating a protocol deliverable"""
-    trial_id        : Optional[int] = Field(None, description="MyTrials ID")
+    deliverable_id  : int = Field(..., description="Protocol deliverable ID")
     org_id          : Optional[int] = Field(None, description="Organization ID")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
     status          : Optional[str] = Field(None, description="Protocol deliverable status to update")
@@ -23,7 +23,7 @@ class UpdateProtocolForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "trial_id": 1,
+                "deliverable_id": 1,
                 "org_id": 149,
                 "tags": ["oncology", "phase-3", "updated"],
                 "status": "in_progress",
@@ -35,25 +35,10 @@ class UpdateProtocolForm(BaseModel):
 
 async def handler(form: UpdateProtocolForm, db: DBSession):
     try:
-        # Find the trial to verify org_id
-        trial_query = select(MyTrials).where(
-            MyTrials.id == form.trial_id,
-            MyTrials.org_id == form.org_id
-        )
-        
-        trial_result = await db.execute(trial_query)
-        trial = trial_result.scalar_one_or_none()
-        
-        if not trial:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Trial not found or access denied",
-                data=None
-            )
-        
-        # Find the protocol deliverable
+        # Query protocol deliverable directly
         deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.my_trials_id == form.trial_id,
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id,
             MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
         )
         
@@ -63,7 +48,7 @@ async def handler(form: UpdateProtocolForm, db: DBSession):
         if not protocol_deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol deliverable not found",
+                message="Protocol deliverable not found or access denied",
                 data=None
             )
         
@@ -104,7 +89,7 @@ if __name__ == "__main__":
     
     request = UpdateProtocolForm(
         org_id=149,
-        trial_id=1,
+        deliverable_id=1,
         tags=["oncology", "phase-3"],
         status="in_progress",
         notes="Updated protocol with additional requirements"

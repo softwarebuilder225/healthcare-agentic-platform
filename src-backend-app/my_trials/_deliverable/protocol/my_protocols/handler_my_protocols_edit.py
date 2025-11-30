@@ -18,7 +18,7 @@ class EditProtocolForm(BaseModel):
     """Request model for editing an existing protocol deliverable"""
 
     org_id                  : Optional[int] = Field(None, description="Organization ID")
-    trial_id                : Optional[int] = Field(None, description="MyTrials ID to edit")
+    deliverable_id          : int = Field(..., description="Protocol deliverable ID")
     nct_trial_id            : Optional[str] = Field(None, description="NCT Trial ID")
     my_trials_version_name  : Optional[str] = Field(None, description="Version name for the trial")
     status                  : Optional[str] = Field(None, description="Protocol deliverable status")
@@ -36,7 +36,7 @@ class EditProtocolForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 456,
-                "trial_id": 1,
+                "deliverable_id": 1,
                 "nct_trial_id": "NCT04567890",
                 "my_trials_version_name": "Version 2.0",
                 "status": "in_progress",
@@ -75,42 +75,32 @@ class EditProtocolResponse(BaseModel):
 async def handler(form: EditProtocolForm, db: DBSession):
     try:
         
-        # Find the existing trial
-        query = select(MyTrials).where(
-            MyTrials.id == form.trial_id,
-            MyTrials.org_id == form.org_id
+        # Query protocol deliverable directly and join with trial
+        query = select(MyTrialsDeliverables, MyTrials).join(
+            MyTrials, MyTrialsDeliverables.my_trials_id == MyTrials.id
+        ).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id,
+            MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
         )
         
         result = await db.execute(query)
-        my_trial = result.scalar_one_or_none()
+        row = result.first()
         
-        if not my_trial:
+        if not row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Trial not found or access denied",
+                message="Protocol deliverable not found or access denied",
                 data=None
             )
+        
+        protocol_deliverable, my_trial = row
         
         # Update trial fields if provided
         if form.nct_trial_id is not None:
             my_trial.trial_id = form.nct_trial_id
         if form.my_trials_version_name is not None:
             my_trial.my_trials_version_name = form.my_trials_version_name
-        
-        # Get or create protocol deliverable
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.my_trials_id == my_trial.id,
-            MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
-        )
-        deliverable_result = await db.execute(deliverable_query)
-        protocol_deliverable = deliverable_result.scalar_one_or_none()
-        
-        if not protocol_deliverable:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Protocol deliverable not found",
-                data=None
-            )
         
         # Update protocol deliverable fields if provided
         if form.status is not None:
@@ -193,7 +183,7 @@ if __name__ == "__main__":
     
     request = EditProtocolForm(
         org_id=149,
-        trial_id=1,
+        deliverable_id=1,
         # nct_trial_id="NCT04567890",
         my_trials_version_name="Version 2.0",
         status="in_progress",

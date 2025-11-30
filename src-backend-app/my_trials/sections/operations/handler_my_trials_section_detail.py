@@ -6,7 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import (
     SectionList, SectionInfo
 )
@@ -19,10 +19,10 @@ logging.basicConfig(level=logging.INFO)
 
 
 class SectionDetailForm(BaseModel):
-    """Request model for retrieving protocol section details"""
+    """Request model for retrieving deliverable section details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
     org_id: int = Field(..., description="Organization ID")
-    protocol_id: int = Field(..., description="Protocol ID")
+    deliverable_id: int = Field(..., description="Deliverable ID")
     section_id: int = Field(..., description="Section ID to retrieve")
     
     model_config = {
@@ -30,7 +30,7 @@ class SectionDetailForm(BaseModel):
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101
             }
         }
@@ -61,10 +61,10 @@ class WorkflowInstanceDetail(BaseModel):
     created_at: str
     updated_at: str
 
-class ProtocolSectionDetailResponse(BaseModel):
-    """Response model for protocol section details"""
+class DeliverableSectionDetailResponse(BaseModel):
+    """Response model for deliverable section details"""
     id: int
-    protocol_id: int
+    deliverable_id: int
     section_type: str
     section_number: str
     title: str
@@ -81,25 +81,25 @@ class ProtocolSectionDetailResponse(BaseModel):
 
 async def handler(form: SectionDetailForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # First verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Find the protocol section with related info loaded
+        # Find the deliverable section with related info loaded
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -108,14 +108,14 @@ async def handler(form: SectionDetailForm, db: DBSession):
         if not section:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
+                message="Deliverable section not found or access denied",
                 data=None
             )
         
         # Get section info records
         info_query = select(SectionInfo).where(
             SectionInfo.section_id == form.section_id,
-            SectionInfo.protocol_id == form.protocol_id
+            SectionInfo.deliverable_id == form.deliverable_id
         ).order_by(SectionInfo.created_at)
         
         info_result = await db.execute(info_query)
@@ -171,9 +171,9 @@ async def handler(form: SectionDetailForm, db: DBSession):
             workflow_instance_details.append(workflow_detail)
         
         # Prepare response
-        response = ProtocolSectionDetailResponse(
+        response = DeliverableSectionDetailResponse(
             id=section.id,
-            protocol_id=section.protocol_id,
+            deliverable_id=section.deliverable_id,
             section_type=section.section_type.value,
             section_number=section.section_number,
             title=section.title,
@@ -189,15 +189,15 @@ async def handler(form: SectionDetailForm, db: DBSession):
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Protocol section details retrieved successfully",
+            message="Deliverable section details retrieved successfully",
             data=response.model_dump()
         )
         
     except Exception as e:
-        logger.error(f"Error retrieving protocol section details: {str(e)}")
+        logger.error(f"Error retrieving deliverable section details: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving protocol section details: {str(e)}",
+            message=f"Error retrieving deliverable section details: {str(e)}",
             data=None
         )
 
@@ -211,7 +211,7 @@ if __name__ == "__main__":
     request = SectionDetailForm(
         user_id=1,
         org_id=1,
-        protocol_id=4,
+        deliverable_id=4,
         section_id=8
     )
     

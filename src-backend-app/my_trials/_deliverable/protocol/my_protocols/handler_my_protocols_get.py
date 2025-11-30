@@ -45,10 +45,12 @@ class ProtocolListForm(BaseModel):
 
 class ProtocolListItemResponse(BaseModel):
     """Response model for a trial with protocol deliverable"""
-    id: int
+    trial_id: int
+    deliverable_id: int
+    deliverable_uq_id: str
     protocol_uq_id: str
     org_id: int
-    trial_id: str
+    trial_nct_id: str
     protocol_version_name: str
     status: str
     tags: List[str]
@@ -171,10 +173,12 @@ async def handler(form: ProtocolListForm, db: DBSession):
         trial_responses = []
         for row in trials:
             trial_item = ProtocolListItemResponse(
-                id=row.trial_id,
+                trial_id=row.trial_id,
+                deliverable_id=row.deliverable_id,
+                deliverable_uq_id='full_protocol',
                 protocol_uq_id=row.my_trials_uq_id,
                 org_id=row.org_id,
-                trial_id=row.trial_nct_id,
+                trial_nct_id=row.trial_nct_id,
                 protocol_version_name=row.my_trials_version_name,
                 status=row.deliverable_status.value,
                 tags=row.deliverable_tags or [],
