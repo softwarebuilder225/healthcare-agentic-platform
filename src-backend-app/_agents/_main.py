@@ -13,6 +13,7 @@ from _agents._agent_config import AgentRuntimeConfig
 from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 # Import all individual agents (after base classes are defined)
+# Protocol agents
 from _agents.protocol.agent_conversation_summary import ConversationSummaryAgent
 from _agents.protocol.agent_objectives_endpoints import ObjectivesEndpointsAgent
 from _agents.protocol.agent_eligibility_criteria import EligibilityCriteriaAgent
@@ -23,6 +24,16 @@ from _agents.protocol.agent_statistical_consideration import StatisticalConsider
 from _agents.protocol.agent_knowledge_base import KnowledgeBaseAgent
 from _agents.protocol.agent_protocol_generation import ProtocolGenerationAgent
 
+# CSR agents
+from _agents.csr.agent_synopsis import SynopsisAgent
+from _agents.csr.agent_introduction import IntroductionAgent
+from _agents.csr.agent_study_objectives import StudyObjectivesAgent
+from _agents.csr.agent_investigational_plan import InvestigationalPlanAgent
+from _agents.csr.agent_study_patients import StudyPatientsAgent
+from _agents.csr.agent_efficacy_evaluation import EfficacyEvaluationAgent
+from _agents.csr.agent_safety_evaluation import SafetyEvaluationAgent
+from _agents.csr.agent_discussion_conclusions import DiscussionConclusionsAgent
+
 
 class SectionAgentFactory:
     """Factory for creating section agents"""
@@ -31,6 +42,7 @@ class SectionAgentFactory:
     def get_agent_class(section_type: str) -> BaseSectionAgent:
         """Get the appropriate agent class for a section type"""
         agents = {
+            # Protocol agents
             "objectives_endpoints": ObjectivesEndpointsAgent,
             "study_design": StudyDesignAgent,
             "eligibility_criteria": EligibilityCriteriaAgent,
@@ -39,7 +51,17 @@ class SectionAgentFactory:
             "statistical_considerations": StatisticalConsiderationsAgent,
             "knowledge_base": KnowledgeBaseAgent,
             "conversation_summary": ConversationSummaryAgent,
-            "generate_protocol": ProtocolGenerationAgent
+            "generate_protocol": ProtocolGenerationAgent,
+            
+            # CSR agents
+            "csr_synopsis": SynopsisAgent,
+            "csr_introduction": IntroductionAgent,
+            "csr_study_objectives": StudyObjectivesAgent,
+            "csr_investigational_plan": InvestigationalPlanAgent,
+            "csr_study_patients": StudyPatientsAgent,
+            "csr_efficacy_evaluation": EfficacyEvaluationAgent,
+            "csr_safety_evaluation": SafetyEvaluationAgent,
+            "csr_discussion_conclusions": DiscussionConclusionsAgent
         }
         
         agent_class = agents.get(section_type)
@@ -67,6 +89,7 @@ class SectionAgentFactory:
     def get_all_section_types() -> list[str]:
         """Get all available section types"""
         return [
+            # Protocol sections
             "objectives_endpoints",
             "study_design", 
             "eligibility_criteria",
@@ -75,7 +98,17 @@ class SectionAgentFactory:
             "statistical_considerations",
             "knowledge_base",
             "conversation_summary",
-            "generate_protocol"
+            "generate_protocol",
+            
+            # CSR sections
+            "csr_synopsis",
+            "csr_introduction",
+            "csr_study_objectives",
+            "csr_investigational_plan",
+            "csr_study_patients",
+            "csr_efficacy_evaluation",
+            "csr_safety_evaluation",
+            "csr_discussion_conclusions"
         ]
     
     @staticmethod
@@ -88,6 +121,20 @@ class SectionAgentFactory:
             "study_intervention",
             "schedule_activities",
             "statistical_considerations"
+        ]
+    
+    @staticmethod
+    def get_csr_section_types() -> list[str]:
+        """Get CSR section types"""
+        return [
+            "csr_synopsis",
+            "csr_introduction",
+            "csr_study_objectives",
+            "csr_investigational_plan",
+            "csr_study_patients",
+            "csr_efficacy_evaluation",
+            "csr_safety_evaluation",
+            "csr_discussion_conclusions"
         ]
     
     @staticmethod
