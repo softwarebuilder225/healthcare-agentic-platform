@@ -5,7 +5,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from common.security.security_headers_middleware import SecurityHeadersMiddleware, SecurityHeadersConfig
 
 # Import routers
-from my_trials.protocol.protocol_routes               import protocol_router
+from my_trials._deliverable.protocol.protocol_routes  import protocol_router
 from general.general_routes                 import general_router
 from document.routes                        import document_router
 from manage.manage_routes                   import manage_router
@@ -68,7 +68,7 @@ async def lifespan(app: FastAPI):
         # Initialize agent cache (requires DB to be ready)
         try:
             logger.info("Initializing agent configuration cache...")
-            from my_trials.protocol.utils.cached_agent_service import initialize_agent_cache
+            from my_trials._util.cached_agent_service import initialize_agent_cache
             from common.db.session import get_async_session
             
             async with get_async_session() as db:

@@ -8,7 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 # os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext
+from common.auth.dependencies import CurrentUserContext, KitsaAdminContext
 
 # Import handlers
 from my_trials._general.dashboard.handler_my_trials_get import handler as get_trials_handler, TrialListForm
@@ -19,6 +19,10 @@ from my_trials._general.dashboard.handler_my_trials_team_get import handler as g
 from my_trials._general.dashboard.handler_my_trials_team_add import handler as add_team_members_handler, AddTeamMembersForm
 from my_trials._general.dashboard.handler_my_trials_team_update import handler as update_team_members_handler, UpdateTeamMembersForm
 from my_trials._general.dashboard.handler_my_trials_team_delete import handler as delete_team_members_handler, DeleteTeamMembersForm
+
+# Import deliverables handlers
+from my_trials._general.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
+from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverables_handler, UpdateMyTrialsDeliverablesForm
 
 
 my_trials_router = APIRouter()
@@ -213,3 +217,50 @@ async def delete_team_members(
     delete_data.org_id = user_context['active_org_id']
     
     return await delete_team_members_handler(delete_data, db)
+
+
+# ------------------------------------------------
+# Deliverables APIs
+# ------------------------------------------------
+
+@my_trials_router.get("/deliverables/{my_trials_id}")
+async def get_deliverables(
+    my_trials_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get all deliverables for a trial
+    
+    - **my_trials_id**: Trial ID to get deliverables for
+    """
+    
+    form = MyTrialsDeliverablesListForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        my_trials_id=my_trials_id
+    )
+    
+    return await get_deliverables_handler(form, db)
+
+
+@my_trials_router.put("/deliverables/{my_trials_id}")
+async def update_deliverables(
+    my_trials_id: int,
+    update_data: UpdateMyTrialsDeliverablesForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """
+    Update deliverables for a trial (Kitsa Admin only)
+    
+    - **my_trials_id**: Trial ID to update deliverables for
+    - **update_data**: List of deliverable unique IDs to keep (others will be removed)
+    """
+    
+    # Ensure the my_trials_id from the path is used
+    update_data.my_trials_id = my_trials_id
+    update_data.user_id = user_context['user_id']
+    update_data.org_id = user_context['active_org_id']
+    
+    return await update_deliverables_handler(update_data, db)

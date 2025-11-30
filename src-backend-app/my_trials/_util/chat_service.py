@@ -58,12 +58,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 from pydantic_ai import UsageLimits
 
-from my_trials.protocol.utils.utils_section_agents import (
+from my_trials._util.utils_section_agents import (
     get_agent_for_section,
     get_section_type_from_section_id,
     get_latest_conversation_for_section
 )
-from my_trials.protocol.utils.utils_conversation import (
+from my_trials._util.utils_conversation import (
     get_conversation_by_id,
     create_conversation,
     initialize_agent_state,
@@ -71,8 +71,8 @@ from my_trials.protocol.utils.utils_conversation import (
     get_messages_paginated,
     validate_conversation_access
 )
-from my_trials.protocol.utils.cached_agent_service            import cached_agent_service
-from my_trials.protocol.utils.utils_conversation_summary      import trigger_background_summarization
+from my_trials._util.cached_agent_service            import cached_agent_service
+from my_trials._util.utils_conversation_summary      import trigger_background_summarization
 
 from common.utils.utils_logging             import logger, log_agent_result
 

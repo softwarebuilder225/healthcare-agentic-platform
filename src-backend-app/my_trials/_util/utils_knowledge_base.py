@@ -16,7 +16,7 @@ from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModel
 from openai.types.responses import WebSearchToolParam
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
-from my_trials.protocol.utils.util_openai_embed import OpenAIEmbedder, OpenAIConfig
+from my_trials._util.util_openai_embed import OpenAIEmbedder, OpenAIConfig
 
 from common.models.protocol.knowledge_base_models  import KnowledgeSearchResult
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (

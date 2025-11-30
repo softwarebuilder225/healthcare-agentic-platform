@@ -17,9 +17,9 @@ from common.sqlalchemy_models.my_trials._general.approval         import Section
 from common.sqlalchemy_models.my_trials._general.enum             import ContentVersionStatus
 from common.models.protocol.chat_models                 import ProtocolGenerationResponse
 
-from my_trials.protocol.generate.helper_functions                 import format_document_output
-from my_trials.protocol.generate.make_prompt                      import make_input_prompt
-from my_trials.protocol.generate.prompts.main_system_prompt       import system_prompt
+from my_trials._deliverable.protocol.generate.helper_functions                 import format_document_output
+from my_trials._deliverable.protocol.generate.make_prompt                      import make_input_prompt
+from my_trials._deliverable.protocol.generate.prompts.main_system_prompt       import system_prompt
 
 from common.utils.config_settings                       import get_settings
 from common.ai.ai_settings                              import get_ai_settings
