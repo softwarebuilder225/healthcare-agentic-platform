@@ -18,10 +18,7 @@ from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_get      
 from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
 from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
 from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_get                        import handler as get_team_members_handler, GetTeamMembersForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_add                        import handler as add_team_members_handler, AddTeamMembersForm
 from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_update                     import handler as update_team_members_handler, UpdateTeamMembersForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_delete                     import handler as delete_team_members_handler, DeleteTeamMembersForm
 
 from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
 from my_trials.sections.operations.handler_protocol_section_get                  import handler as get_sections_handler, SectionListForm
@@ -194,77 +191,20 @@ async def edit_protocol(
 # ------------------------------------------------
 # Protocol Team Management APIs
 # ------------------------------------------------
-@protocol_router.get("/team/{protocol_id}")
-async def get_protocol_team_members(
-    protocol_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Get team members for a protocol"""
-    form = GetTeamMembersForm(protocol_id=protocol_id)
-    return await get_team_members_handler(form, db)
-
-
-@protocol_router.post("/team/{protocol_id}/add")
-async def add_protocol_team_members(
-    protocol_id: int,
-    team_data: AddTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Add team members to a protocol"""
-    # Override the protocol_id from the URL path
-    team_data.protocol_id = protocol_id
-    team_data.user_id = user_context['user_id']
-    team_data.org_id = user_context['active_org_id']
-
-    return await add_team_members_handler(team_data, db)
-
-
-@protocol_router.put("/team/{protocol_id}/update")
-async def add_protocol_team_members(
+@protocol_router.put("/team/{protocol_id}")
+async def update_protocol_team_members(
     protocol_id: int,
     team_data: UpdateTeamMembersForm,
     user_context: CurrentUserContext,
     db: DBSession
 ):
-    """Add team members to a protocol"""
-    # Override the protocol_id from the URL path
-    team_data.protocol_id = protocol_id
+    """Sync team members for a protocol - adds new, updates existing, removes unlisted"""
+    # Override the trial_id from the URL path
+    team_data.trial_id = protocol_id
     team_data.user_id = user_context['user_id']
     team_data.org_id = user_context['active_org_id']
 
     return await update_team_members_handler(team_data, db)
-
-
-@protocol_router.put("/team/{protocol_id}/delete")
-async def delete_protocol_team_members(
-    protocol_id: int,
-    team_data: DeleteTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Remove team members from a protocol"""
-    # Override the protocol_id from the URL path
-    team_data.protocol_id = protocol_id
-    
-    return await delete_team_members_handler(team_data, db)
-
-
-@protocol_router.delete("/team/{protocol_id}/members/{user_id_to_delete}")
-async def delete_single_protocol_team_member(
-    protocol_id: int,
-    user_id_to_delete: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Remove a single team member from a protocol"""
-    form = DeleteTeamMembersForm(
-        protocol_id=protocol_id,
-        user_ids=[user_id_to_delete]
-    )
-    
-    return await delete_team_members_handler(form, db)
 
 
 # ------------------------------------------------

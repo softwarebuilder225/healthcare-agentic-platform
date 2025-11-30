@@ -1,47 +1,57 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, and_
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.my_trials import (
-    MyTrials as MyProtocol, MyTrialsInfo as ProtocolTrialInfo
+    MyTrials, MyTrialsInfo, MyTrialsDeliverables, MyTrialsDeliverablesTrialContext
 )
-from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus as ProtocolStatus
+from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
 class EditProtocolForm(BaseModel):
-    """Request model for editing an existing protocol"""
+    """Request model for editing an existing protocol deliverable"""
 
     org_id                  : Optional[int] = Field(None, description="Organization ID")
-    protocol_id             : Optional[int] = Field(None, description="Protocol ID to edit")
-    trial_id                : Optional[str] = Field(None, description="Trial ID associated with this protocol")
-    protocol_version_name   : Optional[str] = Field(None, description="Version name for the protocol")
-    status                  : Optional[str] = Field(None, description="Protocol status")
-    tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
-    notes                   : Optional[str] = Field(None, description="Additional notes")
+    trial_id                : Optional[int] = Field(None, description="MyTrials ID to edit")
+    nct_trial_id            : Optional[str] = Field(None, description="NCT Trial ID")
+    my_trials_version_name  : Optional[str] = Field(None, description="Version name for the trial")
+    status                  : Optional[str] = Field(None, description="Protocol deliverable status")
+    tags                    : Optional[List[str]] = Field(None, description="Tags for protocol deliverable")
+    notes                   : Optional[str] = Field(None, description="Notes for protocol deliverable")
 
-    # Trial information
+    # Trial information from MyTrialsInfo
     trial_title             : Optional[str] = Field(None, description="Title of the trial")
     conditions              : Optional[List[str]] = Field(None, description="Medical conditions")
-    trial_info              : Optional[str] = Field(None, description="Trial Information")
+    
+    # Trial contexts (list of context dictionaries)
+    trial_context          : Optional[List[Dict[str, Any]]] = Field(None, description="Trial context information (context_type, trial_info, source, notes, tags)")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "org_id": 456,
-                "protocol_id": 1,
-                "trial_id": "NCT04567890",
-                "protocol_version_name": "Version 2.0",
+                "trial_id": 1,
+                "nct_trial_id": "NCT04567890",
+                "my_trials_version_name": "Version 2.0",
                 "status": "in_progress",
                 "trial_title": "A Phase III Study of Drug X in Patients with Condition Y",
                 "conditions": ["Breast Cancer", "Metastatic Cancer"],
-                "trial_info": "Updated scientific background...",
-                "tags": ["oncology", "breast-cancer", "phase-3", "updated"],
+                "trial_context": [
+                    {
+                        "context_type": "trial_background",
+                        "trial_info": "Updated scientific background...",
+                        "source": "Protocol v2.0",
+                        "notes": "Revised after FDA feedback",
+                        "tags": ["background", "scientific"]
+                    }
+                ],
+                "tags": ["oncology", "breast-cancer", "phase-3"],
                 "notes": "Updated protocol draft"
             }
         }
@@ -65,52 +75,66 @@ class EditProtocolResponse(BaseModel):
 async def handler(form: EditProtocolForm, db: DBSession):
     try:
         
-        # Find the existing protocol
-        query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # Find the existing trial
+        query = select(MyTrials).where(
+            MyTrials.id == form.trial_id,
+            MyTrials.org_id == form.org_id
         )
         
         result = await db.execute(query)
-        protocol = result.scalar_one_or_none()
+        my_trial = result.scalar_one_or_none()
         
-        if not protocol:
+        if not my_trial:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Trial not found or access denied",
                 data=None
             )
         
-        # Update protocol fields if provided
-        if form.trial_id is not None:
-            protocol.trial_id = form.trial_id
-        if form.protocol_version_name is not None:
-            protocol.protocol_version_name = form.protocol_version_name
+        # Update trial fields if provided
+        if form.nct_trial_id is not None:
+            my_trial.trial_id = form.nct_trial_id
+        if form.my_trials_version_name is not None:
+            my_trial.my_trials_version_name = form.my_trials_version_name
+        
+        # Get or create protocol deliverable
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.my_trials_id == my_trial.id,
+            MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
+        )
+        deliverable_result = await db.execute(deliverable_query)
+        protocol_deliverable = deliverable_result.scalar_one_or_none()
+        
+        if not protocol_deliverable:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Protocol deliverable not found",
+                data=None
+            )
+        
+        # Update protocol deliverable fields if provided
         if form.status is not None:
-            protocol.status = form.status
+            protocol_deliverable.status = form.status
         if form.tags is not None:
-            # Convert tags to set to remove duplicates, then back to list
-            protocol.tags = list(set(form.tags))
+            protocol_deliverable.tags = list(set(form.tags))
         if form.notes is not None:
-            protocol.notes = form.notes
+            protocol_deliverable.notes = form.notes
         
         # Check if we need to create or update trial info
-        has_trial_data = any([
-            form.trial_title, form.conditions, form.trial_info,
-        ])
+        has_trial_info_data = any([form.trial_title, form.conditions])
         
-        if has_trial_data:
+        if has_trial_info_data:
             # Check if trial info already exists
-            trial_query = select(ProtocolTrialInfo).where(
-                ProtocolTrialInfo.protocol_id == protocol.id
+            trial_info_query = select(MyTrialsInfo).where(
+                MyTrialsInfo.my_trials_id == my_trial.id
             )
-            trial_result = await db.execute(trial_query)
-            trial_info = trial_result.scalar_one_or_none()
+            trial_info_result = await db.execute(trial_info_query)
+            trial_info = trial_info_result.scalar_one_or_none()
             
             if not trial_info:
                 # Create new trial info
-                trial_info = ProtocolTrialInfo(
-                    protocol_id=protocol.id
+                trial_info = MyTrialsInfo(
+                    my_trials_id=my_trial.id
                 )
                 db.add(trial_info)
             
@@ -118,10 +142,30 @@ async def handler(form: EditProtocolForm, db: DBSession):
             if form.trial_title is not None:
                 trial_info.trial_title = form.trial_title
             if form.conditions is not None:
-                # Convert conditions to set to remove duplicates, then back to list
                 trial_info.conditions = list(set(form.conditions))
-            if form.trial_info is not None:
-                trial_info.trial_info = form.trial_info
+        
+        # Handle trial contexts
+        if form.trial_context is not None:
+            # Delete existing contexts for this deliverable
+            delete_query = select(MyTrialsDeliverablesTrialContext).where(
+                MyTrialsDeliverablesTrialContext.deliverable_id == protocol_deliverable.id
+            )
+            delete_result = await db.execute(delete_query)
+            existing_contexts = delete_result.scalars().all()
+            for ctx in existing_contexts:
+                await db.delete(ctx)
+            
+            # Create new contexts
+            for context_data in form.trial_context:
+                new_context = MyTrialsDeliverablesTrialContext(
+                    deliverable_id=protocol_deliverable.id,
+                    context_type=context_data.get('context_type'),
+                    trial_info=context_data.get('trial_info'),
+                    source=context_data.get('source'),
+                    notes=context_data.get('notes'),
+                    tags=context_data.get('tags', [])
+                )
+                db.add(new_context)
         
         # Commit all changes
         await db.commit()
@@ -148,12 +192,20 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = EditProtocolForm(
-        org_id=1,
-        protocol_id=1,
-        trial_id="NCT04567890",
-        protocol_version_name="Version 2.0",
+        org_id=149,
+        trial_id=1,
+        # nct_trial_id="NCT04567890",
+        my_trials_version_name="Version 2.0",
         status="in_progress",
-        trial_info="Updated trial information.",
+        trial_context=[
+            {
+                "context_type": "trial_background",
+                "trial_info": "Updated trial information.",
+                "source": "Protocol v2.0",
+                "notes": "Updated after review",
+                "tags": ["background"]
+            }
+        ],
         tags=["oncology", "phase-3", "updated"]
     )
     

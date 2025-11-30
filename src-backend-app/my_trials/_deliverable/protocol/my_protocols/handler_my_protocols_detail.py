@@ -2,13 +2,13 @@ import logging
 from typing import Optional, Dict, Any, List
 from datetime import date
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, and_
 from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.my_trials import (
-    MyTrials as MyProtocol, MyTrialsInfo as ProtocolTrialInfo, MyTrialsTeamMember as ProtocolTeamMember
+    MyTrials, MyTrialsInfo, MyTrialsTeamMember, MyTrialsDeliverables, MyTrialsDeliverablesTrialContext
 )
 from common.utils.utils_user_details import _get_user_details
 
@@ -19,14 +19,14 @@ class ProtocolDetailForm(BaseModel):
     """Request model for retrieving protocol details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
     org_id: int = Field(..., description="Organization ID")
-    protocol_id: int = Field(..., description="Protocol ID to retrieve")
+    trial_id: int = Field(..., description="MyTrials ID to retrieve")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "protocol_id": 1
+                "trial_id": 1
             }
         }
     }
@@ -62,20 +62,22 @@ class ProtocolDetailResponse(BaseModel):
     created_at: str
     updated_at: str
     
-    # Trial information (flattened)
+    # Trial information from MyTrialsInfo
     trial_title: Optional[str] = None
     conditions: Optional[list[str]] = None
-    trial_info: Optional[str] = None
+    
+    # Trial contexts from MyTrialsDeliverablesTrialContext
+    trial_context: List[Dict[str, Any]] = Field(default_factory=list, description="Trial context information")
     
     # Team members
     team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Protocol team members")
 
 
-async def get_protocol_team_members(db_session: DBSession, protocol_id: int) -> List[ProtocolTeamMember]:
-    """Get all team members for a protocol"""
-    stmt = select(ProtocolTeamMember).where(
-        ProtocolTeamMember.protocol_id == protocol_id
-    ).order_by(ProtocolTeamMember.created_at)
+async def get_trial_team_members(db_session: DBSession, my_trials_id: int) -> List[MyTrialsTeamMember]:
+    """Get all team members for a trial"""
+    stmt = select(MyTrialsTeamMember).where(
+        MyTrialsTeamMember.my_trials_id == my_trials_id
+    ).order_by(MyTrialsTeamMember.created_at)
     
     result = await db_session.execute(stmt)
     return result.scalars().all()
@@ -83,12 +85,33 @@ async def get_protocol_team_members(db_session: DBSession, protocol_id: int) -> 
 
 async def handler(form: ProtocolDetailForm, db: DBSession):
     try:
-        # Single query with LEFT JOIN to get protocol and trial info
-        query = select(MyProtocol, ProtocolTrialInfo).outerjoin(
-            ProtocolTrialInfo, MyProtocol.id == ProtocolTrialInfo.protocol_id
+        # Query MyTrials with MyTrialsInfo and protocol deliverable
+        query = select(
+            MyTrials.id.label('trial_id'),
+            MyTrials.my_trials_uq_id,
+            MyTrials.org_id,
+            MyTrials.trial_id.label('trial_nct_id'),
+            MyTrials.my_trials_version_name,
+            MyTrialsInfo.trial_title,
+            MyTrialsInfo.conditions,
+            MyTrialsDeliverables.id.label('deliverable_id'),
+            MyTrialsDeliverables.status.label('deliverable_status'),
+            MyTrialsDeliverables.name.label('deliverable_name'),
+            MyTrialsDeliverables.tags.label('deliverable_tags'),
+            MyTrialsDeliverables.notes.label('deliverable_notes'),
+            MyTrialsDeliverables.created_at.label('deliverable_created_at'),
+            MyTrialsDeliverables.updated_at.label('deliverable_updated_at'),
+        ).outerjoin(
+            MyTrialsInfo, MyTrials.id == MyTrialsInfo.my_trials_id
+        ).join(
+            MyTrialsDeliverables,
+            and_(
+                MyTrials.id == MyTrialsDeliverables.my_trials_id,
+                MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
+            )
         ).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+            MyTrials.id == form.trial_id,
+            MyTrials.org_id == form.org_id
         )
         
         result = await db.execute(query)
@@ -97,23 +120,33 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
         if not row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Trial or protocol not found or access denied",
                 data=None
             )
         
-        protocol, trial_info = row
+        # Get trial contexts for this protocol deliverable
+        context_query = select(MyTrialsDeliverablesTrialContext).where(
+            MyTrialsDeliverablesTrialContext.deliverable_id == row.deliverable_id
+        ).order_by(MyTrialsDeliverablesTrialContext.created_at)
         
-        # Get trial info fields if they exist
-        trial_fields = {}
-        if trial_info:
-            trial_fields = {
-                "trial_title": trial_info.trial_title,
-                "conditions": trial_info.conditions,
-                "trial_info": trial_info.trial_info,
+        context_result = await db.execute(context_query)
+        trial_context = context_result.scalars().all()
+        
+        # Build trial contexts list
+        trial_context_list = [
+            {
+                "context_type": ctx.context_type,
+                "trial_info": ctx.trial_info,
+                "source": ctx.source,
+                "notes": ctx.notes,
+                "tags": ctx.tags or [],
+                "updated_at": ctx.updated_at.isoformat()
             }
+            for ctx in trial_context
+        ]
         
         # Get team members
-        team_members = await get_protocol_team_members(db, form.protocol_id)
+        team_members = await get_trial_team_members(db, form.trial_id)
         
         # Get user details for all team members
         user_ids = [member.user_id for member in team_members]
@@ -134,18 +167,20 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
         
         # Prepare response
         response = ProtocolDetailResponse(
-            id=protocol.id,
-            protocol_uq_id=protocol.protocol_uq_id,
-            org_id=protocol.org_id,
-            trial_id=protocol.trial_id,
-            protocol_version_name=protocol.protocol_version_name,
-            status=protocol.status.value,
-            tags=protocol.tags or [],
-            notes=protocol.notes,
-            created_at=protocol.created_at.isoformat(),
-            updated_at=protocol.updated_at.isoformat(),
-            team_members=team_member_details,
-            **trial_fields
+            id=row.trial_id,
+            protocol_uq_id=row.my_trials_uq_id,
+            org_id=row.org_id,
+            trial_id=row.trial_nct_id,
+            protocol_version_name=row.my_trials_version_name,
+            status=row.deliverable_status.value,
+            tags=row.deliverable_tags or [],
+            notes=row.deliverable_notes,
+            created_at=row.deliverable_created_at.isoformat(),
+            updated_at=row.deliverable_updated_at.isoformat(),
+            trial_title=row.trial_title,
+            conditions=row.conditions,
+            trial_context=trial_context_list,
+            team_members=team_member_details
         )
         
         return StandardResponse(
@@ -170,8 +205,8 @@ if __name__ == "__main__":
     
     request = ProtocolDetailForm(
         user_id=1,
-        org_id=1,
-        protocol_id=1
+        org_id=149,
+        trial_id=1
     )
     
     result = test_handler(handler, request, stage='dev')

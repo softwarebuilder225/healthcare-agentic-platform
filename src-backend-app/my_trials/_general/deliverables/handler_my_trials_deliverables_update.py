@@ -101,6 +101,7 @@ async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
             
             new_deliverable = MyTrialsDeliverables(
                 my_trials_id=form.my_trials_id,
+                org_id=form.org_id,
                 deliverable_uq_id=deliverable_enum,
                 name=ref_deliverable.name,
                 description=ref_deliverable.description,
@@ -226,7 +227,7 @@ if __name__ == "__main__":
     request = UpdateMyTrialsDeliverablesForm(
         user_id=1,
         org_id=1,
-        my_trials_id=1,
+        my_trials_id=2,
         deliverable_uq_ids=all_deliverable_types
     )
     
