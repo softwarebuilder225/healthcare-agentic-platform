@@ -21,11 +21,11 @@ from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_edit     
 from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_update                     import handler as update_team_members_handler, UpdateTeamMembersForm
 
 from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
-from my_trials.sections.operations.handler_protocol_section_get                  import handler as get_sections_handler, SectionListForm
-from my_trials.sections.operations.handler_protocol_section_delete               import handler as delete_section_handler, DeleteSectionForm
-from my_trials.sections.operations.handler_protocol_section_update               import handler as update_section_handler, UpdateSectionForm
-from my_trials.sections.operations.handler_protocol_section_detail               import handler as get_section_detail_handler, SectionDetailForm
-from my_trials.sections.operations.handler_protocol_section_edit                 import handler as edit_section_handler, EditSectionForm
+from my_trials.sections.operations.handler_my_trials_section_get                  import handler as get_sections_handler, SectionListForm
+from my_trials.sections.operations.handler_my_trials_section_delete               import handler as delete_section_handler, DeleteSectionForm
+from my_trials.sections.operations.handler_my_trials_section_update               import handler as update_section_handler, UpdateSectionForm
+from my_trials.sections.operations.handler_my_trials_section_detail               import handler as get_section_detail_handler, SectionDetailForm
+from my_trials.sections.operations.handler_my_trials_section_edit                 import handler as edit_section_handler, EditSectionForm
 from my_trials.sections.workflow_stage_members.handler_sections_members_update   import handler as update_section_members_handler, UpdateWorkflowStageMembersForm
 from my_trials.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
 
@@ -116,9 +116,9 @@ async def get_protocols(
     return await get_protocols_handler(form, db)
 
 
-@protocol_router.get("/detail/{protocol_id}")
+@protocol_router.get("/detail/{deliverable_id}")
 async def get_protocol_detail(
-    protocol_id: int,
+    deliverable_id: int,
     user_context: CurrentUserContext,
     db: DBSession
 ):
@@ -126,23 +126,23 @@ async def get_protocol_detail(
     Get detailed information for a specific protocol
     
     - **org_id**: Organization ID
-    - **protocol_id**: Protocol ID to retrieve details for
+    - **deliverable_id**: Protocol deliverable ID to retrieve details for
     """
     
     # Create the form object with the request parameters
     form = ProtocolDetailForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        protocol_id=protocol_id
+        deliverable_id=deliverable_id
     )
     
     return await get_protocol_detail_handler(form, db)
 
 
-@protocol_router.put("/update/{protocol_id}")
+@protocol_router.put("/update/{deliverable_id}")
 async def update_protocol(
     update_data: UpdateProtocolForm,
-    protocol_id: int,
+    deliverable_id: int,
     user_context: CurrentUserContext,
     db: DBSession
 ):
@@ -150,20 +150,20 @@ async def update_protocol(
     Update a protocol's tags, status, and/or notes
     
     - **org_id**: Organization ID
-    - **protocol_id**: Protocol ID to update
+    - **deliverable_id**: Protocol deliverable ID to update
     - **tags**: Optional list of tags to update
     - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
     - **notes**: Optional notes to update
     """
-    update_data.protocol_id = protocol_id
+    update_data.deliverable_id = deliverable_id
     update_data.org_id = user_context['active_org_id']
     
     return await update_protocol_handler(update_data, db)
 
 
-@protocol_router.put("/edit/{protocol_id}")
+@protocol_router.put("/edit/{deliverable_id}")
 async def edit_protocol(
-    protocol_id: int,
+    deliverable_id: int,
     edit_data: EditProtocolForm,
     user_context: CurrentUserContext,
     db: DBSession
@@ -172,7 +172,7 @@ async def edit_protocol(
     Edit a protocol with comprehensive updates including trial information
     
     - **org_id**: Organization ID  
-    - **protocol_id**: Protocol ID to edit
+    - **deliverable_id**: Protocol deliverable ID to edit
     - **trial_id**: Optional trial ID to update
     - **protocol_version_name**: Optional version name to update
     - **status**: Optional status to update
@@ -183,7 +183,7 @@ async def edit_protocol(
     - **trial_info**: Optional trial information to update
     """
 
-    edit_data.protocol_id = protocol_id
+    edit_data.deliverable_id = deliverable_id
     edit_data.org_id = user_context['active_org_id']
     
     return await edit_protocol_handler(edit_data, db)
@@ -221,64 +221,66 @@ async def add_protocol_section(
     section_data.user_id = user_context['user_id']
     return await initialize_section_handler(section_data, db)
 
-@protocol_router.get("/section/list")
+@protocol_router.get("/section/list/{deliverable_id}")
 async def get_section_list(
     user_context: CurrentUserContext,
-    protocol_id: int,
+    deliverable_id: int,
     db: DBSession
 ):
-    """Get all sections for a protocol separated into content and virtual sections"""
+    """Get all sections for a protocol deliverable separated into content and virtual sections"""
     form = SectionListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        protocol_id=protocol_id
+        deliverable_id=deliverable_id
     )
     return await get_sections_handler(form, db)
 
 
-@protocol_router.get("/detail/{protocol_id}/{section_id}")
+@protocol_router.get("/section/detail/{deliverable_id}/{section_id}")
 async def get_protocol_section_detail(
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
     db: DBSession
 ):
     """
-    Get detailed information for a specific protocol
+    Get detailed information for a specific protocol section
     
     - **org_id**: Organization ID
-    - **protocol_id**: Unique protocol ID to retrieve details for
+    - **deliverable_id**: Protocol deliverable ID
+    - **section_id**: Section ID to retrieve details for
     """
     
     # Create the form object with the request parameters
     form = SectionDetailForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        protocol_id=protocol_id,
+        deliverable_id=deliverable_id,
         section_id=section_id
     )
     
     return await get_section_detail_handler(form, db)
 
 
-@protocol_router.put("/update/{protocol_id}/{section_id}")
+@protocol_router.put("/section/update/{deliverable_id}/{section_id}")
 async def update_protocol_section(
     update_data: UpdateSectionForm,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
     db: DBSession
 ):
     """
-    Update a protocol's tags, status, and/or notes
+    Update a protocol section's tags, status, and/or notes
     
     - **org_id**: Organization ID
-    - **protocol_id**: Unique protocol ID to update
+    - **deliverable_id**: Protocol deliverable ID
+    - **section_id**: Section ID to update
     - **tags**: Optional list of tags to update
     - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
     - **notes**: Optional notes to update
     """
-    update_data.protocol_id = protocol_id
+    update_data.deliverable_id = deliverable_id
     update_data.section_id = section_id
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
@@ -286,10 +288,10 @@ async def update_protocol_section(
     return await update_section_handler(update_data, db)
 
 
-@protocol_router.put("/edit/{protocol_id}/{section_id}")
+@protocol_router.put("/section/edit/{deliverable_id}/{section_id}")
 async def edit_protocol_section(
     edit_data: EditSectionForm,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
     db: DBSession
@@ -298,10 +300,10 @@ async def edit_protocol_section(
     Edit a protocol section with comprehensive updates
     
     - **org_id**: Organization ID  
-    - **protocol_id**: Protocol ID to edit
+    - **deliverable_id**: Protocol deliverable ID
     - **section_id**: Section ID to edit
     """
-    edit_data.protocol_id = protocol_id
+    edit_data.deliverable_id = deliverable_id
     edit_data.section_id = section_id
     edit_data.org_id = user_context['active_org_id']
     edit_data.user_id = user_context['user_id']
@@ -309,9 +311,9 @@ async def edit_protocol_section(
     return await edit_section_handler(edit_data, db)
 
 
-@protocol_router.delete("/delete/{protocol_id}/{section_id}")
+@protocol_router.delete("/section/delete/{deliverable_id}/{section_id}")
 async def delete_protocol_section(
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
     db: DBSession
@@ -320,11 +322,11 @@ async def delete_protocol_section(
     Delete a protocol section
     
     - **org_id**: Organization ID
-    - **protocol_id**: Protocol ID
+    - **deliverable_id**: Protocol deliverable ID
     - **section_id**: Section ID to delete
     """
     form = DeleteSectionForm(
-        protocol_id=protocol_id,
+        deliverable_id=deliverable_id,
         section_id=section_id,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id']
