@@ -11,14 +11,14 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
 
 # Import handlers
-from my_trials.dashboard.handler_my_trials_get import handler as get_trials_handler, TrialListForm
-from my_trials.dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
-from my_trials.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
-from my_trials.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
-from my_trials.dashboard.handler_my_trials_team_get import handler as get_team_members_handler, GetTeamMembersForm
-from my_trials.dashboard.handler_my_trials_team_add import handler as add_team_members_handler, AddTeamMembersForm
-from my_trials.dashboard.handler_my_trials_team_update import handler as update_team_members_handler, UpdateTeamMembersForm
-from my_trials.dashboard.handler_my_trials_team_delete import handler as delete_team_members_handler, DeleteTeamMembersForm
+from my_trials._general.dashboard.handler_my_trials_get import handler as get_trials_handler, TrialListForm
+from my_trials._general.dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
+from my_trials._general.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
+from my_trials._general.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
+from my_trials._general.dashboard.handler_my_trials_team_get import handler as get_team_members_handler, GetTeamMembersForm
+from my_trials._general.dashboard.handler_my_trials_team_add import handler as add_team_members_handler, AddTeamMembersForm
+from my_trials._general.dashboard.handler_my_trials_team_update import handler as update_team_members_handler, UpdateTeamMembersForm
+from my_trials._general.dashboard.handler_my_trials_team_delete import handler as delete_team_members_handler, DeleteTeamMembersForm
 
 
 my_trials_router = APIRouter()

@@ -28,7 +28,6 @@ class EditMyTrialsForm(BaseModel):
     # Trial information fields (only fields that exist in MyTrialsInfo model)
     trial_title         : Optional[str] = Field(None, description="Trial title to update")
     conditions          : Optional[List[str]] = Field(None, description="Conditions to update")
-    trial_info          : Optional[str] = Field(None, description="Trial information to update")
     
     model_config = {
         "json_schema_extra": {
@@ -40,8 +39,7 @@ class EditMyTrialsForm(BaseModel):
                 "status": "in_progress",
                 "tags": ["oncology", "updated"],
                 "trial_title": "Updated Trial Title",
-                "conditions": ["New Condition"],
-                "trial_info": "Updated trial information"
+                "conditions": ["New Condition"]
             }
         }
     }
@@ -85,7 +83,6 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
         trial_info_fields = {
             'trial_title': form.trial_title,
             'conditions': form.conditions,
-            'trial_info': form.trial_info,
         }
         
         # Filter out None values
@@ -146,13 +143,13 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = EditMyTrialsForm(
-        my_trials_id=2,
+        my_trials_id=1,
         org_id=1,
-        trial_id="NCT04567890",
-        my_trials_version_name="Version 2.0",
+        trial_id="EY0012",
+        my_trials_version_name="Version 1",
         status="in_progress",
-        tags=["oncology", "updated"],
-        trial_title="Updated Trial Title"
+        tags=["oncology"],
+        trial_title="A Randomized, Controlled, Phase 3 Trial to Evaluate the Efficacy, Safety, and Immunomodulatory Activity of KIT-188, an Anti-CCR8 Antibody-Drug Conjugate, in Adult Participants With Advanced or Metastatic Solid Tumors"
     )
     
     result = test_handler(handler, request, stage='dev')

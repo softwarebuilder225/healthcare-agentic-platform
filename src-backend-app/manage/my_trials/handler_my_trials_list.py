@@ -241,7 +241,6 @@ async def handler(form: MyTrialsListForm, db: DBSession):
                 trial_info_dict = {
                     "trial_title": trial_info.trial_title,
                     "conditions": trial_info.conditions,
-                    "trial_info": trial_info.trial_info,
                 }
             
             # Build team members list with user details

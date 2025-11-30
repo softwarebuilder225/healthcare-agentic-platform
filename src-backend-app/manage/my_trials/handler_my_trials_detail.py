@@ -62,7 +62,6 @@ class MyTrialsDetailResponse(BaseModel):
     # Trial information (flattened) - only fields that exist in MyTrialsInfo model
     trial_title: Optional[str] = None
     conditions: Optional[list[str]] = None
-    trial_info: Optional[str] = None
     
     # Team members
     team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Trial team members")
@@ -105,7 +104,6 @@ async def handler(form: MyTrialsDetailForm, db: DBSession):
             trial_fields = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
-                "trial_info": trial_info.trial_info,
             }
         
         # Get team members
