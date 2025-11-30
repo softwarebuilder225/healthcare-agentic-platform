@@ -5,7 +5,7 @@ from sqlalchemy import select, delete
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import (
     SectionList, SectionInfo
 )
@@ -15,10 +15,10 @@ logging.basicConfig(level=logging.INFO)
 
 
 class DeleteSectionForm(BaseModel):
-    """Request model for deleting a protocol section"""
+    """Request model for deleting a deliverable section"""
     user_id: int = Field(..., description="ID of the user requesting the deletion")
     org_id: int = Field(..., description="Organization ID")
-    protocol_id: int = Field(..., description="Protocol ID")
+    deliverable_id: int = Field(..., description="Deliverable ID")
     section_id: int = Field(..., description="Section ID to delete")
     
     model_config = {
@@ -26,7 +26,7 @@ class DeleteSectionForm(BaseModel):
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101
             }
         }
@@ -35,26 +35,26 @@ class DeleteSectionForm(BaseModel):
 
 async def handler(form: DeleteSectionForm, db: DBSession):
     try:
-        # First, verify the protocol exists and belongs to the organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # First, verify the deliverable exists and belongs to the organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
         
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Find the protocol section by ID and protocol_id
+        # Find the deliverable section by ID and deliverable_id
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -63,7 +63,7 @@ async def handler(form: DeleteSectionForm, db: DBSession):
         if not section:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
+                message="Deliverable section not found or access denied",
                 data=None
             )
         
@@ -71,11 +71,11 @@ async def handler(form: DeleteSectionForm, db: DBSession):
         section_type = section.section_type.value
         section_title = section.title
             
-        # Delete the protocol section directly without relying on cascade
+        # Delete the deliverable section directly without relying on cascade
         # This avoids issues with missing related tables
         delete_section_stmt = delete(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         await db.execute(delete_section_stmt)
@@ -83,7 +83,7 @@ async def handler(form: DeleteSectionForm, db: DBSession):
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Protocol section '{section_title}' ({section_type}) deleted successfully",
+            message=f"Deliverable section '{section_title}' ({section_type}) deleted successfully",
             data={
                 "deleted_section_id": form.section_id,
                 "deleted_section_type": section_type,
@@ -92,11 +92,11 @@ async def handler(form: DeleteSectionForm, db: DBSession):
         )
         
     except Exception as e:
-        logger.error(f"Error deleting protocol section: {str(e)}")
+        logger.error(f"Error deleting deliverable section: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error deleting protocol section: {str(e)}",
+            message=f"Error deleting deliverable section: {str(e)}",
             data=None
         )
 
@@ -108,7 +108,7 @@ if __name__ == "__main__":
     request = DeleteSectionForm(
         user_id=1,
         org_id=1,
-        protocol_id=3,
+        deliverable_id=3,
         section_id=3
     )
     

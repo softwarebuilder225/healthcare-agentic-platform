@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import (
     SectionList, SectionInfo
 )
@@ -19,14 +19,14 @@ logging.basicConfig(level=logging.INFO)
 
 
 class EditSectionForm(BaseModel):
-    """Request model for editing an existing protocol section"""
+    """Request model for editing an existing deliverable section"""
 
     org_id                  : Optional[int] = Field(None, description="Organization ID")
     user_id                 : Optional[int] = Field(None, description="User ID")
-    protocol_id             : int = Field(..., description="Protocol ID")
+    deliverable_id          : int = Field(..., description="Deliverable ID")
     section_id              : int = Field(..., description="Section ID to edit")
     
-    # Protocol section fields (section_type is not editable)
+    # Deliverable section fields (section_type is not editable)
     title                   : Optional[str] = Field(None, description="Section title")
     status                  : Optional[SectionStatus] = Field(None, description="Section status")
     tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
@@ -40,7 +40,7 @@ class EditSectionForm(BaseModel):
             "example": {
                 "org_id": 456,
                 "user_id": 123,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "title": "Updated Objectives and Endpoints",
                 "status": "in_progress",
@@ -52,10 +52,10 @@ class EditSectionForm(BaseModel):
     }
 
 
-class EditProtocolSectionResponse(BaseModel):
-    """Response model for protocol section editing"""
+class EditDeliverableSectionResponse(BaseModel):
+    """Response model for deliverable section editing"""
     id                      : int
-    protocol_id             : int
+    deliverable_id          : int
     section_type            : str
     title                   : str
     status                  : str
@@ -67,25 +67,25 @@ class EditProtocolSectionResponse(BaseModel):
 
 async def handler(form: EditSectionForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # First verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Find the existing protocol section
+        # Find the existing deliverable section
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -94,7 +94,7 @@ async def handler(form: EditSectionForm, db: DBSession):
         if not section:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
+                message="Deliverable section not found or access denied",
                 data=None
             )
         
@@ -125,7 +125,7 @@ async def handler(form: EditSectionForm, db: DBSession):
             # Check if background info already exists
             info_query = select(SectionInfo).where(
                 SectionInfo.section_id == form.section_id,
-                SectionInfo.protocol_id == form.protocol_id,
+                SectionInfo.deliverable_id == form.deliverable_id,
                 SectionInfo.info_type == "background"
             )
             info_result = await db.execute(info_query)
@@ -137,7 +137,7 @@ async def handler(form: EditSectionForm, db: DBSession):
             else:
                 # Create new info record
                 new_info = SectionInfo(
-                    protocol_id=form.protocol_id,
+                    deliverable_id=form.deliverable_id,
                     section_id=form.section_id,
                     info_type="background",
                     info_content=form.additional_background
@@ -158,9 +158,9 @@ async def handler(form: EditSectionForm, db: DBSession):
                 "info_content": form.additional_background
             }
         
-        response = EditProtocolSectionResponse(
+        response = EditDeliverableSectionResponse(
             id=section.id,
-            protocol_id=section.protocol_id,
+            deliverable_id=section.deliverable_id,
             section_type=section.section_type.value,
             title=section.title,
             status=section.status.value,
@@ -170,16 +170,16 @@ async def handler(form: EditSectionForm, db: DBSession):
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Protocol section updated successfully",
+            message="Deliverable section updated successfully",
             data=response.model_dump()
         )
         
     except Exception as e:
-        logger.error(f"Error updating protocol section: {str(e)}")
+        logger.error(f"Error updating deliverable section: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error updating protocol section: {str(e)}",
+            message=f"Error updating deliverable section: {str(e)}",
             data=None
         )
 
@@ -193,7 +193,7 @@ if __name__ == "__main__":
     request = EditSectionForm(
         org_id=1,
         user_id=1,
-        protocol_id=2,
+        deliverable_id=2,
         section_id=4,
         title="Updated Objectives and Endpoints",
         status="not_started",

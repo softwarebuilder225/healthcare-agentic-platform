@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.enum import SectionStatus
 
@@ -14,8 +14,8 @@ logging.basicConfig(level=logging.INFO)
 
 
 class UpdateSectionForm(BaseModel):
-    """Request model for updating a protocol section"""
-    protocol_id     : int = Field(..., description="Protocol ID")
+    """Request model for updating a deliverable section"""
+    deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID to update")
     org_id          : Optional[int] = Field(None, description="Organization ID")
     user_id         : Optional[int] = Field(None, description="User ID of the requester")
@@ -28,7 +28,7 @@ class UpdateSectionForm(BaseModel):
             "example": {
                 "org_id": 1,
                 "user_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "tags": ["oncology", "phase-3", "updated"],
                 "status": "in_review",
@@ -40,25 +40,25 @@ class UpdateSectionForm(BaseModel):
 
 async def handler(form: UpdateSectionForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        # First verify deliverable exists and belongs to organization
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Find the protocol section by ID and protocol_id
+        # Find the deliverable section by ID and deliverable_id
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -67,7 +67,7 @@ async def handler(form: UpdateSectionForm, db: DBSession):
         if not section:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
+                message="Deliverable section not found or access denied",
                 data=None
             )
         
@@ -88,16 +88,16 @@ async def handler(form: UpdateSectionForm, db: DBSession):
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Protocol section updated successfully.",
+            message=f"Deliverable section updated successfully.",
             data=None
         )
         
     except Exception as e:
-        logger.error(f"Error updating protocol section: {str(e)}")
+        logger.error(f"Error updating deliverable section: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error updating protocol section: {str(e)}",
+            message=f"Error updating deliverable section: {str(e)}",
             data=None
         )
 
@@ -110,7 +110,7 @@ if __name__ == "__main__":
     request = UpdateSectionForm(
         org_id=1,
         user_id=1,
-        protocol_id=4,
+        deliverable_id=4,
         section_id=5,
         tags=["oncology", "phase-3", "updated"],
         status="draft",

@@ -19,14 +19,14 @@ class ProtocolDetailForm(BaseModel):
     """Request model for retrieving protocol details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
     org_id: int = Field(..., description="Organization ID")
-    trial_id: int = Field(..., description="MyTrials ID to retrieve")
+    deliverable_id: int = Field(..., description="Protocol deliverable ID")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "trial_id": 1
+                "deliverable_id": 1
             }
         }
     }
@@ -85,7 +85,7 @@ async def get_trial_team_members(db_session: DBSession, my_trials_id: int) -> Li
 
 async def handler(form: ProtocolDetailForm, db: DBSession):
     try:
-        # Query MyTrials with MyTrialsInfo and protocol deliverable
+        # Query protocol deliverable directly with trial info
         query = select(
             MyTrials.id.label('trial_id'),
             MyTrials.my_trials_uq_id,
@@ -101,17 +101,14 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
             MyTrialsDeliverables.notes.label('deliverable_notes'),
             MyTrialsDeliverables.created_at.label('deliverable_created_at'),
             MyTrialsDeliverables.updated_at.label('deliverable_updated_at'),
+        ).join(
+            MyTrials, MyTrialsDeliverables.my_trials_id == MyTrials.id
         ).outerjoin(
             MyTrialsInfo, MyTrials.id == MyTrialsInfo.my_trials_id
-        ).join(
-            MyTrialsDeliverables,
-            and_(
-                MyTrials.id == MyTrialsDeliverables.my_trials_id,
-                MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
-            )
         ).where(
-            MyTrials.id == form.trial_id,
-            MyTrials.org_id == form.org_id
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id,
+            MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
         )
         
         result = await db.execute(query)
@@ -120,7 +117,7 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
         if not row:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Trial or protocol not found or access denied",
+                message="Protocol deliverable not found or access denied",
                 data=None
             )
         
@@ -145,8 +142,8 @@ async def handler(form: ProtocolDetailForm, db: DBSession):
             for ctx in trial_context
         ]
         
-        # Get team members
-        team_members = await get_trial_team_members(db, form.trial_id)
+        # Get team members (from the trial level)
+        team_members = await get_trial_team_members(db, row.trial_id)
         
         # Get user details for all team members
         user_ids = [member.user_id for member in team_members]
@@ -206,7 +203,7 @@ if __name__ == "__main__":
     request = ProtocolDetailForm(
         user_id=1,
         org_id=149,
-        trial_id=1
+        deliverable_id=1
     )
     
     result = test_handler(handler, request, stage='dev')
