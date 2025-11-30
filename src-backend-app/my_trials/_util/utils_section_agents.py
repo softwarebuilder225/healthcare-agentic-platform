@@ -14,7 +14,7 @@ from common.sqlalchemy_models.my_trials._general.enum     import SectionType
 
 async def get_agent_for_section(
     db_session: AsyncSession, 
-    protocol_id: int, 
+    deliverable_id: int, 
     section_id: int
 ) -> Optional[SectionAgentSettings]:
     """
@@ -22,7 +22,7 @@ async def get_agent_for_section(
     Each section has exactly one agent (enforced by unique constraint).
     """
     stmt = select(SectionAgentSettings).where(
-        SectionAgentSettings.protocol_id == protocol_id,
+        SectionAgentSettings.deliverable_id == deliverable_id,
         SectionAgentSettings.section_id == section_id
     )
     result = await db_session.execute(stmt)
@@ -47,16 +47,16 @@ async def get_section_type_from_section_id(
 
 async def get_conversations_for_section(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     user_id: int,
     section_id: int
 ) -> List[Dict[str, Any]]:
     """
-    Get all conversations for a specific protocol section.
+    Get all conversations for a specific deliverable section.
     Direct query using section_id - no JOIN needed!
     """
     stmt = select(Conversation).where(
-        Conversation.protocol_id == protocol_id,
+        Conversation.deliverable_id == deliverable_id,
         Conversation.user_id == user_id,
         Conversation.section_id == section_id
     ).order_by(desc(Conversation.updated_at))
@@ -79,13 +79,13 @@ async def get_conversations_for_section(
 
 async def get_latest_conversation_for_section(
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     user_id: int,
     section_id: int
 ) -> Optional[Conversation]:
     """Get the most recent conversation for a specific section"""
     stmt = select(Conversation).where(
-        Conversation.protocol_id == protocol_id,
+        Conversation.deliverable_id == deliverable_id,
         Conversation.section_id == section_id,
         Conversation.user_id == user_id
     ).order_by(desc(Conversation.updated_at)).limit(1)

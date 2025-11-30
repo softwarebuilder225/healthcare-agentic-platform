@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
@@ -15,7 +15,7 @@ logging.basicConfig(level=logging.INFO)
 
 class AddReplyCommentForm(BaseModel):
     """Request model for adding a reply to an existing comment"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
     parent_comment_id   : int = Field(..., description="ID of the comment being replied to")
     comment_text        : str = Field(..., description="Reply text content")
@@ -27,7 +27,7 @@ class AddReplyCommentForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "parent_comment_id": 15,
                 "user_id": 42,
@@ -40,11 +40,11 @@ class AddReplyCommentForm(BaseModel):
 async def handler(form: AddReplyCommentForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
+        deliverable_result = await db.execute(deliverable_query)
         protocol = protocol_result.scalar_one_or_none()
         
         if not protocol:
@@ -57,7 +57,7 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
         # Verify the protocol section exists and belongs to the protocol
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -239,7 +239,7 @@ if __name__ == "__main__":
     # Test add reply to existing comment
     request = AddReplyCommentForm(
         org_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         section_id=1,
         parent_comment_id=3,  # ID of existing comment to reply to
         user_id=55,

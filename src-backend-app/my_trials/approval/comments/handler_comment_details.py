@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # Request Model
 class GetContentCommentsForm(BaseModel):
     """Get comments for a content version"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID")
     include_deleted     : bool = Field(default=False, description="Whether to include soft-deleted comments")
@@ -33,7 +33,7 @@ class GetContentCommentsForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_id": 4,
+                "deliverable_id": 4,
                 "section_id": 1,
                 "content_version_id": 1,
                 "include_deleted": False
@@ -109,27 +109,27 @@ class ContentCommentsResponse(BaseModel):
 ContentCommentEntry.model_rebuild()
 
 
-async def _validate_protocol_section_content(db: DBSession, org_id: int, protocol_id: int, section_id: int, content_version_id: int):
-    """Validate that protocol, section, and content version exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section_content(db: DBSession, org_id: int, deliverable_id: int, section_id: int, content_version_id: int):
+    """Validate that deliverable, section, and content version exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, None, "Protocol section not found or access denied"
+        return deliverable, None, None, "Section not found or access denied"
     
     content_version_query = select(SectionContentVersion).where(
         SectionContentVersion.id == content_version_id,
@@ -139,9 +139,9 @@ async def _validate_protocol_section_content(db: DBSession, org_id: int, protoco
     content_version = content_version_result.scalar_one_or_none()
     
     if not content_version:
-        return protocol, section, None, "Content version not found or access denied"
+        return deliverable, section, None, "Content version not found or access denied"
     
-    return protocol, section, content_version, None
+    return deliverable, section, content_version, None
 
 
 def _format_timestamp(timestamp: datetime) -> str:
@@ -288,9 +288,9 @@ def _build_comment_entry(comment: Dict, user_details: Dict) -> ContentCommentEnt
 async def handler(form: GetContentCommentsForm, db: DBSession):
     """Get only comments (not feedback) for a content version with threaded structure"""
     try:
-        # Validate protocol, section, and content version
-        protocol, section, content_version, error = await _validate_protocol_section_content(
-            db, form.org_id, form.protocol_id, form.section_id, form.content_version_id
+        # Validate deliverable, section, and content version
+        deliverable, section, content_version, error_msg = await _validate_deliverable_section_content(
+            db, form.org_id, form.deliverable_id, form.section_id, form.content_version_id
         )
         if error:
             return StandardResponse(
@@ -458,7 +458,7 @@ if __name__ == "__main__":
     # print("=== Test: Get Active Comments Only for Content Version ===")
     # comments_request = GetContentCommentsForm(
     #     org_id=1,
-    #     protocol_id=2,
+    #     deliverable_id=2,
     #     section_id=14,
     #     content_version_id=7,
     #     include_deleted=False
@@ -470,7 +470,7 @@ if __name__ == "__main__":
     print("\n=== Test 2: Get All Comments Including Deleted ===")
     all_comments_request = GetContentCommentsForm(
         org_id=1,
-        protocol_id=1,
+        deliverable_id=1,
         section_id=1,
         content_version_id=1,
         include_deleted=False

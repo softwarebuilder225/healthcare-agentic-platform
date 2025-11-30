@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 
 class GetRelevantResultsForm(BaseModel):
     """Form for fetching similar results from knowledge base using semantic search."""
-    protocol_id         : int = Field(..., description="Protocol ID to search within")
+    deliverable_id         : int = Field(..., description="Protocol ID to search within")
     query               : str = Field(..., description="Search query text for semantic similarity")
     k                   : int = Field(default=5, ge=1, le=50, description="Number of results to return (1-50)")
     min_similarity      : int = Field(default=50, ge=0, le=100, description="Minimum similarity percentage (0-100)")
@@ -27,7 +27,7 @@ class GetRelevantResultsForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "query": "SGLT2 inhibitors in cardiovascular diseases",
                 "k": 5,
                 "min_similarity": 60,
@@ -58,7 +58,7 @@ class RelevantResultResponse(BaseModel):
 
 class GetRelevantResultsResponse(BaseModel):
     """Response model for relevant results fetch operation"""
-    protocol_id         : int
+    deliverable_id         : int
     query               : str
     results_count       : int
     min_similarity      : int
@@ -71,9 +71,9 @@ async def handler(form: GetRelevantResultsForm, db: DBSession) -> Dict[str, Any]
     """
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        protocol_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
         protocol_result = await db.execute(protocol_query)
         protocol = protocol_result.scalar_one_or_none()
@@ -85,10 +85,10 @@ async def handler(form: GetRelevantResultsForm, db: DBSession) -> Dict[str, Any]
                 data=None
             )
 
-        logger.info(f"Fetching similar results for protocol {form.protocol_id} with query: '{form.query}'")
+        logger.info(f"Fetching similar results for protocol {form.deliverable_id} with query: '{form.query}'")
         
         # Initialize knowledge base service
-        knowledge_base_service = KnowledgeBaseService(db, form.protocol_id)
+        knowledge_base_service = KnowledgeBaseService(db, form.deliverable_id)
 
         # Fetch relevant results
         relevant_results_raw = await knowledge_base_service.fetch_relevant_results(
@@ -127,7 +127,7 @@ async def handler(form: GetRelevantResultsForm, db: DBSession) -> Dict[str, Any]
 
         # Create response data
         response_data = GetRelevantResultsResponse(
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             query=form.query,
             results_count=len(relevant_results),
             min_similarity=form.min_similarity,
@@ -156,7 +156,7 @@ if __name__ == "__main__":
     initialize_llm_config()
 
     request = GetRelevantResultsForm(
-        protocol_id=1,
+        deliverable_id=1,
         query="Which SGLT2 inhibitor is more cost-effective for preventing cardiovascular death in HF across all ejection fractions: dapagliflozin or empagliflozin?",
         k=3,
         min_similarity=50,

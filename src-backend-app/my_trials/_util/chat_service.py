@@ -2,12 +2,12 @@
 Simplified ChatService - Focused on core conversation management
 
 ARCHITECTURE:
-This service handles all conversation and message operations for protocol section chats.
+This service handles all conversation and message operations for deliverable section chats.
 It uses utility functions for database operations and Redis for agent configuration caching.
 
 DESIGN PRINCIPLES:
 1. Single Responsibility: Manages conversations and messages only
-2. Dependency Injection: Takes db_session, user_id, protocol_id
+2. Dependency Injection: Takes db_session, user_id, deliverable_id
 3. Utility Functions: Delegates DB operations to utils_conversation.py
 4. Redis Caching: Zero DB queries for agent configurations
 5. Clear API: Simple, predictable method names
@@ -80,18 +80,18 @@ from common.utils.utils_logging             import logger, log_agent_result
 class ChatService:
     """Simplified chat service focused on conversation management"""
     
-    def __init__(self, db_session: AsyncSession, user_id: int, protocol_id: int):
+    def __init__(self, db_session: AsyncSession, user_id: int, deliverable_id: int):
         """
         Initialize ChatService
         
         Args:
             db_session: Database session
             user_id: User ID for authorization
-            protocol_id: Protocol ID for scope
+            deliverable_id: Deliverable ID for scope
         """
         self.db_session = db_session
         self.user_id = user_id
-        self.protocol_id = protocol_id
+        self.deliverable_id = deliverable_id
 
     async def get_or_create_conversation(
         self,
@@ -113,7 +113,7 @@ class ChatService:
         # Try to get existing conversation if not forcing new
         if not force_new:
             existing = await get_latest_conversation_for_section(
-                self.db_session, self.protocol_id, self.user_id, section_id
+                self.db_session, self.deliverable_id, self.user_id, section_id
             )
             if existing:
                 return {
@@ -126,7 +126,7 @@ class ChatService:
 
         # Get agent for this section (only when creating new conversation)
         section_agent = await get_agent_for_section(
-            self.db_session, self.protocol_id, section_id
+            self.db_session, self.deliverable_id, section_id
         )
         if not section_agent:
             raise HTTPException(
@@ -141,7 +141,7 @@ class ChatService:
         conversation = await create_conversation(
             self.db_session,
             user_id=self.user_id,
-            protocol_id=self.protocol_id,
+            deliverable_id=self.deliverable_id,
             section_id=section_id,
             agent_settings_id=section_agent.id,
             title=conversation_title,
@@ -289,7 +289,7 @@ class ChatService:
         # Get agent config from cache (Redis - no DB query in normal operation!)
         config = await cached_agent_service.get_section_specific_config(
             self.db_session,
-            self.protocol_id,
+            self.deliverable_id,
             conversation.section_id,
             section_type
         )
@@ -299,11 +299,11 @@ class ChatService:
         agent_class = factory.get_agent_class(section_type)
         
         # Get configured agent with full context
-        kb_service = KnowledgeBaseService(self.db_session, protocol_id=self.protocol_id)
+        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=agent_class,
             db_session=self.db_session,
-            protocol_id=self.protocol_id,
+            deliverable_id=self.deliverable_id,
             section_id=conversation.section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
@@ -405,7 +405,7 @@ class ChatService:
         
         # Trigger background summarization check
         trigger_background_summarization(
-            self.protocol_id, conversation_id, conversation.section_id
+            self.deliverable_id, conversation_id, conversation.section_id
         )
         
         # Return standardized response format
@@ -450,7 +450,7 @@ class ChatService:
         # Get agent config from cache
         config = await cached_agent_service.get_section_specific_config(
             self.db_session,
-            self.protocol_id,
+            self.deliverable_id,
             conversation.section_id,
             section_type
         )
@@ -460,11 +460,11 @@ class ChatService:
         agent_class = factory.get_agent_class(section_type)
         
         # Get configured agent
-        kb_service = KnowledgeBaseService(self.db_session, protocol_id=self.protocol_id)
+        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=agent_class,
             db_session=self.db_session,
-            protocol_id=self.protocol_id,
+            deliverable_id=self.deliverable_id,
             section_id=conversation.section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
@@ -587,7 +587,7 @@ class ChatService:
         
         # Trigger background summarization check
         trigger_background_summarization(
-            self.protocol_id, conversation_id, conversation.section_id
+            self.deliverable_id, conversation_id, conversation.section_id
         )
         
         # Send done with metadata
@@ -656,7 +656,7 @@ class ChatService:
         # Get agent config from cache
         config = await cached_agent_service.get_section_specific_config(
             self.db_session,
-            self.protocol_id,
+            self.deliverable_id,
             conversation.section_id,
             section_type
         )
@@ -666,11 +666,11 @@ class ChatService:
         agent_class = factory.get_agent_class(section_type)
         
         # Get configured agent
-        kb_service = KnowledgeBaseService(self.db_session, protocol_id=self.protocol_id)
+        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=agent_class,
             db_session=self.db_session,
-            protocol_id=self.protocol_id,
+            deliverable_id=self.deliverable_id,
             section_id=conversation.section_id,
             conversation_id=conversation_id,
             knowledge_base_service=kb_service
@@ -1157,7 +1157,7 @@ class ChatService:
             
             # Trigger background summarization check
             trigger_background_summarization(
-                self.protocol_id, conversation_id, conversation.section_id
+                self.deliverable_id, conversation_id, conversation.section_id
             )
             
             # Send done message with metadata so frontend can display it
@@ -1304,7 +1304,7 @@ class ChatService:
         
         return await get_conversations_for_section(
             self.db_session,
-            self.protocol_id,
+            self.deliverable_id,
             self.user_id,
             section_id
         )
@@ -1365,7 +1365,7 @@ class ChatService:
             # Generate context-aware greeting with KB search and trial analysis
             greeting_response = await agent_class.generate_contextual_greeting(
                 db_session=self.db_session,
-                protocol_id=self.protocol_id,
+                deliverable_id=self.deliverable_id,
                 section_id=section_id
             )
             

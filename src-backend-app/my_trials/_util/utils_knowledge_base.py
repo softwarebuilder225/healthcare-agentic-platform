@@ -97,10 +97,10 @@ def generate_source_id_from_url(url: str) -> str:
 
 
 class KnowledgeBaseService:
-    def __init__(self, db_session: DBSession, protocol_id: int):
+    def __init__(self, db_session: DBSession, deliverable_id: int):
         """ Initialize the KnowledgeBaseService with database session and dependencies."""
         self.db_session = db_session
-        self.protocol_id = protocol_id
+        self.deliverable_id = deliverable_id
         self.embedder = OpenAIEmbedder()
         
 
@@ -155,7 +155,7 @@ class KnowledgeBaseService:
                 .join(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
                 .join(KnowledgeBaseResearchAgentEmbedding, KnowledgeBaseResearchAgent.id == KnowledgeBaseResearchAgentEmbedding.kb_research_agent_id)
                 .where(
-                    KnowledgeBase.protocol_id == self.protocol_id,
+                    KnowledgeBase.deliverable_id == self.deliverable_id,
                     KnowledgeBase.is_active == True,
                     KnowledgeBase.kb_research_agent_id != None,
                     research_similarity >= min_similarity_threshold
@@ -186,7 +186,7 @@ class KnowledgeBaseService:
                 .join(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
                 .join(CtgovContentEmbedding, CtgovContent.id == CtgovContentEmbedding.ctgov_content_id)
                 .where(
-                    KnowledgeBase.protocol_id == self.protocol_id,
+                    KnowledgeBase.deliverable_id == self.deliverable_id,
                     KnowledgeBase.is_active == True,
                     KnowledgeBase.ctgov_content_id != None,
                     ctgov_similarity >= min_similarity_threshold
@@ -217,7 +217,7 @@ class KnowledgeBaseService:
                 .join(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
                 .join(KnowledgeBasePrivateDataSourcesEmbedding, KnowledgeBasePrivateDataSources.id == KnowledgeBasePrivateDataSourcesEmbedding.kb_private_data_sources_id)
                 .where(
-                    KnowledgeBase.protocol_id == self.protocol_id,
+                    KnowledgeBase.deliverable_id == self.deliverable_id,
                     KnowledgeBase.is_active == True,
                     KnowledgeBase.kb_private_data_sources_id != None,
                     private_similarity >= min_similarity_threshold
@@ -309,7 +309,7 @@ class KnowledgeBaseService:
                 clean_date = sanitize_text(item.date) if item.date else None
                 
                 values.append({
-                    "protocol_id": self.protocol_id,
+                    "deliverable_id": self.deliverable_id,
                     "conversation_id": conversation_id,
                     "title": clean_title,
                     "url": clean_url,
@@ -327,7 +327,7 @@ class KnowledgeBaseService:
             # This refreshes the updated_at timestamp and updates title/snippet if they changed
             stmt = insert(KnowledgeBaseResearchAgentResults).values(values)
             stmt = stmt.on_conflict_do_update(
-                index_elements=['protocol_id', 'url', 'conversation_id'],
+                index_elements=['deliverable_id', 'url', 'conversation_id'],
                 set_={
                     'title': stmt.excluded.title,
                     'snippet': stmt.excluded.snippet,  # Use 'snippet' column name, not 'summary'
@@ -354,7 +354,7 @@ class KnowledgeBaseHelper:
         
         Args:
             db_session: Database session
-            knowledge_base_deps: Dependencies including protocol_id (SectionAgentDeps)
+            knowledge_base_deps: Dependencies including deliverable_id (SectionAgentDeps)
             model: OpenAI model name (default from OpenAIConfig)
             max_tokens: Maximum tokens for model (default from OpenAIConfig)
             max_workers: Maximum parallel workers for batch operations (default from config)
@@ -435,7 +435,7 @@ class KnowledgeBaseHelper:
                 clean_title = sanitize_text(item.get('title'))
                 clean_url = sanitize_text(item.get('url'))
                 values.append({
-                    "protocol_id": self.knowledge_base_deps.protocol_id,
+                    "deliverable_id": self.knowledge_base_deps.deliverable_id,
                     "conversation_id": conversation_id,
                     "title": clean_title,  # Use sanitized title
                     "url": clean_url,      # Use sanitized URL
@@ -450,7 +450,7 @@ class KnowledgeBaseHelper:
             stmt = insert(KnowledgeBaseResearchAgentResults).values(values)
             # Use ON CONFLICT DO NOTHING to handle duplicates based on the unique constraint
             stmt = stmt.on_conflict_do_nothing(
-                index_elements=['protocol_id', 'url', 'conversation_id']
+                index_elements=['deliverable_id', 'url', 'conversation_id']
             ).returning(
                 KnowledgeBaseResearchAgentResults.title,
                 KnowledgeBaseResearchAgentResults.url
@@ -482,7 +482,7 @@ if __name__ == "__main__":
 
     async def main():
         async with get_db_session() as db:
-            k = KnowledgeBaseService(db, protocol_id=6)
+            k = KnowledgeBaseService(db, deliverable_id=6)
             results  = await k.get_knowledge_context("techniques for managing type 2 diabetes", min_similarity=20)
             print(results)  
     asyncio.run(main())

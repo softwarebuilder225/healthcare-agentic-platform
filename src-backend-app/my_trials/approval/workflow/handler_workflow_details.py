@@ -6,7 +6,7 @@ from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import WorkflowStageInstance, WorkflowStage
 from common.sqlalchemy_models.my_trials._general.enum import WorkflowStageType, WorkflowStatus
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 class GetWorkflowDetailsForm(BaseModel):
     """Request model for getting workflow details"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
 
     user_id             : Optional[int] = Field(None, description="User ID of the requester")
@@ -27,7 +27,7 @@ class GetWorkflowDetailsForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "protocol_id": 2,
+                "deliverable_id": 2,
                 "section_id": 10
             }
         }
@@ -55,7 +55,7 @@ class WorkflowStageDetail(BaseModel):
 
 class WorkflowDetailsResponse(BaseModel):
     """Response model for workflow details"""
-    protocol_id: int
+    deliverable_id: int
     section_id: int
     workflow_stages: List[WorkflowStageDetail]
 
@@ -67,24 +67,24 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
     """
     try:
         # Validate protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable_result = await db.execute(deliverable_query)
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
         # Verify the protocol section exists and belongs to the protocol
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -101,7 +101,7 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
         try:
             # Check if there's already a current stage
             current_stage_check_query = select(WorkflowStageInstance).where(
-                WorkflowStageInstance.protocol_id == form.protocol_id,
+                WorkflowStageInstance.deliverable_id == form.deliverable_id,
                 WorkflowStageInstance.section_id == form.section_id,
                 WorkflowStageInstance.is_current == True
             )
@@ -114,7 +114,7 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
                 # First, set all workflow stage instances for this section to not current
 
                 all_stages_query = select(WorkflowStageInstance).where(
-                    WorkflowStageInstance.protocol_id == form.protocol_id,
+                    WorkflowStageInstance.deliverable_id == form.deliverable_id,
                     WorkflowStageInstance.section_id == form.section_id
                 )
                 
@@ -128,7 +128,7 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
                 author_stage_query = select(WorkflowStageInstance).join(
                     WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
                 ).where(
-                    WorkflowStageInstance.protocol_id == form.protocol_id,
+                    WorkflowStageInstance.deliverable_id == form.deliverable_id,
                     WorkflowStageInstance.section_id == form.section_id,
                     WorkflowStage.stage_type == WorkflowStageType.AUTHOR
                 )
@@ -154,7 +154,7 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
         workflow_stages_query = select(WorkflowStageInstance, WorkflowStage).join(
             WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
         ).where(
-            WorkflowStageInstance.protocol_id == form.protocol_id,
+            WorkflowStageInstance.deliverable_id == form.deliverable_id,
             WorkflowStageInstance.section_id == form.section_id
         ).order_by(WorkflowStage.stage_order)
         
@@ -197,7 +197,7 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
 
         # Prepare response
         response = WorkflowDetailsResponse(
-            protocol_id=form.protocol_id,
+            deliverable_id=form.deliverable_id,
             section_id=form.section_id,
             workflow_stages=stage_details
         )
@@ -228,7 +228,7 @@ if __name__ == "__main__":
     request = GetWorkflowDetailsForm(
         user_id=1,
         org_id=1,
-        protocol_id=2,
+        deliverable_id=2,
         section_id=14
     )
     

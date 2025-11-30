@@ -5,7 +5,7 @@ from sqlalchemy import select, and_, desc, func
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion, WorkflowStageInstance, WorkflowStage
 from common.sqlalchemy_models.my_trials._general.enum import ContentVersionStatus, WorkflowStageType
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 class GetContentForm(BaseModel):
     """Get content details for a section - either specific version or current"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
 
     user_id             : Optional[int] = Field(None, description="User ID of the requester")
@@ -30,7 +30,7 @@ class GetContentForm(BaseModel):
                     "value": {
                         "user_id": 1,
                         "org_id": 1,
-                        "protocol_id": 4,
+                        "deliverable_id": 4,
                         "section_id": 1
                     }
                 },
@@ -39,7 +39,7 @@ class GetContentForm(BaseModel):
                     "value": {
                         "user_id": 1,
                         "org_id": 1,
-                        "protocol_id": 4,
+                        "deliverable_id": 4,
                         "section_id": 1,
                         "content_version_id": 5
                     }
@@ -53,7 +53,7 @@ class ContentResponse(BaseModel):
     """Response model for content details"""
     id: int
     section_id: int
-    protocol_id: int
+    deliverable_id: int
     version_number: float
     version_name: Optional[str] = None
     content: str
@@ -66,29 +66,29 @@ class ContentResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
-async def _validate_protocol_section(db: DBSession, org_id: int, protocol_id: int, section_id: int):
-    """Validate that protocol and section exist and belong to organization"""
-    protocol_query = select(MyProtocol).where(
-        MyProtocol.id == protocol_id,
-        MyProtocol.org_id == org_id
+async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
+    """Validate that deliverable and section exist and belong to organization"""
+    deliverable_query = select(MyTrialsDeliverables).where(
+        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialsDeliverables.org_id == org_id
     )
-    protocol_result = await db.execute(protocol_query)
-    protocol = protocol_result.scalar_one_or_none()
+    deliverable_result = await db.execute(deliverable_query)
+    deliverable = deliverable_result.scalar_one_or_none()
     
-    if not protocol:
-        return None, None, "Protocol not found or access denied"
+    if not deliverable:
+        return None, None, "Deliverable not found or access denied"
     
     section_query = select(SectionList).where(
         SectionList.id == section_id,
-        SectionList.protocol_id == protocol_id
+        SectionList.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
     
     if not section:
-        return protocol, None, "Protocol section not found or access denied"
+        return deliverable, None, "Section not found or access denied"
     
-    return protocol, section, None
+    return deliverable, section, None
 
 
 async def _get_specific_content_version(db: DBSession, content_version_id: int, section_id: int):
@@ -122,7 +122,7 @@ async def _get_current_content_version(db: DBSession, section_id: int):
 
     return current_version
 
-async def _create_initial_content_version(db: DBSession, protocol_id: int, section_id: int):
+async def _create_initial_content_version(db: DBSession, deliverable_id: int, section_id: int):
     """Create initial content version if none exists"""
     try:
         new_content_version = SectionContentVersion(
@@ -144,7 +144,7 @@ async def _create_initial_content_version(db: DBSession, protocol_id: int, secti
         try:
             # First check if there's already a current stage
             current_stage_query = select(WorkflowStageInstance).where(
-                WorkflowStageInstance.protocol_id == protocol_id,
+                WorkflowStageInstance.deliverable_id == deliverable_id,
                 WorkflowStageInstance.section_id == section_id,
                 WorkflowStageInstance.is_current == True
             )
@@ -157,7 +157,7 @@ async def _create_initial_content_version(db: DBSession, protocol_id: int, secti
                 author_stage_query = select(WorkflowStageInstance).join(
                     WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
                 ).where(
-                    WorkflowStageInstance.protocol_id == protocol_id,
+                    WorkflowStageInstance.deliverable_id == deliverable_id,
                     WorkflowStageInstance.section_id == section_id,
                     WorkflowStage.stage_type == WorkflowStageType.AUTHOR
                 )
@@ -183,7 +183,7 @@ async def _create_initial_content_version(db: DBSession, protocol_id: int, secti
         logger.error(f"Error creating initial content version: {str(e)}")
         return None, f"Error creating initial content version: {str(e)}"
 
-async def _check_user_can_edit(db: DBSession, user_id: int, protocol_id: int, section_id: int, content_version: SectionContentVersion):
+async def _check_user_can_edit(db: DBSession, user_id: int, deliverable_id: int, section_id: int, content_version: SectionContentVersion):
     """
     Check if user can edit based on workflow stage and locking status
     
@@ -204,7 +204,7 @@ async def _check_user_can_edit(db: DBSession, user_id: int, protocol_id: int, se
     # If content is not locked, check workflow stage permissions
     current_stage_query = select(WorkflowStageInstance).where(
         and_(
-            WorkflowStageInstance.protocol_id == protocol_id,
+            WorkflowStageInstance.deliverable_id == deliverable_id,
             WorkflowStageInstance.section_id == section_id,
             WorkflowStageInstance.is_current == True
         )
@@ -229,7 +229,7 @@ async def _check_user_can_edit(db: DBSession, user_id: int, protocol_id: int, se
     
     return True
 
-def _format_content_response(content_version: SectionContentVersion, protocol_id: int, can_edit: bool) -> ContentResponse:
+def _format_content_response(content_version: SectionContentVersion, deliverable_id: int, can_edit: bool) -> ContentResponse:
     """Format content version data into response model"""
     # Handle optional timestamp fields
     created_at_str = None
@@ -243,7 +243,7 @@ def _format_content_response(content_version: SectionContentVersion, protocol_id
     return ContentResponse(
         id=content_version.id,
         section_id=content_version.section_id,
-        protocol_id=protocol_id,
+        deliverable_id=deliverable_id,
         version_number=content_version.version_number,
         version_name=content_version.version_name,
         content=content_version.content,
@@ -266,9 +266,9 @@ async def handler(form: GetContentForm, db: DBSession):
     - Determines edit permissions based on workflow and locking rules
     """
     try:
-        # Validate protocol and section
-        protocol, section, error = await _validate_protocol_section(
-            db, form.org_id, form.protocol_id, form.section_id
+        # Validate deliverable and section
+        deliverable, section, error = await _validate_deliverable_section(
+            db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
             return StandardResponse(
@@ -304,7 +304,7 @@ async def handler(form: GetContentForm, db: DBSession):
                 # No current content exists, create initial version
                 logger.info(f"No current content found for section {form.section_id}, creating initial version")
                 
-                content_version, error = await _create_initial_content_version(db, form.protocol_id, form.section_id)
+                content_version, error = await _create_initial_content_version(db, form.deliverable_id, form.section_id)
                 if error:
                     return StandardResponse(
                         status=ResponseStatus.ERROR,
@@ -320,10 +320,10 @@ async def handler(form: GetContentForm, db: DBSession):
 
             
         # Check if user can edit based on locking and workflow rules
-        can_edit = await _check_user_can_edit(db, form.user_id, form.protocol_id, form.section_id, content_version)
+        can_edit = await _check_user_can_edit(db, form.user_id, form.deliverable_id, form.section_id, content_version)
 
         # Format response
-        response = _format_content_response(content_version, form.protocol_id, can_edit)
+        response = _format_content_response(content_version, form.deliverable_id, can_edit)
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -350,7 +350,7 @@ if __name__ == "__main__":
     current_content_request = GetContentForm(
         user_id=1,
         org_id=1,
-        protocol_id=2,
+        deliverable_id=2,
         section_id=14
     )
     result = test_handler(handler, current_content_request, stage='dev')
@@ -361,7 +361,7 @@ if __name__ == "__main__":
     # specific_content_request = GetContentForm(
     #     user_id=1,
     #     org_id=1,
-    #     protocol_id=2,
+    #     deliverable_id=2,
     #     section_id=10,
     #     content_version_id=6
     # )

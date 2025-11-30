@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
@@ -22,7 +22,7 @@ logging.basicConfig(level=logging.INFO)
 
 class LockUnlockContentForm(BaseModel):
     """Request model for locking/unlocking section content"""
-    protocol_id         : int = Field(..., description="Protocol ID")
+    deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
     content_version_id  : int = Field(..., description="Content version ID to lock/unlock")
     action              : str = Field(..., description="Action to perform: 'lock' or 'unlock'")
@@ -37,7 +37,7 @@ class LockUnlockContentForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "org_id": 1,
-                "protocol_id": 789,
+                "deliverable_id": 789,
                 "section_id": 101,
                 "content_version_id": 1,
                 "user_id": 8,
@@ -60,11 +60,11 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         target_action = form.action.lower()
 
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyProtocol).where(
-            MyProtocol.id == form.protocol_id,
-            MyProtocol.org_id == form.org_id
+        deliverable_query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        protocol_result = await db.execute(protocol_query)
+        deliverable_result = await db.execute(deliverable_query)
         protocol = protocol_result.scalar_one_or_none()
         
         if not protocol:
@@ -77,7 +77,7 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         # Verify the protocol section exists and belongs to the protocol
         section_query = select(SectionList).where(
             SectionList.id == form.section_id,
-            SectionList.protocol_id == form.protocol_id
+            SectionList.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -234,7 +234,7 @@ if __name__ == "__main__":
     # Test lock content
     lock_request = LockUnlockContentForm(
         org_id=1,
-        protocol_id=6,
+        deliverable_id=6,
         section_id=8,
         content_version_id=113,
         user_id=33,
