@@ -3,7 +3,7 @@ from typing import Optional, List, Dict, Any
 
 from my_trials.protocol.generate.prompts.one_shot_example_protocol    import one_shot_example_protocol_document
 
-from common.sqlalchemy_models.my_trials.protocol.enum                 import SectionType
+from common.sqlalchemy_models.my_trials._general.enum                 import SectionType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

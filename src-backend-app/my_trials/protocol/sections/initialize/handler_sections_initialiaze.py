@@ -10,12 +10,12 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.sections import (
     SectionList, SectionInfo, SectionAgentSettings
 )
-from common.sqlalchemy_models.my_trials.protocol.approval import (
+from common.sqlalchemy_models.my_trials._general.approval import (
     WorkflowDefinition, WorkflowStage, WorkflowStageInstance
 )
 from common.sqlalchemy_models.my_trials._general.agent import AgentMaster
-from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
-from common.sqlalchemy_models.my_trials.protocol.enum import (
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
+from common.sqlalchemy_models.my_trials._general.enum import (
     SectionType, SectionStatus, WorkflowType, WorkflowStageType, WorkflowStatus, AgentType
 )
 from sqlalchemy import select, func, and_
