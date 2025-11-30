@@ -5,15 +5,15 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials.protocol.my_protocol import MyProtocol
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials.protocol.approval import (
+from common.sqlalchemy_models.my_trials._general.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
     WorkflowStage,
     WorkflowDefinition
 )
-from common.sqlalchemy_models.my_trials.protocol.enum import WorkflowStageType
+from common.sqlalchemy_models.my_trials._general.enum import WorkflowStageType
 from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)

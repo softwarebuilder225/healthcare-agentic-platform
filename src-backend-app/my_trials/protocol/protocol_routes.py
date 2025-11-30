@@ -79,7 +79,7 @@ from common.models.protocol.chat_models import (
     EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
     SendMessageForm, LoadMoreMessagesForm, DeleteConversationForm
 )
-from common.sqlalchemy_models.my_trials.protocol.enum import SectionType
+from common.sqlalchemy_models.my_trials._general.enum import SectionType
 
 
 protocol_router = APIRouter()
