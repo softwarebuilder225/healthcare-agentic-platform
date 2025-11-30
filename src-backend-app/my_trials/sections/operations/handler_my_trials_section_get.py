@@ -61,15 +61,33 @@ async def handler(form: SectionListForm, db: DBSession):
                 data=None
             )
         
-        # Define content sections (sections that appear in deliverable document)
-        content_section_types = [
-            SectionType.OBJECTIVES_ENDPOINTS,
-            SectionType.STUDY_DESIGN,
-            SectionType.ELIGIBILITY_CRITERIA,
-            SectionType.STUDY_INTERVENTION,
-            SectionType.SCHEDULE_ACTIVITIES,
-            SectionType.STATISTICAL_CONSIDERATIONS
-        ]
+        # Get deliverable type to determine content sections
+        deliverable_uq_id = deliverable.deliverable_type.value if deliverable.deliverable_type else None
+        
+        # Define content sections based on deliverable type
+        if deliverable_uq_id == "full_protocol":
+            content_section_types = [
+                SectionType.OBJECTIVES_ENDPOINTS,
+                SectionType.STUDY_DESIGN,
+                SectionType.ELIGIBILITY_CRITERIA,
+                SectionType.STUDY_INTERVENTION,
+                SectionType.SCHEDULE_ACTIVITIES,
+                SectionType.STATISTICAL_CONSIDERATIONS
+            ]
+        elif deliverable_uq_id == "clinical_study_report":
+            content_section_types = [
+                SectionType.CSR_SYNOPSIS,
+                SectionType.CSR_INTRODUCTION,
+                SectionType.CSR_STUDY_OBJECTIVES,
+                SectionType.CSR_INVESTIGATIONAL_PLAN,
+                SectionType.CSR_STUDY_PATIENTS,
+                SectionType.CSR_EFFICACY_EVALUATION,
+                SectionType.CSR_SAFETY_EVALUATION,
+                SectionType.CSR_DISCUSSION_CONCLUSIONS
+            ]
+        else:
+            # Default to empty list for unknown deliverable types
+            content_section_types = []
         
         # Build query for all sections - sorted by section_number
         query = select(SectionList).where(
