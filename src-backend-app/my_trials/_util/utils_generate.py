@@ -265,7 +265,7 @@ class DocumentGenerationService:
     async def _get_configured_agent(self) -> tuple[Agent, SectionAgentDeps]:
         """Get document generation agent with database configuration"""
         try:
-            from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+            from my_trials._util.utils_knowledge_base import KnowledgeBaseService
             from _agents._base import create_agent_with_config
             
             # Create knowledge service (required for agent dependencies)
