@@ -290,10 +290,10 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
         result = await db_session.execute(stmt)
         return result.scalar_one_or_none()
     
-    async def _get_section_info_context(self, protocol_id: int, section_id: int, db_session: AsyncSession) -> str:
+    async def _get_section_info_context(self, deliverable_id: int, section_id: int, db_session: AsyncSession) -> str:
         """Get section-specific information from SectionInfo table."""
         
-        section_infos = await get_section_background(db_session, protocol_id, section_id)
+        section_infos = await get_section_background(db_session, deliverable_id, section_id)
         
         if not section_infos:
             return ""
@@ -305,10 +305,10 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
         
         return "\n".join(context_parts)
     
-    async def _get_trial_background_context(self, protocol_id: int, db_session: AsyncSession) -> str:
+    async def _get_trial_background_context(self, deliverable_id: int, db_session: AsyncSession) -> str:
         """Get general trial background information from ProtocolTrialInfo table."""
         
-        trial_info = await get_trial_background(db_session, protocol_id)
+        trial_info = await get_trial_background(db_session, deliverable_id)
         
         if not trial_info:
             return ""
@@ -347,7 +347,7 @@ async def create_agent_with_config(
         if knowledge_base_service is None:
             knowledge_base_service = KnowledgeBaseService(
                 db_session=db_session,
-                protocol_id=protocol_id
+                deliverable_id=deliverable_id
             )
         
         conversation_history = None
