@@ -129,7 +129,7 @@ async def handler_enter_chat(
     the section_list table regardless of section type.
     """
     try:
-        from protocol.utils.utils_section_agents import get_latest_conversation_for_section
+        from my_trials._util.utils_section_agents import get_latest_conversation_for_section
         from datetime import datetime, timezone, timedelta
         
         # Only check for existing conversation if NOT force_new
@@ -541,7 +541,7 @@ async def handler_send_message_websocket(
         )
         
         # Determine agent type from conversation
-        from protocol.utils.utils_conversation import get_conversation_by_id
+        from my_trials._util.utils_conversation import get_conversation_by_id
         
         conversation = await get_conversation_by_id(db, form.conversation_id)
         
@@ -811,7 +811,7 @@ async def handler_check_conversation_status(
     }
     """
     try:
-        from protocol.utils.utils_conversation import get_conversation_by_id, validate_conversation_access
+        from my_trials._util.utils_conversation import get_conversation_by_id, validate_conversation_access
         from datetime import datetime, timezone, timedelta
         from sqlalchemy import update
         from common.sqlalchemy_models.my_trials._general.chat import Conversation
