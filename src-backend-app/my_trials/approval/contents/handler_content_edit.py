@@ -65,12 +65,12 @@ async def handler(form: StartEditContentForm, db: DBSession):
             MyTrialsDeliverables.org_id == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
-        protocol = protocol_result.scalar_one_or_none()
+        deliverable = deliverable_result.scalar_one_or_none()
         
-        if not protocol:
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Protocol not found or access denied",
+                message="Deliverable not found or access denied",
                 data=None
             )
         

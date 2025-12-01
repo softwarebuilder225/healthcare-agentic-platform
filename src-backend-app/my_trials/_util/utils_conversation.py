@@ -322,10 +322,10 @@ async def get_trial_background(
     deliverable_id: int
 ) -> Optional[Dict[str, Any]]:
     """Fetch trial background information from MyTrialsInfo"""
-    from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsInfo as DeliverableTrialInfo
+    from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverablesTrialContext
     
-    stmt = select(DeliverableTrialInfo).where(
-        DeliverableTrialInfo.deliverable_id == deliverable_id
+    stmt = select(MyTrialsDeliverablesTrialContext).where(
+        MyTrialsDeliverablesTrialContext.deliverable_id == deliverable_id
     )
     result = await db_session.execute(stmt)
     trial_info = result.scalar_one_or_none()
