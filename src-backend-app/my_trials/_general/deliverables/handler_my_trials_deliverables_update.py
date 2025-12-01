@@ -1,165 +1,112 @@
 import logging
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, delete
+from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials, MyTrialsDeliverables, RefDeliverables
-from common.sqlalchemy_models.my_trials._general.enum import DeliverableType
+from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials, MyTrialsDeliverables
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class UpdateMyTrialsDeliverablesForm(BaseModel):
-    """Request model for updating deliverables for a trial"""
+class UpdateDeliverableForm(BaseModel):
+    """Request model for updating a deliverable"""
     user_id: int = Field(..., description="ID of the user making the update")
     org_id: int = Field(..., description="Organization ID")
-    my_trials_id: int = Field(..., description="Trial ID to update deliverables for")
-    deliverable_uq_ids: List[str] = Field(..., description="List of deliverable unique IDs to keep")
+    deliverable_id: int = Field(..., description="Deliverable ID to update")
+    description: Optional[str] = Field(None, description="Description to update")
+    stage: Optional[str] = Field(None, description="Regulatory stage to update")
+    category: Optional[str] = Field(None, description="Category to update")
+    status: Optional[str] = Field(None, description="Status to update")
+    notes: Optional[str] = Field(None, description="Notes to update")
+    tags: Optional[List[str]] = Field(None, description="Tags to update")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "my_trials_id": 1,
-                "deliverable_uq_ids": ["reg_strategy_memo", "full_protocol", "informed_consent_form"]
+                "deliverable_id": 1,
+                "description": "Updated description for the protocol",
+                "stage": "Pre-IND",
+                "category": "Protocol Documents",
+                "status": "in_progress",
+                "notes": "Updated notes",
+                "tags": ["oncology", "phase-3"]
             }
         }
     }
 
 
-async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
+async def handler(form: UpdateDeliverableForm, db: DBSession):
     try:
-        # Verify the trial exists
-        trial_query = select(MyTrials).where(MyTrials.id == form.my_trials_id)
-        trial_result = await db.execute(trial_query)
-        trial = trial_result.scalar_one_or_none()
-        
-        if not trial:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Trial not found",
-                data=None
-            )
-        
-        # Validate all deliverable_uq_ids exist in the enum
-        try:
-            deliverable_enums = [DeliverableType(uq_id) for uq_id in form.deliverable_uq_ids]
-        except ValueError as e:
-            await db.rollback()
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Invalid deliverable_uq_id provided: {str(e)}",
-                data=None
-            )
-        
-        # Get reference deliverables information for all requested IDs
-        ref_query = select(RefDeliverables).where(
-            RefDeliverables.deliverable_uq_id.in_(deliverable_enums)
+        # Find the deliverable
+        query = select(MyTrialsDeliverables).where(
+            MyTrialsDeliverables.id == form.deliverable_id,
+            MyTrialsDeliverables.org_id == form.org_id
         )
-        ref_result = await db.execute(ref_query)
-        ref_deliverables = {rd.deliverable_uq_id: rd for rd in ref_result.scalars().all()}
         
-        # Check if all requested deliverable_uq_ids have reference data
-        missing_refs = set(deliverable_enums) - set(ref_deliverables.keys())
-        if missing_refs:
-            await db.rollback()
+        result = await db.execute(query)
+        deliverable = result.scalar_one_or_none()
+        
+        if not deliverable:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Reference data not found for deliverable_uq_ids: {[d.value for d in missing_refs]}",
+                message="Deliverable not found or access denied",
                 data=None
             )
         
-        # Get existing deliverables for this trial
-        existing_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.my_trials_id == form.my_trials_id
-        )
-        existing_result = await db.execute(existing_query)
-        existing_deliverables = {d.deliverable_uq_id: d for d in existing_result.scalars().all()}
+        # Update fields if provided
+        if form.description is not None:
+            deliverable.description = form.description
         
-        existing_uq_ids = set(existing_deliverables.keys())
-        requested_uq_ids = set(deliverable_enums)
+        if form.stage is not None:
+            deliverable.stage = form.stage
         
-        # Determine what to add and what to remove
-        to_add = requested_uq_ids - existing_uq_ids
-        to_remove = existing_uq_ids - requested_uq_ids
+        if form.category is not None:
+            deliverable.category = form.category
         
-        # Remove deliverables not in the list
-        if to_remove:
-            delete_stmt = delete(MyTrialsDeliverables).where(
-                MyTrialsDeliverables.my_trials_id == form.my_trials_id,
-                MyTrialsDeliverables.deliverable_uq_id.in_(to_remove)
-            )
-            await db.execute(delete_stmt)
+        if form.status is not None:
+            deliverable.status = form.status
         
-        # Add new deliverables
-        for deliverable_enum in to_add:
-            ref_deliverable = ref_deliverables[deliverable_enum]
-            
-            new_deliverable = MyTrialsDeliverables(
-                my_trials_id=form.my_trials_id,
-                org_id=form.org_id,
-                deliverable_uq_id=deliverable_enum,
-                name=ref_deliverable.name,
-                description=ref_deliverable.description,
-                stage=ref_deliverable.stage,
-                category=ref_deliverable.category,
-                notes=ref_deliverable.notes,
-                tags=ref_deliverable.tags or []
-            )
-            db.add(new_deliverable)
+        if form.notes is not None:
+            deliverable.notes = form.notes
         
-        # Commit all changes
+        if form.tags is not None:
+            # Remove duplicates
+            deliverable.tags = list(set(form.tags))
+        
+        # Commit changes
         await db.commit()
         
-        # Get updated deliverables list
-        updated_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.my_trials_id == form.my_trials_id
-        ).order_by(MyTrialsDeliverables.created_at)
-        
-        updated_result = await db.execute(updated_query)
-        updated_deliverables = updated_result.scalars().all()
-        
-        deliverable_list = [
-            {
-                "id": d.id,
-                "deliverable_uq_id": d.deliverable_uq_id.value,
-                "name": d.name,
-                "description": d.description,
-                "stage": d.stage,
-                "category": d.category,
-                "notes": d.notes,
-                "tags": d.tags or [],
-                "created_at": d.created_at.isoformat(),
-                "updated_at": d.updated_at.isoformat()
-            }
-            for d in updated_deliverables
-        ]
+        # Refresh to get the updated values with proper enum conversion
+        await db.refresh(deliverable)
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Deliverables updated successfully. Added: {len(to_add)}, Removed: {len(to_remove)}",
+            message="Deliverable updated successfully",
             data={
-                "my_trials_id": form.my_trials_id,
-                "deliverables": deliverable_list,
-                "summary": {
-                    "total": len(deliverable_list),
-                    "added": len(to_add),
-                    "removed": len(to_remove),
-                    "unchanged": len(existing_uq_ids & requested_uq_ids)
-                }
+                "deliverable_id": deliverable.id,
+                "deliverable_uq_id": deliverable.deliverable_uq_id.value,
+                "name": deliverable.name,
+                "description": deliverable.description,
+                "stage": deliverable.stage,
+                "category": deliverable.category,
+                "status": deliverable.status.value,
+                "notes": deliverable.notes,
+                "tags": deliverable.tags or [],
+                "updated_at": deliverable.updated_at.isoformat()
             }
         )
         
     except Exception as e:
-        logger.error(f"Error updating deliverables: {str(e)}")
+        logger.error(f"Error updating deliverable: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error updating deliverables: {str(e)}",
+            message=f"Error updating deliverable: {str(e)}",
             data=None
         )
 
@@ -167,68 +114,16 @@ async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
-    # All possible deliverable types
-    all_deliverable_types = [
-        # Strategy & Planning
-        "reg_strategy_memo",
-        "tpp_profile",
-        "label_gap_assess",
-        
-        # Protocol Documents
-        "protocol_synopsis",
-        "full_protocol",
-        "elig_criteria_pkg",
-        
-        # Clinical Documents
-        "investigator_brochure",
-        "informed_consent_form",
-        "stat_analysis_plan",
-        
-        # Meeting Materials
-        "preind_slide_deck",
-        "meeting_request_letter",
-        "briefing_package",
-        "minutes_recon",
-        "eop_meeting_package",
-        
-        # Designations
-        "odd_designation",
-        "fasttrack_designation",
-        "bt_rmat_prime_pkg",
-        
-        # Pediatric Plans
-        "ipsp_plan",
-        "pip_plan",
-        
-        # Submission Materials
-        "ind_readiness_map",
-        "cta_impd_package",
-        "ind_amendments",
-        "ind_annual_report",
-        
-        # Study Reports
-        "clinical_study_report",
-        
-        # NDA/BLA Module 2
-        "clinical_overview_25",
-        "clinical_summaries_27",
-        "nonclinical_overview_24",
-        "nonclinical_summaries_26",
-        
-        # Quality & Labeling
-        "quality_overall_summary",
-        "labeling_pack",
-        
-        # Advisory
-        "adcom_briefing_book"
-    ]
-    
-    # Test with a subset of deliverables
-    request = UpdateMyTrialsDeliverablesForm(
-        user_id=1,
-        org_id=1,
-        my_trials_id=2,
-        deliverable_uq_ids=all_deliverable_types
+    request = UpdateDeliverableForm(
+        user_id=41,
+        org_id=149,
+        deliverable_id=1,
+        description="Updated protocol description",
+        stage="Pre-IND",
+        category="Protocol Documents",
+        status="in_progress",
+        notes="Updated protocol notes",
+        tags=["oncology", "phase-3", "updated"]
     )
     
     result = test_handler(handler, request, stage='dev')
