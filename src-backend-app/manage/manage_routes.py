@@ -27,6 +27,12 @@ from manage.my_trials.handler_my_trials_edit                                    
 from manage.my_trials.handler_my_trials_update                                          import handler as update_trial_handler, UpdateMyTrialsForm
 from manage.my_trials.handler_my_trials_detail                                          import handler as get_trial_detail_handler, MyTrialsDetailForm
 
+# My Trials Team Handlers
+from manage.my_trials.team_members.handler_my_trials_team_get                           import handler as get_my_trials_team_members_handler, GetTeamMembersForm as GetMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_team_add                           import handler as add_my_trials_team_members_handler, AddTeamMembersForm as AddMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_team_update                        import handler as update_my_trials_team_members_handler, UpdateTeamMembersForm as UpdateMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_team_delete                        import handler as delete_my_trials_team_members_handler, DeleteTeamMembersForm as DeleteMyTrialsTeamMembersForm
+
 # Create router with prefix and tag
 manage_router = APIRouter()
 
@@ -372,3 +378,84 @@ async def update_trial(
     update_data.org_id = user_context['active_org_id']
     
     return await update_trial_handler(update_data, db)
+
+
+# ------------------------------------------------
+# My Trials Team Management APIs
+# ------------------------------------------------
+@manage_router.get("/my-trials/team/{org_id}/{my_trials_id}")
+async def get_my_trials_team_members(
+    org_id: int,
+    my_trials_id: int,
+    user_context: KitsaViewerContext,
+    db: DBSession
+):
+    """Get team members for a trial"""
+    form = GetMyTrialsTeamMembersForm(my_trials_id=my_trials_id)
+    return await get_my_trials_team_members_handler(form, db)
+
+
+@manage_router.post("/my-trials/team/{org_id}/{my_trials_id}/add")
+async def add_my_trials_team_members(
+    org_id: int,
+    my_trials_id: int,
+    team_data: AddMyTrialsTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Add team members to a trial"""
+    # Override the my_trials_id from the URL path
+    team_data.my_trials_id = my_trials_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = org_id
+
+    return await add_my_trials_team_members_handler(team_data, db)
+
+
+@manage_router.put("/my-trials/team/{org_id}/{my_trials_id}/update")
+async def update_my_trials_team_members(
+    org_id: int,
+    my_trials_id: int,
+    team_data: UpdateMyTrialsTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Update team members for a trial"""
+    # Override the my_trials_id from the URL path
+    team_data.my_trials_id = my_trials_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = org_id
+
+    return await update_my_trials_team_members_handler(team_data, db)
+
+
+@manage_router.put("/my-trials/team/{org_id}/{my_trials_id}/delete")
+async def delete_my_trials_team_members(
+    org_id: int,
+    my_trials_id: int,
+    team_data: DeleteMyTrialsTeamMembersForm,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Remove team members from a trial"""
+    # Override the my_trials_id from the URL path
+    team_data.my_trials_id = my_trials_id
+
+    return await delete_my_trials_team_members_handler(team_data, db)
+
+
+@manage_router.delete("/my-trials/team/{org_id}/{my_trials_id}/members/{user_id_to_delete}")
+async def delete_single_my_trials_team_member(
+    org_id: int,
+    my_trials_id: int,
+    user_id_to_delete: int,
+    user_context: KitsaAdminContext,
+    db: DBSession
+):
+    """Remove a single team member from a trial"""
+    form = DeleteMyTrialsTeamMembersForm(
+        my_trials_id=my_trials_id,
+        user_ids=[user_id_to_delete]
+    )
+    
+    return await delete_my_trials_team_members_handler(form, db)

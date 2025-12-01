@@ -1,7 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, and_
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -16,16 +16,16 @@ logging.basicConfig(level=logging.INFO)
 
 class TeamMemberInput(BaseModel):
     """Individual team member input"""
-    user_id: int = Field(..., description="User ID to add to the team")
-    role: str = Field(..., description="Role name for the team member")
-    can_edit: bool = Field(default=False, description="Whether the user can edit the trial")
-    can_manage_team: bool = Field(default=False, description="Whether the user can manage team members")
+    user_id: int = Field(..., description="User ID of the team member to update")
+    role: Optional[str] = Field(None, description="Role name for the team member (only updates if provided)")
+    can_edit: Optional[bool] = Field(None, description="Whether the user can edit the trial (only updates if provided)")
+    can_manage_team: Optional[bool] = Field(None, description="Whether the user can manage team members (only updates if provided)")
 
 
 class UpdateTeamMembersForm(BaseModel):
-    """Request model for updating team members for a trial. This will add new members, update existing ones, and remove any not in the list."""
+    """Request model for updating team members for a trial. This will only update roles and permissions for existing members."""
     my_trials_id:   Optional[int] = Field(None, description="Trial ID to update team members for")
-    team_members:   List[TeamMemberInput] = Field(..., description="Complete list of team members - will add new, update existing, and remove others")
+    team_members:   List[TeamMemberInput] = Field(..., description="List of team members to update with new roles/permissions")
     user_id:        Optional[int] = Field(None, description='USER ID')
     org_id:         Optional[int] = Field(None, description='Active Organization ID')
 
@@ -36,15 +36,13 @@ class UpdateTeamMembersForm(BaseModel):
                 "team_members": [
                     {
                         "user_id": 456,
-                        "role": "reviewer",
+                        "role": "senior_reviewer",
                         "can_edit": True,
-                        "can_manage_team": False
+                        "can_manage_team": True
                     },
                     {
                         "user_id": 789,
-                        "role": "contributor",
-                        "can_edit": True,
-                        "can_manage_team": False
+                        "role": "lead_contributor"
                     }
                 ]
             }
@@ -63,21 +61,19 @@ class TeamMemberDetail(BaseModel):
 
 
 class DeletedMemberDetail(BaseModel):
-    """Details of a deleted team member"""
+    """Details of a member that was not found"""
     user_id: int
-    role: str
+    reason: str
 
 
 class UpdateTeamMembersResponse(BaseModel):
     """Response model for updating team members"""
     my_trials_id: int
-    added_members: List[TeamMemberDetail] = Field(default_factory=list, description="Successfully added team members")
     updated_members: List[TeamMemberDetail] = Field(default_factory=list, description="Successfully updated team members")
-    deleted_members: List[DeletedMemberDetail] = Field(default_factory=list, description="Successfully deleted team members")
+    not_found_members: List[DeletedMemberDetail] = Field(default_factory=list, description="Members that are not in the team")
     invalid_members: List[Dict[str, Any]] = Field(default_factory=list, description="Members that don't exist in the system")
-    total_added: int = Field(description="Total number of members added")
     total_updated: int = Field(description="Total number of members updated")
-    total_deleted: int = Field(description="Total number of members deleted")
+    total_not_found: int = Field(description="Total number of members not found in team")
     total_invalid: int = Field(description="Total number of invalid members")
 
 
@@ -111,73 +107,54 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
                     "user_id": member_input.user_id,
                     "reason": "User does not exist in the system"
                 })
-                logger.warning(f"User {member_input.user_id} does not exist - cannot add/update for Trial {form.my_trials_id}")
+                logger.warning(f"User {member_input.user_id} does not exist - cannot update for Trial {form.my_trials_id}")
         
         # Filter out invalid users from requested list
         valid_requested_user_ids = requested_user_ids & valid_user_ids
         
-        # Get all existing team members for this trial
+        # Get all existing team members for this trial that match the requested user IDs
         existing_members_query = select(MyTrialsTeamMember).where(
-            MyTrialsTeamMember.my_trials_id == form.my_trials_id
+            MyTrialsTeamMember.my_trials_id == form.my_trials_id,
+            MyTrialsTeamMember.user_id.in_(valid_requested_user_ids)
         )
         existing_result = await db.execute(existing_members_query)
         existing_members = existing_result.scalars().all()
         existing_members_map = {member.user_id: member for member in existing_members}
         existing_user_ids = set(existing_members_map.keys())
         
-        added_members = []
         updated_members = []
-        deleted_members = []
-        
-        # Determine who to add, update, and delete
-        users_to_add = valid_requested_user_ids - existing_user_ids
-        users_to_update = valid_requested_user_ids & existing_user_ids
-        users_to_delete = existing_user_ids - valid_requested_user_ids
+        not_found_members = []
         
         # Create a map of requested members for easy lookup
         requested_members_map = {member.user_id: member for member in form.team_members if member.user_id in valid_user_ids}
         
-        # Add new members
-        for user_id in users_to_add:
+        # Update existing members only
+        for user_id in valid_requested_user_ids:
             member_input = requested_members_map[user_id]
-            new_member = MyTrialsTeamMember(
-                my_trials_id=form.my_trials_id,
-                user_id=user_id,
-                role=member_input.role,
-                can_edit=member_input.can_edit,
-                can_manage_team=member_input.can_manage_team
-            )
-            db.add(new_member)
-            added_members.append(new_member)
-            logger.info(f"Adding user {user_id} with role '{member_input.role}' to trial {form.my_trials_id}")
-        
-        # Update existing members
-        for user_id in users_to_update:
-            member_input = requested_members_map[user_id]
+            
+            # Check if user is in the team
+            if user_id not in existing_user_ids:
+                not_found_members.append(
+                    DeletedMemberDetail(
+                        user_id=user_id,
+                        reason="User is not a member of this trial team"
+                    )
+                )
+                logger.warning(f"User {user_id} is not a team member of trial {form.my_trials_id} - cannot update")
+                continue
+            
             existing_member = existing_members_map[user_id]
             
-            existing_member.role = member_input.role
-            existing_member.can_edit = member_input.can_edit
-            existing_member.can_manage_team = member_input.can_manage_team
+            # Only update fields that are provided (not None)
+            if member_input.role is not None:
+                existing_member.role = member_input.role
+            if member_input.can_edit is not None:
+                existing_member.can_edit = member_input.can_edit
+            if member_input.can_manage_team is not None:
+                existing_member.can_manage_team = member_input.can_manage_team
             
             updated_members.append(existing_member)
-            logger.info(f"Updating user {user_id} with role '{member_input.role}' for trial {form.my_trials_id}")
-        
-        # Delete members not in the new list
-        for user_id in users_to_delete:
-            existing_member = existing_members_map[user_id]
-            deleted_members.append(
-                DeletedMemberDetail(
-                    user_id=existing_member.user_id,
-                    role=existing_member.role
-                )
-            )
-            await db.delete(existing_member)
-            logger.info(f"Deleting user {user_id} from trial {form.my_trials_id}")
-        
-        # Flush to get IDs and timestamps for added members
-        if added_members:
-            await db.flush()
+            logger.info(f"Updating user {user_id} for trial {form.my_trials_id}")
         
         # Commit all changes
         await db.commit()
@@ -187,18 +164,6 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
             await db.refresh(member)
         
         # Prepare response data
-        added_member_details = [
-            TeamMemberDetail(
-                user_id=member.user_id,
-                role=member.role,
-                can_edit=member.can_edit,
-                can_manage_team=member.can_manage_team,
-                created_at=member.created_at.isoformat(),
-                updated_at=member.updated_at.isoformat()
-            )
-            for member in added_members
-        ]
-        
         updated_member_details = [
             TeamMemberDetail(
                 user_id=member.user_id,
@@ -213,17 +178,15 @@ async def handler(form: UpdateTeamMembersForm, db: DBSession):
         
         response = UpdateTeamMembersResponse(
             my_trials_id=form.my_trials_id,
-            added_members=added_member_details,
             updated_members=updated_member_details,
-            deleted_members=deleted_members,
+            not_found_members=not_found_members,
             invalid_members=invalid_members,
-            total_added=len(added_members),
             total_updated=len(updated_members),
-            total_deleted=len(deleted_members),
+            total_not_found=len(not_found_members),
             total_invalid=len(invalid_members)
         )
         
-        message = f"Successfully processed team members for trial {form.my_trials_id}. Added: {len(added_members)}, Updated: {len(updated_members)}, Deleted: {len(deleted_members)}, Invalid: {len(invalid_members)}"
+        message = f"Successfully processed team members for trial {form.my_trials_id}. Updated: {len(updated_members)}, Not found: {len(not_found_members)}, Invalid: {len(invalid_members)}"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -249,9 +212,14 @@ if __name__ == "__main__":
         team_members=[
             {
                 "user_id": 1,
-                "role": "Admin",
+                "role": "Senior Admin",
                 "can_edit": True,
                 "can_manage_team": True
+            },
+            {
+                "user_id": 2,
+                "role": "Reviewer"
+                # Only updating role, permissions remain unchanged
             }
         ]
     )
