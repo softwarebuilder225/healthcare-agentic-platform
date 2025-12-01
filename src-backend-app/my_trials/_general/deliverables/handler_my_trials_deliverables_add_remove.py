@@ -8,6 +8,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials, MyTrialsDeliverables, RefDeliverables
 from common.sqlalchemy_models.my_trials._general.enum import DeliverableType
 
+from my_trials.sections.initialize.handler_sections_initialiaze import initialize_auto_sections
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
@@ -108,6 +110,8 @@ async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
         # Start new deliverables after the highest existing order
         next_order = max_order + 1
         
+        newly_added_deliverable_ids = []
+        
         for deliverable_enum in to_add:
             ref_deliverable = ref_deliverables[deliverable_enum]
             
@@ -125,6 +129,20 @@ async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
                 tags=ref_deliverable.tags or []
             )
             db.add(new_deliverable)
+            await db.flush()  # Flush to get the deliverable ID
+            newly_added_deliverable_ids.append(new_deliverable.id)
+            
+            # Initialize auto-initialize sections (virtual sections like knowledge_base, general_chat)
+            try:
+                auto_init_result = await initialize_auto_sections(db, new_deliverable.id, form.org_id)
+                logger.info(
+                    f"Auto-initialized {auto_init_result['sections_created']} sections "
+                    f"for deliverable {new_deliverable.id} ({deliverable_enum.value})"
+                )
+            except Exception as e:
+                logger.error(f"Error auto-initializing sections for deliverable {new_deliverable.id}: {str(e)}")
+                # Continue - this is not critical for deliverable creation
+            
             next_order += 1
         
         # Commit all changes

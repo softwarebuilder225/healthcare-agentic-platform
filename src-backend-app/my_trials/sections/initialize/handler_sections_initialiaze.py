@@ -56,7 +56,9 @@ async def load_sections_config(deliverable_uq_id: str) -> Dict[str, Any]:
         elif deliverable_uq_id == "clinical_study_report":
             config_file = current_dir / "sections_init_csr.json"
         else:
-            raise ValueError(f"Unsupported deliverable type: {deliverable_uq_id}. Supported types: full_protocol, clinical_study_report")
+            # For other deliverable types, return empty config (no sections to initialize)
+            logger.info(f"No section configuration for deliverable type: {deliverable_uq_id}")
+            return {"section_definitions": []}
         
         with open(config_file, 'r') as f:
             config_data = json.load(f)
