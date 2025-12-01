@@ -28,7 +28,6 @@ class EditMyTrialsForm(BaseModel):
     # Trial information fields (only fields that exist in MyTrialsInfo model)
     trial_title         : Optional[str] = Field(None, description="Trial title to update")
     conditions          : Optional[List[str]] = Field(None, description="Conditions to update")
-    trial_info          : Optional[str] = Field(None, description="Trial information to update")
     
     model_config = {
         "json_schema_extra": {
@@ -40,8 +39,7 @@ class EditMyTrialsForm(BaseModel):
                 "status": "in_progress",
                 "tags": ["oncology", "updated"],
                 "trial_title": "Updated Trial Title",
-                "conditions": ["New Condition"],
-                "trial_info": "Updated trial information"
+                "conditions": ["New Condition"]
             }
         }
     }
@@ -86,7 +84,6 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
         trial_info_fields = {
             'trial_title': form.trial_title,
             'conditions': form.conditions,
-            'trial_info': form.trial_info,
         }
         
         # Filter out None values

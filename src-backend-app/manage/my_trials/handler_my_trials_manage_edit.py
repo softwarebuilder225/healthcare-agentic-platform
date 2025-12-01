@@ -143,13 +143,13 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = EditMyTrialsForm(
-        my_trials_id=1,
+        my_trials_id=2,
         org_id=1,
-        trial_id="EY0012",
-        my_trials_version_name="Version 1",
+        trial_id="NCT04567890",
+        my_trials_version_name="Version 2.0",
         status="in_progress",
-        tags=["oncology"],
-        trial_title="A Randomized, Controlled, Phase 3 Trial to Evaluate the Efficacy, Safety, and Immunomodulatory Activity of KIT-188, an Anti-CCR8 Antibody-Drug Conjugate, in Adult Participants With Advanced or Metastatic Solid Tumors"
+        tags=["oncology", "updated"],
+        trial_title="Updated Trial Title"
     )
     
     result = test_handler(handler, request, stage='dev')

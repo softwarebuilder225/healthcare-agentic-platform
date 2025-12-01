@@ -12,11 +12,7 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
 
 # Import protocol-specific handlers
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_get                             import handler as get_protocols_handler, ProtocolListForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_update                          import handler as update_protocol_handler, UpdateProtocolForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_detail                          import handler as get_protocol_detail_handler, ProtocolDetailForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_edit                            import handler as edit_protocol_handler, EditProtocolForm
-from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_team_update                     import handler as update_team_members_handler, UpdateTeamMembersForm
+from my_trials._deliverable.protocol.my_protocols.handler_my_protocols_list                                    import handler as list_protocols_handler, ProtocolListForm
 
 # Import knowledge base handlers
 from my_trials._deliverable.protocol.knowledge_base.general.handler_knowledge_base_get                         import handler as get_knowledge_base_handler, GetKnowledgeBaseForm
@@ -65,98 +61,8 @@ async def get_protocols(
             "sort_dir": sort_dir
         }
     )
-    return await get_protocols_handler(form, db)
+    return await list_protocols_handler(form, db)
 
-
-@protocol_router.get("/detail/{deliverable_id}")
-async def get_protocol_detail(
-    deliverable_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Get detailed information for a specific protocol
-    
-    - **org_id**: Organization ID
-    - **deliverable_id**: Protocol deliverable ID to retrieve details for
-    """
-    
-    # Create the form object with the request parameters
-    form = ProtocolDetailForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id
-    )
-    
-    return await get_protocol_detail_handler(form, db)
-
-
-@protocol_router.put("/update/{deliverable_id}")
-async def update_protocol(
-    update_data: UpdateProtocolForm,
-    deliverable_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Update a protocol's tags, status, and/or notes
-    
-    - **org_id**: Organization ID
-    - **deliverable_id**: Protocol deliverable ID to update
-    - **tags**: Optional list of tags to update
-    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
-    - **notes**: Optional notes to update
-    """
-    update_data.deliverable_id = deliverable_id
-    update_data.org_id = user_context['active_org_id']
-    
-    return await update_protocol_handler(update_data, db)
-
-
-@protocol_router.put("/edit/{deliverable_id}")
-async def edit_protocol(
-    deliverable_id: int,
-    edit_data: EditProtocolForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Edit a protocol with comprehensive updates including trial information
-    
-    - **org_id**: Organization ID  
-    - **deliverable_id**: Protocol deliverable ID to edit
-    - **trial_id**: Optional trial ID to update
-    - **protocol_version_name**: Optional version name to update
-    - **status**: Optional status to update
-    - **tags**: Optional tags to update
-    - **notes**: Optional notes to update
-    - **trial_title**: Optional trial title to update
-    - **conditions**: Optional conditions to update
-    - **trial_info**: Optional trial information to update
-    """
-
-    edit_data.deliverable_id = deliverable_id
-    edit_data.org_id = user_context['active_org_id']
-    
-    return await edit_protocol_handler(edit_data, db)
-
-# ------------------------------------------------
-# Protocol Team Management APIs
-# ------------------------------------------------
-@protocol_router.put("/team/{deliverable_id}")
-async def update_protocol_team_members(
-    deliverable_id: int,
-    team_data: UpdateTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Sync team members for a protocol - adds new, updates existing, removes unlisted"""
-    # Override the trial_id from the URL path
-    team_data.trial_id = deliverable_id
-    team_data.user_id = user_context['user_id']
-    team_data.org_id = user_context['active_org_id']
-
-    return await update_team_members_handler(team_data, db)
 
 
 # ------------------------------------------------
