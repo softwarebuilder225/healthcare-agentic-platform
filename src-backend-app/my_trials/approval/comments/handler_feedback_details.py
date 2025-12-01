@@ -344,7 +344,7 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
     """Get all feedbacks for a protocol section across all conversations"""
     try:
         # Validate protocol and section
-        protocol, section, error = await _validate_protocol_section(
+        protocol, section, error = await _validate_deliverable_section(
             db, form.org_id, form.deliverable_id, form.section_id
         )
         if error:
@@ -569,7 +569,7 @@ if __name__ == "__main__":
     print("=== Test: Get Section Feedbacks Across All Conversations ===")
     feedbacks_request = GetSectionFeedbacksForm(
         org_id=1,
-        deliverable_id=1,
+        deliverable_id=42,
         section_id=1,
         include_deleted=False
     )
