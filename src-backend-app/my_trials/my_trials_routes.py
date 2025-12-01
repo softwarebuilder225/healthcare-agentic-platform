@@ -28,6 +28,7 @@ from my_trials._general.deliverables.handler_my_trials_deliverables_add_remove i
 from my_trials._general.deliverables.handler_my_trials_deliverables_available import handler as get_available_deliverables_handler, AvailableDeliverablesForm
 from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverable_handler, UpdateDeliverableForm
 from my_trials._general.deliverables.handler_my_trials_deliverables_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
+from my_trials._general.deliverables.handler_my_trials_deliverables_update_workflow import handler as update_deliverable_workflow_handler, UpdateDeliverableWorkflowForm
 
 # Import section handlers
 from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
@@ -381,6 +382,30 @@ async def reorder_deliverables(
     )
     
     return await reorder_deliverables_handler(form, db)
+
+
+@my_trials_router.put("/deliverable/{deliverable_id}/workflow")
+async def update_deliverable_workflow(
+    deliverable_id: int,
+    user_context: KitsaAdminContext,
+    db: DBSession,
+    workflow_data: dict,
+):
+    """
+    Update workflow definition for a deliverable and reinitialize workflow stage instances (Kitsa Admin only)
+    
+    - **deliverable_id**: Deliverable ID to update workflow for
+    - **workflow_data**: New workflow_definition_id to assign
+    """
+    
+    form = UpdateDeliverableWorkflowForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        **workflow_data,
+    )
+    
+    return await update_deliverable_workflow_handler(form, db)
 
 
 # ------------------------------------------------
