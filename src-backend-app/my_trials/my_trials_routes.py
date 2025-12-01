@@ -18,6 +18,9 @@ from my_trials._general.dashboard.handler_my_trials_detail import handler as get
 from my_trials._general.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
 from my_trials._general.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
 from my_trials._general.dashboard.handler_my_trials_team_update import handler as update_team_members_handler, UpdateTeamMembersForm
+from my_trials._general.dashboard.team_members.handler_my_trials_team_get import handler as get_team_members_handler, GetTeamMembersForm
+from my_trials._general.dashboard.team_members.handler_my_trials_team_add import handler as add_team_members_handler, AddTeamMembersForm
+from my_trials._general.dashboard.team_members.handler_my_trials_team_delete import handler as delete_team_members_handler, DeleteTeamMembersForm
 
 # Import deliverables handlers
 from my_trials._general.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
@@ -180,6 +183,33 @@ async def update_trial(
 # Team Member APIs
 # ------------------------------------------------
 
+@my_trials_router.get("/team/{my_trials_id}")
+async def get_team_members(
+    my_trials_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Get team members for a trial"""
+    form = GetTeamMembersForm(my_trials_id=my_trials_id)
+    return await get_team_members_handler(form, db)
+
+
+@my_trials_router.post("/team/{my_trials_id}/add")
+async def add_team_members(
+    my_trials_id: int,
+    team_data: AddTeamMembersForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Add team members to a trial"""
+    # Override the my_trials_id from the URL path
+    team_data.my_trials_id = my_trials_id
+    team_data.user_id = user_context['user_id']
+    team_data.org_id = user_context['active_org_id']
+
+    return await add_team_members_handler(team_data, db)
+
+
 @my_trials_router.put("/team/{my_trials_id}")
 async def update_team_members(
     update_data: UpdateTeamMembersForm,
@@ -200,6 +230,38 @@ async def update_team_members(
     update_data.org_id = user_context['active_org_id']
     
     return await update_team_members_handler(update_data, db)
+
+
+@my_trials_router.put("/team/{my_trials_id}/delete")
+async def delete_team_members(
+    my_trials_id: int,
+    team_data: DeleteTeamMembersForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Remove team members from a trial"""
+    # Override the my_trials_id from the URL path
+    team_data.my_trials_id = my_trials_id
+    team_data.user_id = user_context['user_id']
+
+    return await delete_team_members_handler(team_data, db)
+
+
+@my_trials_router.delete("/team/{my_trials_id}/members/{user_id_to_delete}")
+async def delete_single_team_member(
+    my_trials_id: int,
+    user_id_to_delete: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Remove a single team member from a trial"""
+    form = DeleteTeamMembersForm(
+        my_trials_id=my_trials_id,
+        user_ids=[user_id_to_delete],
+        user_id=user_context['user_id']
+    )
+    
+    return await delete_team_members_handler(form, db)
 
 
 # ------------------------------------------------
