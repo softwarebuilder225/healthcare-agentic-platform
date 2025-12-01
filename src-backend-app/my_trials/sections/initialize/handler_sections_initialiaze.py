@@ -105,11 +105,8 @@ async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id
             logger.error(f"Deliverable {deliverable_id} not found")
         return None
     
-    # Get deliverable_uq_id from the deliverable_type enum
-    deliverable_uq_id = deliverable.deliverable_type.value if deliverable.deliverable_type else None
-    if not deliverable_uq_id:
-        logger.error(f"Deliverable {deliverable_id} has no deliverable_type set")
-        return None
+    # Get deliverable_uq_id from the MyTrialsDeliverables table
+    deliverable_uq_id = deliverable.deliverable_uq_id.value
     
     return (deliverable, deliverable_uq_id)
 
