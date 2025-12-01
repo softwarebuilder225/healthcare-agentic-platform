@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
 
@@ -18,6 +18,7 @@ class UpdateMyTrialsDeliverablesForm(BaseModel):
     org_id: int = Field(..., description="Organization ID")
     my_trials_id: int = Field(..., description="Trial ID to update deliverables for")
     deliverable_uq_ids: List[str] = Field(..., description="List of deliverable unique IDs to keep")
+    workflow_definition_id: Optional[int] = Field(1, description="ID of the workflow definition to use for new deliverables (defaults to 1)")
     
     model_config = {
         "json_schema_extra": {
@@ -114,6 +115,7 @@ async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
                 my_trials_id=form.my_trials_id,
                 org_id=form.org_id,
                 deliverable_uq_id=deliverable_enum,
+                workflow_definition_id=form.workflow_definition_id or 1,
                 name=ref_deliverable.name,
                 description=ref_deliverable.description,
                 stage=ref_deliverable.stage,
@@ -241,6 +243,7 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         my_trials_id=2,
+        workflow_definition_id=1,
         deliverable_uq_ids=all_deliverable_types
     )
     
