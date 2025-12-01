@@ -29,6 +29,8 @@ from my_trials._general.deliverables.handler_my_trials_deliverables_available im
 from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverable_handler, UpdateDeliverableForm
 from my_trials._general.deliverables.handler_my_trials_deliverables_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
 from my_trials._general.deliverables.handler_my_trials_deliverables_update_workflow import handler as update_deliverable_workflow_handler, UpdateDeliverableWorkflowForm
+from my_trials._general.deliverables.context.handler_trial_context_list import handler as get_trial_contexts_handler, TrialContextListForm
+from my_trials._general.deliverables.context.handler_trial_context_update import handler as update_trial_contexts_handler, UpdateTrialContextsForm
 
 # Import section handlers
 from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
@@ -408,6 +410,51 @@ async def update_deliverable_workflow(
     )
     
     return await update_deliverable_workflow_handler(form, db)
+
+
+@my_trials_router.get("/deliverable/{deliverable_id}/trial-contexts")
+async def get_trial_contexts(
+    deliverable_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get all trial context records for a deliverable
+    
+    - **deliverable_id**: Deliverable ID to get trial contexts for
+    """
+    
+    form = TrialContextListForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id
+    )
+    
+    return await get_trial_contexts_handler(form, db)
+
+
+@my_trials_router.put("/deliverable/{deliverable_id}/trial-contexts")
+async def update_trial_contexts(
+    deliverable_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    context_data: dict,
+):
+    """
+    Update trial context records for a deliverable (delete all and insert new)
+    
+    - **deliverable_id**: Deliverable ID to update trial contexts for
+    - **context_data**: List of trial context items to set (replaces all existing)
+    """
+    
+    form = UpdateTrialContextsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        **context_data,
+    )
+    
+    return await update_trial_contexts_handler(form, db)
 
 
 # ------------------------------------------------
