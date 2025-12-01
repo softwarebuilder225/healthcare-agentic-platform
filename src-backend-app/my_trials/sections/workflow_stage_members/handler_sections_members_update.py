@@ -33,7 +33,7 @@ class UpdateWorkflowStageMembersForm(BaseModel):
 
 async def validate_trial_team_members(
     db: DBSession, 
-    trial_id: int, 
+    my_trials_id: int, 
     member_ids: List[int]
 ) -> tuple[List[int], List[int]]:
     """
@@ -45,7 +45,7 @@ async def validate_trial_team_members(
     
     query = select(MyTrialsTeamMember.user_id).where(
         and_(
-            MyTrialsTeamMember.trial_id == trial_id,
+            MyTrialsTeamMember.my_trials_id == my_trials_id,
             MyTrialsTeamMember.user_id.in_(member_ids)
         )
     )
@@ -161,7 +161,7 @@ async def update_workflow_stage_members(
         
         # Validate team members (team members are at trial level)
         valid_members, invalid_members = await validate_trial_team_members(
-            db, deliverable.trial_id, stage_update.member_ids
+            db, deliverable.my_trials_id, stage_update.member_ids
         )
         
         all_invalid_members.extend(invalid_members)
@@ -242,33 +242,38 @@ async def handler(form: UpdateWorkflowStageMembersForm, db: DBSession):
 
 
 if __name__ == "__main__":
-    if not os.environ.get('TYPE'):
-        os.environ['TYPE'] = 'website'
+
     from common.utils.utils_test import test_handler
     
-    # API JSON format
+    # API JSON format - stage_updates is already a list
     api_request_json = {
-        "user_id": 55,
-        "deliverable_id": 1,
-        "section_id": 1,
-        "stage_updates": {
-            "1": [55],
-            "2": [55, 5],
-            "3": [55, 1]
-        }
+        "user_id": 1,
+        "org_id": 1,
+        "deliverable_id": 69,
+        "section_id": 6,
+        "stage_updates": [
+            {
+                "stage_id": 1,
+                "member_ids": [1]
+            },
+            {
+                "stage_id": 2,
+                "member_ids": []
+            },
+            {
+                "stage_id": 3,
+                "member_ids": []
+            }
+        ]
     }
-    
-    # Transform to Pydantic format
-    stage_updates_list = [
-        {"stage_id": int(stage_id), "member_ids": member_ids}
-        for stage_id, member_ids in api_request_json["stage_updates"].items()
-    ]
-    
+
+    # stage_updates is already in the correct format (list of dicts)
     request = UpdateWorkflowStageMembersForm(
         user_id=api_request_json["user_id"],
+        org_id=api_request_json["org_id"],
         deliverable_id=api_request_json["deliverable_id"],
         section_id=api_request_json["section_id"],
-        stage_updates=stage_updates_list
+        stage_updates=api_request_json["stage_updates"]
     )
     
     result = test_handler(handler, request, stage='dev')
