@@ -316,9 +316,9 @@ async def get_available_deliverables(
 @my_trials_router.put("/deliverables/{my_trials_id}")
 async def add_remove_deliverables(
     my_trials_id: int,
-    update_data: UpdateMyTrialsDeliverablesForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db: DBSession,
+    update_data: dict,
 ):
     """
     Add/Remove deliverables for a trial (Kitsa Admin only)
@@ -326,21 +326,23 @@ async def add_remove_deliverables(
     - **my_trials_id**: Trial ID to update deliverables for
     - **update_data**: List of deliverable unique IDs to keep (others will be removed)
     """
+
+    form = UpdateMyTrialsDeliverablesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        my_trials_id=my_trials_id,
+        **update_data,
+    )
     
-    # Ensure the my_trials_id from the path is used
-    update_data.my_trials_id = my_trials_id
-    update_data.user_id = user_context['user_id']
-    update_data.org_id = user_context['active_org_id']
-    
-    return await add_remove_deliverables_handler(update_data, db)
+    return await add_remove_deliverables_handler(form, db)
 
 
 @my_trials_router.put("/deliverable/{deliverable_id}")
 async def update_deliverable(
     deliverable_id: int,
-    update_data: UpdateDeliverableForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    update_data: dict,
 ):
     """
     Update a deliverable's description, stage, category, status, notes, and tags
@@ -349,20 +351,22 @@ async def update_deliverable(
     - **update_data**: Fields to update
     """
     
-    # Ensure the deliverable_id from the path is used
-    update_data.deliverable_id = deliverable_id
-    update_data.user_id = user_context['user_id']
-    update_data.org_id = user_context['active_org_id']
+    form = UpdateDeliverableForm(
+        deliverable_id=deliverable_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        **update_data,
+    )
     
-    return await update_deliverable_handler(update_data, db)
+    return await update_deliverable_handler(form, db)
 
 
 @my_trials_router.put("/deliverables/{my_trials_id}/reorder")
 async def reorder_deliverables(
     my_trials_id: int,
-    reorder_data: ReorderDeliverablesForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    reorder_data: dict,
 ):
     """
     Reorder deliverables for a trial by providing ordered list of deliverable IDs
@@ -371,12 +375,14 @@ async def reorder_deliverables(
     - **reorder_data**: List of deliverable IDs in desired order (must include all deliverables)
     """
     
-    # Ensure the my_trials_id from the path is used
-    reorder_data.my_trials_id = my_trials_id
-    reorder_data.user_id = user_context['user_id']
-    reorder_data.org_id = user_context['active_org_id']
+    form = ReorderDeliverablesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        my_trials_id=my_trials_id,
+        **reorder_data,
+    )
     
-    return await reorder_deliverables_handler(reorder_data, db)
+    return await reorder_deliverables_handler(form, db)
 
 
 # ------------------------------------------------
