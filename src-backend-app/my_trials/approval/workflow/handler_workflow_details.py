@@ -220,16 +220,14 @@ async def handler(form: GetWorkflowDetailsForm, db: DBSession):
 
 
 if __name__ == "__main__":
-    import os
-    os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
     # Test get workflow details
     request = GetWorkflowDetailsForm(
         user_id=1,
         org_id=1,
-        deliverable_id=2,
-        section_id=14
+        deliverable_id=42,
+        section_id=2
     )
     
     result = test_handler(handler, request, stage='dev')
