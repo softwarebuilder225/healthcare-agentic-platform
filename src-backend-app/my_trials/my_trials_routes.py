@@ -13,7 +13,7 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, KitsaAdminContext, decode_token
 
 # Import handlers
-from my_trials._general.dashboard.handler_my_trials_get import handler as get_trials_handler, TrialListForm
+from my_trials._general.dashboard.handler_my_trials_list import handler as list_trials_handler, TrialListForm
 from my_trials._general.dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
 from my_trials._general.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
 from my_trials._general.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
@@ -110,7 +110,7 @@ async def get_trials(
             "sort_dir": sort_dir
         }
     )
-    return await get_trials_handler(form, db)
+    return await list_trials_handler(form, db)
 
 
 @my_trials_router.get("/detail/{my_trials_id}")
@@ -143,10 +143,10 @@ async def edit_trial(
     db: DBSession
 ):
     """
-    Edit comprehensive trial details including trial info
+    Edit comprehensive trial details
     
     - **my_trials_id**: Trial ID to edit
-    - **edit_data**: Trial data to update
+    - **edit_data**: Trial data to update (trial_id, my_trials_version_name, status, tags, notes, trial_title, conditions)
     """
     
     # Ensure the my_trials_id from the path is used
