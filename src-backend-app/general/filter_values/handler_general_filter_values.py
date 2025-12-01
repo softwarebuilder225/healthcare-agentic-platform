@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.models.deliverable_models import DeliverableSectionConfig
 from common.sqlalchemy_models.my_trials._general.enum import SectionStatus, SectionType
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
@@ -238,6 +239,40 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'tags': sorted(unique_tags),  # Sort tags alphabetically
             }
 
+        elif module == 'content_sections':
+            if not form.deliverable_id:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="deliverable_id is required for content_sections",
+                    data=None
+                )
+
+            # Get deliverable to determine content sections
+            from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
+            deliverable_query = select(MyTrialsDeliverables).where(
+                MyTrialsDeliverables.id == form.deliverable_id
+            )
+            deliverable_result = await db.execute(deliverable_query)
+            deliverable = deliverable_result.scalar_one_or_none()
+            
+            if not deliverable:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Deliverable not found",
+                    data=None
+                )
+            
+            # Get deliverable unique ID to determine content sections
+            deliverable_uq_id = deliverable.deliverable_uq_id.value
+            
+            # Get content sections from central configuration
+            content_section_types = DeliverableSectionConfig.get_content_sections_with_labels(deliverable_uq_id)
+            
+            output = {
+                'content_section_types': content_section_types,
+                'deliverable_type': deliverable_uq_id
+            }
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
@@ -293,6 +328,20 @@ if __name__ == "__main__":
         deliverable_id=1,
     )
     
+    # Test content_sections for protocol
+    request_content_sections_protocol = GeneralFilterValuesForm(
+        module="content_sections",
+        active_org_id=1,
+        deliverable_id=3,  # protocol
+    )
+    
+    # Test content_sections for CSR
+    request_content_sections_csr = GeneralFilterValuesForm(
+        module="content_sections",
+        active_org_id=1,
+        deliverable_id=10,  # CSR
+    )
+    
     
     print("Testing my_protocol_dashboard:")
     result = test_handler(handler, request_protocol, stage='dev')
@@ -316,4 +365,12 @@ if __name__ == "__main__":
     
     print("\nTesting knowledge_base_dashboard:")
     result = test_handler(handler, request_knowledge_base_dashboard, stage='dev')
+    print(result)
+    
+    print("\nTesting content_sections (protocol):")
+    result = test_handler(handler, request_content_sections_protocol, stage='dev')
+    print(result)
+    
+    print("\nTesting content_sections (CSR):")
+    result = test_handler(handler, request_content_sections_csr, stage='dev')
     print(result)
