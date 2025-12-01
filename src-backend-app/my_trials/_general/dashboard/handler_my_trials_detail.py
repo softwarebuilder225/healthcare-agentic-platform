@@ -106,7 +106,6 @@ async def handler(form: MyTrialsDetailForm, db: DBSession):
             trial_fields = {
                 "trial_title": trial_info.trial_title,
                 "conditions": trial_info.conditions,
-                "trial_info": trial_info.trial_info,
             }
         
         # Get team members
