@@ -317,23 +317,25 @@ async def get_available_deliverables(
 @my_trials_router.put("/deliverables/{my_trials_id}")
 async def add_remove_deliverables(
     my_trials_id: int,
-    update_data: UpdateMyTrialsDeliverablesForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db: DBSession,
+    update_data: dict,
 ):
     """
     Add/Remove deliverables for a trial (Kitsa Admin only)
-    
+
     - **my_trials_id**: Trial ID to update deliverables for
-    - **update_data**: Deliverable unique IDs to keep and workflow_definition_id for new deliverables
+    - **update_data**: List of deliverable unique IDs to keep (others will be removed)
     """
-    
-    # Ensure the my_trials_id from the path is used
-    update_data.my_trials_id = my_trials_id
-    update_data.user_id = user_context['user_id']
-    update_data.org_id = user_context['active_org_id']
-    
-    return await add_remove_deliverables_handler(update_data, db)
+
+    form = UpdateMyTrialsDeliverablesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        my_trials_id=my_trials_id,
+        **update_data,
+    )
+
+    return await add_remove_deliverables_handler(form, db)
 
 
 @my_trials_router.put("/deliverable/{deliverable_id}")
