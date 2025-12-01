@@ -274,7 +274,7 @@ class ChatService:
         """
         from _agents._main import SectionAgentFactory
         from _agents._base import create_agent_with_config
-        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from common.models.protocol.chat_models import ConversationResponse
         from common.models.protocol.knowledge_base_models   import KnowledgeSearchResult
         
@@ -435,7 +435,7 @@ class ChatService:
         """
         from _agents._main import SectionAgentFactory
         from _agents._base import create_agent_with_config
-        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from common.models.protocol.chat_models import ConversationResponse
         from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
         
@@ -631,7 +631,7 @@ class ChatService:
         """
         from _agents._main import SectionAgentFactory
         from _agents._base import create_agent_with_config
-        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from pydantic_ai import (
             Agent,
             FinalResultEvent,
@@ -1300,7 +1300,7 @@ class ChatService:
         Returns:
             List of conversation summaries
         """
-        from protocol.utils.utils_section_agents import get_conversations_for_section
+        from my_trials._util.utils_section_agents import get_conversations_for_section
         
         return await get_conversations_for_section(
             self.db_session,
@@ -1319,7 +1319,7 @@ class ChatService:
         Raises:
             HTTPException: If conversation not found or user lacks permission
         """
-        from protocol.utils.utils_conversation import (
+        from my_trials._util.utils_conversation import (
             validate_conversation_access,
             delete_conversation_data
         )
