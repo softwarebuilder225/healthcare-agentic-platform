@@ -34,7 +34,7 @@ from my_trials.sections.workflow_stage_members.handler_sections_members_update  
 from my_trials.sections.workflow_stage_instances.handler_workflow_stage_instance_update  import handler as update_workflow_stage_instance_handler, UpdateWorkflowStageInstanceForm
 
 # Import chat handlers
-from my_trials.chat.handler_protocol_chat import (
+from my_trials.chat.handler_chat import (
     handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
     handler_send_message, handler_send_message_stream, handler_load_more_messages, 
     handler_send_message_websocket, handler_send_message_websocket_tool,
