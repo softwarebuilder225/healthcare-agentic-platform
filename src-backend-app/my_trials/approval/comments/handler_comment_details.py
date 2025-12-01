@@ -292,10 +292,10 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
         deliverable, section, content_version, error_msg = await _validate_deliverable_section_content(
             db, form.org_id, form.deliverable_id, form.section_id, form.content_version_id
         )
-        if error:
+        if error_msg:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=error,
+                message=error_msg,
                 data=None
             )
 
@@ -450,8 +450,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
 
 
 if __name__ == "__main__":
-    import os
-    # os.environ['TYPE'] = 'portal'
+
     from common.utils.utils_test import test_handler
     
     # Test: Get all active comments (not feedback) for a content version
@@ -470,8 +469,8 @@ if __name__ == "__main__":
     print("\n=== Test 2: Get All Comments Including Deleted ===")
     all_comments_request = GetContentCommentsForm(
         org_id=1,
-        deliverable_id=1,
-        section_id=1,
+        deliverable_id=69,
+        section_id=6,
         content_version_id=1,
         include_deleted=False
     )
