@@ -16,7 +16,7 @@ async def get_filter_values(
     db: DBSession,
     user_context: CurrentUserContext,
     module: str = Query(..., description="Module name to get filter values for"),
-    protocol_id: Optional[int] = Query(None, description="Protocol ID to get filter values for"),
+    deliverable_id: Optional[int] = Query(None, description="Deliverable ID to get filter values for"),
 ):
     """
     Get filter values for different modules based on organization and module type
@@ -31,20 +31,20 @@ async def get_filter_values(
     - **my_trials_dashboard**: Returns unique tags and statuses for trials
     - **site_selection**: Returns unique tags and statuses for site selections
     - **site_selection_dashboard**: Returns unique tags and statuses for sites within site selections
-    - **sections_dashboard**: Returns unique tags and statuses for protocol sections (requires protocol_id)
+    - **sections_dashboard**: Returns unique tags and statuses for protocol sections (requires deliverable_id)
     
     Example usage:
     - GET /filter_values?module=my_protocol_dashboard
     - GET /filter_values?module=my_trials_dashboard
     - GET /filter_values?module=site_selection
     - GET /filter_values?module=site_selection_dashboard
-    - GET /filter_values?module=sections_dashboard&protocol_id=123
+    - GET /filter_values?module=sections_dashboard&deliverable_id=123
     """
     # Create the form object from query parameters
     form = GeneralFilterValuesForm(
         module=module,
         active_org_id=user_context['active_org_id'],
-        protocol_id=protocol_id
+        deliverable_id=deliverable_id
     )
     
     return await handler_general_filter_values(form, db)
