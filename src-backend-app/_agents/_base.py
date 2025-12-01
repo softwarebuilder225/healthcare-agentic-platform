@@ -40,7 +40,7 @@ class SectionAgentDeps(BaseModel):
     db_session: AsyncSession
     
     # Context identifiers
-    protocol_id: int
+    deliverable_id: int
     section_id: int
     
     # Conversation context
@@ -112,12 +112,12 @@ class BaseSectionAgent:
         @self._agent_instance.instructions
         async def add_trial_background(ctx: RunContext[SectionAgentDeps]) -> str:
             """Add trial background information as instruction."""
-            return await self._get_trial_background_context(ctx.deps.protocol_id, ctx.deps.db_session)
+            return await self._get_trial_background_context(ctx.deps.deliverable_id, ctx.deps.db_session)
         
         @self._agent_instance.instructions
         async def add_section_info(ctx: RunContext[SectionAgentDeps]) -> str:
             """Add section-specific information as instruction."""
-            return await self._get_section_info_context(ctx.deps.protocol_id, ctx.deps.section_id, ctx.deps.db_session)
+            return await self._get_section_info_context(ctx.deps.deliverable_id, ctx.deps.section_id, ctx.deps.db_session)
         
         @self._agent_instance.instructions
         async def add_conversation_context(ctx: RunContext[SectionAgentDeps]) -> str:
@@ -330,7 +330,7 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
 async def create_agent_with_config(
     agent_instance: BaseSectionAgent,
     db_session: AsyncSession,
-    protocol_id: int,
+    deliverable_id: int,
     section_id: int,
     conversation_id: int = None,
     knowledge_base_service: KnowledgeBaseService = None
@@ -339,7 +339,7 @@ async def create_agent_with_config(
     try:
         config_manager = AgentConfigManager(db_session)
         config = await config_manager.get_agent_config(
-            protocol_id=protocol_id,
+            deliverable_id=deliverable_id,
             agent_type=agent_instance.agent_type,
             section_id=section_id
         )
@@ -360,7 +360,7 @@ async def create_agent_with_config(
             config=config,
             knowledge_base_service=knowledge_base_service,
             db_session=db_session,
-            protocol_id=protocol_id,
+            deliverable_id=deliverable_id,
             section_id=section_id,
             conversation_id=conversation_id,
             conversation_history=conversation_history
@@ -368,7 +368,7 @@ async def create_agent_with_config(
         
         agent, summary_metadata = await agent_instance.get_configured_agent(deps)
         
-        logger.info(f"Created {agent_instance.agent_type} agent for protocol {protocol_id}")
+        logger.info(f"Created {agent_instance.agent_type} agent for deliverable {deliverable_id}")
         return agent, deps, summary_metadata
         
     except Exception as e:

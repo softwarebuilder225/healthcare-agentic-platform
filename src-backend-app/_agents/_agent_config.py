@@ -45,7 +45,7 @@ class AgentConfigManager:
     
     async def get_agent_config(
         self, 
-        protocol_id: int,
+        deliverable_id: int,
         agent_type: str,
         section_id: int = None,
     ) -> AgentRuntimeConfig:
@@ -53,7 +53,7 @@ class AgentConfigManager:
         
         if section_id is not None:
             # Try section-specific configuration first
-            section_config = await self._get_section_agent_config(protocol_id, section_id, agent_type)
+            section_config = await self._get_section_agent_config(deliverable_id, section_id, agent_type)
             if section_config:
                 return section_config
         
@@ -64,12 +64,12 @@ class AgentConfigManager:
         
         # No fallbacks - fail fast
         raise AgentConfigurationError(
-            f"No configuration found for agent_type '{agent_type}' in protocol {protocol_id}, section {section_id}. "
+            f"No configuration found for agent_type '{agent_type}' in deliverable {deliverable_id}, section {section_id}. "
             f"Please ensure the agent is properly configured in the database."
         )
     
     async def _get_section_agent_config(
-        self, protocol_id: int, section_id: int, agent_type: str
+        self, deliverable_id: int, section_id: int, agent_type: str
     ) -> Optional[AgentRuntimeConfig]:
         """Get section-specific agent configuration with explicit joins"""
         try:
@@ -94,7 +94,7 @@ class AgentConfigManager:
                     AgentMaster.default_model_id == default_model_alias.id
                 )
                 .where(
-                    SectionAgentSettings.protocol_id == protocol_id,
+                    SectionAgentSettings.deliverable_id == deliverable_id,
                     SectionAgentSettings.section_id == section_id,
                     AgentMaster.agent_type == agent_type
                 )
@@ -113,7 +113,7 @@ class AgentConfigManager:
             
             if not model:
                 raise AgentConfigurationError(
-                    f"No model configured for agent_type '{agent_type}' in protocol {protocol_id}, section {section_id}. "
+                    f"No model configured for agent_type '{agent_type}' in deliverable {deliverable_id}, section {section_id}. "
                     f"Please configure a model in SectionAgentSettings or AgentMaster."
                 )
             
