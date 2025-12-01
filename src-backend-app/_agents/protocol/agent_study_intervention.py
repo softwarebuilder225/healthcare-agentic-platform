@@ -237,8 +237,8 @@ Write the section now.
                 - references_list: List of references used
         """
         from _agents._base import create_agent_with_config
-        from protocol.utils.utils_knowledge_base import KnowledgeBaseService
-        from protocol.utils.utils_conversation import get_trial_background, get_section_background
+        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+        from my_trials._util.utils_conversation import get_trial_background, get_section_background
         
         logger.info(f"Generating contextual greeting for study_intervention")
         
