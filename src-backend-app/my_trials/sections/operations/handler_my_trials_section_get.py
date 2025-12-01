@@ -61,8 +61,8 @@ async def handler(form: SectionListForm, db: DBSession):
                 data=None
             )
         
-        # Get deliverable type to determine content sections
-        deliverable_uq_id = deliverable.deliverable_type.value if deliverable.deliverable_type else None
+        # Get deliverable unique ID to determine content sections
+        deliverable_uq_id = deliverable.deliverable_uq_id.value
         
         # Define content sections based on deliverable type
         if deliverable_uq_id == "full_protocol":
@@ -148,7 +148,7 @@ if __name__ == "__main__":
     # Test full featured handler
     request = SectionListForm(
         user_id=1,
-        org_id=1,
+        org_id=149,
         deliverable_id=3
     )
     
