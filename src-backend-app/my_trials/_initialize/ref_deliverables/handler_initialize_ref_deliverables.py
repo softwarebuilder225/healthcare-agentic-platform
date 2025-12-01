@@ -73,6 +73,7 @@ async def create_deliverable_from_config(
         "description": deliverable_config.get("description"),
         "stage": deliverable_config.get("regulatory_stage"),
         "category": deliverable_config.get("category"),
+        "display_order": deliverable_config.get("order"),
         "notes": None,  
         "tags": []
     }

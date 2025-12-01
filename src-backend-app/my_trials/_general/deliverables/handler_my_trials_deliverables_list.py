@@ -37,6 +37,8 @@ class DeliverableResponse(BaseModel):
     description: Optional[str] = None
     stage: Optional[str] = None
     category: Optional[str] = None
+    display_order: Optional[int] = None
+    status: str
     notes: Optional[str] = None
     tags: List[str] = []
     created_at: str
@@ -60,7 +62,7 @@ async def handler(form: MyTrialsDeliverablesListForm, db: DBSession):
         # Get all deliverables for this trial
         deliverables_query = select(MyTrialsDeliverables).where(
             MyTrialsDeliverables.my_trials_id == form.my_trials_id
-        ).order_by(MyTrialsDeliverables.created_at)
+        ).order_by(MyTrialsDeliverables.display_order, MyTrialsDeliverables.created_at)
         
         result = await db.execute(deliverables_query)
         deliverables = result.scalars().all()
@@ -69,12 +71,14 @@ async def handler(form: MyTrialsDeliverablesListForm, db: DBSession):
         deliverable_responses = [
             DeliverableResponse(
                 id=deliverable.id,
-                deliverable_uq_id=deliverable.deliverable_uq_id.value if hasattr(deliverable.deliverable_uq_id, 'value') else deliverable.deliverable_uq_id,
+                deliverable_uq_id=deliverable.deliverable_uq_id.value,
                 workflow_definition_id=deliverable.workflow_definition_id,
                 name=deliverable.name,
                 description=deliverable.description,
                 stage=deliverable.stage,
                 category=deliverable.category,
+                display_order=deliverable.display_order,
+                status=deliverable.status.value,
                 notes=deliverable.notes,
                 tags=deliverable.tags or [],
                 created_at=deliverable.created_at.isoformat(),
@@ -107,8 +111,8 @@ if __name__ == "__main__":
     
     request = MyTrialsDeliverablesListForm(
         user_id=41,
-        org_id=1,
-        my_trials_id=3
+        org_id=149,
+        my_trials_id=1
     )
     
     result = test_handler(handler, request, stage='dev')

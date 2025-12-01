@@ -24,7 +24,10 @@ from my_trials._general.dashboard.team_members.handler_my_trials_team_delete imp
 
 # Import deliverables handlers
 from my_trials._general.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
-from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverables_handler, UpdateMyTrialsDeliverablesForm
+from my_trials._general.deliverables.handler_my_trials_deliverables_add_remove import handler as add_remove_deliverables_handler, UpdateMyTrialsDeliverablesForm
+from my_trials._general.deliverables.handler_my_trials_deliverables_available import handler as get_available_deliverables_handler, AvailableDeliverablesForm
+from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverable_handler, UpdateDeliverableForm
+from my_trials._general.deliverables.handler_my_trials_deliverables_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
 
 # Import section handlers
 from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
@@ -289,15 +292,36 @@ async def get_deliverables(
     return await get_deliverables_handler(form, db)
 
 
+@my_trials_router.get("/deliverables/{my_trials_id}/available")
+async def get_available_deliverables(
+    my_trials_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get all available deliverables with is_added flag for a trial
+    
+    - **my_trials_id**: Trial ID to get available deliverables for
+    """
+    
+    form = AvailableDeliverablesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        my_trials_id=my_trials_id
+    )
+    
+    return await get_available_deliverables_handler(form, db)
+
+
 @my_trials_router.put("/deliverables/{my_trials_id}")
-async def update_deliverables(
+async def add_remove_deliverables(
     my_trials_id: int,
     update_data: UpdateMyTrialsDeliverablesForm,
     user_context: KitsaAdminContext,
     db: DBSession
 ):
     """
-    Update deliverables for a trial (Kitsa Admin only)
+    Add/Remove deliverables for a trial (Kitsa Admin only)
     
     - **my_trials_id**: Trial ID to update deliverables for
     - **update_data**: List of deliverable unique IDs to keep (others will be removed)
@@ -308,7 +332,51 @@ async def update_deliverables(
     update_data.user_id = user_context['user_id']
     update_data.org_id = user_context['active_org_id']
     
-    return await update_deliverables_handler(update_data, db)
+    return await add_remove_deliverables_handler(update_data, db)
+
+
+@my_trials_router.put("/deliverable/{deliverable_id}")
+async def update_deliverable(
+    deliverable_id: int,
+    update_data: UpdateDeliverableForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update a deliverable's description, stage, category, status, notes, and tags
+    
+    - **deliverable_id**: Deliverable ID to update
+    - **update_data**: Fields to update
+    """
+    
+    # Ensure the deliverable_id from the path is used
+    update_data.deliverable_id = deliverable_id
+    update_data.user_id = user_context['user_id']
+    update_data.org_id = user_context['active_org_id']
+    
+    return await update_deliverable_handler(update_data, db)
+
+
+@my_trials_router.put("/deliverables/{my_trials_id}/reorder")
+async def reorder_deliverables(
+    my_trials_id: int,
+    reorder_data: ReorderDeliverablesForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Reorder deliverables for a trial by providing ordered list of deliverable IDs
+    
+    - **my_trials_id**: Trial ID to reorder deliverables for
+    - **reorder_data**: List of deliverable IDs in desired order (must include all deliverables)
+    """
+    
+    # Ensure the my_trials_id from the path is used
+    reorder_data.my_trials_id = my_trials_id
+    reorder_data.user_id = user_context['user_id']
+    reorder_data.org_id = user_context['active_org_id']
+    
+    return await reorder_deliverables_handler(reorder_data, db)
 
 
 # ------------------------------------------------
