@@ -21,7 +21,7 @@ class GeneralFilterValuesForm(BaseModel):
     """Request model for general filter values"""
     module              : str = Field(..., description="Module name to get filter values for")
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
-    protocol_id         : Optional[int] = Field(None, description="Selected Protocol ID")
+    deliverable_id      : Optional[int] = Field(None, description="Selected Deliverable ID")
 
     model_config = {
         "json_schema_extra": {
@@ -179,10 +179,10 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             }
 
         elif module == 'sections_dashboard':
-            if not form.protocol_id:
+            if not form.deliverable_id:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message="protocol_id is required for sections_dashboard",
+                    message="deliverable_id is required for sections_dashboard",
                     data=None
                 )
 
@@ -193,7 +193,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 
             # Build the query
             stmt = select(lowered_tags).distinct().where(
-                SectionList.protocol_id == form.protocol_id
+                SectionList.deliverable_id == form.deliverable_id
             )
 
             # Execute the query asynchronously
@@ -213,10 +213,10 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             }
 
         elif module == 'knowledge_base_dashboard':
-            if not form.protocol_id:
+            if not form.deliverable_id:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message="protocol_id is required for knowledge_base_dashboard",
+                    message="deliverable_id is required for knowledge_base_dashboard",
                     data=None
                 )
 
@@ -227,7 +227,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     ','
                 )))
             ).where(
-                KnowledgeBase.protocol_id == form.protocol_id,
+                KnowledgeBase.deliverable_id == form.deliverable_id,
                 KnowledgeBase.is_active == True
             ).distinct()
             
@@ -290,7 +290,7 @@ if __name__ == "__main__":
     request_knowledge_base_dashboard = GeneralFilterValuesForm(
         module="knowledge_base_dashboard",
         active_org_id=1,
-        protocol_id=1,
+        deliverable_id=1,
     )
     
     

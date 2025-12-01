@@ -26,7 +26,7 @@ class KnowledgeBaseAgent(BaseSectionAgent):
     async def generate_contextual_greeting(
         self,
         db_session: AsyncSession,
-        protocol_id: int,
+        deliverable_id: int,
         section_id: int
     ) -> Dict[str, Any]:
         """
@@ -40,7 +40,7 @@ class KnowledgeBaseAgent(BaseSectionAgent):
         
         Args:
             db_session: Database session
-            protocol_id: Protocol ID
+            deliverable_id: Deliverable ID
             section_id: Section ID
             
         Returns:
@@ -56,8 +56,8 @@ class KnowledgeBaseAgent(BaseSectionAgent):
         logger.info(f"Generating contextual greeting for knowledge_base")
         
         # Fetch background information
-        trial_info = await get_trial_background(db_session, protocol_id)
-        section_info = await get_section_background(db_session, protocol_id, section_id)
+        trial_info = await get_trial_background(db_session, deliverable_id)
+        section_info = await get_section_background(db_session, deliverable_id, section_id)
         
         # Build context string
         context_parts = []
@@ -80,11 +80,11 @@ class KnowledgeBaseAgent(BaseSectionAgent):
         background_context = "\n".join(context_parts) if context_parts else None
         
         # Create agent instance
-        kb_service = KnowledgeBaseService(db_session, protocol_id=protocol_id)
+        kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=self,
             db_session=db_session,
-            protocol_id=protocol_id,
+            deliverable_id=deliverable_id,
             section_id=section_id,
             conversation_id=None,  # No history for greeting
             knowledge_base_service=kb_service
