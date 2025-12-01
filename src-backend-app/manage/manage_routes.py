@@ -20,18 +20,18 @@ from site_selection.my_site_selection.handler_my_site_selection_team_update     
 from site_selection.my_site_selection.handler_my_site_selection_team_delete             import handler as delete_site_selection_team_members_handler, DeleteTeamMembersForm as DeleteSiteSelectionTeamMembersForm
 
 # My Trials Handlers
-from manage.my_trials.handler_my_trials_add                                             import handler as add_my_trials_handler, CreateMyTrialsForm
-from manage.my_trials.handler_my_trials_delete                                          import handler as delete_my_trials_handler, DeleteMyTrialsForm
-from manage.my_trials.handler_my_trials_list                                            import handler as list_my_trials_handler, MyTrialsListForm
-from manage.my_trials.handler_my_trials_edit                                            import handler as edit_trial_handler, EditMyTrialsForm
-from manage.my_trials.handler_my_trials_update                                          import handler as update_trial_handler, UpdateMyTrialsForm
-from manage.my_trials.handler_my_trials_detail                                          import handler as get_trial_detail_handler, MyTrialsDetailForm
+from manage.my_trials.handler_my_trials_manage_add                                             import handler as add_my_trials_handler, CreateMyTrialsForm
+from manage.my_trials.handler_my_trials_manage_delete                                          import handler as delete_my_trials_handler, DeleteMyTrialsForm
+from manage.my_trials.handler_my_trials_manage_list                                            import handler as list_my_trials_handler, MyTrialsListForm
+from manage.my_trials.handler_my_trials_manage_edit                                            import handler as edit_trial_handler, EditMyTrialsForm
+from manage.my_trials.handler_my_trials_manage_update                                          import handler as update_trial_handler, UpdateMyTrialsForm
+from manage.my_trials.handler_my_trials_manage_detail                                          import handler as get_trial_detail_handler, MyTrialsDetailForm
 
 # My Trials Team Handlers
-from manage.my_trials.team_members.handler_my_trials_team_get                           import handler as get_my_trials_team_members_handler, GetTeamMembersForm as GetMyTrialsTeamMembersForm
-from manage.my_trials.team_members.handler_my_trials_team_add                           import handler as add_my_trials_team_members_handler, AddTeamMembersForm as AddMyTrialsTeamMembersForm
-from manage.my_trials.team_members.handler_my_trials_team_update                        import handler as update_my_trials_team_members_handler, UpdateTeamMembersForm as UpdateMyTrialsTeamMembersForm
-from manage.my_trials.team_members.handler_my_trials_team_delete                        import handler as delete_my_trials_team_members_handler, DeleteTeamMembersForm as DeleteMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_manage_team_get                           import handler as get_my_trials_team_members_handler, GetTeamMembersForm as GetMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_manage_team_add                           import handler as add_my_trials_team_members_handler, AddTeamMembersForm as AddMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_manage_team_update                        import handler as update_my_trials_team_members_handler, UpdateTeamMembersForm as UpdateMyTrialsTeamMembersForm
+from manage.my_trials.team_members.handler_my_trials_manage_team_delete                        import handler as delete_my_trials_team_members_handler, DeleteTeamMembersForm as DeleteMyTrialsTeamMembersForm
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -344,10 +344,10 @@ async def edit_trial(
     db: DBSession
 ):
     """
-    Edit comprehensive trial details including trial info
+    Edit comprehensive trial details
     
     - **my_trials_id**: Trial ID to edit
-    - **edit_data**: Trial data to update
+    - **edit_data**: Trial data to update (trial_id, my_trials_version_name, status, tags, notes, trial_title, conditions)
     """
     
     # Ensure the my_trials_id from the path is used

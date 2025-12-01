@@ -62,7 +62,6 @@ class MyTrialsDetailResponse(BaseModel):
     # Trial information (flattened) - only fields that exist in MyTrialsInfo model
     trial_title: Optional[str] = None
     conditions: Optional[list[str]] = None
-    trial_info: Optional[str] = None
     
     # Team members
     team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Trial team members")

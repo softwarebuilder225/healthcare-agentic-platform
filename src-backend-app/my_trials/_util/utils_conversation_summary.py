@@ -82,7 +82,7 @@ async def create_conversation_summary(
     """
     from _agents._main import SectionAgentFactory
     from _agents._base import create_agent_with_config
-    from protocol.utils.utils_knowledge_base import KnowledgeBaseService
+    from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     
     try:
         logger.info(f"Creating summary for conversation {conversation_id}")
