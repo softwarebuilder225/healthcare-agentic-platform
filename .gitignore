@@ -138,3 +138,4 @@ celerybeat.pid
 cdk.out
 **.pem
 **.DS_Store
+src-backend-app/my_trials/_initialize/demo_conversation/*.json
