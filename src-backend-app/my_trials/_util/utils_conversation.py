@@ -321,22 +321,42 @@ async def get_trial_background(
     db_session: AsyncSession,
     deliverable_id: int
 ) -> Optional[Dict[str, Any]]:
-    """Fetch trial background information from MyTrialsInfo"""
-    from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverablesTrialContext
-    
-    stmt = select(MyTrialsDeliverablesTrialContext).where(
-        MyTrialsDeliverablesTrialContext.deliverable_id == deliverable_id
+    """Fetch trial background information from MyTrialsInfo and MyTrialsDeliverablesTrialContext"""
+    from common.sqlalchemy_models.my_trials._general.my_trials import (
+        MyTrialsDeliverables, 
+        MyTrialsDeliverablesTrialContext,
+        MyTrialsInfo
     )
-    result = await db_session.execute(stmt)
-    trial_info = result.scalar_one_or_none()
     
-    if not trial_info:
+    # Single query with joins to get title, conditions, and all trial contexts
+    stmt = (
+        select(
+            MyTrialsInfo.trial_title,
+            MyTrialsInfo.conditions,
+            func.array_agg(MyTrialsDeliverablesTrialContext.trial_info).label('trial_contexts')
+        )
+        .select_from(MyTrialsDeliverables)
+        .outerjoin(MyTrialsInfo, MyTrialsInfo.my_trials_id == MyTrialsDeliverables.my_trials_id)
+        .outerjoin(MyTrialsDeliverablesTrialContext, MyTrialsDeliverablesTrialContext.deliverable_id == MyTrialsDeliverables.id)
+        .where(MyTrialsDeliverables.id == deliverable_id)
+        .group_by(MyTrialsInfo.trial_title, MyTrialsInfo.conditions)
+    )
+    
+    result = await db_session.execute(stmt)
+    row = result.first()
+    
+    if not row:
         return None
     
+    # Concatenate all trial_info entries, filtering out nulls
+    concatenated_trial_info = "\n\n".join([
+        info for info in (row.trial_contexts or []) if info
+    ]) if row.trial_contexts and any(row.trial_contexts) else None
+    
     return {
-        "title": trial_info.trial_title,
-        "conditions": trial_info.conditions,
-        "trial_info": trial_info.trial_info
+        "title": row.trial_title,
+        "conditions": row.conditions,
+        "trial_info": concatenated_trial_info
     }
 
 
