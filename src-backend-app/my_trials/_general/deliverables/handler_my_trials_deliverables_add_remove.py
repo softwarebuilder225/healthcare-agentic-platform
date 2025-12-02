@@ -5,6 +5,7 @@ from sqlalchemy import select, delete
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.utils.util_user_permissions import check_kitsa_admin_status
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials, MyTrialsDeliverables, RefDeliverables
 from common.sqlalchemy_models.my_trials._general.enum import DeliverableType
 
@@ -36,6 +37,13 @@ class UpdateMyTrialsDeliverablesForm(BaseModel):
 
 async def handler(form: UpdateMyTrialsDeliverablesForm, db: DBSession):
     try:
+        if not check_kitsa_admin_status(form.user_id, db):
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Permission denied: User is not a Kitsa admin",
+                data=None
+            )
+
         # Verify the trial exists
         trial_query = select(MyTrials).where(MyTrials.id == form.my_trials_id)
         trial_result = await db.execute(trial_query)
