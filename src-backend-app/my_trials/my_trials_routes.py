@@ -10,7 +10,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 # os.environ.setdefault("TYPE", "portal")
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, KitsaAdminContext, decode_token
+from common.auth.dependencies import CurrentUserContext, decode_token
 
 # Import handlers
 from my_trials._general.dashboard.handler_my_trials_list import handler as list_trials_handler, TrialListForm
@@ -319,7 +319,7 @@ async def get_available_deliverables(
 @my_trials_router.put("/deliverables/{my_trials_id}")
 async def add_remove_deliverables(
     my_trials_id: int,
-    user_context: KitsaAdminContext,
+    user_context: CurrentUserContext,
     db: DBSession,
     update_data: dict,
 ):
@@ -391,7 +391,7 @@ async def reorder_deliverables(
 @my_trials_router.put("/deliverable/{deliverable_id}/workflow")
 async def update_deliverable_workflow(
     deliverable_id: int,
-    user_context: KitsaAdminContext,
+    user_context: CurrentUserContext,
     db: DBSession,
     workflow_data: dict,
 ):

@@ -7,6 +7,7 @@ from sqlalchemy import select, delete
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.utils.util_user_permissions import check_kitsa_admin_status
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import WorkflowDefinition, WorkflowStage, WorkflowStageInstance
@@ -92,7 +93,15 @@ async def handler(form: UpdateDeliverableWorkflowForm, db: DBSession):
     4. Delete existing WorkflowStageInstance records for all sections
     5. Create new WorkflowStageInstance records based on new workflow definition
     """
-    try:
+    try:        
+        # Check permissions
+        if not check_kitsa_admin_status(form.user_id, db):
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Permission denied: User is not a Kitsa admin",
+                data=None
+            )
+
         # Step 1: Verify deliverable exists
         deliverable_query = select(MyTrialsDeliverables).where(
             MyTrialsDeliverables.id == form.deliverable_id,
