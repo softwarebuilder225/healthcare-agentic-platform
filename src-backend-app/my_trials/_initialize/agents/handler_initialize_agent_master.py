@@ -27,7 +27,7 @@ class AgentMasterInitResponse(BaseModel):
 
 
 async def load_agent_master_config() -> Dict[str, Any]:
-    """Load agent master configuration from JSON files (protocol and CSR)"""
+    """Load agent master configuration from JSON files (protocol, CSR, and general)"""
     try:
         # Get the directory where this handler file is located
         current_dir = Path(__file__).parent
@@ -44,12 +44,24 @@ async def load_agent_master_config() -> Dict[str, Any]:
             csr_config = json.load(f)
         logger.info(f"Loaded CSR agent configuration from {csr_config_file}")
         
-        # Combine both configurations
+        # Load general agents
+        general_config_file = current_dir / "agent_master_init_general.json"
+        with open(general_config_file, 'r', encoding='utf-8') as f:
+            general_config = json.load(f)
+        logger.info(f"Loaded general agent configuration from {general_config_file}")
+        
+        # Combine all configurations
         combined_config = {
-            "agent_masters": protocol_config.get("agent_masters", []) + csr_config.get("agent_masters", [])
+            "agent_masters": (
+                protocol_config.get("agent_masters", []) + 
+                csr_config.get("agent_masters", []) + 
+                general_config.get("agent_masters", [])
+            )
         }
         
-        logger.info(f"Combined {len(protocol_config.get('agent_masters', []))} protocol agents and {len(csr_config.get('agent_masters', []))} CSR agents")
+        logger.info(f"Combined {len(protocol_config.get('agent_masters', []))} protocol agents, "
+                   f"{len(csr_config.get('agent_masters', []))} CSR agents, and "
+                   f"{len(general_config.get('agent_masters', []))} general agents")
         return combined_config
     
     except FileNotFoundError as e:

@@ -21,7 +21,7 @@ from _agents.protocol.agent_study_design import StudyDesignAgent
 from _agents.protocol.agent_study_intervention import StudyInterventionAgent
 from _agents.protocol.agent_schedule_activities import ScheduleActivitiesAgent
 from _agents.protocol.agent_statistical_consideration import StatisticalConsiderationsAgent
-from _agents.protocol.agent_knowledge_base import KnowledgeBaseAgent
+from _agents._general.agent_knowledge_base import KnowledgeBaseAgent
 from _agents.protocol.agent_protocol_generation import ProtocolGenerationAgent
 
 # CSR agents
