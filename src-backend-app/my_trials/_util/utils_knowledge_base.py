@@ -23,9 +23,11 @@ from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentEmbedding,
-    KnowledgeBasePrivateDataSources,
-    KnowledgeBasePrivateDataSourcesEmbedding,
     KnowledgeBaseResearchAgentResults
+)
+from common.sqlalchemy_models.my_trials._general.data_hub import (
+    MyTrialsDataHub,
+    MyTrialsDataHubEmbedding
 )
 from common.sqlalchemy_models.ctgov import CtgovContent, CtgovContentEmbedding
 
@@ -195,7 +197,7 @@ class KnowledgeBaseService:
             
             # Subquery 3: Private Documents content
             private_similarity = func.coalesce(
-                literal(1) - KnowledgeBasePrivateDataSourcesEmbedding.embedding.cosine_distance(embedding),
+                literal(1) - MyTrialsDataHubEmbedding.embedding.cosine_distance(embedding),
                 0
             ).label("similarity")
             
@@ -206,20 +208,20 @@ class KnowledgeBaseService:
                     KnowledgeBase.type,
                     KnowledgeBase.tags,
                     KnowledgeBase.notes,
-                    KnowledgeBasePrivateDataSources.title,
-                    KnowledgeBasePrivateDataSources.s3_url.label("url"),
-                    KnowledgeBasePrivateDataSources.summary,
+                    MyTrialsDataHub.title,
+                    MyTrialsDataHub.s3_url.label("url"),
+                    MyTrialsDataHub.summary,
                     literal(None).label("nct_id"),
-                    KnowledgeBasePrivateDataSources.file_name,
+                    MyTrialsDataHub.file_name,
                     private_similarity
                 )
                 .select_from(KnowledgeBase)
-                .join(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
-                .join(KnowledgeBasePrivateDataSourcesEmbedding, KnowledgeBasePrivateDataSources.id == KnowledgeBasePrivateDataSourcesEmbedding.kb_private_data_sources_id)
+                .join(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
+                .join(MyTrialsDataHubEmbedding, MyTrialsDataHub.id == MyTrialsDataHubEmbedding.my_trials_data_hub_id)
                 .where(
                     KnowledgeBase.deliverable_id == self.deliverable_id,
                     KnowledgeBase.is_active == True,
-                    KnowledgeBase.kb_private_data_sources_id != None,
+                    KnowledgeBase.my_trials_data_hub_id != None,
                     private_similarity >= min_similarity_threshold
                 )
             )

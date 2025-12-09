@@ -9,9 +9,9 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
-    KnowledgeBaseResearchAgent,
-    KnowledgeBasePrivateDataSources
+    KnowledgeBaseResearchAgent
 )
+from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub
 from common.sqlalchemy_models.ctgov import CtgovContent
 
 logger = logging.getLogger(__name__)

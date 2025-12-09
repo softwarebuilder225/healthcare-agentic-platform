@@ -11,9 +11,9 @@ from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDelive
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
-    KnowledgeBasePrivateDataSources,
     KnowledgeBaseResearchAgentResults
 )
+from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub
 from common.sqlalchemy_models.ctgov import CtgovContent
 
 logger = logging.getLogger(__name__)
@@ -64,13 +64,13 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
                 KnowledgeBaseResearchAgent.source_url.label('research_url'),
                 CtgovContent.trial_title.label('ctgov_trial_title'),
                 CtgovContent.nct_id,
-                KnowledgeBasePrivateDataSources.title.label('private_title'),
-                KnowledgeBasePrivateDataSources.s3_url
+                MyTrialsDataHub.title.label('data_hub_title'),
+                MyTrialsDataHub.s3_url
             )
             .join(MyTrialsDeliverables, KnowledgeBase.deliverable_id == MyTrialsDeliverables.id)
             .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
             .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
-            .outerjoin(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
+            .outerjoin(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
             .where(
                 KnowledgeBase.id == form.knowledge_base_id,
                 KnowledgeBase.deliverable_id == form.deliverable_id,
@@ -93,7 +93,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
         research_url = row[3]
         ctgov_trial_title = row[4]
         nct_id = row[5]
-        private_title = row[6]
+        data_hub_title = row[6]
         s3_url = row[7]
         
         # Determine title and URL based on content type
@@ -103,8 +103,8 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
         elif knowledge_base.ctgov_content_id:
             title = ctgov_trial_title
             source_url = None
-        elif knowledge_base.kb_private_data_sources_id:
-            title = private_title
+        elif knowledge_base.my_trials_data_hub_id:
+            title = data_hub_title
             source_url = s3_url
         else:
             title = "Unknown"
