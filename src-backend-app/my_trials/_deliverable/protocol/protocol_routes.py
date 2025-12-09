@@ -24,7 +24,7 @@ from my_trials._deliverable.protocol.knowledge_base.research_agent.handler_knowl
 from my_trials._deliverable.protocol.knowledge_base.retrieve.handler_knowledge_base_smart_search               import handler as kb_smart_search_handler, GetRelevantResultsForm
 
 # Import document generation handler
-from my_trials._deliverable.protocol.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
+from my_trials.generate.handler_protocol_generate                                import handler as generate_protocol_handler, GenerateProtocolDocumentForm
 
 
 protocol_router = APIRouter()

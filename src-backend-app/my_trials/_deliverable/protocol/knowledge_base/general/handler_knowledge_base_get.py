@@ -10,9 +10,9 @@ from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
 from common.sqlalchemy_models.my_trials._general.knowledge_base import (
     KnowledgeBase,
-    KnowledgeBaseResearchAgent,
-    KnowledgeBasePrivateDataSources
+    KnowledgeBaseResearchAgent
 )
+from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub
 from common.sqlalchemy_models.ctgov import CtgovContent
 
 logger = logging.getLogger(__name__)
@@ -97,13 +97,13 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 KnowledgeBaseResearchAgent.source_url.label('research_url'),
                 CtgovContent.trial_title.label('ctgov_trial_title'),
                 CtgovContent.nct_id,
-                KnowledgeBasePrivateDataSources.title.label('private_title'),
-                KnowledgeBasePrivateDataSources.s3_url,
-                KnowledgeBasePrivateDataSources.file_name
+                MyTrialsDataHub.title.label('data_hub_title'),
+                MyTrialsDataHub.s3_url,
+                MyTrialsDataHub.file_name
             )
             .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
             .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
-            .outerjoin(KnowledgeBasePrivateDataSources, KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id)
+            .outerjoin(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
             .where(
                 and_(
                     KnowledgeBase.deliverable_id == form.deliverable_id,
@@ -120,7 +120,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             title_filters = or_(
                 KnowledgeBaseResearchAgent.title.ilike(f"%{form.document_name}%"),
                 CtgovContent.trial_title.ilike(f"%{form.document_name}%"),
-                KnowledgeBasePrivateDataSources.title.ilike(f"%{form.document_name}%")
+                MyTrialsDataHub.title.ilike(f"%{form.document_name}%")
             )
             filters.append(title_filters)
 
@@ -159,8 +159,8 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 KnowledgeBase.ctgov_content_id == CtgovContent.id
             )
             .outerjoin(
-                KnowledgeBasePrivateDataSources,
-                KnowledgeBase.kb_private_data_sources_id == KnowledgeBasePrivateDataSources.id
+                MyTrialsDataHub,
+                KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id
             )
             .where(
                 and_(
@@ -185,7 +185,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             sort_column = case(
                 (KnowledgeBase.kb_research_agent_id != None, KnowledgeBaseResearchAgent.title),
                 (KnowledgeBase.ctgov_content_id != None, CtgovContent.trial_title),
-                (KnowledgeBase.kb_private_data_sources_id != None, KnowledgeBasePrivateDataSources.title),
+                (KnowledgeBase.my_trials_data_hub_id != None, MyTrialsDataHub.title),
                 else_=""
             )
         elif sort_by == "source_type":
@@ -217,7 +217,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             research_url = row[2]
             ctgov_trial_title = row[3]
             nct_id = row[4]
-            private_title = row[5]
+            data_hub_title = row[5]
             s3_url = row[6]
             file_name = row[7]
             
@@ -234,10 +234,10 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 content_id = kb.ctgov_content_id
                 nct_id_value = nct_id
                 file_name_value = None
-            elif kb.kb_private_data_sources_id:
-                title = private_title
+            elif kb.my_trials_data_hub_id:
+                title = data_hub_title
                 url = s3_url
-                content_id = kb.kb_private_data_sources_id
+                content_id = kb.my_trials_data_hub_id
                 nct_id_value = None
                 file_name_value = file_name
             else:
