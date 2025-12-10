@@ -54,10 +54,8 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 				(MyTrialsDataHub.title.ilike(like)) | (MyTrialsDataHub.file_name.ilike(like))
 			)
 		if form.tags:
-			# JSONB containment: requires that 'tags' array contains all provided tags
-			q = q.where(
-				MyTrialsDataHub.additional_metadata['tags'].contains(form.tags)
-			)
+			# Array containment: requires that 'tags' array contains all provided tags
+			q = q.where(MyTrialsDataHub.tags.contains(form.tags))
 
 		if form.associated_deliverable_id is not None:
 			# Filter items that have an association to the given deliverable
@@ -105,8 +103,8 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 				"items": [
 					{
 						**r.model_dump(),
-						"notes": (items[idx].additional_metadata or {}).get("notes"),
-						"tags": (items[idx].additional_metadata or {}).get("tags", []),
+						"notes": items[idx].notes,
+						"tags": items[idx].tags or [],
 						"associated_deliverables": assoc_map.get(items[idx].id, [])
 					}
 					for idx, r in enumerate(responses)
