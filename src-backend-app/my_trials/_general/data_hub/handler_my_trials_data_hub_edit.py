@@ -43,34 +43,39 @@ async def handler(form: EditDataHubItemForm, db: DBSession):
 		)
 
 		if patch_requested:
-			# Update notes/tags
-			if form.notes is not None or form.tags is not None:
-				md = dict(item.additional_metadata or {})
-				if form.notes is not None:
-					md["notes"] = form.notes
-				if form.tags is not None:
-					md["tags"] = form.tags
-				item.additional_metadata = md
+			# Update notes/tags directly on model columns
+			if form.notes is not None:
+				item.notes = form.notes
+			if form.tags is not None:
+				item.tags = list(set(form.tags))
 
-			# Update associations if provided (replace current)
+			# Update associations if provided (sync via diff)
 			if form.associated_deliverable_ids is not None:
 				existing_q = select(MyTrialsDataHubDeliverables).where(MyTrialsDataHubDeliverables.data_hub_id == item.id)
 				existing = (await db.execute(existing_q)).scalars().all()
-				for a in existing:
-					await db.delete(a)
+				current_ids = {a.deliverable_id for a in existing}
 
-				if form.associated_deliverable_ids:
-					deliverables_q = select(MyTrialsDeliverables).where(
-						MyTrialsDeliverables.id.in_(form.associated_deliverable_ids)
-					)
+				target_ids = set(form.associated_deliverable_ids or [])
+				if target_ids:
+					deliverables_q = select(MyTrialsDeliverables).where(MyTrialsDeliverables.id.in_(list(target_ids)))
 					deliverables = (await db.execute(deliverables_q)).scalars().all()
 					valid_ids = {d.id for d in deliverables}
-					for d_id in form.associated_deliverable_ids:
-						if d_id in valid_ids:
-							db.add(MyTrialsDataHubDeliverables(
-								data_hub_id=item.id,
-								deliverable_id=d_id
-							))
+					target_ids = target_ids & valid_ids
+
+				# Delete associations not in target
+				to_delete = current_ids - target_ids
+				if to_delete:
+					for a in existing:
+						if a.deliverable_id in to_delete:
+							await db.delete(a)
+
+				# Add missing associations
+				to_add = target_ids - current_ids
+				for d_id in to_add:
+					db.add(MyTrialsDataHubDeliverables(
+						data_hub_id=item.id,
+						deliverable_id=d_id
+					))
 
 			await db.commit()
 			await db.refresh(item)
@@ -97,8 +102,8 @@ async def handler(form: EditDataHubItemForm, db: DBSession):
 				"category": item.category,
 				"source": item.source,
 				"additional_metadata": item.additional_metadata,
-				"notes": (item.additional_metadata or {}).get("notes"),
-				"tags": (item.additional_metadata or {}).get("tags", []),
+				"notes": item.notes,
+				"tags": item.tags or [],
 				"associated_deliverables": assoc_ids,
 			}
 		)
