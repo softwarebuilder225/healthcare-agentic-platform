@@ -61,7 +61,6 @@ from my_trials.approval.comments.handler_feedback_details                       
 from my_trials.approval.comments.handler_feedback_update                         import handler as update_feedback_handler, UpdateSectionFeedbackForm
 from my_trials.approval.comments.handler_feedback_delete                         import handler as delete_feedback_handler, DeleteSectionFeedbackForm
 
-from my_trials.approval.contents.handler_content_add                             import handler as add_content_handler, CopyMessageToSectionForm
 from my_trials.approval.contents.handler_content_details                         import handler as get_content_handler, GetContentForm
 from my_trials.approval.contents.handler_content_update                          import handler as update_content_handler, UpdateSectionContentForm
 from my_trials.approval.contents.handler_lock_status_update                      import handler as update_content_lock_status_handler, LockUnlockContentForm
@@ -80,6 +79,13 @@ from common.models.protocol.chat_models import (
     EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
     SendMessageForm, LoadMoreMessagesForm, DeleteConversationForm
 )
+
+# Import Data Hub handlers
+from my_trials._general.data_hub.handler_my_trials_data_hub_add import handler as add_data_hub_handler, AddDataHubItemForm
+from my_trials._general.data_hub.handler_my_trials_data_hub_list import handler as list_data_hub_handler, ListDataHubItemsForm
+from my_trials._general.data_hub.handler_my_trials_data_hub_edit import handler as edit_data_hub_handler, EditDataHubItemForm
+from my_trials._general.data_hub.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
+from my_trials._general.data_hub.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
 
 
 my_trials_router = APIRouter()
@@ -198,6 +204,100 @@ async def get_team_members(
     """Get team members for a trial"""
     form = GetTeamMembersForm(my_trials_id=my_trials_id)
     return await get_team_members_handler(form, db)
+
+
+# ------------------------------------------------
+# Data Hub APIs
+# ------------------------------------------------
+
+@my_trials_router.get("/data_hub/list")
+async def list_data_hub_items(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    category: Optional[str] = Query(None),
+    source: Optional[str] = Query(None),
+    file_type: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    tags: Optional[List[str]] = Query(None, alias="tags[]"),
+    associated_deliverable_id: Optional[int] = Query(None),
+    page: int = Query(1),
+    page_size: int = Query(25),
+):
+    form = ListDataHubItemsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        category=category,
+        source=source,
+        file_type=file_type,
+        search=search,
+        tags=tags,
+        associated_deliverable_id=associated_deliverable_id,
+        page=page,
+        page_size=page_size,
+    )
+    return await list_data_hub_handler(form, db)
+
+
+@my_trials_router.put("/data_hub/update/{id}")
+async def edit_data_hub_item(
+    id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    update_data: dict = {},
+):
+    form = UpdateDataHubItemForm(
+        id=id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        **update_data,
+    )
+    return await update_data_hub_handler(form, db)
+
+
+@my_trials_router.post("/data_hub/add")
+async def add_data_hub_item(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    add_data: dict = {},
+):
+    form = AddDataHubItemForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        **add_data,
+    )
+    return await add_data_hub_handler(form, db)
+
+@my_trials_router.patch("/data_hub/edit/{id}")
+async def update_data_hub_item(
+    id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    update_data: dict = {},
+):
+    # PATCH should only allow tags, notes, and associated_deliverables
+    form = EditDataHubItemForm(
+        id=id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        notes=update_data.get('notes'),
+        tags=update_data.get('tags'),
+        associated_deliverable_ids=update_data.get('associated_deliverable_ids'),
+    )
+    return await edit_data_hub_handler(form, db)
+
+
+@my_trials_router.delete("/data_hub/delete/{id}")
+async def delete_data_hub_item(
+    id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    form = DeleteDataHubItemForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        id=id,
+    )
+    return await delete_data_hub_handler(form, db)
 
 
 @my_trials_router.post("/team/{my_trials_id}/add")
