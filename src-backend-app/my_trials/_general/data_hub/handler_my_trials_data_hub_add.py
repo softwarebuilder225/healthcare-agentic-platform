@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub, MyTrialsDataHubDeliverables
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.utils.utils_documents import generate_random_key
+from common.utils.utils_documents import generate_random_key, upload_document_to_s3
 from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -27,12 +27,19 @@ class AddDataHubItemForm(BaseModel):
 	file_name: Optional[str] = Field(None)
 	file_type: Optional[str] = Field(None)
 	file_size_bytes: Optional[int] = Field(None)
+	# Optional direct upload data; if provided, will be uploaded via S3
+	file_bytes: Optional[bytes] = Field(None, description="Raw file bytes for upload")
+	mime_type: Optional[str] = Field(None, description="MIME type of the file for upload and storage")
 	category: Optional[str] = Field(None)
 	source: Optional[str] = Field(None)
 	additional_metadata: Optional[dict] = Field(None)
 	notes: Optional[str] = Field(None, description="Notes for this content")
 	tags: Optional[List[str]] = Field(None, description="Tags for this content")
 	associated_deliverable_ids: Optional[List[int]] = Field(None, description="Deliverable IDs to associate")
+
+	model_config = {
+		"arbitrary_types_allowed": True
+	}
 
 
 async def handler(form: AddDataHubItemForm, db: DBSession):
@@ -59,8 +66,26 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 			f"{form.org_id}/data_hub/{form.my_trials_id}/{random_key}/{form.file_name or 'document'}"
 		)
 
+		# If file bytes provided, upload to S3
+		if form.file_bytes is not None:
+			content_type = (form.mime_type or form.file_type or "application/octet-stream")
+			upload_ok = upload_document_to_s3(
+				file_data=form.file_bytes,
+				key=s3_key,
+				content_type=content_type
+			)
+			if not upload_ok:
+				raise Exception("Failed to upload file to S3")
+			# If file size not provided, infer from bytes
+			if form.file_size_bytes is None:
+				try:
+					inferred_size = len(form.file_bytes)
+					form.file_size_bytes = inferred_size
+				except Exception:
+					pass
+
 		# Normalize file_type to respect DB constraint (VARCHAR(50))
-		normalized_file_type = form.file_type
+		normalized_file_type = form.file_type or form.mime_type
 		if normalized_file_type:
 			# Preserve original MIME type in metadata when applicable
 			if '/' in normalized_file_type:

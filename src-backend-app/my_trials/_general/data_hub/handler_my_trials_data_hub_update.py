@@ -2,6 +2,7 @@ import logging
 from typing import Optional, List
 from pydantic import BaseModel
 from sqlalchemy import select
+from common.utils.utils_documents import upload_document_to_s3
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -28,6 +29,9 @@ class UpdateDataHubItemForm(BaseModel):
     notes: Optional[str] = None
     tags: Optional[List[str]] = None
     associated_deliverable_ids: Optional[List[int]] = None
+    # Optional file replacement bytes and mime type
+    file_bytes: Optional[bytes] = None
+    mime_type: Optional[str] = None
 
 
 async def handler(form: UpdateDataHubItemForm, db: DBSession):
@@ -68,14 +72,46 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
         # If file_name is updated, regenerate s3_url keeping the existing prefix
         if form.file_name is not None and item.s3_url:
             try:
-                # Split existing key and replace the last segment (filename)
                 parts = item.s3_url.split('/')
                 if len(parts) >= 1:
                     parts[-1] = form.file_name
                     item.s3_url = '/'.join(parts)
             except Exception:
-                # Non-fatal; keep existing s3_url if something goes wrong
                 pass
+
+        # If file_bytes provided, upload new file to S3 using current s3_url key
+        if form.file_bytes is not None and item.s3_url:
+            content_type = (form.mime_type or form.file_type or "application/octet-stream")
+            upload_ok = upload_document_to_s3(
+                file_data=form.file_bytes,
+                key=item.s3_url,
+                content_type=content_type
+            )
+            if not upload_ok:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Failed to upload updated file to storage",
+                    data=None
+                )
+            # Update file size if not provided
+            if form.file_size_bytes is None:
+                try:
+                    item.file_size_bytes = len(form.file_bytes)
+                except Exception:
+                    pass
+            # Update mime metadata and normalized file_type
+            if content_type and '/' in content_type:
+                metadata = dict(item.additional_metadata or {})
+                metadata["mime_type"] = content_type
+                item.additional_metadata = metadata
+            # Ensure DB file_type constraint
+            if content_type and len(content_type) > 50:
+                if item.file_name and '.' in item.file_name:
+                    item.file_type = item.file_name.split('.')[-1][:50].lower()
+                else:
+                    item.file_type = content_type[:50]
+            else:
+                item.file_type = content_type
 
         # Update notes and tags directly on model columns
         if form.notes is not None:
