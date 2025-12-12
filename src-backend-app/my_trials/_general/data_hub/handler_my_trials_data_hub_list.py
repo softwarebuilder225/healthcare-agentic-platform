@@ -7,10 +7,12 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub, MyTrialsDataHubDeliverables
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
+from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
+settings = get_settings()
 
 class ListDataHubItemsForm(BaseModel):
 	"""Request model for listing data hub items"""
@@ -90,7 +92,10 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 				file_size_bytes=i.file_size_bytes,
 				category=i.category,
 				source=i.source,
-				s3_url=i.s3_url
+				s3_url=(
+					i.s3_url if (i.s3_url and str(i.s3_url).startswith("http"))
+					else (settings.s3_key_to_datastore_url(i.s3_url) if i.s3_url else None)
+				)
 			)
 			for i in items
 		]
