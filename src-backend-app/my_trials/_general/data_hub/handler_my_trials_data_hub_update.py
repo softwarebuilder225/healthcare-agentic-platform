@@ -11,6 +11,7 @@ from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDelive
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+from common.utils.config_settings import get_settings
 
 
 class UpdateDataHubItemForm(BaseModel):
@@ -36,6 +37,7 @@ class UpdateDataHubItemForm(BaseModel):
 
 async def handler(form: UpdateDataHubItemForm, db: DBSession):
     try:
+        settings = get_settings()
         q = select(MyTrialsDataHub).where(
             MyTrialsDataHub.id == form.id,
             MyTrialsDataHub.org_id == form.org_id
@@ -79,8 +81,27 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
             except Exception:
                 pass
 
-        # If file_bytes provided, upload new file to S3 using current s3_url key
+        # If file_bytes provided, validate and upload new file to S3 using current s3_url key
         if form.file_bytes is not None and item.s3_url:
+            # Validate non-empty and max size
+            try:
+                file_len = len(form.file_bytes or b"")
+            except Exception:
+                file_len = 0
+            if file_len == 0:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Provided file content is empty",
+                    data=None
+                )
+            if file_len > settings.DOCUMENT_MAX_FILE_SIZE:
+                max_mb = settings.DOCUMENT_MAX_FILE_SIZE / (1024 * 1024)
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"File exceeds {max_mb:.1f}MB limit",
+                    data=None
+                )
+
             content_type = (form.mime_type or form.file_type or "application/octet-stream")
             upload_ok = upload_document_to_s3(
                 file_data=form.file_bytes,

@@ -2,12 +2,13 @@ import logging
 from typing import Optional, List
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from fastapi import UploadFile
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub, MyTrialsDataHubDeliverables
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.utils.utils_documents import generate_random_key, upload_document_to_s3
+from common.utils.utils_documents import generate_random_key, upload_document_to_s3, validate_document_file
 from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ class AddDataHubItemForm(BaseModel):
 	"""Request model for adding a MyTrialsDataHub item"""
 	user_id: int = Field(..., description="ID of the user making the request")
 	org_id: int = Field(..., description="Organization ID")
-	my_trials_id: int = Field(..., description="MyTrials ID for scoping the document path")
+	my_trials_id: str = Field(..., description="MyTrials ID for scoping the document path")
 	source_id_hash: str = Field(..., description="Hash identifying source (e.g., filename/doc id)")
 	source_content_hash: str = Field(..., description="SHA-256 hash of content for deduplication")
 	content: Optional[str] = Field(None, description="Extracted text content")
@@ -27,8 +28,8 @@ class AddDataHubItemForm(BaseModel):
 	file_name: Optional[str] = Field(None)
 	file_type: Optional[str] = Field(None)
 	file_size_bytes: Optional[int] = Field(None)
-	# Optional direct upload data; if provided, will be uploaded via S3
-	file_bytes: Optional[bytes] = Field(None, description="Raw file bytes for upload")
+	# FastAPI upload type; expected for direct upload
+	upload_file: Optional[UploadFile] = Field(None, description="FastAPI UploadFile for direct upload path")
 	mime_type: Optional[str] = Field(None, description="MIME type of the file for upload and storage")
 	category: Optional[str] = Field(None)
 	source: Optional[str] = Field(None)
@@ -45,6 +46,19 @@ class AddDataHubItemForm(BaseModel):
 async def handler(form: AddDataHubItemForm, db: DBSession):
 	try:
 		settings = get_settings()
+		# Basic request validation
+		if form is None:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Invalid request data",
+				data=None
+			)
+		if not form.org_id:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Organization ID is required",
+				data=None
+			)
 		# Check for duplicate by unique constraint (org_id + source_content_hash)
 		existing_q = select(MyTrialsDataHub).where(
 			MyTrialsDataHub.org_id == form.org_id,
@@ -66,23 +80,60 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 			f"{form.org_id}/data_hub/{form.my_trials_id}/{random_key}/{form.file_name or 'document'}"
 		)
 
-		# If file bytes provided, upload to S3
-		if form.file_bytes is not None:
-			content_type = (form.mime_type or form.file_type or "application/octet-stream")
+		# If FastAPI UploadFile provided, validate and upload to S3 using the same pattern as site activity handler
+		if form.upload_file is not None:
+			file = form.upload_file
+			# Validate the incoming file using shared utility
+			try:
+				validate_document_file(file)
+			except ValueError as e:
+				return StandardResponse(
+					status=ResponseStatus.ERROR,
+					message=f"Invalid file '{getattr(file, 'filename', 'document')}': {str(e)}",
+					data=None
+				)
+			# Default file_name and mime_type from upload unless explicitly provided
+			if not form.file_name:
+				form.file_name = file.filename
+			if not form.mime_type:
+				form.mime_type = getattr(file, "content_type", None)
+
+			# Read file bytes and reset pointer
+			file_data = await file.read()
+			file_size = len(file_data)
+			# Some UploadFile implementations support async seek
+			try:
+				await file.seek(0)
+			except Exception:
+				# Fallback to sync seek if async not available
+				try:
+					file.file.seek(0)
+				except Exception:
+					pass
+
+			if file_size == 0:
+				raise ValueError(f"File '{form.file_name or 'document'}' is empty")
+			if file_size > settings.DOCUMENT_MAX_FILE_SIZE:
+				max_mb = settings.DOCUMENT_MAX_FILE_SIZE / (1024 * 1024)
+				raise ValueError(f"File exceeds {max_mb:.1f}MB limit")
+
+			content_type = (form.mime_type or file.content_type or form.file_type or "application/octet-stream")
 			upload_ok = upload_document_to_s3(
-				file_data=form.file_bytes,
+				file_data=file_data,
 				key=s3_key,
 				content_type=content_type
 			)
 			if not upload_ok:
 				raise Exception("Failed to upload file to S3")
-			# If file size not provided, infer from bytes
+			# If file size not provided, set from read bytes
 			if form.file_size_bytes is None:
-				try:
-					inferred_size = len(form.file_bytes)
-					form.file_size_bytes = inferred_size
-				except Exception:
-					pass
+				form.file_size_bytes = file_size
+		else:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="No file provided. Please supply 'upload_file' in the request.",
+				data=None
+			)
 
 		# Normalize file_type to respect DB constraint (VARCHAR(50))
 		normalized_file_type = form.file_type or form.mime_type
@@ -117,7 +168,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 		if form.notes is not None:
 			new_item.notes = form.notes
 		if form.tags is not None:
-			# De-duplicate tags
+			# De-duplicate tags while preserving simple list
 			new_item.tags = list(set(form.tags))
 
 		db.add(new_item)
@@ -143,7 +194,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 
 		return StandardResponse(
 			status=ResponseStatus.SUCCESS,
-			message="Data hub item added",
+			message="Data hub item added successfully",
 			data={
 				"id": new_item.id,
 				"org_id": new_item.org_id,
@@ -174,7 +225,7 @@ if __name__ == "__main__":
 	req = AddDataHubItemForm(
 		user_id=1,
 		org_id=1,
-		my_trials_id=2,
+		my_trials_id="KT-11112",
 		source_id_hash="filehash123",
 		source_content_hash="sha256hex",
 		title="Protocol v1",
