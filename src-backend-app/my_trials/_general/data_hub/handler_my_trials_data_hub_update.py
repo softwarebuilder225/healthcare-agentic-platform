@@ -2,7 +2,7 @@ import logging
 from typing import Optional, List
 from pydantic import BaseModel
 from sqlalchemy import select
-from common.utils.utils_documents import upload_document_to_s3
+from common.utils.utils_documents import upload_document_to_s3, delete_s3_objects
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -49,6 +49,9 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
                 message="Data hub item not found",
                 data=None
             )
+
+        # Keep track of original S3 key before any changes
+        original_s3_url = item.s3_url
 
         # Update provided fields
         for field in [
@@ -103,6 +106,15 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
                 )
 
             content_type = (form.mime_type or form.file_type or "application/octet-stream")
+
+            # Delete the original file from S3 before uploading the new one
+            try:
+                if original_s3_url:
+                    delete_s3_objects([original_s3_url])
+            except Exception as _del_err:
+                # Log and continue; deletion failure should not prevent update attempt
+                logger.warning(f"Failed to delete original S3 object '{original_s3_url}': {_del_err}")
+
             upload_ok = upload_document_to_s3(
                 file_data=form.file_bytes,
                 key=item.s3_url,
