@@ -4,6 +4,7 @@ import asyncio
 from typing import Annotated, Optional, List
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, Cookie
+from fastapi import UploadFile, File, Form
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Set default TYPE for my_trials routes
@@ -239,17 +240,99 @@ async def list_data_hub_items(
 
 
 @my_trials_router.put("/data_hub/update/{id}")
-async def edit_data_hub_item(
+async def update_data_hub_item(
     id: int,
     user_context: CurrentUserContext,
     db: DBSession,
-    update_data: dict = {},
+    # Basic metadata fields via Form
+    content: Optional[str] = Form(None),
+    summary: Optional[str] = Form(None),
+    title: Optional[str] = Form(None),
+    file_name: Optional[str] = Form(None),
+    file_type: Optional[str] = Form(None),
+    file_size_bytes: Optional[int] = Form(None),
+    category: Optional[str] = Form(None),
+    source: Optional[str] = Form(None),
+    additional_metadata: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    tags: Optional[str] = Form(None),
+    associated_deliverable_ids: Optional[str] = Form(None),
+    # Optional new file to replace existing
+    upload_file: Optional[UploadFile] = File(None),
+    mime_type: Optional[str] = Form(None),
 ):
+    """Update a Data Hub item. Supports multipart form-data and optional file replacement.
+    Arrays/objects are sent as JSON strings; parse them here.
+    """
+    import json
+
+    additional_metadata_obj = None
+    tags_list: Optional[List[str]] = None
+    assoc_ids_list: Optional[List[int]] = None
+
+    if additional_metadata:
+        try:
+            additional_metadata_obj = json.loads(additional_metadata)
+        except Exception:
+            additional_metadata_obj = None
+
+    if tags:
+        try:
+            parsed_tags = json.loads(tags)
+            if isinstance(parsed_tags, list):
+                tags_list = [str(t) for t in parsed_tags]
+        except Exception:
+            if "," in tags:
+                tags_list = [t.strip() for t in tags.split(",") if t.strip()]
+
+    if associated_deliverable_ids:
+        try:
+            parsed_ids = json.loads(associated_deliverable_ids)
+            if isinstance(parsed_ids, list):
+                assoc_ids_list = [int(i) for i in parsed_ids]
+        except Exception:
+            assoc_ids_list = None
+
+    # Prepare optional file content
+    file_bytes = None
+    derived_mime = mime_type
+    if upload_file is not None:
+        # Read bytes; handler will validate and upload
+        file_bytes = await upload_file.read()
+        try:
+            await upload_file.seek(0)
+        except Exception:
+            try:
+                upload_file.file.seek(0)
+            except Exception:
+                pass
+        if derived_mime is None:
+            derived_mime = getattr(upload_file, "content_type", None)
+        # Default file_name if not provided
+        if not file_name:
+            file_name = upload_file.filename
+        # Default file_size_bytes if not provided
+        if file_size_bytes is None and file_bytes is not None:
+            file_size_bytes = len(file_bytes)
+
     form = UpdateDataHubItemForm(
         id=id,
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        **update_data,
+        content=content,
+        summary=summary,
+        title=title,
+        file_name=file_name,
+        file_type=file_type,
+        file_size_bytes=file_size_bytes,
+        category=category,
+        source=source,
+        additional_metadata=additional_metadata_obj,
+        notes=notes,
+        tags=tags_list,
+        associated_deliverable_ids=assoc_ids_list,
+        file_bytes=file_bytes,
+        mime_type=derived_mime,
     )
     return await update_data_hub_handler(form, db)
 
@@ -258,17 +341,80 @@ async def edit_data_hub_item(
 async def add_data_hub_item(
     user_context: CurrentUserContext,
     db: DBSession,
-    add_data: dict = {},
+    my_trials_id: str = Form(...),
+    source_id_hash: str = Form(...),
+    source_content_hash: str = Form(...),
+    upload_file: UploadFile = File(...),
+    title: Optional[str] = Form(None),
+    file_name: Optional[str] = Form(None),
+    file_type: Optional[str] = Form(None),
+    file_size_bytes: Optional[int] = Form(None),
+    mime_type: Optional[str] = Form(None),
+    category: Optional[str] = Form(None),
+    source: Optional[str] = Form(None),
+    content: Optional[str] = Form(None),
+    summary: Optional[str] = Form(None),
+    notes: Optional[str] = Form(None),
+    additional_metadata: Optional[str] = Form(None),
+    tags: Optional[str] = Form(None),
+    associated_deliverable_ids: Optional[str] = Form(None),
 ):
+    """Add a Data Hub item with multipart form-data and file upload.
+    Frontend sends arrays/objects as JSON-encoded strings; parse them here.
+    """
+    import json
+    additional_metadata_obj = None
+    tags_list: Optional[List[str]] = None
+    assoc_ids_list: Optional[List[int]] = None
+
+    if additional_metadata:
+        try:
+            additional_metadata_obj = json.loads(additional_metadata)
+        except Exception:
+            additional_metadata_obj = None
+
+    if tags:
+        try:
+            parsed_tags = json.loads(tags)
+            if isinstance(parsed_tags, list):
+                tags_list = [str(t) for t in parsed_tags]
+        except Exception:
+            if "," in tags:
+                tags_list = [t.strip() for t in tags.split(",") if t.strip()]
+
+    if associated_deliverable_ids:
+        try:
+            parsed_ids = json.loads(associated_deliverable_ids)
+            if isinstance(parsed_ids, list):
+                assoc_ids_list = [int(i) for i in parsed_ids]
+        except Exception:
+            assoc_ids_list = None
+
     form = AddDataHubItemForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        **add_data,
+        my_trials_id=my_trials_id,
+        source_id_hash=source_id_hash,
+        source_content_hash=source_content_hash,
+        upload_file=upload_file,
+        title=title,
+        file_name=file_name,
+        file_type=file_type,
+        file_size_bytes=file_size_bytes,
+        mime_type=mime_type,
+        category=category,
+        source=source,
+        content=content,
+        summary=summary,
+        notes=notes,
+        additional_metadata=additional_metadata_obj,
+        tags=tags_list,
+        associated_deliverable_ids=assoc_ids_list,
     )
     return await add_data_hub_handler(form, db)
 
 @my_trials_router.patch("/data_hub/edit/{id}")
-async def update_data_hub_item(
+async def edit_data_hub_item(
     id: int,
     user_context: CurrentUserContext,
     db: DBSession,
