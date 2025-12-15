@@ -1,14 +1,15 @@
 """
-Document Routes for Site Selection Activity Documents
+Document Routes for Organization Documents (Site Selection & Data Hub)
 
-This module provides secure document access endpoints for site selection activity documents.
-Documents are stored in MEDIALIBRARY_BUCKET with org-scoped paths.
+This module provides secure document access endpoints for organization-scoped documents,
+including site selection activity documents and data hub documents. Documents are stored
+in MEDIALIBRARY_BUCKET with org-scoped paths.
 
 Storage Pattern:
-- Documents uploaded via add/edit handlers use get_site_activity_prefix()
-- S3 key format: org/{org_id}/site_selection/{ss_id}/sites/{site_id}/activities/{activity_id}/{uuid}_{filename}
+- Site Selection: S3 key format org/{org_id}/site_selection/{ss_id}/sites/{site_id}/activities/{activity_id}/{uuid}_{filename}
+- Data Hub: S3 key format org/{org_id}/data_hub/{trial_id}/{uuid}/{filename}
 - Stored in: MEDIALIBRARY_BUCKET
-- Returned as: CloudFront URLs (https://d9fh0pf9gday6.cloudfront.net/org/...)
+- Returned as: CloudFront URLs (https://<cloudfront>/org/...)
 
 Features:
 - Organization-level access control (only org members can access org/{org_id}/*)
@@ -111,8 +112,9 @@ def validate_path_security(s3_key: str) -> bool:
     if '..' in s3_key or s3_key.startswith('/'):
         return False
     
-    # Check that it's a site_selection path
-    if 'site_selection' not in s3_key:
+    # Check that it's a supported path under organization scope
+    # Allowed: site_selection/* and data_hub/*
+    if ('site_selection' not in s3_key) and ('data_hub' not in s3_key):
         return False
     
     return True
@@ -255,7 +257,7 @@ async def get_document(
     
     The file_path parameter accepts either format:
     - Full CloudFront URL: https://d9fh0pf9gday6.cloudfront.net/org/1/site_selection/...
-    - Relative S3 key: org/1/site_selection/...
+    - Relative S3 key: org/1/site_selection/... or org/1/data_hub/...
     
     The path is extracted and used directly as the S3 object key.
     
@@ -265,11 +267,13 @@ async def get_document(
     3. Path must start with org/{org_id}/
     4. User's active org_id must match the org_id in the path
     5. Path must be valid and secure (no traversal attempts)
-    6. Path must contain 'site_selection' for additional security
+    6. Path must contain 'site_selection' or 'data_hub' for additional security
     
     Example usage:
-        GET /documents/org/1/site_selection/1/sites/3197/activities/30/uuid_file.docx
-        GET /documents/https://d9fh0pf9gday6.cloudfront.net/org/1/site_selection/...
+    GET /documents/org/1/site_selection/1/sites/3197/activities/30/uuid_file.docx
+    GET /documents/https://<cloudfront>/org/1/site_selection/...
+    GET /documents/org/1/data_hub/2/a2e5050d-7279-4bc1-9fb7-c5dc1bc2c3f8/file.pdf
+    GET /documents/https://<cloudfront>/org/1/data_hub/2/.../file.pdf
     """
     try:
         check_s3_client()
