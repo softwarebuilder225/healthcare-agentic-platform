@@ -6,8 +6,8 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
-from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites
+from common.sqlalchemy_models.site_selection.enum import SiteStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 
@@ -16,14 +16,12 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 class AddSiteToSiteSelectionForm(BaseModel):
-    """Request model for adding a site to a site selection"""
+    """Request model for adding sites to a site selection"""
     user_id                 : int = Field(..., description="ID of the user making the request")
     org_id                  : int = Field(..., description="Organization ID")
     site_selection_id       : int = Field(..., description="Site Selection ID")
-    site_id                 : int = Field(..., description="Site ID to add")
-    status                  : Optional[str] = Field("active", description="Initial status for the site")
-    tags                    : Optional[List[str]] = Field(None, description="Tags for the site")
-    notes                   : Optional[str] = Field(None, description="Notes for the site")
+    site_ids                : List[int] = Field(..., description="List of Site IDs to add")
+    status                  : Optional[str] = Field("shortlisted", description="Initial status for the sites")
     
     model_config = {
         "json_schema_extra": {
@@ -31,10 +29,8 @@ class AddSiteToSiteSelectionForm(BaseModel):
                 "user_id": 123,
                 "org_id": 456,
                 "site_selection_id": 789,
-                "site_id": 4082,
-                "status": "active",
-                "tags": ["oncology", "phase-3"],
-                "notes": "Potential site for enrollment"
+                "site_ids": [4082, 4083, 4084],
+                "status": "shortlisted"
             }
         }
     }
@@ -74,7 +70,17 @@ async def handler(form: AddSiteToSiteSelectionForm, db: DBSession):
                 data=None
             )
         
-        # Verify the site exists and get site details
+        # Remove duplicate site_ids from input
+        unique_site_ids = list(set(form.site_ids))
+        
+        if not unique_site_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="No site IDs provided",
+                data=None
+            )
+        
+        # Verify all sites exist and get site details
         site_query = select(
             KitsaSite,
             KitsaSiteNameLocation.name
@@ -82,39 +88,46 @@ async def handler(form: AddSiteToSiteSelectionForm, db: DBSession):
             KitsaSiteNameLocation, 
             KitsaSite.id == KitsaSiteNameLocation.site_id
         ).where(
-            KitsaSite.id == form.site_id
+            KitsaSite.id.in_(unique_site_ids)
         )
         
         site_result = await db.execute(site_query)
-        site_data = site_result.first()
+        sites_data = site_result.all()
         
-        if not site_data:
+        # Create a mapping of site_id to site data
+        sites_map = {site.id: (site, site_name) for site, site_name in sites_data}
+        
+        # Check for missing sites
+        missing_site_ids = set(unique_site_ids) - set(sites_map.keys())
+        if missing_site_ids:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Site not found",
+                message=f"Sites not found: {', '.join(map(str, sorted(missing_site_ids)))}",
                 data=None
             )
         
-        site, site_name = site_data
-        
-        # Check if the site is already added to this site selection
-        existing_site_query = select(MySiteSelectionSites).where(
+        # Check for sites already added to this site selection
+        existing_sites_query = select(MySiteSelectionSites).where(
             MySiteSelectionSites.site_selection_id == form.site_selection_id,
-            MySiteSelectionSites.site_id == form.site_id
+            MySiteSelectionSites.site_id.in_(unique_site_ids)
         )
         
-        existing_site_result = await db.execute(existing_site_query)
-        existing_site = existing_site_result.scalar_one_or_none()
+        existing_sites_result = await db.execute(existing_sites_query)
+        existing_sites = existing_sites_result.scalars().all()
         
-        if existing_site:
+        existing_site_ids = {site.site_id for site in existing_sites}
+        sites_to_add = [sid for sid in unique_site_ids if sid not in existing_site_ids]
+        
+        if not sites_to_add:
+            existing_names = [sites_map[sid][1] for sid in existing_site_ids]
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Site '{site_name}' is already added to this site selection",
+                message=f"All sites are already added to this site selection: {', '.join(existing_names)}",
                 data=None
             )
         
         # Validate status if provided
-        status_enum = SiteStatus.IN_PROGRESS  # Default status
+        status_enum = SiteStatus.SHORTLISTED  # Default status
         if form.status:
             try:
                 status_enum = SiteStatus(form.status)
@@ -124,43 +137,48 @@ async def handler(form: AddSiteToSiteSelectionForm, db: DBSession):
                     message=f"Invalid status provided: {form.status}",
                     data=None
                 )
-        
-        # Remove duplicate tags if provided
-        unique_tags = list(set(form.tags)) if form.tags else []
 
-        # Create new site selection site record
-        new_site_selection_site = MySiteSelectionSites(
-            site_selection_id=form.site_selection_id,
-            site_id=form.site_id,
-            status=status_enum,
-            tags=unique_tags,
-            notes=form.notes
-        )
-
-        db.add(new_site_selection_site)
-        await db.flush()  # Flush to get the ID
+        # Create new site selection site records for all sites to add
+        added_sites = []
+        for site_id in sites_to_add:
+            site, site_name = sites_map[site_id]
+            new_site_selection_site = MySiteSelectionSites(
+                site_selection_id=form.site_selection_id,
+                site_id=site_id,
+                status=status_enum
+            )
+            db.add(new_site_selection_site)
+            await db.flush()  # Flush to get the ID
+            
+            added_sites.append(AddedSiteResponse(
+                id=new_site_selection_site.id,
+                site_selection_id=new_site_selection_site.site_selection_id,
+                site_id=new_site_selection_site.site_id,
+                status=new_site_selection_site.status.value,
+                tags=new_site_selection_site.tags or [],
+                notes=new_site_selection_site.notes,
+                created_at=new_site_selection_site.created_at.isoformat(),
+                updated_at=new_site_selection_site.updated_at.isoformat(),
+                site_name=site_name,
+                site_profile_id=site.profile_id
+            ))
         
         # Commit all changes
         await db.commit()
         
-        # Prepare response
-        response = AddedSiteResponse(
-            id=new_site_selection_site.id,
-            site_selection_id=new_site_selection_site.site_selection_id,
-            site_id=new_site_selection_site.site_id,
-            status=new_site_selection_site.status.value,
-            tags=new_site_selection_site.tags or [],
-            notes=new_site_selection_site.notes,
-            created_at=new_site_selection_site.created_at.isoformat(),
-            updated_at=new_site_selection_site.updated_at.isoformat(),
-            site_name=site_name,
-            site_profile_id=site.profile_id
-        )
+        # Prepare response message
+        added_count = len(added_sites)
+        skipped_count = len(existing_site_ids)
+        
+        message_parts = [f"{added_count} site(s) added successfully"]
+        if skipped_count > 0:
+            skipped_names = [sites_map[sid][1] for sid in existing_site_ids]
+            message_parts.append(f"{skipped_count} site(s) were already added: {', '.join(skipped_names)}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Site '{site_name}' added to site selection successfully",
-            data=response.model_dump()
+            message=". ".join(message_parts),
+            data=[site.model_dump() for site in added_sites]
         )
         
     except Exception as e:
@@ -178,16 +196,13 @@ if __name__ == "__main__":
     # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
 
-    # Test adding site to site selection
+    # Test adding sites to site selection
     request = AddSiteToSiteSelectionForm(
-        user_id=19,
+        user_id=1,
         org_id=1,
-        site_selection_id=1,
-        site_id=4082,
-        status="in_progress",
-        # tags=["oncology", "phase-3"],
-        notes="Potential site for enrollment"
+        site_selection_id=4,
+        site_ids=[4082, 4083],
     )
     
     result = test_handler(handler, request, stage='dev')
-    print("Add site to site selection result:", result)
+    print("Add sites to site selection result:", result)
