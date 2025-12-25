@@ -11,6 +11,7 @@ from document.routes                        import document_router
 from manage.manage_routes                   import manage_router
 from site_selection.site_selection_routes   import site_selection_router
 from my_trials.my_trials_routes             import my_trials_router
+from _websocket.websocket_routes            import websocket_router
 
 from common.db.lifecycle import lifespan as db_lifespan
 from common.models.api_models import StandardResponse, ErrorResponse
@@ -80,6 +81,15 @@ async def lifespan(app: FastAPI):
             
         logger.info("Application startup complete")
         yield  # This yields control to FastAPI
+    
+    # Shutdown: Clean up WebSocket connections gracefully
+    try:
+        logger.info("Starting graceful WebSocket shutdown...")
+        from common.utils.utils_websocket import websocket_manager
+        await websocket_manager.graceful_shutdown()
+        logger.info("WebSocket shutdown complete")
+    except Exception as e:
+        logger.error(f"Error during WebSocket shutdown: {e}")
     
     # This runs after FastAPI is shutting down and after db_lifespan has cleaned up
     logger.info("Application shutdown complete")
@@ -207,6 +217,7 @@ app.include_router(protocol_router                  , prefix="/protocol"        
 app.include_router(manage_router                    , prefix="/manage"          , tags=["manage"])
 app.include_router(site_selection_router            , prefix="/site-selection"  , tags=["site-selection"])
 app.include_router(my_trials_router                 , prefix="/my-trials"       , tags=["my-trials"])
+app.include_router(websocket_router                 , prefix="/ws"              , tags=["websocket"])
 
 
 @app.get("/")

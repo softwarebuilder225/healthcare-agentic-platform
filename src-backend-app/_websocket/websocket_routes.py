@@ -1,0 +1,256 @@
+"""
+Unified WebSocket Routes for Real-time Features
+
+This module provides a single WebSocket endpoint for chat functionality.
+"""
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie
+from typing import Optional
+import json
+import asyncio
+import logging
+from pydantic import ValidationError
+
+from common.utils.utils_websocket import websocket_manager, Message
+from common.auth.dependencies import decode_token
+from common.models.api_models import StandardResponse
+
+# Import WebSocket action forms and handlers (similar to REST API pattern)
+from _websocket.chat.handler_chat_websocket import handler as send_chat_message_handler, SendChatMessageForm
+from _websocket.chat.handler_get_conversation_status import handler as get_conversation_status_handler, GetConversationStatusForm
+
+logger = logging.getLogger(__name__)
+
+websocket_router = APIRouter()
+
+# Maximum message size (1MB) to prevent memory attacks
+MAX_MESSAGE_SIZE = 1_000_000
+
+
+@websocket_router.websocket("")
+async def unified_websocket(
+    websocket: WebSocket,
+    kitsa_access_token: Optional[str] = Cookie(None)
+):
+    """
+    Unified WebSocket endpoint for real-time features.
+    
+    Connection ID format: ws-{org_id}-{user_id}-{uuid} or ws-{user_id}-{uuid}
+    - Supports multiple tabs per user
+    - Messages broadcast to all user's tabs
+    
+    Actions Supported:
+    - my_trials_deliverables_send_chat: Send chat messages with AI agent streaming
+    - my_trials_deliverables_get_chat_status: Check conversation status (replaces REST polling)
+    
+    Client sends: {"action": "my_trials_deliverables_send_chat", "conversation_id": 123, "message": "..."}
+    Server streams: {"type": "thinking_delta", "message": "..."}
+    """
+    connection_id = None
+    current_user = None
+    
+    try:
+        # Connect and get deterministic connection_id
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
+        
+        # Validate token
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='Authentication required')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+        
+        current_user = decode_token(kitsa_access_token)
+        if not current_user or not current_user.get('sub'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='Invalid token')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+        
+        user_id = int(current_user['sub'])  # Convert to int for DB comparison
+        org_id = int(current_user.get('active_org_id')) if current_user.get('active_org_id') else None
+        
+        logger.info(f"WebSocket connected: connection_id={connection_id}, user_id={user_id}, org_id={org_id}")
+        
+        # Broadcast user is online (optional - can be enabled when presence is needed)
+        # await broadcast_user_status(user_id, org_id, 'online')
+        
+        # Main message loop
+        while True:
+            # Receive message from client
+            data = await websocket.receive_text()
+            
+            # Validate message size
+            if len(data) > MAX_MESSAGE_SIZE:
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f'Message too large. Maximum size is {MAX_MESSAGE_SIZE / 1024 / 1024:.1f}MB'
+                    )
+                )
+                logger.warning(
+                    f"Message too large from connection {connection_id}: {len(data)} bytes"
+                )
+                continue
+            
+            try:
+                client_message = json.loads(data)
+            except json.JSONDecodeError as e:
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(type='error', message=f'Invalid JSON: {str(e)}')
+                )
+                logger.warning(f"Invalid JSON from connection {connection_id}: {e}")
+                continue
+            
+            action = client_message.get('action')
+            
+            # Route to appropriate handler based on action (similar to REST API routing)
+            if action == 'my_trials_deliverables_send_chat':
+                asyncio.create_task(
+                    handle_send_chat_message(client_message, connection_id, user_id, org_id)
+                )
+            elif action == 'my_trials_deliverables_get_chat_status':
+                asyncio.create_task(
+                    handle_get_conversation_status(client_message, connection_id, user_id, org_id)
+                )
+            else:
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(type='error', message=f'Unknown action: {action}')
+                )
+    
+    except WebSocketDisconnect:
+        logger.info(f"WebSocket disconnected: connection_id={connection_id}")
+        if connection_id:
+            websocket_manager.disconnect(connection_id)
+            # Broadcast user is offline (optional)
+            # if current_user:
+            #     await broadcast_user_status(
+            #         current_user['sub'], 
+            #         current_user.get('active_org_id'), 
+            #         'offline'
+            #     )
+    
+    except Exception as e:
+        logger.error(f"WebSocket error for connection_id={connection_id}: {e}", exc_info=True)
+        if connection_id:
+            websocket_manager.disconnect(connection_id)
+            try:
+                await websocket.close()
+            except:
+                pass
+
+
+# ============================================================================
+# ACTION HANDLERS (Structured like REST API handlers in my_trials_routes.py)
+# ============================================================================
+
+async def handle_send_chat_message(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle send_chat_message action.
+    
+    Structured like REST API handlers:
+    1. Parse client message into Pydantic form
+    2. Call handler function with form
+    
+    ✅ MULTI-TAB SUPPORT: Passes org_id and user_id to enable streaming to all user's tabs.
+    Streams will continue even if user refreshes the page!
+    
+    Expected action:
+    {
+        "action": "my_trials_deliverables_send_chat",
+        "conversation_id": 123,
+        "message": "What are the study endpoints?",
+        "deliverable_id": 15,  // optional
+        "metadata": {}  // optional
+    }
+    
+    Streams: thinking_delta, tool_call, output, status messages
+    """
+    try:
+        # Parse and validate client message into Pydantic form (like REST APIs)
+        form = SendChatMessageForm(**message)
+        
+        # Call handler with validated form, connection_id, user context (similar to REST pattern)
+        await send_chat_message_handler(form, connection_id, user_id, org_id)
+        
+    except ValidationError as e:
+        # Pydantic validation failed
+        logger.warning(f"Validation error for send_chat_message: {e}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Invalid request: {str(e)}')
+        )
+        
+    except Exception as e:
+        # Handler execution failed
+        logger.error(f"Error handling send_chat_message: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Failed to send chat message: {str(e)}')
+        )
+
+
+async def handle_get_conversation_status(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle get_conversation_status action.
+    
+    PURPOSE:
+    - Pure WebSocket approach - no REST polling needed
+    - Check conversation status on demand
+    - Frontend calls this on mount or after refresh
+    
+    Expected action:
+    {
+        "action": "my_trials_deliverables_get_chat_status",
+        "conversation_id": 123
+    }
+    
+    Response:
+    {
+        "type": "conversation_status",
+        "conversation_id": 123,
+        "status": "active",
+        "can_send_message": true,
+        "time_in_current_status_seconds": 45,
+        "is_stuck": false
+    }
+    """
+    try:
+        # Parse and validate client message into Pydantic form
+        form = GetConversationStatusForm(**message)
+        
+        # Call handler with validated form
+        await get_conversation_status_handler(form, connection_id, user_id, org_id)
+        
+    except ValidationError as e:
+        # Pydantic validation failed
+        logger.warning(f"Validation error for get_conversation_status: {e}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Invalid request: {str(e)}')
+        )
+        
+    except Exception as e:
+        # Handler execution failed
+        logger.error(f"Error handling get_conversation_status: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Failed to get conversation status: {str(e)}')
+        )
