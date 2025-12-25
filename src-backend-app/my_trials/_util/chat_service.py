@@ -412,189 +412,6 @@ class ChatService:
         return {
             "type": "message",
             "content": message_content,
-            "conversation_id": conversation_id,
-            "metadata": metadata_dict
-        }
-
-    async def send_message_streaming(
-        self,
-        conversation_id: int,
-        message: str,
-        metadata: Optional[Dict[str, Any]] = None
-    ):
-        """
-        Send a message and get streaming agent response
-        
-        Args:
-            conversation_id: Conversation ID
-            message: User message content
-            metadata: Optional additional metadata
-            
-        Yields:
-            Chunks of agent response
-        """
-        from _agents._main import SectionAgentFactory
-        from _agents._base import create_agent_with_config
-        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-        from common.models.protocol.chat_models import ConversationResponse
-        from common.models.protocol.knowledge_base_models import KnowledgeSearchResult
-        
-        # Validate access
-        conversation = await validate_conversation_access(
-            self.db_session, conversation_id, self.user_id
-        )
-        
-        # Get section type from relationship (no extra DB query!)
-        section_type = conversation.section.section_type.value
-        
-        # Get agent config from cache
-        config = await cached_agent_service.get_section_specific_config(
-            self.db_session,
-            self.deliverable_id,
-            conversation.section_id,
-            section_type
-        )
-        
-        # Create agent instance
-        factory = SectionAgentFactory()
-        agent_class = factory.get_agent_class(section_type)
-        
-        # Get configured agent
-        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
-        agent, deps, _ = await create_agent_with_config(
-            agent_instance=agent_class,
-            db_session=self.db_session,
-            deliverable_id=self.deliverable_id,
-            section_id=conversation.section_id,
-            conversation_id=conversation_id,
-            knowledge_base_service=kb_service
-        )
-        
-        # Save user message
-        await create_message(
-            self.db_session,
-            conversation_id=conversation_id,
-            role="user",
-            content=message,
-            model_id=config.model_id,
-            metadata=metadata
-        )
-        await self.db_session.commit()
-        
-        # Set tool call limits based on agent type
-        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
-        if section_type == "knowledge_base":
-            usage_limits = UsageLimits(tool_calls_limit=1)
-            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
-        else:
-            usage_limits = UsageLimits(tool_calls_limit=3)
-        
-        # Stream response with appropriate limits
-        full_response = ""
-        perplexity_results_to_save = None  # Track KB results for DB storage
-        metadata_dict = {
-            "follow_up_questions": [],
-            "references_list": []
-        }
-        token_count = None
-        
-        if hasattr(agent, 'run_stream'):
-            async for chunk in agent.run_stream(
-                message, 
-                deps=deps,
-                usage_limits=usage_limits
-            ):
-                chunk_content = chunk.data if hasattr(chunk, 'data') else str(chunk)
-                full_response += chunk_content
-                yield {
-                    "type": "chunk",
-                    "content": chunk_content,
-                    "conversation_id": conversation_id,
-                    "metadata": {}  # Chunks don't have metadata yet
-                }
-        else:
-            # Fallback to regular run
-            # Configure model settings with max_output_tokens
-            model_settings = {
-                "max_tokens": config.max_output_tokens
-            }
-            
-            result = await agent.run(
-                message, 
-                deps=deps,
-                usage_limits=usage_limits,
-                model_settings=model_settings
-            )
-            
-            # Log agent execution
-            log_agent_result(logger, result, conversation_id=conversation_id)
-            
-            # Extract token count from Pydantic AI result
-            # For context tracking, we need the OUTPUT tokens (agent's response content)
-            output_token_count = None
-            if hasattr(result, 'usage'):
-                usage = result.usage()
-                output_token_count = usage.output_tokens  # Output tokens from the LLM response
-            
-            # Parse response for metadata
-            if hasattr(result, 'output') and isinstance(result.output, ConversationResponse):
-                full_response = result.output.message
-                metadata_dict = {
-                    "follow_up_questions": result.output.follow_up_questions,
-                    "references_list": result.output.references_list
-                }
-            elif hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
-                # Knowledge Base Agent response
-                kb_response = result.output
-                full_response = kb_response.message
-                metadata_dict = {
-                    "follow_up_questions": kb_response.follow_up_questions or [],
-                    "references_list": []
-                }
-                # Store Perplexity results for saving
-                if kb_response.perplexity_results:
-                    perplexity_results_to_save = kb_response.perplexity_results
-            else:
-                full_response = str(result.output) if hasattr(result, 'output') else str(result)
-            
-            yield {
-                "type": "output",
-                "content": full_response,
-                "conversation_id": conversation_id,
-                "metadata": metadata_dict
-            }
-        
-        # Save agent response with output token count
-        await create_message(
-            self.db_session,
-            conversation_id=conversation_id,
-            role="agent",
-            content=full_response,
-            model_id=config.model_id,
-            metadata=metadata_dict,
-            token_count=output_token_count  # Use output tokens for context tracking
-        )
-        
-        # Save KB results if present (in SAME transaction)
-        if perplexity_results_to_save and section_type == "knowledge_base":
-            await kb_service.save_agent_results(
-                perplexity_results_to_save,
-                conversation_id
-            )
-        
-        await self.db_session.commit()
-        
-        # Trigger background summarization check
-        trigger_background_summarization(
-            self.deliverable_id, conversation_id, conversation.section_id
-        )
-        
-        # Send done with metadata
-        yield {
-            "type": "done",
-            "content": "",
-            "conversation_id": conversation_id,
             "metadata": metadata_dict
         }
 
@@ -725,7 +542,6 @@ class ChatService:
                         yield {
                             "type": "status",
                             "content": "Agent is thinking...",
-                            "conversation_id": conversation_id,
                             "metadata": {}
                         }
                         
@@ -742,7 +558,6 @@ class ChatService:
                                         yield {
                                             "type": "thinking_delta",
                                             "content": event.delta.content_delta,
-                                            "conversation_id": conversation_id,
                                             "metadata": {}
                                         }
                                     # ⭐ STREAM text deltas for real-time UX!
@@ -754,7 +569,6 @@ class ChatService:
                                         yield {
                                             "type": "output",
                                             "content": event.delta.content_delta,
-                                            "conversation_id": conversation_id,
                                             "metadata": {}
                                         }
                                         
@@ -769,7 +583,6 @@ class ChatService:
                                 yield {
                                     "type": "status",
                                     "content": "Preparing structured response...",
-                                    "conversation_id": conversation_id,
                                     "metadata": {}
                                 }
                                 
@@ -830,14 +643,12 @@ class ChatService:
                                         yield {
                                             "type": "warning",
                                             "content": error_message,
-                                            "conversation_id": conversation_id,
                                             "metadata": {"truncated": True, "reason": "max_tokens"}
                                         }
                                         
                                         yield {
                                             "type": "output",
                                             "content": combined_text,
-                                            "conversation_id": conversation_id,
                                             "metadata": {"truncated": True}
                                         }
                                         
@@ -854,7 +665,6 @@ class ChatService:
                                         yield {
                                             "type": "error",
                                             "content": error_message,
-                                            "conversation_id": conversation_id,
                                             "metadata": {"truncated": True, "reason": "max_tokens", "no_text": True}
                                         }
                                         validation_error_occurred = True
@@ -909,7 +719,6 @@ class ChatService:
                                 yield {
                                     "type": "error",
                                     "content": error_message,
-                                    "conversation_id": conversation_id,
                                     "metadata": {}
                                 }
                                 logger.info(f"Error message yielded successfully")
@@ -926,7 +735,6 @@ class ChatService:
                                     yield {
                                         "type": "output",
                                         "content": full_response_text,
-                                        "conversation_id": conversation_id,
                                         "metadata": {}
                                     }
                                 else:
@@ -936,7 +744,6 @@ class ChatService:
                                     yield {
                                         "type": "output",
                                         "content": full_response_text,
-                                        "conversation_id": conversation_id,
                                         "metadata": {}
                                     }
                             
@@ -950,7 +757,6 @@ class ChatService:
                         yield {
                             "type": "tool_call_start",
                             "content": "Consulting knowledge base...",
-                            "conversation_id": conversation_id,
                             "metadata": {}
                         }
                         
@@ -970,7 +776,6 @@ class ChatService:
                                     yield {
                                         "type": "tool_call",
                                         "content": tool_display_name,
-                                        "conversation_id": conversation_id,
                                         "metadata": {
                                             "tool_name": tool_name,
                                             "tool_args": event.part.args if hasattr(event.part, 'args') else {}
@@ -982,7 +787,6 @@ class ChatService:
                                     yield {
                                         "type": "tool_result",
                                         "content": "Retrieved relevant information",
-                                        "conversation_id": conversation_id,
                                         "metadata": {}
                                     }
                     
@@ -1040,7 +844,6 @@ class ChatService:
                     yield {
                         "type": "output",
                         "content": final_message,
-                        "conversation_id": conversation_id,
                         "metadata": metadata_dict  # Include all structured data (refs, follow-ups)
                     }
                     
@@ -1062,7 +865,6 @@ class ChatService:
                     yield {
                         "type": "output",
                         "content": final_message,
-                        "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }
                     
@@ -1105,7 +907,6 @@ class ChatService:
                     yield {
                         "type": "output",
                         "content": final_message,
-                        "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }
             else:
@@ -1125,7 +926,6 @@ class ChatService:
                     yield {
                         "type": "output",
                         "content": final_message,
-                        "conversation_id": conversation_id,
                         "metadata": metadata_dict
                     }
             
@@ -1164,7 +964,6 @@ class ChatService:
             yield {
                 "type": "done",
                 "content": "",
-                "conversation_id": conversation_id,
                 "metadata": metadata_dict  # Include follow-up questions and references
             }
             
@@ -1182,7 +981,6 @@ class ChatService:
             yield {
                 "type": "error",
                 "content": error_message,
-                "conversation_id": conversation_id,
                 "metadata": {}
             }
             
@@ -1201,7 +999,6 @@ class ChatService:
             yield {
                 "type": "done",
                 "content": "",
-                "conversation_id": conversation_id,
                 "metadata": {"truncated": True, "error": "json_parse_error"}
             }
         
@@ -1220,7 +1017,6 @@ class ChatService:
                 yield {
                     "type": "error",
                     "content": error_message,
-                    "conversation_id": conversation_id,
                     "metadata": {}
                 }
                 
@@ -1252,7 +1048,6 @@ class ChatService:
                 yield {
                     "type": "done",
                     "content": "",
-                    "conversation_id": conversation_id,
                     "metadata": error_metadata
                 }
             else:
@@ -1279,14 +1074,12 @@ class ChatService:
                 yield {
                     "type": "error",
                     "content": f"An error occurred: {str(e)}",
-                    "conversation_id": conversation_id,
                     "metadata": generic_error_metadata
                 }
                 
                 yield {
                     "type": "done",
                     "content": "",
-                    "conversation_id": conversation_id,
                     "metadata": generic_error_metadata
                 }
 

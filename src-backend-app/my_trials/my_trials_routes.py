@@ -1,9 +1,8 @@
 import os
 import json
-import asyncio
 from typing import Annotated, Optional, List
 
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, Cookie
+from fastapi import APIRouter, Depends, Query
 from fastapi import UploadFile, File, Form
 from common.models.api_models import StandardResponse, ResponseStatus
 
@@ -46,9 +45,8 @@ from my_trials.sections.workflow_stage_instances.handler_workflow_stage_instance
 # Import chat handlers
 from my_trials.chat.handler_chat import (
     handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
-    handler_send_message, handler_send_message_stream, handler_load_more_messages, 
-    handler_send_message_websocket, handler_send_message_websocket_tool,
-    handler_delete_conversation, handler_check_conversation_status
+    handler_send_message, handler_load_more_messages, 
+    handler_delete_conversation
 )
 
 # Import approval handlers
@@ -71,9 +69,6 @@ from my_trials.approval.contents.handler_content_edit_finish                    
 from my_trials.approval.workflow.handler_workflow_event_logs                     import handler as get_section_event_logs_handler, GetSectionEventLogs
 from my_trials.approval.workflow.handler_workflow_status_updates                 import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
 from my_trials.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
-
-# Import utilities
-from common.utils.utils_websocket                                               import websocket_manager, Message
 
 # Import models
 from common.models.protocol.chat_models import (
@@ -944,153 +939,6 @@ async def start_conversation(
     return await handler_enter_chat(form, db)
 
 
-@my_trials_router.websocket("/{deliverable_id}/ws")
-async def send_message(
-    deliverable_id: int,
-    websocket: WebSocket,
-    db: DBSession,
-    kitsa_access_token: Optional[str] = Cookie(None),
-):
-    """Send a message (simple status updates) over WebSocket.
-
-    Connection ID is derived deterministically from the access token: ws-{org_id}-{user_id}.
-    This yields a single persistent channel per (org,user); refreshing the page replaces
-    the previous socket automatically.
-    """
-    
-    try:
-        # Connect the WebSocket and get connection_id
-        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
-
-        if not kitsa_access_token:
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        current_user = decode_token(kitsa_access_token)
-
-        if not current_user or not current_user.get('sub'):
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        # Listen for messages
-        while True:
-            # Receive message from client
-            client_message = json.loads(await websocket.receive_text())
-
-            if not isinstance(client_message.get('conversation_id'), int):
-                await websocket_manager.send_message(
-                    connection_id,
-                    Message(
-                        type='error',
-                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
-                    )
-                )
-                continue
-
-            form_data = SendMessageForm(
-                deliverable_id=deliverable_id,
-                conversation_id=client_message['conversation_id'],
-                message=client_message.get('message'),
-                user_id = current_user['sub']
-            )
-
-            # Process the message (this creates a background task)
-            asyncio.create_task(handler_send_message_websocket(
-                form_data, db,
-                connection_id
-            ))
-
-    except WebSocketDisconnect:
-        websocket_manager.disconnect(connection_id)
-        print(f"Client {connection_id} disconnected")
-        
-    except Exception as e:
-        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
-        websocket_manager.disconnect(connection_id)
-        await websocket.close()
-
-
-@my_trials_router.websocket("/{deliverable_id}/ws/tool")
-async def send_message_tool(
-    deliverable_id: int,
-    websocket: WebSocket,
-    db: DBSession,
-    kitsa_access_token: Optional[str] = Cookie(None),
-):
-    """Send a message (tool streaming) over WebSocket.
-
-    Deterministic connection_id: ws-{org_id}-{user_id}. Refresh replaces existing socket.
-    """
-    
-    try:
-        # Connect the WebSocket and get connection_id
-        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
-
-        if not kitsa_access_token:
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        current_user = decode_token(kitsa_access_token)
-
-        if not current_user or not current_user.get('sub'):
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        # Listen for messages
-        while True:
-            # Receive message from client
-            client_message = json.loads(await websocket.receive_text())
-
-            if not isinstance(client_message.get('conversation_id'), int):
-                await websocket_manager.send_message(
-                    connection_id,
-                    Message(
-                        type='error',
-                        message=f"Invalid conversation_id: {client_message.get('conversation_id')}"
-                    )
-                )
-                continue
-
-            form_data = SendMessageForm(
-                deliverable_id=deliverable_id,
-                conversation_id=client_message['conversation_id'],
-                message=client_message.get('message'),
-                user_id = current_user['sub']
-            )
-
-            # Process the message (this creates a background task)
-            # NOTE: We don't pass 'db' because the handler creates its own session
-            # to avoid SQLAlchemy state errors when the parent session closes
-            asyncio.create_task(handler_send_message_websocket_tool(
-                form_data,
-                connection_id
-            ))
-
-    except WebSocketDisconnect:
-        websocket_manager.disconnect(connection_id)
-        print(f"Client {connection_id} disconnected")
-        
-    except Exception as e:
-        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
-        websocket_manager.disconnect(connection_id)
-        await websocket.close()
-
 
 @my_trials_router.post("/chat/send/{conversation_id}")
 async def send_message_post(
@@ -1104,20 +952,6 @@ async def send_message_post(
     request_data.conversation_id = conversation_id
     
     return await handler_send_message(request_data, db)
-
-
-@my_trials_router.post("/chat/stream/{conversation_id}")
-async def send_message_stream(
-    user_context: CurrentUserContext,
-    conversation_id: int,
-    request_data: SendMessageForm,
-    db: DBSession
-):
-    """Send a message with streaming response - MODERNIZED"""
-    request_data.user_id = user_context['user_id']
-    request_data.conversation_id = conversation_id
-    
-    return await handler_send_message_stream(request_data, db)
 
 
 @my_trials_router.post("/chat/messages/load-more")
@@ -1170,30 +1004,6 @@ async def delete_conversation(
     )
     
     return await handler_delete_conversation(form, db)
-
-
-@my_trials_router.get("/chat/status/{deliverable_id}/{conversation_id}")
-async def check_conversation_status(
-    deliverable_id: int,
-    conversation_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Check conversation status (heartbeat API for frontend polling)
-    
-    Returns:
-        - status: "initializing", "in_progress", or "active"
-        - can_send_message: bool indicating if ready for new messages
-        - time_in_current_status_seconds: elapsed time
-        - is_stuck: True if stuck for > 10 minutes (auto-resets)
-    """
-    return await handler_check_conversation_status(
-        conversation_id=conversation_id,
-        user_id=user_context['user_id'],
-        deliverable_id=deliverable_id,
-        db=db
-    )
 
 
 # ------------------------------------------------
