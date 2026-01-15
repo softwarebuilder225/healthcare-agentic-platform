@@ -13,7 +13,7 @@ from site_selection.site_selection_routes   import site_selection_router
 from my_trials.my_trials_routes             import my_trials_router
 from _websocket.websocket_routes            import websocket_router
 
-from common.db.lifecycle import lifespan as db_lifespan
+from common.db.multi_db_lifecycle import multi_db_lifespan
 from common.models.api_models import StandardResponse, ErrorResponse
 from common.llm.config import initialize_llm_config
 from common.utils.utils_sentry import initialize_fastapi_agentic_platform_sentry
@@ -52,28 +52,19 @@ async def lifespan(app: FastAPI):
         logger.error(f"Error initializing LLM configuration: {e}")
         # Don't raise - allow app to start even if LLM config fails
     
-    # Use the existing database lifespan manager
-    # This properly handles DB init and cleanup without duplication
-    async with db_lifespan(app):
-        # Store Redis availability in the app state
-        try:
-            from common.cache.redis_config import get_redis_client
-            redis = await get_redis_client()
-            await redis.ping()
-            app.state.redis_available = True
-            logger.info("Redis is available")
-        except Exception as e:
-            app.state.redis_available = False
-            logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
-        
+    # Use multi-database lifespan manager
+    # This initializes BOTH website and portal databases
+    async with multi_db_lifespan(app, db_types=["website", "portal"]):
         # Initialize agent cache (requires DB to be ready)
         try:
             logger.info("Initializing agent configuration cache...")
             from my_trials._util.cached_agent_service import initialize_agent_cache
-            from common.db.session import get_async_session
+            from common.db.multi_db_dependencies import get_website_db
             
-            async with get_async_session() as db:
+            # Use website database for agent cache
+            async for db in get_website_db():
                 await initialize_agent_cache(db)
+                break
             logger.info("✅ Agent cache initialized successfully")
         except Exception as e:
             logger.error(f"❌ Failed to initialize agent cache: {e}")
@@ -91,7 +82,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error during WebSocket shutdown: {e}")
     
-    # This runs after FastAPI is shutting down and after db_lifespan has cleaned up
+    # This runs after FastAPI is shutting down and after multi_db_lifespan has cleaned up
     logger.info("Application shutdown complete")
 
 # Create FastAPI application with combined lifespan
