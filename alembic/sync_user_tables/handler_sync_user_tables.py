@@ -575,9 +575,97 @@ def setup_replication():
         print("\n✓ Both databases are configured for logical replication")
         print("=" * 60)
         
+        # --- Step 2.1: Truncate target tables (website is source of truth) ---
+        print("\n" + "=" * 60)
+        print("STEP 2.1: Truncating target tables (website is source of truth)")
+        print("=" * 60)
+        
+        with get_db_connection(TARGET_TYPE) as target_conn:
+            with target_conn.cursor() as cur:
+                # Get row counts before truncate
+                print("\nChecking current data in portal...")
+                cur.execute("SELECT COUNT(*) FROM users.users")
+                portal_users_before = cur.fetchone()[0]
+                cur.execute("SELECT COUNT(*) FROM users.organizations")
+                portal_orgs_before = cur.fetchone()[0]
+                
+                print(f"  Portal currently has: {portal_users_before} users, {portal_orgs_before} organizations")
+        
+        with get_db_connection(SOURCE_TYPE) as source_conn:
+            with source_conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM users.users")
+                website_users = cur.fetchone()[0]
+                cur.execute("SELECT COUNT(*) FROM users.organizations")
+                website_orgs = cur.fetchone()[0]
+                
+                print(f"  Website (source) has: {website_users} users, {website_orgs} organizations")
+        
+        # Truncate if there's existing data in portal
+        if portal_users_before > 0 or portal_orgs_before > 0:
+            print("\n  ⚠ Portal has existing data - truncating to sync from website...")
+            with get_db_connection(TARGET_TYPE) as target_conn:
+                with target_conn.cursor() as cur:
+                    # Truncate in correct order (users depends on organizations via FK)
+                    cur.execute("TRUNCATE TABLE users.users CASCADE")
+                    cur.execute("TRUNCATE TABLE users.organizations CASCADE")
+                    print("  ✓ Portal tables truncated - ready for fresh sync from website")
+        else:
+            print("  ✓ Portal tables are empty - ready for initial sync")
+        
+        # --- Step 2.2: Clean up replication slot on source if needed ---
+        print("\n" + "=" * 60)
+        print("STEP 2.2: Cleaning up old replication slot on source")
+        print("=" * 60)
+        
+        with get_db_connection(SOURCE_TYPE) as source_conn:
+            with source_conn.cursor() as cur:
+                # Check for existing replication slot
+                cur.execute("""
+                    SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) as lag
+                    FROM pg_replication_slots
+                    WHERE slot_name = 'portal_users_orgs_sub'
+                """)
+                slot_info = cur.fetchone()
+                
+                if slot_info:
+                    slot_name, is_active, lag = slot_info
+                    print(f"  Found replication slot '{slot_name}'")
+                    print(f"    Active: {is_active}, Lag: {lag}")
+                    
+                    if is_active:
+                        print("  ⚠ Slot is active - terminating subscription worker first...")
+                        # Find and terminate the subscription worker process
+                        with get_db_connection(TARGET_TYPE) as target_conn:
+                            with target_conn.cursor() as target_cur:
+                                # Get the worker PID
+                                target_cur.execute("""
+                                    SELECT pid FROM pg_stat_subscription 
+                                    WHERE subname = 'portal_users_orgs_sub'
+                                """)
+                                worker = target_cur.fetchone()
+                                if worker and worker[0]:
+                                    pid = worker[0]
+                                    print(f"    Terminating worker process {pid}...")
+                                    target_cur.execute(f"SELECT pg_terminate_backend({pid})")
+                                    print("    ✓ Worker terminated")
+                                    
+                                    # Wait a moment for the slot to become inactive
+                                    import time
+                                    time.sleep(2)
+                    
+                    # Now drop the slot
+                    print(f"  Dropping replication slot '{slot_name}'...")
+                    cur.execute(f"SELECT pg_drop_replication_slot('{slot_name}')")
+                    print("  ✓ Replication slot dropped")
+                else:
+                    print("  No old replication slot found - ready for fresh start")
+        
         with get_db_connection(TARGET_TYPE) as target_conn:
             with target_conn.cursor() as cur:
                 # Drop existing subscription if any (allows credential refresh)
+                print("\n" + "=" * 60)
+                print("STEP 2.3: Setting up fresh subscription")
+                print("=" * 60)
                 print("\nDropping existing subscription (if any)...")
                 
                 # First check if subscription exists
@@ -618,6 +706,47 @@ def setup_replication():
                     WITH (copy_data = true)
                 """)
                 print("✓ Created subscription 'portal_users_orgs_sub' with copy_data=true")
+        
+        # --- Step 2.4: Add read-only protections ---
+        print("\n" + "=" * 60)
+        print("STEP 2.4: Adding read-only protections to portal tables")
+        print("=" * 60)
+        
+        with get_db_connection(TARGET_TYPE) as target_conn:
+            with target_conn.cursor() as cur:
+                # Create trigger function to prevent modifications
+                print("\n  Creating trigger function to prevent modifications...")
+                cur.execute("""
+                    CREATE OR REPLACE FUNCTION users.prevent_replication_table_modify()
+                    RETURNS TRIGGER AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'Table %.% is replicated from website DB (read-only). All modifications must be made in website DB.', 
+                            TG_TABLE_SCHEMA, TG_TABLE_NAME
+                        USING HINT = 'This table is automatically synced from website database via logical replication.';
+                    END;
+                    $$ LANGUAGE plpgsql;
+                """)
+                print("  ✓ Created trigger function")
+                
+                # Add triggers to both tables
+                for schema, table in TABLES_TO_REPLICATE:
+                    trigger_name = f"prevent_{table}_modify"
+                    
+                    # Drop trigger if exists (for idempotency)
+                    cur.execute(f'DROP TRIGGER IF EXISTS {trigger_name} ON "{schema}"."{table}"')
+                    
+                    # Create trigger
+                    cur.execute(f"""
+                        CREATE TRIGGER {trigger_name}
+                        BEFORE INSERT OR UPDATE OR DELETE ON "{schema}"."{table}"
+                        FOR EACH ROW 
+                        EXECUTE FUNCTION users.prevent_replication_table_modify()
+                    """)
+                    print(f"  ✓ Protected {schema}.{table} with read-only trigger")
+                
+                print("\n  ⚠️  IMPORTANT: Replicated tables are now READ-ONLY in portal DB")
+                print("     Any attempt to INSERT/UPDATE/DELETE will be blocked")
+                print("     All changes must be made in website DB")
         
         print("\n" + "=" * 60)
         print("REPLICATION SETUP COMPLETE")
