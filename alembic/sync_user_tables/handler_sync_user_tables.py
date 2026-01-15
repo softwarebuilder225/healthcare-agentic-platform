@@ -471,6 +471,25 @@ def setup_replication():
                 cur.execute("GRANT SELECT ON users.users, users.organizations TO portal_repl_user")
                 print("✓ Granted SELECT on users.users and users.organizations")
                 
+                # Clean up any old replication slots that may exist
+                print("\n  Checking for old replication slots...")
+                cur.execute("""
+                    SELECT slot_name, active 
+                    FROM pg_replication_slots 
+                    WHERE slot_name = 'portal_users_orgs_sub'
+                """)
+                old_slot = cur.fetchone()
+                if old_slot:
+                    slot_name, is_active = old_slot
+                    if is_active:
+                        print(f"  ⚠ Replication slot '{slot_name}' is active, cannot drop")
+                    else:
+                        print(f"  Found inactive replication slot '{slot_name}', dropping it...")
+                        cur.execute(f"SELECT pg_drop_replication_slot('{slot_name}')")
+                        print(f"  ✓ Dropped old replication slot '{slot_name}'")
+                else:
+                    print("  No old replication slots found")
+                
                 # Drop and recreate publication (ensures fresh setup on credential rotation)
                 print("\n  Creating publication...")
                 cur.execute("DROP PUBLICATION IF EXISTS users_orgs_replication")
@@ -507,48 +526,97 @@ def setup_replication():
         
         print(f"\n  Subscription will connect to: {source_endpoint}")
         print("  (Using direct endpoint, not proxy - RDS Proxy doesn't support replication)")
-        print("\n  ⚠ IMPORTANT: Ensure portal RDS security group is allowed in website RDS security group")
-        print("    Portal needs network access to Website DB for logical replication to work.")
+        print("\n  📋 Prerequisites for logical replication:")
+        print("    1. rds.logical_replication=1 in both database parameter groups")
+        print("    2. Both databases must be rebooted after parameter group changes")
+        
+        # --- DIAGNOSTIC CHECK: Verify logical replication is enabled ---
+        print("\n" + "=" * 60)
+        print("CHECKING REPLICATION CONFIGURATION")
+        print("=" * 60)
+        
+        print("\nVerifying wal_level on both databases...")
+        
+        website_ready = False
+        portal_ready = False
+        
+        with get_db_connection(SOURCE_TYPE) as source_conn:
+            with source_conn.cursor() as cur:
+                cur.execute("SHOW wal_level")
+                wal_level = cur.fetchone()[0]
+                print(f"  Website DB wal_level: {wal_level}")
+                if wal_level != 'logical':
+                    print("  ❌ Website DB: wal_level must be 'logical'")
+                    print("     → Apply parameter group with rds.logical_replication=1 and reboot")
+                else:
+                    print("  ✓ Website DB ready for logical replication")
+                    website_ready = True
+        
+        with get_db_connection(TARGET_TYPE) as target_conn:
+            with target_conn.cursor() as cur:
+                cur.execute("SHOW wal_level")
+                wal_level = cur.fetchone()[0]
+                print(f"  Portal DB wal_level: {wal_level}")
+                if wal_level != 'logical':
+                    print("  ❌ Portal DB: wal_level must be 'logical'")
+                    print("     → Apply parameter group with rds.logical_replication=1 and reboot")
+                else:
+                    print("  ✓ Portal DB ready for logical replication")
+                    portal_ready = True
+        
+        if not (website_ready and portal_ready):
+            print("\n" + "=" * 60)
+            print("❌ REPLICATION SETUP BLOCKED")
+            print("=" * 60)
+            print("\nLogical replication is not enabled on one or both databases.")
+            print("Please fix the configuration and run this script again.")
+            return
+        
+        print("\n✓ Both databases are configured for logical replication")
+        print("=" * 60)
         
         with get_db_connection(TARGET_TYPE) as target_conn:
             with target_conn.cursor() as cur:
                 # Drop existing subscription if any (allows credential refresh)
                 print("\nDropping existing subscription (if any)...")
-                cur.execute("DROP SUBSCRIPTION IF EXISTS portal_users_orgs_sub")
-                print("✓ Dropped existing subscription")
+                
+                # First check if subscription exists
+                cur.execute("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_subscription WHERE subname = 'portal_users_orgs_sub'
+                    )
+                """)
+                subscription_exists = cur.fetchone()[0]
+                
+                if subscription_exists:
+                    print("  Found existing subscription, disabling it first...")
+                    try:
+                        # Try to drop normally first
+                        cur.execute("DROP SUBSCRIPTION IF EXISTS portal_users_orgs_sub")
+                        print("✓ Dropped existing subscription")
+                    except Exception as e:
+                        if "could not connect to publisher" in str(e) or "no pg_hba.conf entry" in str(e):
+                            print("  ⚠ Cannot connect to publisher to drop slot, disabling subscription first...")
+                            # Disable the subscription and disassociate from slot
+                            cur.execute("ALTER SUBSCRIPTION portal_users_orgs_sub DISABLE")
+                            cur.execute("ALTER SUBSCRIPTION portal_users_orgs_sub SET (slot_name = NONE)")
+                            # Now drop without trying to connect to publisher
+                            cur.execute("DROP SUBSCRIPTION portal_users_orgs_sub")
+                            print("✓ Dropped existing subscription (without cleaning up replication slot)")
+                            print("  ⚠ Note: Replication slot may still exist on publisher and should be cleaned manually")
+                        else:
+                            raise
+                else:
+                    print("  No existing subscription found")
                 
                 # Create subscription with copy_data=true to sync existing data
                 print("\nCreating subscription...")
-                try:
-                    cur.execute(f"""
-                        CREATE SUBSCRIPTION portal_users_orgs_sub
-                        CONNECTION '{source_conn_str}'
-                        PUBLICATION users_orgs_replication
-                        WITH (copy_data = true)
-                    """)
-                    print("✓ Created subscription 'portal_users_orgs_sub' with copy_data=true")
-                except Exception as e:
-                    if "no pg_hba.conf entry" in str(e) or "SSL encryption" in str(e):
-                        print("\n" + "!" * 60)
-                        print("ERROR: Network/Security Group Configuration Issue")
-                        print("!" * 60)
-                        print("""
-The portal database cannot connect to the website database.
-
-This is likely because:
-1. The website RDS instance's security group doesn't allow inbound
-   connections from the portal RDS instance's security group
-2. SSL is required but not properly configured
-
-TO FIX:
-1. Find the website RDS security group in AWS Console
-2. Add an inbound rule allowing PostgreSQL (port 5432) from the
-   portal RDS security group
-3. Alternatively, add the portal RDS IP range to the inbound rules
-
-Once the security group is configured, rerun this script.
-                        """)
-                    raise
+                cur.execute(f"""
+                    CREATE SUBSCRIPTION portal_users_orgs_sub
+                    CONNECTION '{source_conn_str}'
+                    PUBLICATION users_orgs_replication
+                    WITH (copy_data = true)
+                """)
                 print("✓ Created subscription 'portal_users_orgs_sub' with copy_data=true")
         
         print("\n" + "=" * 60)
