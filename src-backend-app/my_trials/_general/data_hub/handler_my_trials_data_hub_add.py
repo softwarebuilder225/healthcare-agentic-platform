@@ -19,7 +19,8 @@ class AddDataHubItemForm(BaseModel):
 	"""Request model for adding a MyTrialsDataHub item"""
 	user_id: int = Field(..., description="ID of the user making the request")
 	org_id: int = Field(..., description="Organization ID")
-	my_trials_id: str = Field(..., description="MyTrials ID for scoping the document path")
+	trial_id: int = Field(..., description="MyTrials PK ID associated with this content eg. 1, 2, 3 etc.")
+	my_trials_id: str = Field(..., description="MyTrials trial_id for scoping the document path e.g KT-11112")
 	source_id_hash: str = Field(..., description="Hash identifying source (e.g., filename/doc id)")
 	source_content_hash: str = Field(..., description="SHA-256 hash of content for deduplication")
 	content: Optional[str] = Field(None, description="Extracted text content")
@@ -62,6 +63,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 		# Check for duplicate by unique constraint (org_id + source_content_hash)
 		existing_q = select(MyTrialsDataHub).where(
 			MyTrialsDataHub.org_id == form.org_id,
+			MyTrialsDataHub.trial_id == form.trial_id,
 			MyTrialsDataHub.source_content_hash == form.source_content_hash
 		)
 		existing = (await db.execute(existing_q)).scalar_one_or_none()
@@ -150,6 +152,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 
 		new_item = MyTrialsDataHub(
 			org_id=form.org_id,
+			trial_id=form.trial_id,
 			source_id_hash=form.source_id_hash,
 			s3_url=s3_key,
 			source_content_hash=form.source_content_hash,
@@ -198,6 +201,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 			data={
 				"id": new_item.id,
 				"org_id": new_item.org_id,
+				"trial_id": new_item.trial_id,
 				"title": new_item.title,
 				"file_name": new_item.file_name,
 				"file_type": new_item.file_type,
@@ -225,6 +229,7 @@ if __name__ == "__main__":
 	req = AddDataHubItemForm(
 		user_id=1,
 		org_id=1,
+		trial_id=8,
 		my_trials_id="KT-11112",
 		source_id_hash="filehash123",
 		source_content_hash="sha256hex",
