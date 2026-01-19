@@ -18,7 +18,7 @@ class ListDataHubItemsForm(BaseModel):
 	"""Request model for listing data hub items"""
 	user_id: int
 	org_id: int
-	trial_id: int
+	my_trials_id: int
 	category: Optional[str] = None
 	source: Optional[str] = None
 	file_type: Optional[str] = None
@@ -45,7 +45,7 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 	try:
 		q = select(MyTrialsDataHub).where(
 			MyTrialsDataHub.org_id == form.org_id,
-			MyTrialsDataHub.trial_id == form.trial_id
+			MyTrialsDataHub.trial_id == form.my_trials_id
 		)
 
 		if form.category:
@@ -109,7 +109,7 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 			message=f"Retrieved {len(responses)} data hub item(s)",
 			data={
 				"org_id": form.org_id,
-				"trial_id": form.trial_id,
+				"my_trials_id": form.my_trials_id,
 				"items": [
 					{
 						**r.model_dump(),
@@ -135,5 +135,5 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
-	req = ListDataHubItemsForm(user_id=33, org_id=1, trial_id=8, page=1, page_size=10, associated_deliverable_id=None)
+	req = ListDataHubItemsForm(user_id=33, org_id=1, my_trials_id=8, page=1, page_size=10, associated_deliverable_id=None)
 	print(test_handler(handler, req, stage='dev'))
