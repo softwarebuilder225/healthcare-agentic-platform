@@ -210,6 +210,7 @@ async def get_team_members(
 async def list_data_hub_items(
     user_context: CurrentUserContext,
     db: DBSession,
+    trial_id: int = Query(1),
     category: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
     file_type: Optional[str] = Query(None),
@@ -222,6 +223,7 @@ async def list_data_hub_items(
     form = ListDataHubItemsForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
         category=category,
         source=source,
         file_type=file_type,
@@ -336,6 +338,7 @@ async def update_data_hub_item(
 async def add_data_hub_item(
     user_context: CurrentUserContext,
     db: DBSession,
+    trial_id: int = Form(...),
     my_trials_id: str = Form(...),
     source_id_hash: str = Form(...),
     source_content_hash: str = Form(...),
@@ -388,6 +391,7 @@ async def add_data_hub_item(
     form = AddDataHubItemForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
         my_trials_id=my_trials_id,
         source_id_hash=source_id_hash,
         source_content_hash=source_content_hash,
