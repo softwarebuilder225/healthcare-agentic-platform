@@ -206,11 +206,11 @@ async def get_team_members(
 # Data Hub APIs
 # ------------------------------------------------
 
-@my_trials_router.get("/data_hub/list")
+@my_trials_router.get("/data_hub/list/{my_trials_id}")
 async def list_data_hub_items(
     user_context: CurrentUserContext,
     db: DBSession,
-    my_trials_id: int = Query(...),
+    my_trials_id: int = int,
     category: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
     file_type: Optional[str] = Query(None),
@@ -334,11 +334,11 @@ async def update_data_hub_item(
     return await update_data_hub_handler(form, db)
 
 
-@my_trials_router.post("/data_hub/add")
+@my_trials_router.post("/data_hub/add/{my_trials_id}")
 async def add_data_hub_item(
     user_context: CurrentUserContext,
     db: DBSession,
-    my_trials_id: int = Form(...),
+    my_trials_id: int = int,
     source_id_hash: str = Form(...),
     source_content_hash: str = Form(...),
     upload_file: UploadFile = File(...),

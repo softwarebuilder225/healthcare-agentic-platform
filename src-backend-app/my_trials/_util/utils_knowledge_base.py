@@ -217,7 +217,7 @@ class KnowledgeBaseService:
                 )
                 .select_from(KnowledgeBase)
                 .join(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
-                .join(MyTrialsDataHubEmbedding, MyTrialsDataHub.id == MyTrialsDataHubEmbedding.my_trials_data_hub_id)
+                .join(MyTrialsDataHubEmbedding, MyTrialsDataHub.id == MyTrialsDataHubEmbedding.data_hub_id)
                 .where(
                     KnowledgeBase.deliverable_id == self.deliverable_id,
                     KnowledgeBase.is_active == True,
