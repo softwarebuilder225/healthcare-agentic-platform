@@ -42,6 +42,10 @@ from site_selection.site_feasibility.my_team_members.handler_my_site_team_member
 from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_edit         import handler as edit_my_site_team_member_handler, EditMySiteTeamMemberForm
 from site_selection.site_feasibility.my_team_members.handler_my_site_team_member_delete       import handler as delete_my_site_team_member_handler, DeleteMySiteTeamMemberForm
 
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_add import handler as add_feasibility_form_question_handler, AddFeasibilityFormQuestionForm
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_get import handler as get_feasibility_form_questions_handler, GetFeasibilityFormQuestionsForm
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_update import handler as update_feasibility_form_question_handler, UpdateFeasibilityFormQuestionForm
+
 site_selection_router = APIRouter()
 
 # ------------------------------------------------
@@ -732,6 +736,69 @@ async def edit_site_selection_activity(
             db=db,
             error=f"Error processing request: {str(e)}"
         )
+
+
+# ------------------------------------------------
+# Feasibility Form Question Bank APIs
+# ------------------------------------------------
+
+@site_selection_router.get("/feasibility/form/questions/list")
+async def list_feasibility_form_questions(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    search: Optional[str] = Query(None, description="Search in id/question_text/helper_text"),
+    category: Optional[str] = Query(None, description="Filter by category"),
+    question_type: Optional[List[str]] = Query(None, description="Filter by question types", alias="question_type[]"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    is_active: Optional[bool] = Query(True, description="Filter by active status"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(1000, description="Max number of results"),
+    sort_by: Optional[str] = Query(None, description="Sort field"),
+    sort_dir: str = Query("asc", description="Sort direction (asc/desc)"),
+):
+    """List questions from the global feasibility form question bank."""
+    form = GetFeasibilityFormQuestionsForm(
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+        search=search,
+        category=category,
+        question_type=question_type,
+        tags=tags,
+        is_active=is_active,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        },
+    )
+    return await get_feasibility_form_questions_handler(form, db)
+
+
+@site_selection_router.post("/feasibility/form/questions/add")
+async def add_feasibility_form_question(
+    question_data: AddFeasibilityFormQuestionForm,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Add a new question to the global feasibility form question bank."""
+    question_data.user_id = user_context["user_id"]
+    question_data.org_id = user_context.get("active_org_id")
+    return await add_feasibility_form_question_handler(question_data, db)
+
+
+@site_selection_router.patch("/feasibility/form/questions/update/{question_id}")
+async def update_feasibility_form_question(
+    question_id: str,
+    question_data: UpdateFeasibilityFormQuestionForm,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Partially update a question in the global feasibility form question bank."""
+    question_data.question_id = question_id
+    question_data.user_id = user_context["user_id"]
+    question_data.org_id = user_context.get("active_org_id")
+    return await update_feasibility_form_question_handler(question_data, db)
 
 
 # ------------------------------------------------
