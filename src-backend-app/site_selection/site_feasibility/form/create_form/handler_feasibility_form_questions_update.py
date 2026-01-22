@@ -14,8 +14,6 @@ logger = logging.getLogger(__name__)
 
 class UpdateFeasibilityFormQuestionForm(BaseModel):
 	"""Request model for partially updating a question in the global feasibility question bank."""
-	question_id: Optional[str] = Field(None, description="Question id (primary key) to update")
-
 	question_text: Optional[str] = Field(None, description="Question prompt text")
 	question_type: Optional[str] = Field(None, description="Field type (text, textarea, dropdown, radio, checkbox, date, number, etc.)")
 	helper_text: Optional[str] = Field(None, description="Optional helper text")
@@ -44,8 +42,6 @@ class FeasibilityFormQuestionResponse(BaseModel):
 	tags: List[str] = []
 	is_active: bool
 	usage_count: int
-	created_at: str
-	updated_at: str
 
 
 def _unique_tags(tags: Optional[List[str]]) -> Optional[List[str]]:
@@ -56,105 +52,82 @@ def _unique_tags(tags: Optional[List[str]]) -> Optional[List[str]]:
 	return list({t for t in clean})
 
 
-async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession):
+async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession, question_id: str):
 	"""Partially update a feasibility form question in the global question bank."""
 	try:
-		question_id = (form.question_id or "").strip()
-		if not question_id:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Question id is required",
-				data=None,
-			)
-
+		question_id = question_id.strip()
 		query = select(FeasibilityFormQuestion).where(FeasibilityFormQuestion.id == question_id)
 		result = await db.execute(query)
 		question = result.scalar_one_or_none()
+		
 		if not question:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message=f"Question with id '{question_id}' not found",
 				data=None,
 			)
-
+		
+		# Track what fields are being updated
 		updated_fields: List[str] = []
-		fields_set = getattr(form, "model_fields_set", set())
+		fields_set = form.model_fields_set
 
-		# Strings
+		# Update question_text if provided
 		if "question_text" in fields_set:
-			qt = (form.question_text or "").strip()
-			if not qt:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="Question text cannot be empty",
-					data=None,
-				)
-			question.question_text = qt
+			question.question_text = (form.question_text or "").strip()
 			updated_fields.append("question_text")
 
+		# Update question_type if provided
 		if "question_type" in fields_set:
-			qtype = (form.question_type or "").strip()
-			if not qtype:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="Question type cannot be empty",
-					data=None,
-				)
-			question.question_type = qtype
+			question.question_type = (form.question_type or "").strip()
 			updated_fields.append("question_type")
 
+		# Update helper_text if provided
 		if "helper_text" in fields_set:
 			question.helper_text = form.helper_text
 			updated_fields.append("helper_text")
 
-		# JSON-ish fields
+		# Update options if provided
 		if "options" in fields_set:
 			question.options = form.options or {}
 			updated_fields.append("options")
 
+		# Update validation_rules if provided
 		if "validation_rules" in fields_set:
 			question.validation_rules = form.validation_rules or {}
 			updated_fields.append("validation_rules")
 
+		# Update default_value if provided
 		if "default_value" in fields_set:
 			question.default_value = {} if form.default_value is None else form.default_value
 			updated_fields.append("default_value")
 
-		# Categorization
+		# Update category if provided
 		if "category" in fields_set:
-			cat = form.category
-			question.category = (cat.strip() if isinstance(cat, str) and cat.strip() else None)
+			question.category = (form.category.strip() if form.category and form.category.strip() else None)
 			updated_fields.append("category")
 
+		# Update tags if provided
 		if "tags" in fields_set:
-			question.tags = _unique_tags(form.tags) or []
+			question.tags = list(set([t.strip() for t in form.tags if t and t.strip()])) if form.tags else []
 			updated_fields.append("tags")
 
+		# Update is_active if provided
 		if "is_active" in fields_set:
-			if form.is_active is None:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="is_active cannot be null",
-					data=None,
-				)
 			question.is_active = bool(form.is_active)
 			updated_fields.append("is_active")
 
-		# Metadata
-		if hasattr(question, "updated_by"):
-			question.updated_by = form.user_id
-			# Don't include in updated_fields to keep payload stable
-
+		# Check if any updates were provided
 		if not updated_fields:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
-				message="No fields to update provided",
+				message="No updates provided. Please specify at least one field to update.",
 				data=None,
 			)
 
+		# Commit changes
 		await db.commit()
-		# Prevent MissingGreenlet from expired attributes (e.g., updated_at)
-		# by reloading the row in the active async context.
+		
+		# Refresh to get updated_at timestamp
 		try:
 			await db.refresh(question)
 		except Exception:
