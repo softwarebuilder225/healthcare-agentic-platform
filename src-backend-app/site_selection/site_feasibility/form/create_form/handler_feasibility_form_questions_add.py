@@ -1,8 +1,7 @@
 import logging
 from typing import Any, Dict, List, Optional
-import re
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from common.db.dependencies import DBSession
@@ -15,8 +14,20 @@ logger = logging.getLogger(__name__)
 
 class AddFeasibilityFormQuestionForm(BaseModel):
 	"""Request model for adding a question to the global feasibility question bank."""
-	question_text: str = Field(..., description="Question prompt text")
-	question_type: str = Field(..., description="Field type (text, textarea, dropdown, radio, checkbox, date, number, etc.)")
+	question_id: str = Field(
+		...,
+		description="Question id (primary key). Must be stable and unique.",
+		min_length=1,
+		max_length=100,
+		pattern=r"^[a-z0-9_]+$",
+	)
+	question_text: str = Field(..., description="Question prompt text", min_length=1)
+	question_type: str = Field(
+		...,
+		description="Field type (text, textarea, dropdown, radio, checkbox, date, number, etc.)",
+		min_length=1,
+		max_length=50,
+	)
 	helper_text: Optional[str] = Field(None, description="Optional helper text")
 
 	options: Optional[Dict[str, Any]] = Field(None, description="Options for dropdown/radio/checkbox")
@@ -29,6 +40,17 @@ class AddFeasibilityFormQuestionForm(BaseModel):
 
 	user_id: Optional[int] = None
 	org_id: Optional[int] = None
+
+	@field_validator("question_id")
+	@classmethod
+	def _normalize_question_id(cls, v: str) -> str:
+		# Keep backend dumb: accept client-provided id, just normalize whitespace/case.
+		return (v or "").strip().lower()
+
+	@field_validator("question_text", "question_type")
+	@classmethod
+	def _strip_required_strings(cls, v: str) -> str:
+		return (v or "").strip()
 
 
 class FeasibilityFormQuestionResponse(BaseModel):
@@ -47,66 +69,13 @@ class FeasibilityFormQuestionResponse(BaseModel):
 	updated_at: str
 
 
-def _to_question_key(label: str) -> str:
-	"""Normalize a label into a stable key (mirrors UI toFieldKey behavior)."""
-	# Keep it dependency-free: lowercase, replace non-alphanumerics with underscore, trim underscores.
-	key = (label or "").strip().lower()
-	# Replace runs of non-alphanumerics with underscore
-	key = re.sub(r"[^a-z0-9]+", "_", key)
-	key = re.sub(r"^_+|_+$", "", key)
-	return key
-
-
 async def handler(
-	form: Optional[AddFeasibilityFormQuestionForm],
+	form: AddFeasibilityFormQuestionForm,
 	db: DBSession,
-	error: Optional[str] = None,
 ):
 	"""Create a new feasibility form question in the global bank."""
 	try:
-		if error:
-			logger.error(f"Request parsing error: {error}")
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message=error,
-				data=None,
-			)
-
-		if form is None:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Invalid request data",
-				data=None,
-			)
-
-		# Basic validation
-		if not (form.question_text or "").strip():
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Question text is required",
-				data=None,
-			)
-
-		# The model uses question name as primary key.
-		# Derive a stable primary-key id from the question text.
-		question_id = _to_question_key(form.question_text)
-		if not question_id:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Unable to generate question id from question text",
-				data=None,
-			)
-
-		# Enforce DB column length (String(100))
-		if len(question_id) > 100:
-			question_id = question_id[:100]
-
-		if not (form.question_type or "").strip():
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Question type is required",
-				data=None,
-			)
+		question_id = form.question_id
 
 		# Enforce uniqueness
 		existing_query = select(FeasibilityFormQuestion).where(FeasibilityFormQuestion.id == question_id)
@@ -120,7 +89,20 @@ async def handler(
 				data=None,
 			)
 
-		unique_tags = list({t.strip() for t in (form.tags or []) if t and t.strip()})
+		# Keep first-seen order while deduplicating (case-insensitive)
+		seen = set()
+		unique_tags: List[str] = []
+		for raw in (form.tags or []):
+			if not raw:
+				continue
+			tag = raw.strip()
+			if not tag:
+				continue
+			key = tag.lower()
+			if key in seen:
+				continue
+			seen.add(key)
+			unique_tags.append(tag)
 
 		new_question = FeasibilityFormQuestion(
 			id=question_id,
@@ -180,14 +162,15 @@ if __name__ == "__main__":
 	request = AddFeasibilityFormQuestionForm(
 		org_id=1,
 		user_id=41,
-		question_text="Funding Source",
-		question_type="dropdown",
-		helper_text="Select the primary source of funding for the study at this site.",
-		options={"items": ["Government", "Private", "University", "Non-Profit"]},
+		question_id="pi_experience",
+		question_text="Has the PI conducted clinical trials before?",
+		question_type="radio",
+		helper_text="Select the option that best describes the PI's prior trial experience.",
+		options={"items": ["Yes", "No", "Not sure"]},
 		validation_rules={"required": True},
-		default_value="Government",
-		category="Study",
-		tags=["funding"],
+		default_value="Not sure",
+		category="Experience",
+		tags=["pi", "experience"],
 		is_active=True,
 	)
 

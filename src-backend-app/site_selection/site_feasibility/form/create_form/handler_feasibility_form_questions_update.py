@@ -1,7 +1,7 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 
 from common.db.dependencies import DBSession
@@ -31,6 +31,61 @@ class UpdateFeasibilityFormQuestionForm(BaseModel):
 	user_id: Optional[int] = None
 	org_id: Optional[int] = None
 
+	@field_validator("question_id")
+	@classmethod
+	def _normalize_question_id(cls, v: Optional[str]) -> Optional[str]:
+		if v is None:
+			return None
+		v = v.strip()
+		return v or None
+
+	@field_validator("question_text", "question_type")
+	@classmethod
+	def _strip_required_if_present(cls, v: Optional[str]) -> Optional[str]:
+		# For PATCH semantics: only validate when provided.
+		if v is None:
+			return None
+		v = v.strip()
+		if not v:
+			raise ValueError("Value cannot be empty")
+		return v
+
+	@field_validator("category")
+	@classmethod
+	def _strip_optional_string(cls, v: Optional[str]) -> Optional[str]:
+		if v is None:
+			return None
+		v = v.strip()
+		return v or None
+
+	@field_validator("tags")
+	@classmethod
+	def _clean_tags(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+		# Preserve user intent to clear by allowing []
+		if v is None:
+			return None
+		seen = set()
+		result: List[str] = []
+		for raw in v:
+			if not raw:
+				continue
+			tag = raw.strip()
+			if not tag:
+				continue
+			key = tag.lower()
+			if key in seen:
+				continue
+			seen.add(key)
+			result.append(tag)
+		return result
+
+	@model_validator(mode="after")
+	def _validate_is_active_not_null_if_present(self):
+		fields_set = getattr(self, "model_fields_set", set())
+		if "is_active" in fields_set and self.is_active is None:
+			raise ValueError("is_active cannot be null")
+		return self
+
 
 class FeasibilityFormQuestionResponse(BaseModel):
 	id: str
@@ -48,18 +103,10 @@ class FeasibilityFormQuestionResponse(BaseModel):
 	updated_at: str
 
 
-def _unique_tags(tags: Optional[List[str]]) -> Optional[List[str]]:
-	if tags is None:
-		return None
-	# Preserve user intent to clear by allowing []
-	clean = [t.strip() for t in tags if t and t.strip()]
-	return list({t for t in clean})
-
-
 async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession):
 	"""Partially update a feasibility form question in the global question bank."""
 	try:
-		question_id = (form.question_id or "").strip()
+		question_id = form.question_id
 		if not question_id:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
@@ -82,25 +129,11 @@ async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession):
 
 		# Strings
 		if "question_text" in fields_set:
-			qt = (form.question_text or "").strip()
-			if not qt:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="Question text cannot be empty",
-					data=None,
-				)
-			question.question_text = qt
+			question.question_text = form.question_text
 			updated_fields.append("question_text")
 
 		if "question_type" in fields_set:
-			qtype = (form.question_type or "").strip()
-			if not qtype:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="Question type cannot be empty",
-					data=None,
-				)
-			question.question_type = qtype
+			question.question_type = form.question_type
 			updated_fields.append("question_type")
 
 		if "helper_text" in fields_set:
@@ -122,21 +155,14 @@ async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession):
 
 		# Categorization
 		if "category" in fields_set:
-			cat = form.category
-			question.category = (cat.strip() if isinstance(cat, str) and cat.strip() else None)
+			question.category = form.category
 			updated_fields.append("category")
 
 		if "tags" in fields_set:
-			question.tags = _unique_tags(form.tags) or []
+			question.tags = form.tags or []
 			updated_fields.append("tags")
 
 		if "is_active" in fields_set:
-			if form.is_active is None:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="is_active cannot be null",
-					data=None,
-				)
 			question.is_active = bool(form.is_active)
 			updated_fields.append("is_active")
 
@@ -200,7 +226,7 @@ if __name__ == "__main__":
 		question_id="funding_source",
 		org_id=1,
 		user_id=41,
-		helper_text="Updated helper text (partial update)",
+		helper_text="Please enter the funcding source for the study at this site.",
 		tags=["funding", "updated"],
 	)
 
