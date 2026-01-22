@@ -25,10 +25,6 @@ class GetFeasibilityFormQuestionsForm(BaseModel):
 
 	pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
 
-	user_id: Optional[int] = None
-	org_id: Optional[int] = None
-
-
 class FeasibilityFormQuestionListItem(BaseModel):
 	id: str
 	question_text: str
