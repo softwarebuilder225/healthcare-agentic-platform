@@ -748,7 +748,7 @@ async def list_feasibility_form_questions(
     db: DBSession,
     search: Optional[str] = Query(None, description="Search in id/question_text/helper_text"),
     category: Optional[str] = Query(None, description="Filter by category"),
-    question_type: Optional[List[str]] = Query(None, description="Filter by question types", alias="question_type[]"),
+    question_type: Optional[List[str]] = Query(None, description="Filter by question types"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     is_active: Optional[bool] = Query(True, description="Filter by active status"),
     page: int = Query(0, description="Page number (0-based)"),
@@ -795,10 +795,9 @@ async def update_feasibility_form_question(
     db: DBSession,
 ):
     """Partially update a question in the global feasibility form question bank."""
-    question_data.question_id = question_id
     question_data.user_id = user_context["user_id"]
     question_data.org_id = user_context.get("active_org_id")
-    return await update_feasibility_form_question_handler(question_data, db)
+    return await update_feasibility_form_question_handler(question_data, db, question_id)
 
 
 # ------------------------------------------------
