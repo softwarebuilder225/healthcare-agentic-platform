@@ -4,6 +4,7 @@ import re
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 class AddFeasibilityFormQuestionForm(BaseModel):
 	"""Request model for adding a question to the global feasibility question bank."""
+	question_id: str = Field(None, description=" unique identifier for the question",max_length=10)
 	question_text: str = Field(..., description="Question prompt text")
 	question_type: str = Field(..., description="Field type (text, textarea, dropdown, radio, checkbox, date, number, etc.)")
 	helper_text: Optional[str] = Field(None, description="Optional helper text")
@@ -47,15 +49,6 @@ class FeasibilityFormQuestionResponse(BaseModel):
 	updated_at: str
 
 
-def _to_question_key(label: str) -> str:
-	"""Normalize a label into a stable key (mirrors UI toFieldKey behavior)."""
-	# Keep it dependency-free: lowercase, replace non-alphanumerics with underscore, trim underscores.
-	key = (label or "").strip().lower()
-	# Replace runs of non-alphanumerics with underscore
-	key = re.sub(r"[^a-z0-9]+", "_", key)
-	key = re.sub(r"^_+|_+$", "", key)
-	return key
-
 
 async def handler(
 	form: Optional[AddFeasibilityFormQuestionForm],
@@ -64,84 +57,37 @@ async def handler(
 ):
 	"""Create a new feasibility form question in the global bank."""
 	try:
-		if error:
-			logger.error(f"Request parsing error: {error}")
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message=error,
-				data=None,
-			)
+		question_id = form.question_id
+		tags = list({t.strip() for t in (form.tags or []) if t and t.strip()})
 
-		if form is None:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Invalid request data",
-				data=None,
-			)
+		# Prepare question data
+		question_data = {
+			"id": question_id,
+			"question_text": form.question_text,
+			"question_type": form.question_type,
+			"helper_text": form.helper_text,
+			"options": form.options or {},
+			"validation_rules": form.validation_rules or {},
+			"default_value": form.default_value if form.default_value is not None else {},
+			"category": form.category,
+			"tags": tags,
+			"is_active": True if form.is_active is None else bool(form.is_active),
+			"usage_count": 0,
+		}
 
-		# Basic validation
-		if not (form.question_text or "").strip():
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Question text is required",
-				data=None,
-			)
-
-		# The model uses question name as primary key.
-		# Derive a stable primary-key id from the question text.
-		question_id = _to_question_key(form.question_text)
-		if not question_id:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Unable to generate question id from question text",
-				data=None,
-			)
-
-		# Enforce DB column length (String(100))
-		if len(question_id) > 100:
-			question_id = question_id[:100]
-
-		if not (form.question_type or "").strip():
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Question type is required",
-				data=None,
-			)
-
-		# Enforce uniqueness
-		existing_query = select(FeasibilityFormQuestion).where(FeasibilityFormQuestion.id == question_id)
-		existing_result = await db.execute(existing_query)
-		existing = existing_result.scalar_one_or_none()
-
-		if existing:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message=f"Question with id '{question_id}' already exists",
-				data=None,
-			)
-
-		unique_tags = list({t.strip() for t in (form.tags or []) if t and t.strip()})
-
-		new_question = FeasibilityFormQuestion(
-			id=question_id,
-			question_text=form.question_text,
-			question_type=form.question_type,
-			helper_text=form.helper_text,
-			options=form.options or {},
-			validation_rules=form.validation_rules or {},
-			default_value=form.default_value if form.default_value is not None else {},
-			category=form.category,
-			tags=unique_tags,
-			is_active=True if form.is_active is None else bool(form.is_active),
-			usage_count=0,
-			created_by=form.user_id,
-			updated_by=form.user_id,
-		)
-
-		db.add(new_question)
-		await db.flush()
+		# Use upsert to handle conflict in single query
+		stmt = insert(FeasibilityFormQuestion).values(**question_data).on_conflict_do_nothing(index_elements=["id"]).returning(FeasibilityFormQuestion)
+		result = await db.execute(stmt)
 		await db.commit()
 
+		# Check if row was inserted or conflicted
+		new_question = result.scalar_one_or_none()
+		if new_question is None:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message=f"Question with ID '{question_id}' already exists",
+				data={"question_id": question_id},
+			)
 		response = FeasibilityFormQuestionResponse(
 			id=new_question.id,
 			question_text=new_question.question_text,
