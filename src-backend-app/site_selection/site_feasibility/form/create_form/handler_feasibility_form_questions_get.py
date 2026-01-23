@@ -1,12 +1,13 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, desc, func, or_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
 from common.utils.pagination import get_pagination_dict
+from common.utils.pydantic_validators import strip_optional_string, clean_string_list
 from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormQuestion
 
 
@@ -24,6 +25,14 @@ class GetFeasibilityFormQuestionsForm(BaseModel):
 	is_active: Optional[bool] = Field(True, description="Filter by active status (default: true)")
 
 	pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
+
+	user_id: Optional[int] = None
+	org_id: Optional[int] = None
+
+	# Reusable validators - apply same validator to multiple fields
+	_normalize_strings = field_validator("search", "category")(strip_optional_string)
+	_normalize_lists = field_validator("tags", "question_type")(clean_string_list)
+
 
 class FeasibilityFormQuestionListItem(BaseModel):
 	id: str
@@ -44,41 +53,39 @@ class FeasibilityFormQuestionListItem(BaseModel):
 async def handler(form: GetFeasibilityFormQuestionsForm, db: DBSession):
 	"""List feasibility form questions from the global question bank."""
 	try:
-		query = select(FeasibilityFormQuestion)
 		filters = []
 
 		if form.is_active is not None:
 			filters.append(FeasibilityFormQuestion.is_active == bool(form.is_active))
 
-		if form.category:
+		if form.category is not None:
 			filters.append(FeasibilityFormQuestion.category.ilike(f"%{form.category}%"))
 
 		if form.question_type:
 			filters.append(FeasibilityFormQuestion.question_type.in_(form.question_type))
 
-		if form.tags:
-			tag_conditions = []
-			for tag in form.tags:
-				if tag and tag.strip():
-					tag_conditions.append(
-						func.array_to_string(FeasibilityFormQuestion.tags, ',').ilike(f"%{tag.strip().lower()}%")
-					)
-			if tag_conditions:
-				filters.append(or_(*tag_conditions))
-
-		if form.search:
-			search = form.search.strip()
-			if search:
-				filters.append(
-					or_(
-						FeasibilityFormQuestion.id.ilike(f"%{search}%"),
-						FeasibilityFormQuestion.question_text.ilike(f"%{search}%"),
-						FeasibilityFormQuestion.helper_text.ilike(f"%{search}%"),
+		if form.tags is not None:
+			filters.append(
+				or_(
+					*(
+						func.array_to_string(FeasibilityFormQuestion.tags, ",").ilike(f"%{tag}%")
+						for tag in form.tags
 					)
 				)
+			)
 
+		if form.search is not None:
+			filters.append(
+				or_(
+					FeasibilityFormQuestion.id.ilike(f"%{form.search}%"),
+					FeasibilityFormQuestion.question_text.ilike(f"%{form.search}%"),
+					FeasibilityFormQuestion.helper_text.ilike(f"%{form.search}%"),
+				)
+			)
+
+		base_query = select(FeasibilityFormQuestion)
 		if filters:
-			query = query.where(and_(*filters))
+			base_query = base_query.where(and_(*filters))
 
 		# Total count
 		count_query = select(func.count(FeasibilityFormQuestion.id))
@@ -92,25 +99,20 @@ async def handler(form: GetFeasibilityFormQuestionsForm, db: DBSession):
 		sort_by = form.pagination.sort_by
 		sort_dir = (form.pagination.sort_dir or "asc").lower()
 
-		if sort_by == "id":
-			sort_column = FeasibilityFormQuestion.id
-		elif sort_by == "question_type":
-			sort_column = FeasibilityFormQuestion.question_type
-		elif sort_by == "category":
-			sort_column = FeasibilityFormQuestion.category
-		elif sort_by == "usage_count":
-			sort_column = FeasibilityFormQuestion.usage_count
-		elif sort_by == "created_at":
-			sort_column = FeasibilityFormQuestion.created_at
-		elif sort_by == "updated_at":
-			sort_column = FeasibilityFormQuestion.updated_at
-		else:
-			sort_column = FeasibilityFormQuestion.created_at
+		sort_map = {
+			"id": FeasibilityFormQuestion.id,
+			"question_type": FeasibilityFormQuestion.question_type,
+			"category": FeasibilityFormQuestion.category,
+			"usage_count": FeasibilityFormQuestion.usage_count,
+			"created_at": FeasibilityFormQuestion.created_at,
+			"updated_at": FeasibilityFormQuestion.updated_at,
+		}
+		sort_column = sort_map.get(sort_by, FeasibilityFormQuestion.created_at)
 
 		if sort_dir == "desc":
 			sort_column = desc(sort_column)
 
-		query = query.order_by(sort_column)
+		query = base_query.order_by(sort_column)
 
 		# Pagination
 		page = form.pagination.page
@@ -120,8 +122,8 @@ async def handler(form: GetFeasibilityFormQuestionsForm, db: DBSession):
 		result = await db.execute(query)
 		questions = result.scalars().all()
 
-		items = [
-			FeasibilityFormQuestionListItem(
+		def _to_item(q: FeasibilityFormQuestion) -> Dict[str, Any]:
+			return FeasibilityFormQuestionListItem(
 				id=q.id,
 				question_text=q.question_text,
 				question_type=q.question_type,
@@ -136,8 +138,8 @@ async def handler(form: GetFeasibilityFormQuestionsForm, db: DBSession):
 				created_at=q.created_at.isoformat(),
 				updated_at=q.updated_at.isoformat(),
 			).model_dump()
-			for q in questions
-		]
+
+		items = [_to_item(q) for q in questions]
 
 		pagination = get_pagination_dict(total_count=total_count, page=page, limit=limit)
 
