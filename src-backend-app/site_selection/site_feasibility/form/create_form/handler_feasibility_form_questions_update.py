@@ -1,12 +1,13 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
 from common.utils.util_user_permissions import check_kitsa_admin_status
+from common.utils.pydantic_validators import strip_required_string, strip_optional_string, clean_string_list, deduplicate_string_list
 from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormQuestion
 
 
@@ -31,6 +32,18 @@ class UpdateFeasibilityFormQuestionForm(BaseModel):
 	user_id: Optional[int] = None
 	org_id: Optional[int] = None
 
+	# Reusable validators - apply same validator to multiple fields
+	_normalize_optional_strings = field_validator("question_id", "category")(strip_optional_string)
+	_normalize_required_if_present = field_validator("question_text", "question_type")(lambda v: strip_required_string(v) if v is not None else None)
+	_normalize_tags = field_validator("tags")(lambda v: deduplicate_string_list(clean_string_list(v), case_insensitive=True) if v else None)
+
+	@model_validator(mode="after")
+	def _validate_is_active_not_null_if_present(self):
+		fields_set = getattr(self, "model_fields_set", set())
+		if "is_active" in fields_set and self.is_active is None:
+			raise ValueError("is_active cannot be null")
+		return self
+
 
 class FeasibilityFormQuestionResponse(BaseModel):
 	id: str
@@ -46,18 +59,10 @@ class FeasibilityFormQuestionResponse(BaseModel):
 	usage_count: int
 
 
-def _unique_tags(tags: Optional[List[str]]) -> Optional[List[str]]:
-	if tags is None:
-		return None
-	# Preserve user intent to clear by allowing []
-	clean = [t.strip() for t in tags if t and t.strip()]
-	return list({t for t in clean})
-
-
 async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession):
 	"""Partially update a feasibility form question in the global question bank."""
 	try:
-		if not check_kitsa_admin_status(form.user_id, db):
+		if not await check_kitsa_admin_status(form.user_id, db):
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message="Permission denied: User is not a Kitsa admin",
@@ -78,28 +83,52 @@ async def handler(form: UpdateFeasibilityFormQuestionForm, db: DBSession):
 		
 		# Track what fields are being updated
 		updated_fields: List[str] = []
-		fields_set = form.model_fields_set
+		fields_set = getattr(form, "model_fields_set", set())
 
-		# Map of field names to their update logic
-		field_updates = {
-			"question_text": lambda: (form.question_text or "").strip(),
-			"question_type": lambda: (form.question_type or "").strip(),
-			"helper_text": lambda: form.helper_text,
-			"options": lambda: form.options or {},
-			"validation_rules": lambda: form.validation_rules or {},
-			"default_value": lambda: {} if form.default_value is None else form.default_value,
-			"category": lambda: (form.category.strip() if form.category and form.category.strip() else None),
-			"tags": lambda: list(set([t.strip() for t in form.tags if t and t.strip()])) if form.tags else [],
-			"is_active": lambda: bool(form.is_active)
-		}
+		# Strings
+		if "question_text" in fields_set:
+			question.question_text = form.question_text
+			updated_fields.append("question_text")
 
-		# Apply updates for fields that were explicitly set
-		for field_name, update_fn in field_updates.items():
-			if field_name in fields_set:
-				setattr(question, field_name, update_fn())
-				updated_fields.append(field_name)
+		if "question_type" in fields_set:
+			question.question_type = form.question_type
+			updated_fields.append("question_type")
 
-		# Check if any updates were provided
+		if "helper_text" in fields_set:
+			question.helper_text = form.helper_text
+			updated_fields.append("helper_text")
+
+		# JSON-ish fields
+		if "options" in fields_set:
+			question.options = form.options or {}
+			updated_fields.append("options")
+
+		if "validation_rules" in fields_set:
+			question.validation_rules = form.validation_rules or {}
+			updated_fields.append("validation_rules")
+
+		if "default_value" in fields_set:
+			question.default_value = {} if form.default_value is None else form.default_value
+			updated_fields.append("default_value")
+
+		# Categorization
+		if "category" in fields_set:
+			question.category = form.category
+			updated_fields.append("category")
+
+		if "tags" in fields_set:
+			question.tags = form.tags or []
+			updated_fields.append("tags")
+
+		if "is_active" in fields_set:
+			question.is_active = bool(form.is_active)
+			updated_fields.append("is_active")
+
+		# Metadata
+		if hasattr(question, "updated_by"):
+			question.updated_by = form.user_id
+			# Don't include in updated_fields to keep payload stable
+
 		if not updated_fields:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
@@ -156,7 +185,7 @@ if __name__ == "__main__":
 		question_id="funding_source2",
 		org_id=1,
 		user_id=41,
-		helper_text="Updated helper text (partial update)",
+		helper_text="Please enter the funcding source for the study at this site.",
 		tags=["funding", "updated"],
 	)
 
