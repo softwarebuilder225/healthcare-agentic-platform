@@ -1,14 +1,14 @@
 import logging
 from typing import Any, Dict, List, Optional
-import re
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.util_user_permissions import check_kitsa_admin_status
+from common.utils.pydantic_validators import strip_required_string, normalize_string_lower, clean_string_list, deduplicate_string_list
 from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormQuestion
 
 
@@ -17,9 +17,20 @@ logger = logging.getLogger(__name__)
 
 class AddFeasibilityFormQuestionForm(BaseModel):
 	"""Request model for adding a question to the global feasibility question bank."""
-	question_id: str = Field(..., description="Unique identifier for the question", max_length=100)
-	question_text: str = Field(..., description="Question prompt text")
-	question_type: str = Field(..., description="Field type (text, textarea, dropdown, radio, checkbox, date, number, etc.)")
+	question_id: str = Field(
+		...,
+		description="Question id (primary key). Must be stable and unique.",
+		min_length=1,
+		max_length=100,
+		pattern=r"^[a-z0-9_]+$",
+	)
+	question_text: str = Field(..., description="Question prompt text", min_length=1)
+	question_type: str = Field(
+		...,
+		description="Field type (text, textarea, dropdown, radio, checkbox, date, number, etc.)",
+		min_length=1,
+		max_length=50,
+	)
 	helper_text: Optional[str] = Field(None, description="Optional helper text")
 
 	options: Optional[Dict[str, Any]] = Field(None, description="Options for dropdown/radio/checkbox")
@@ -32,6 +43,11 @@ class AddFeasibilityFormQuestionForm(BaseModel):
 
 	user_id: Optional[int] = None
 	org_id: Optional[int] = None
+
+	# Reusable validators - apply same validator to multiple fields
+	_normalize_question_id = field_validator("question_id")(normalize_string_lower)
+	_normalize_required_strings = field_validator("question_text", "question_type")(strip_required_string)
+	_normalize_tags = field_validator("tags")(lambda v: deduplicate_string_list(clean_string_list(v), case_insensitive=True) if v else None)
 
 
 class FeasibilityFormQuestionResponse(BaseModel):
@@ -50,11 +66,13 @@ class FeasibilityFormQuestionResponse(BaseModel):
 	updated_at: str
 
 
-
-async def handler(form: AddFeasibilityFormQuestionForm, db: DBSession):
+async def handler(
+	form: AddFeasibilityFormQuestionForm,
+	db: DBSession,
+):
 	"""Create a new feasibility form question in the global bank."""
 	try:
-		if not check_kitsa_admin_status(form.user_id, db):
+		if not await check_kitsa_admin_status(form.user_id, db):
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message="Permission denied: User is not a Kitsa admin",
@@ -62,36 +80,27 @@ async def handler(form: AddFeasibilityFormQuestionForm, db: DBSession):
 			)
 
 		question_id = form.question_id
-		tags = list({t.strip() for t in (form.tags or []) if t and t.strip()})
 
-		# Prepare question data
-		question_data = {
-			"id": question_id,
-			"question_text": form.question_text,
-			"question_type": form.question_type,
-			"helper_text": form.helper_text,
-			"options": form.options or {},
-			"validation_rules": form.validation_rules or {},
-			"default_value": form.default_value if form.default_value is not None else {},
-			"category": form.category,
-			"tags": tags,
-			"is_active": True if form.is_active is None else bool(form.is_active),
-			"usage_count": 0,
-		}
+		new_question = FeasibilityFormQuestion(
+			id=question_id,
+			question_text=form.question_text,
+			question_type=form.question_type,
+			helper_text=form.helper_text,
+			options=form.options or {},
+			validation_rules=form.validation_rules or {},
+			default_value=form.default_value if form.default_value is not None else {},
+			category=form.category,
+			tags=form.tags or [],  # Already cleaned and deduplicated by validator
+			is_active=True if form.is_active is None else bool(form.is_active),
+			usage_count=0,
+			created_by=form.user_id,
+			updated_by=form.user_id,
+		)
 
-		# Use upsert to handle conflict in single query
-		stmt = insert(FeasibilityFormQuestion).values(**question_data).on_conflict_do_nothing(index_elements=["id"]).returning(FeasibilityFormQuestion)
-		result = await db.execute(stmt)
+		db.add(new_question)
+		await db.flush()
 		await db.commit()
 
-		# Check if row was inserted or conflicted
-		new_question = result.scalar_one_or_none()
-		if new_question is None:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message=f"Question with ID '{question_id}' already exists",
-				data={"question_id": question_id},
-			)
 		response = FeasibilityFormQuestionResponse(
 			id=new_question.id,
 			question_text=new_question.question_text,
@@ -130,15 +139,15 @@ if __name__ == "__main__":
 	request = AddFeasibilityFormQuestionForm(
 		org_id=1,
 		user_id=41,
-		question_id="funding_source2",
-		question_text="Funding Source",
-		question_type="dropdown",
-		helper_text="Select the primary source of funding for the study at this site.",
-		options={"items": ["Government", "Private", "University", "Non-Profit"]},
+		question_id="pi_experience2",
+		question_text="Has the PI conducted clinical trials before?",
+		question_type="radio",
+		helper_text="Select the option that best describes the PI's prior trial experience.",
+		options={"items": ["Yes", "No", "Not sure"]},
 		validation_rules={"required": True},
-		default_value="Government",
-		category="Study",
-		tags=["funding"],
+		default_value="Not sure",
+		category="Experience",
+		tags=["pi", "experience"],
 		is_active=True,
 	)
 
