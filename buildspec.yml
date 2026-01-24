@@ -9,6 +9,7 @@ phases:
       - chmod +x build-settings/aws-profile-setup.sh
       - npm install -g aws-cdk
       - NODE_OPTIONS="--max-old-space-size=8192"
+      - pip install aws-cdk-lib
   build:
     commands:
       - . build-settings/aws-profile-setup.sh
