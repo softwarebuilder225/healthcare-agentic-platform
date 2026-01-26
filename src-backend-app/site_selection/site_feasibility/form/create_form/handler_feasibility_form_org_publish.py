@@ -1,0 +1,77 @@
+import logging
+from typing import Optional
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from common.db.dependencies import DBSession
+from common.models.api_models import ResponseStatus, StandardResponse
+from common.sqlalchemy_models.site_selection.enum import FeasibilityFormStatus
+from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormOrg
+
+
+logger = logging.getLogger(__name__)
+
+
+class PublishFeasibilityFormOrgForm(BaseModel):
+	user_id: int = Field(..., description="User id updating the form")
+	org_id: int = Field(..., description="Organization id owning the form")
+	form_uq_id: str = Field(..., min_length=1)
+
+	publish_note: Optional[str] = None
+
+
+async def handler(form: PublishFeasibilityFormOrgForm, db: DBSession):
+	"""Publish a feasibility form definition for an organization (sets status to active)."""
+	try:
+		stmt = select(FeasibilityFormOrg).where(
+			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
+			FeasibilityFormOrg.org_id == form.org_id,
+		)
+		res = await db.execute(stmt)
+		row: Optional[FeasibilityFormOrg] = res.scalar_one_or_none()
+		if row is None:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Form not found",
+				data=None,
+			)
+
+		row.status = FeasibilityFormStatus.ACTIVE.value
+		if hasattr(row, "updated_by"):
+			row.updated_by = form.user_id
+
+		await db.commit()
+		await db.refresh(row)
+
+		return StandardResponse(
+			status=ResponseStatus.SUCCESS,
+			message="Published",
+			data={
+				"form_uq_id": row.form_uq_id,
+				"status": row.status.value if hasattr(row.status, "value") else str(row.status),
+			},
+		)
+	except Exception as e:
+		await db.rollback()
+		logger.error(f"Error publishing feasibility form: {str(e)}", exc_info=True)
+		return StandardResponse(
+			status=ResponseStatus.ERROR,
+			message=str(e),
+			data=None,
+		)
+
+
+if __name__ == "__main__":
+	from common.utils.utils_test import test_handler
+
+	print("Testing publish feasibility form org:")
+
+	request = PublishFeasibilityFormOrgForm(
+		org_id=1,
+		user_id=41,
+		form_uq_id="ff-cd66a7bd",
+	)
+
+	result = test_handler(handler, request, stage="dev")
+	print(result)
