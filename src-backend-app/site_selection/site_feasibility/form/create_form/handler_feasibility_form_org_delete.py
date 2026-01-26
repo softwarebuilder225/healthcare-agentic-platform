@@ -1,0 +1,74 @@
+import logging
+from typing import Optional
+
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+
+from common.db.dependencies import DBSession
+from common.models.api_models import ResponseStatus, StandardResponse
+from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormOrg
+from common.utils.pydantic_validators import strip_required_string
+
+
+logger = logging.getLogger(__name__)
+
+
+class DeleteFeasibilityFormOrgForm(BaseModel):
+	"""Request model for deleting an organization feasibility form."""
+
+	form_uq_id: str = Field(..., description="Form unique id")
+	user_id: int = Field(..., description="User id deleting the form")
+	org_id: int = Field(..., description="Organization id owning the form")
+
+	_normalize_form_uq_id = field_validator("form_uq_id")(strip_required_string)
+
+
+async def handler(form: DeleteFeasibilityFormOrgForm, db: DBSession):
+	"""Delete a feasibility form definition for an organization."""
+	try:
+		query = select(FeasibilityFormOrg).where(
+			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
+			FeasibilityFormOrg.org_id == form.org_id,
+		)
+		result = await db.execute(query)
+		row = result.scalar_one_or_none()
+
+		if not row:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Feasibility form not found or access denied",
+				data=None,
+			)
+
+		await db.delete(row)
+		await db.commit()
+
+		return StandardResponse(
+			status=ResponseStatus.SUCCESS,
+			message="Feasibility form deleted successfully",
+			data={"form_uq_id": form.form_uq_id},
+		)
+
+	except Exception as e:
+		logger.error(f"Error deleting feasibility form: {str(e)}", exc_info=True)
+		await db.rollback()
+		return StandardResponse(
+			status=ResponseStatus.ERROR,
+			message=f"Error deleting feasibility form: {str(e)}",
+			data=None,
+		)
+
+
+if __name__ == "__main__":
+	from common.utils.utils_test import test_handler
+
+	print("Testing delete feasibility form org:")
+
+	request = DeleteFeasibilityFormOrgForm(
+		org_id=1,
+		user_id=41,
+		form_uq_id="ff-29e7f54c",
+	)
+
+	result = test_handler(handler, request, stage="dev")
+	print(result)
