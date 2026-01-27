@@ -71,21 +71,14 @@ async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 	"""Create a feasibility form definition for an organization."""
 	try:
 		# Always create in draft. Publishing is handled via a separate API.
-		status_value = FeasibilityFormStatus.DRAFT.value
-
-		structure = form.form_structure or {}
-
-		# Generate an ID for the new form
-		form_uq_id = FeasibilityFormOrg.generate_form_id()
-
 		new_form = FeasibilityFormOrg(
-			form_uq_id=form_uq_id,
+			form_uq_id=FeasibilityFormOrg.generate_form_id(),
 			org_id=form.org_id,
 			site_selection_id=form.site_selection_id,
 			title=form.title,
 			description=form.description,
-			status=status_value,
-			form_structure=structure,
+			status=FeasibilityFormStatus.DRAFT.value,
+			form_structure=form.form_structure or {},
 			tags=form.tags or [],
 			notes=form.notes,
 			additional_info=form.additional_info or {},
@@ -94,13 +87,8 @@ async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 		)
 
 		db.add(new_form)
-		await db.flush()
 		await db.commit()
-
-		try:
-			await db.refresh(new_form)
-		except Exception:
-			pass
+		await db.refresh(new_form)
 
 		response = FeasibilityFormOrgResponse(
 			form_uq_id=new_form.form_uq_id,
@@ -109,10 +97,10 @@ async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 			title=new_form.title,
 			description=new_form.description,
 			status=new_form.status.value if hasattr(new_form.status, "value") else str(new_form.status),
-			form_structure=new_form.form_structure or {},
-			tags=new_form.tags or [],
+			form_structure=new_form.form_structure,
+			tags=new_form.tags,
 			notes=new_form.notes,
-			additional_info=new_form.additional_info or {},
+			additional_info=new_form.additional_info,
 			created_at=new_form.created_at.isoformat(),
 			updated_at=new_form.updated_at.isoformat(),
 		)
