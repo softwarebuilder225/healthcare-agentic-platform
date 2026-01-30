@@ -46,6 +46,32 @@ from site_selection.site_feasibility.form.create_form.handler_feasibility_form_q
 from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_get import handler as get_feasibility_form_questions_handler, GetFeasibilityFormQuestionsForm
 from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_update import handler as update_feasibility_form_question_handler, UpdateFeasibilityFormQuestionForm
 
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_add import (
+    handler as add_feasibility_form_org_handler,
+    AddFeasibilityFormOrgForm,
+    AddFeasibilityFormOrgRequest,
+)
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_update import (
+    handler as update_feasibility_form_org_handler,
+    UpdateFeasibilityFormOrgForm,
+    UpdateFeasibilityFormOrgRequest,
+)
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_edit import (
+    handler as edit_feasibility_form_org_handler,
+    EditFeasibilityFormOrgForm,
+    EditFeasibilityFormOrgRequest,
+)
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_delete import handler as delete_feasibility_form_org_handler, DeleteFeasibilityFormOrgForm
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_list import handler as list_feasibility_form_org_handler, ListFeasibilityFormOrgForm
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_get import (
+    handler as get_feasibility_form_org_handler,
+    GetFeasibilityFormOrgForm,
+)
+from site_selection.site_feasibility.form.create_form.handler_feasibility_form_org_publish import (
+    handler as publish_feasibility_form_org_handler,
+    PublishFeasibilityFormOrgForm,
+)
+
 site_selection_router = APIRouter()
 
 # ------------------------------------------------
@@ -799,6 +825,134 @@ async def update_feasibility_form_question(
     question_data.user_id = user_context["user_id"]
     question_data.org_id = user_context.get("active_org_id")
     return await update_feasibility_form_question_handler(question_data, db)
+
+
+# ------------------------------------------------
+# Feasibility Form (Org) APIs
+# ------------------------------------------------
+
+@site_selection_router.get("/feasibility/form/org/list")
+async def list_feasibility_form_org(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    site_selection_id: Optional[int] = Query(None, description="Filter by site selection id"),
+    status: Optional[List[str]] = Query(None, description="Filter by status", alias="status[]"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    search: Optional[str] = Query(None, description="Search in title/description/notes"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(20, description="Max number of results"),
+    sort_by: str = Query("created_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)"),
+):
+    """List feasibility forms for the active organization."""
+    form = ListFeasibilityFormOrgForm(
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+        site_selection_id=site_selection_id,
+        status=status,
+        tags=tags,
+        search=search,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        },
+    )
+    return await list_feasibility_form_org_handler(form, db)
+
+
+@site_selection_router.get("/feasibility/form/org/get/{form_uq_id}")
+async def get_feasibility_form_org(
+    form_uq_id: str,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Get a single feasibility form for the active organization."""
+    form = GetFeasibilityFormOrgForm(
+        form_uq_id=form_uq_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await get_feasibility_form_org_handler(form, db)
+
+@site_selection_router.post("/feasibility/form/org/add")
+async def add_feasibility_form_org(
+    form_data: AddFeasibilityFormOrgRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Create a feasibility form for the active organization."""
+    validated_form = AddFeasibilityFormOrgForm(
+        **form_data.model_dump(),
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await add_feasibility_form_org_handler(validated_form, db)
+
+
+@site_selection_router.patch("/feasibility/form/org/update/{form_uq_id}")
+async def update_feasibility_form_org(
+    form_uq_id: str,
+    form_data: UpdateFeasibilityFormOrgRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Partially update a feasibility form for the active organization."""
+    validated_form = UpdateFeasibilityFormOrgForm(
+        **form_data.model_dump(exclude_unset=True),
+        form_uq_id=form_uq_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await update_feasibility_form_org_handler(validated_form, db)
+
+
+@site_selection_router.put("/feasibility/form/org/edit/{form_uq_id}")
+async def edit_feasibility_form_org(
+    form_uq_id: str,
+    form_data: EditFeasibilityFormOrgRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Edit a feasibility form for the active organization."""
+    validated_form = EditFeasibilityFormOrgForm(
+        **form_data.model_dump(exclude_unset=True),
+        form_uq_id=form_uq_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await edit_feasibility_form_org_handler(validated_form, db)
+
+
+@site_selection_router.delete("/feasibility/form/org/delete/{form_uq_id}")
+async def delete_feasibility_form_org(
+    form_uq_id: str,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Delete a feasibility form for the active organization."""
+    form = DeleteFeasibilityFormOrgForm(
+        form_uq_id=form_uq_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await delete_feasibility_form_org_handler(form, db)
+
+
+@site_selection_router.post("/feasibility/form/org/publish/{form_uq_id}")
+async def publish_feasibility_form_org(
+    form_uq_id: str,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Publish a feasibility form for the active organization (sets status to active)."""
+    form = PublishFeasibilityFormOrgForm(
+        form_uq_id=form_uq_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await publish_feasibility_form_org_handler(form, db)
 
 
 # ------------------------------------------------
