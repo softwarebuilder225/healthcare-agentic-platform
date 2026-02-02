@@ -275,7 +275,7 @@ async def delete_my_trial(
 ):
     """Delete a my_trial by its ID"""
     form = DeleteMyTrialsForm(
-        trial_id=trial_id,
+        my_trials_id=trial_id,
         org_id=org_id,
         user_id=user_context['user_id']
     )
