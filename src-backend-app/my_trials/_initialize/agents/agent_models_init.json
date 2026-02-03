@@ -2,7 +2,7 @@
   "agent_models": [
     {
       "model_name": "GPT-4o",
-      "model_provider": "OpenAI", 
+      "model_provider": "OpenAI",
       "model_path": "openai:gpt-4o",
       "max_tokens": 128000,
       "max_output_tokens": 16384,
@@ -20,7 +20,7 @@
     {
       "model_name": "GPT-4o-mini",
       "model_provider": "OpenAI",
-      "model_path": "openai:gpt-4o-mini", 
+      "model_path": "openai:gpt-4o-mini",
       "max_tokens": 128000,
       "max_output_tokens": 16384,
       "supports_tools": true,
@@ -102,7 +102,7 @@
     {
       "model_name": "Claude 3 Sonnet (AWS Bedrock)",
       "model_provider": "AWS Bedrock",
-      "model_path": "bedrock:anthropic.claude-3-sonnet-20240229-v1:0",
+      "model_path": "bedrock:us.anthropic.claude-3-sonnet-20240229-v1:0",
       "max_tokens": 200000,
       "max_output_tokens": 4096,
       "supports_tools": true,
@@ -119,7 +119,7 @@
     {
       "model_name": "Llama 3.1 8B (AWS Bedrock)",
       "model_provider": "AWS Bedrock",
-      "model_path": "bedrock:meta.llama3-1-8b-instruct-v1:0",
+      "model_path": "bedrock:us.meta.llama3-1-8b-instruct-v1:0",
       "max_tokens": 128000,
       "max_output_tokens": 8192,
       "supports_tools": true,
@@ -128,10 +128,152 @@
       "cost_per_output_token": 0.0006,
       "is_active": true,
       "config": {
-        "temperature_range": [0.0, 2.0],
+        "temperature_range": [
+          0.0,
+          2.0
+        ],
         "recommended_temperature": 0.0,
         "region": "us-east-1"
       }
+    },
+    {
+      "model_name": "Claude Sonnet 4.5 (AWS Bedrock)",
+      "model_provider": "AWS Bedrock",
+      "model_path": "bedrock:us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "max_tokens": 200000,
+      "max_output_tokens": 8192,
+      "supports_tools": true,
+      "supports_streaming": true,
+      "cost_per_input_token": 0.003,
+      "cost_per_output_token": 0.015,
+      "is_active": true,
+      "config": {
+        "temperature_range": [
+          0.0,
+          1.0
+        ],
+        "recommended_temperature": 0.0,
+        "region": "us-east-1"
+      }
+    },
+    {
+      "model_name": "Claude Sonnet 4 (AWS Bedrock)",
+      "model_provider": "AWS Bedrock",
+      "model_path": "bedrock:us.anthropic.claude-sonnet-4-20250514-v1:0",
+      "max_tokens": 200000,
+      "max_output_tokens": 8192,
+      "supports_tools": true,
+      "supports_streaming": true,
+      "cost_per_input_token": 0.003,
+      "cost_per_output_token": 0.015,
+      "is_active": true,
+      "config": {
+        "temperature_range": [
+          0.0,
+          1.0
+        ],
+        "recommended_temperature": 0.0,
+        "region": "us-east-1"
+      }
+    },
+    {
+      "model_name": "Nova 2 Lite (AWS Bedrock)",
+      "model_provider": "AWS Bedrock",
+      "model_path": "bedrock:us.amazon.nova-2-lite-v1:0",
+      "max_tokens": 100000,
+      "max_output_tokens": 8192,
+      "supports_tools": true,
+      "supports_streaming": true,
+      "cost_per_input_token": 0.0006,
+      "cost_per_output_token": 0.0024,
+      "is_active": true,
+      "config": {
+        "temperature_range": [
+          0.0,
+          2.0
+        ],
+        "recommended_temperature": 0.0,
+        "region": "us-east-1"
+      }
+    },
+    {
+      "model_name": "Nova Premier (AWS Bedrock)",
+      "model_provider": "AWS Bedrock",
+      "model_path": "bedrock:us.amazon.nova-premier-v1:0",
+      "max_tokens": 100000,
+      "max_output_tokens": 8192,
+      "supports_tools": true,
+      "supports_streaming": true,
+      "cost_per_input_token": 0.0024,
+      "cost_per_output_token": 0.0096,
+      "is_active": true,
+      "config": {
+        "temperature_range": [
+          0.0,
+          2.0
+        ],
+        "recommended_temperature": 0.0,
+        "region": "us-east-1"
+      }
+    },
+    {
+      "model_name" : "Nova Lite (AWS Bedrock)",
+      "model_provider": "AWS Bedrock",
+      "model_path": "bedrock:us.amazon.nova-lite-v1:0",
+      "max_tokens": 300000,
+      "max_output_tokens": 8192,
+      "supports_tools": true,
+      "supports_streaming": true,
+      "cost_per_input_token": 0.0006,
+      "cost_per_output_token": 0.0024,
+      "is_active": true,
+      "config": {
+        "temperature_range": [
+          0.0,
+          2.0
+        ],
+        "recommended_temperature": 0.0,
+        "region": "us-east-1" 
     }
+  },
+  {
+    "model_name" : "Nova Micro (AWS Bedrock)", 
+    "model_provider": "AWS Bedrock",
+    "model_path": "bedrock:us.amazon.nova-micro-v1:0",
+    "max_tokens": 128000,
+    "max_output_tokens": 8096,
+    "supports_tools": true,
+    "supports_streaming": true,
+    "cost_per_input_token": 0.0003,
+    "cost_per_output_token": 0.0012,
+    "is_active": true,
+    "config": {
+      "temperature_range": [
+        0.0,
+        2.0
+      ],
+      "recommended_temperature": 0.0,
+      "region": "us-east-1" 
+  }},
+  {
+    "model_name" : "Nova Pro (AWS Bedrock)",
+    "model_provider": "AWS Bedrock",
+    "model_path": "bedrock:us.amazon.nova-pro-v1:0",
+    "max_tokens": 300000,
+    "max_output_tokens": 8192,
+    "supports_tools": true,
+    "supports_streaming": true,
+    "cost_per_input_token": 0.0024,
+    "cost_per_output_token": 0.0096,
+    "is_active": true,
+    "config": {
+      "temperature_range": [
+        0.0,
+        2.0
+      ],
+      "recommended_temperature": 0.0,
+      "region": "us-east-1"
+    } 
+  }
   ]
 }
