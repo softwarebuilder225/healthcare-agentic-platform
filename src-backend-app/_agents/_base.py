@@ -14,7 +14,7 @@ Retry Configuration:
   Example: agent.run(prompt, usage_limits=UsageLimits(tool_calls_limit=1))
 """
 import logging
-import os
+
 from typing import Dict, Any, Optional
 from pydantic_ai import Agent, RunContext
 from pydantic import BaseModel, ConfigDict
@@ -25,6 +25,7 @@ from common.sqlalchemy_models.my_trials._general.chat import ConversationSummary
 from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials._util.utils_conversation import get_section_background, get_trial_background
+from common.utils.util_general import get_bedrock_model_config
 
 
 logger = logging.getLogger(__name__)
@@ -75,13 +76,24 @@ class BaseSectionAgent:
         if self._agent_instance is None:
             # Create agent with base system prompt only
             # Instructions will be added dynamically via decorators
-            self._agent_instance = Agent(
-                model=deps.config.model_path,
-                system_prompt=deps.config.system_prompt,
-                deps_type=SectionAgentDeps,
-                output_type=self.output_type,
-                retries=2,  # Retry failed runs up to 2 times (e.g., on validation errors)
-            )
+
+            is_bedrock, bedrock_model = get_bedrock_model_config(deps.config.model_path)
+            if is_bedrock:
+                self._agent_instance = Agent(
+                    model=bedrock_model,
+                    system_prompt=deps.config.system_prompt,
+                    deps_type=SectionAgentDeps,
+                    output_type=self.output_type,
+                    retries=2,  # Retry failed runs up to 2 times (e.g., on validation errors)
+                )
+            else:
+                self._agent_instance = Agent(
+                    model=deps.config.model_path,
+                    system_prompt=deps.config.system_prompt,
+                    deps_type=SectionAgentDeps,
+                    output_type=self.output_type,
+                    retries=2,  # Retry failed runs up to 2 times (e.g., on validation errors)
+                )    
             
             # Register dynamic instructions
             self._register_dynamic_instructions()
