@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.protocol.chat_models import ConversationResponse, FormalSectionDraftResponse
 from _agents._base import SectionAgentDeps, BaseSectionAgent
+from common.utils.util_general import get_bedrock_model_config
 
 logger = logging.getLogger(__name__)
 
@@ -131,12 +132,25 @@ Write the section now.
                 
                 from pydantic_ai import Agent
                 
-                formal_agent = Agent(
-                    model=ctx.deps.config.model_path,
-                    output_type=FormalSectionDraftResponse,
-                    retries=2,
-                    system_prompt="You are an expert CSR writer specializing in ICH E3-compliant Clinical Study Reports. Write in formal, regulatory-appropriate language."
-                )
+                SYS_PROMPT = "You are an expert CSR writer specializing in ICH E3-compliant Clinical Study Reports. Write in formal, regulatory-appropriate language."
+                
+                # Create a temporary agent instance specifically for formal writing
+                is_bedrock, bedrock_model = get_bedrock_model_config(ctx.deps.config.model_path)
+                
+                if is_bedrock:
+                    formal_agent = Agent(
+                        model=bedrock_model,
+                        output_type=FormalSectionDraftResponse,
+                        retries=2,
+                        system_prompt=SYS_PROMPT
+                    )
+                else:
+                    formal_agent = Agent(
+                        model=ctx.deps.config.model_path,
+                        output_type=FormalSectionDraftResponse,
+                        retries=2,
+                        system_prompt=SYS_PROMPT
+                    )
                 
                 result = await formal_agent.run(formal_prompt)
                 
