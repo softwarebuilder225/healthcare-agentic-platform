@@ -72,6 +72,30 @@ from site_selection.site_feasibility.form.create_form.handler_feasibility_form_o
     PublishFeasibilityFormOrgForm,
 )
 
+from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sent_list import (
+    handler as list_feasibility_form_sent_handler,
+    ListFeasibilityFormSentForm,
+)
+from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sent_update import (
+    handler as update_feasibility_form_sent_handler,
+    UpdateFeasibilityFormSentForm,
+    UpdateFeasibilityFormSentRequest,
+)
+from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sent_edit import (
+    handler as edit_feasibility_form_sent_handler,
+    EditFeasibilityFormSentForm,
+    EditFeasibilityFormSentRequest,
+)
+from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sent_delete import (
+    handler as delete_feasibility_form_sent_handler,
+    DeleteFeasibilityFormSentForm,
+)
+from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sent_add import (
+    handler as add_feasibility_form_sent_handler,
+    AddFeasibilityFormSentForm,
+    AddFeasibilityFormSentRequest,
+)
+
 site_selection_router = APIRouter()
 
 # ------------------------------------------------
@@ -953,6 +977,108 @@ async def publish_feasibility_form_org(
         org_id=user_context.get("active_org_id"),
     )
     return await publish_feasibility_form_org_handler(form, db)
+
+
+# ------------------------------------------------
+# Feasibility Form (Sent) APIs
+# ------------------------------------------------
+
+
+@site_selection_router.get("/feasibility/form/sent/list")
+async def list_feasibility_form_sent(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    form_uq_id: Optional[str] = Query(None, description="Filter by form unique id"),
+    site_selection_id: Optional[int] = Query(None, description="Filter by site selection id"),
+    status: Optional[List[str]] = Query(None, description="Filter by response status", alias="status[]"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    search: Optional[str] = Query(None, description="Search in notes"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(20, description="Max number of results"),
+    sort_by: str = Query("created_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)"),
+):
+    """List feasibility forms sent/received for the active organization."""
+    form = ListFeasibilityFormSentForm(
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+        form_uq_id=form_uq_id,
+        site_selection_id=site_selection_id,
+        status=status,
+        tags=tags,
+        search=search,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        },
+    )
+    return await list_feasibility_form_sent_handler(form, db)
+
+
+@site_selection_router.post("/feasibility/form/sent/add")
+async def add_feasibility_form_sent(
+    form_data: AddFeasibilityFormSentRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Send a feasibility form from the active org to another org."""
+    validated_form = AddFeasibilityFormSentForm(
+        **form_data.model_dump(),
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await add_feasibility_form_sent_handler(validated_form, db)
+
+
+@site_selection_router.patch("/feasibility/form/sent/update/{sent_id}")
+async def update_feasibility_form_sent(
+    sent_id: int,
+    form_data: UpdateFeasibilityFormSentRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Partially update a feasibility sent record for the active organization."""
+    validated_form = UpdateFeasibilityFormSentForm(
+        **form_data.model_dump(exclude_unset=True),
+        sent_id=sent_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await update_feasibility_form_sent_handler(validated_form, db)
+
+
+@site_selection_router.put("/feasibility/form/sent/edit/{sent_id}")
+async def edit_feasibility_form_sent(
+    sent_id: int,
+    form_data: EditFeasibilityFormSentRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Edit a feasibility sent record for the active organization."""
+    validated_form = EditFeasibilityFormSentForm(
+        **form_data.model_dump(exclude_unset=True),
+        sent_id=sent_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await edit_feasibility_form_sent_handler(validated_form, db)
+
+
+@site_selection_router.delete("/feasibility/form/sent/delete/{sent_id}")
+async def delete_feasibility_form_sent(
+    sent_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Delete a feasibility sent record (sender org only)."""
+    form = DeleteFeasibilityFormSentForm(
+        sent_id=sent_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await delete_feasibility_form_sent_handler(form, db)
 
 
 # ------------------------------------------------
