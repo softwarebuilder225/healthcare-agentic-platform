@@ -160,7 +160,7 @@ async def create_message(
                     For LLM responses, this is typically the output_tokens from result.usage().
                     For user messages, estimate from content length.
     """
-    from common.utils.util_openai import estimate_appr_token_count
+    from common.utils.util_ml import estimate_appr_token_count
     
     # Estimate token count if not provided
     if token_count is None:
