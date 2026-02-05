@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.protocol.chat_models import ConversationResponse, FormalSectionDraftResponse
 from _agents._base import SectionAgentDeps, BaseSectionAgent
-from common.utils.util_general import get_bedrock_model_config
+from common.utils.util_ml import get_bedrock_model_config
 
 logger = logging.getLogger(__name__)
 
