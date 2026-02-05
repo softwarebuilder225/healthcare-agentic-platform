@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.protocol.chat_models import ConversationResponse, FormalSectionDraftResponse
 from _agents._base import SectionAgentDeps, BaseSectionAgent
+from common.utils.util_general import get_bedrock_model_config
 
 logger = logging.getLogger(__name__)
 
@@ -186,14 +187,25 @@ Write the section now.
                 # Import Agent for formal drafting
                 from pydantic_ai import Agent
                 
+                SYS_PROMPT = "You are an expert clinical protocol writer specializing in FDA/EMA-compliant protocol sections. Write in formal, regulatory-appropriate language."
+                
                 # Create a temporary agent instance specifically for formal writing
-                # This agent uses the same model but outputs FormalSectionDraftResponse
-                formal_agent = Agent(
-                    model=ctx.deps.config.model_path,
-                    output_type=FormalSectionDraftResponse,
-                    retries=2,  # Increased from 1 to allow more attempts
-                    system_prompt="You are an expert clinical protocol writer specializing in FDA/EMA-compliant protocol sections. Write in formal, regulatory-appropriate language."
-                )
+                is_bedrock, bedrock_model = get_bedrock_model_config(ctx.deps.config.model_path)
+                
+                if is_bedrock:
+                    formal_agent = Agent(
+                        model=bedrock_model,
+                        output_type=FormalSectionDraftResponse,
+                        retries=2,
+                        system_prompt=SYS_PROMPT
+                    )
+                else:
+                    formal_agent = Agent(
+                        model=ctx.deps.config.model_path,
+                        output_type=FormalSectionDraftResponse,
+                        retries=2,
+                        system_prompt=SYS_PROMPT
+                    )
                 
                 # Run the formal drafting agent
                 result = await formal_agent.run(formal_prompt)
