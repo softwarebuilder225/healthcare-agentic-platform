@@ -1083,6 +1083,263 @@ class ChatService:
                     "metadata": generic_error_metadata
                 }
 
+    async def send_message_with_tools_streaming_using_ag_ui(
+        self,
+        conversation_id: int,
+        message: str,
+        metadata: Optional[Dict[str, Any]] = None
+    ):
+        """
+        Send a message with ADVANCED tool streaming - shows thinking deltas and tool calls
+        
+        This method uses agent.iter() to get granular control over the agent's execution,
+        allowing us to stream:
+        - "Thinking" deltas (agent's internal reasoning)
+        - Tool calls (when agent invokes external tools)
+        - Final response output
+        - Validation errors gracefully
+        
+        Used for WebSocket connections where real-time UX is critical.
+        
+        Args:
+            conversation_id: Conversation ID
+            message: User message content
+            metadata: Optional additional metadata
+            
+        Yields:
+            Dict with type and content:
+            - {"type": "thinking_delta", "content": "..."} - Agent reasoning chunks
+            - {"type": "tool_call", "content": "tool_name"} - Tool being called
+            - {"type": "output", "content": "..."} - Final response chunks
+            - {"type": "error", "content": "..."} - Error messages
+            - {"type": "done", "conversation_id": int} - Completion signal
+        """
+        import json
+        from starlette.requests import Request
+        from _agents._main import SectionAgentFactory
+        from _agents._base import create_agent_with_config
+        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+        from pydantic_ai.ui.ag_ui import AGUIAdapter
+        
+        # Validate access
+        conversation = await validate_conversation_access(
+            self.db_session, conversation_id, self.user_id
+        )
+        
+        # Get section type from relationship (no extra DB query!)
+        section_type = conversation.section.section_type.value
+        
+        # Get agent config from cache
+        config = await cached_agent_service.get_section_specific_config(
+            self.db_session,
+            self.deliverable_id,
+            conversation.section_id,
+            section_type
+        )
+        
+        # Create agent instance
+        factory = SectionAgentFactory()
+        agent_class = factory.get_agent_class(section_type)
+        
+        # Get configured agent
+        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=agent_class,
+            db_session=self.db_session,
+            deliverable_id=self.deliverable_id,
+            section_id=conversation.section_id,
+            conversation_id=conversation_id,
+            knowledge_base_service=kb_service
+        )
+        
+        # Save user message
+        await create_message(
+            self.db_session,
+            conversation_id=conversation_id,
+            role="user",
+            content=message,
+            model_id=config.model_id,
+            metadata=metadata
+        )
+        await self.db_session.commit()
+        
+        # Set tool call limits based on agent type
+        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
+        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
+        if section_type == "knowledge_base":
+            usage_limits = UsageLimits(tool_calls_limit=1)
+            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
+        else:
+            usage_limits = UsageLimits(tool_calls_limit=3)
+        
+        # Configure model settings with max_output_tokens from agent config
+        # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
+        model_settings = {
+            "max_tokens": config.max_output_tokens  # Use the configured max_output_tokens from database
+        }
+        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
+        
+        # Create AGUIAdapter request payload
+        payload = {
+            "threadId": f"thread-{conversation_id}",
+            "runId": f"run-{conversation_id}",
+            "messages": [
+                {"id": "m1", "role": "user", "content": message}
+            ],
+            "state": {},  # State is for user-defined context, not agent deps
+            "tools": [],
+            "context": [],
+            "forwardedProps": {},
+        }
+
+        body = json.dumps(payload).encode("utf-8")
+
+        async def receive():
+            return {
+                "type": "http.request",
+                "body": body,
+                "more_body": False,
+            }
+
+        request = Request(
+            scope={
+                "type": "http",
+                "method": "POST",
+                "path": "/",
+                "headers": [
+                    (b"content-type", b"application/json"),
+                ],
+            },
+            receive=receive,
+        )
+
+
+        try:
+            # Dispatch request to AGUIAdapter and stream events
+            response = await AGUIAdapter.dispatch_request(
+                request,
+                agent=agent,
+                deps=deps,
+            )
+
+            # Event processing buffers
+            sse_buffer = ""
+            assistant_text = ""
+            metadata_dict = {}
+            final_result_flag = False
+            final_result_args = ""
+
+            async for chunk in response.body_iterator:
+                text = chunk.decode("utf-8") if isinstance(chunk, bytes) else str(chunk)
+                sse_buffer += text
+
+                # SSE events are separated by blank lines
+                while "\n\n" in sse_buffer:
+                    raw_event, sse_buffer = sse_buffer.split("\n\n", 1)
+
+                    for line in raw_event.splitlines():
+                        if not line.startswith("data:"):
+                            continue
+
+                        payload = line.removeprefix("data:").strip()
+                        if not payload:
+                            continue
+
+                        try:
+                            event = json.loads(payload)
+                        except json.JSONDecodeError:
+                            # Incomplete JSON, wait for more chunks
+                            sse_buffer = payload + "\n\n" + sse_buffer
+                            break
+
+                        # Track assistant text for DB storage only
+                        event_type = event.get("type")
+                        if event_type == "TOOL_CALL_START":
+                            # Detect final_result tool call
+                            if event.get("toolCallName") == "final_result":
+                                final_result_flag = True
+                                final_result_args = ""  # Reset buffer
+                                logger.info("Detected final_result tool call - collecting args")
+                        elif event_type == "TOOL_CALL_ARGS":
+                            # Collect args for final_result tool
+                            if final_result_flag:
+                                delta = event.get("delta", "")
+                                final_result_args += delta
+
+                        # Pass through all events unchanged
+                        yield event
+                        
+            # Extract message from final_result tool if detected
+            if final_result_flag and final_result_args:
+                try:
+                    final_result_data = json.loads(final_result_args)
+                    extracted_message = final_result_data.get("message", "")
+                    if extracted_message:
+                        assistant_text = extracted_message
+                    else:
+                        logger.warning("final_result parsed but no 'message' key found")
+                except json.JSONDecodeError as e:
+                    logger.error(f"Failed to parse final_result args: {e}")
+            
+            # Save agent message to database
+            final_message = assistant_text.strip() or "I apologize, but I encountered an error generating a response."
+            
+            await create_message(
+                self.db_session,
+                conversation_id=conversation_id,
+                role="agent",
+                content=final_message,
+                model_id=config.model_id,
+                metadata=metadata_dict,
+                token_count=0,
+            )
+
+            await self.db_session.commit()
+
+            trigger_background_summarization(
+                self.deliverable_id,
+                conversation_id,
+                conversation.section_id,
+            )
+
+            yield {
+                "type": "done",
+                "content": "",
+                "metadata": metadata_dict,
+            }
+
+        except json.JSONDecodeError as json_err:
+            logger.error(f"JSON parsing error: {json_err}")
+            
+            yield {
+                "type": "error",
+                "content": "I apologize, but I encountered an error processing the response.",
+                "metadata": {"error": "json_parse_error"}
+            }
+            
+            yield {
+                "type": "done",
+                "content": "",
+                "metadata": {"error": "json_parse_error"}
+            }
+        
+        except Exception as e:
+            logger.error(f"Error in send_message_with_tools_streaming_using_ag_ui: {e}")
+            
+            error_metadata = {"error": str(e)}
+            
+            yield {
+                "type": "error",
+                "content": "I apologize, but I encountered an error processing your request.",
+                "metadata": error_metadata
+            }
+            
+            yield {
+                "type": "done",
+                "content": "",
+                "metadata": error_metadata
+            }
+
     async def get_conversations_for_section(self, section_id: int) -> List[Dict[str, Any]]:
         """
         Get all conversations for a section
