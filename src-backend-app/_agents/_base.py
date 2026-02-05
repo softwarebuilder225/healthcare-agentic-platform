@@ -25,7 +25,7 @@ from common.sqlalchemy_models.my_trials._general.chat import ConversationSummary
 from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials._util.utils_conversation import get_section_background, get_trial_background
-from common.utils.util_general import get_bedrock_model_config
+from common.utils.util_ml import get_bedrock_model_config
 
 
 logger = logging.getLogger(__name__)
