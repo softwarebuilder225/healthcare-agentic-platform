@@ -11,8 +11,9 @@ from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
 from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
 
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
+from common.sqlalchemy_models.user.org import Organization
 
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,15 @@ class SiteStatisticsResponse(BaseModel):
     sponsors: List[str] = []
 
 
+class OrganizationResponse(BaseModel):
+    """Response model for organization info"""
+    org_id: int
+    org_uq_id: str
+    org_name: str
+    org_type: Optional[str] = None
+    profile_id: Optional[str] = None
+
+
 class SiteResponse(BaseModel):
     """Response model for site details"""
     id: int
@@ -90,6 +100,7 @@ class SiteResponse(BaseModel):
     profile_id: str
     location: SiteLocationResponse
     statistics: SiteStatisticsResponse
+    organizations: List[OrganizationResponse] = []
 
 
 class SiteSelectionSiteResponse(BaseModel):
@@ -145,6 +156,11 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
             SiteStatistics, KitsaSite.id == SiteStatistics.site_id
         ).where(
             MySiteSelectionSites.site_selection_id == form.site_selection_id
+        )
+
+        # Eager-load organization associations to avoid N+1 queries
+        query = query.options(
+            selectinload(KitsaSite.organization_associations).selectinload(OrganizationSiteAssociation.organization)
         )
         
         # Apply additional filters
@@ -334,13 +350,35 @@ async def handler(form: SiteSelectionSitesListForm, db: DBSession):
                 )
             
             # Build site response
+            organizations: List[OrganizationResponse] = []
+            if getattr(kitsa_site, "organization_associations", None):
+                for assoc in kitsa_site.organization_associations:
+                    org = getattr(assoc, "organization", None)
+                    if not org:
+                        continue
+
+                    org_type_value = None
+                    if getattr(org, "org_type", None) is not None:
+                        org_type_value = getattr(org.org_type, "value", None) or str(org.org_type)
+
+                    organizations.append(
+                        OrganizationResponse(
+                            org_id=org.id,
+                            org_uq_id=org.org_uq_id,
+                            org_name=org.name,
+                            org_type=org_type_value,
+                            profile_id=getattr(org, "profile_id", None),
+                        )
+                    )
+
             site_response = SiteResponse(
                 id=kitsa_site.id,
                 name=site_location.name,
                 kitsa_id=kitsa_site.kitsa_id,
                 profile_id=kitsa_site.profile_id,
                 location=location_response,
-                statistics=statistics_response
+                statistics=statistics_response,
+                organizations=organizations,
             )
 
             # Build site selection site response with status
