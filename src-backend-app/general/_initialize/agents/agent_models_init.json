@@ -100,23 +100,6 @@
       }
     },
     {
-      "model_name": "Claude 3 Sonnet (AWS Bedrock)",
-      "model_provider": "AWS Bedrock",
-      "model_path": "bedrock:us.anthropic.claude-3-sonnet-20240229-v1:0",
-      "max_tokens": 200000,
-      "max_output_tokens": 4096,
-      "supports_tools": true,
-      "supports_streaming": true,
-      "cost_per_input_token": 0.003,
-      "cost_per_output_token": 0.015,
-      "is_active": true,
-      "config": {
-        "temperature_range": [0.0, 1.0],
-        "recommended_temperature": 0.0,
-        "region": "us-east-1"
-      }
-    },
-    {
       "model_name": "Llama 3.1 8B (AWS Bedrock)",
       "model_provider": "AWS Bedrock",
       "model_path": "bedrock:us.meta.llama3-1-8b-instruct-v1:0",
@@ -160,6 +143,26 @@
       "model_name": "Claude Sonnet 4 (AWS Bedrock)",
       "model_provider": "AWS Bedrock",
       "model_path": "bedrock:us.anthropic.claude-sonnet-4-20250514-v1:0",
+      "max_tokens": 200000,
+      "max_output_tokens": 8192,
+      "supports_tools": true,
+      "supports_streaming": true,
+      "cost_per_input_token": 0.003,
+      "cost_per_output_token": 0.015,
+      "is_active": true,
+      "config": {
+        "temperature_range": [
+          0.0,
+          1.0
+        ],
+        "recommended_temperature": 0.0,
+        "region": "us-east-1"
+      }
+    },
+    {
+      "model_name" : "Claude Haiku 4.5 (AWS Bedrock)",
+      "model_provider": "AWS Bedrock",
+      "model_path": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
       "max_tokens": 200000,
       "max_output_tokens": 8192,
       "supports_tools": true,
