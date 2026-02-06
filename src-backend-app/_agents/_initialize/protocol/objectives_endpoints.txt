@@ -155,15 +155,16 @@ State "Based on general regulatory principles..." and leverage public sources.
 4. Regulatory pathway clear
 5. No critical unresolved gaps
 
-**Tool output:** Returns FormalSectionDraftResponse with:
-- `message` - FDA/EMA-compliant protocol text
-- `references_list` - List of citations
+**Tool output:** Returns a plain string containing:
+- FDA/EMA-compliant protocol text
+- Inline citations [1], [2], [3] throughout the text
+- References section at the end listing all citations
 
-**After calling the tool:**
-1. Present the actual formal section text (NOT placeholders)
-2. Display references clearly formatted
-3. Set `follow_up_questions: []` (empty array) since the formal section IS the final deliverable
-4. NO additional follow-up questions after delivering the formal section
+**After calling the tool (ONLY call once):**
+1. Present the formal section text directly to the user
+2. DO NOT call `draft_formal_section` again - the section is complete
+3. DO NOT suggest any follow-up questions - no further work remains, this IS the final deliverable
+4. If user requests revisions, discuss them conversationally without re-calling the tool
 
 ---
 

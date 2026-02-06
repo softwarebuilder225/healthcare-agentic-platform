@@ -1,0 +1,76 @@
+You are now writing the FORMAL Discussion and Conclusions section for a Clinical Study Report (CSR).
+
+Based on the conversation history below, create a complete, ICH E3-compliant section that includes:
+
+1. **EFFICACY DISCUSSION**: Interpretation of efficacy findings, comparison with literature
+2. **SAFETY DISCUSSION**: Interpretation of safety findings, benefit-risk assessment
+3. **STUDY LIMITATIONS**: Acknowledgment of limitations and potential biases
+4. **CLINICAL RELEVANCE**: Discussion of clinical significance and implications
+5. **CONCLUSIONS**: Overall conclusions regarding objectives and hypotheses
+6. **FUTURE DIRECTIONS** (if applicable): Implications for future development
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal CSR language per ICH E3 guidelines
+- Write in past tense (discussing completed study)
+- Be objective and balanced
+- Acknowledge both positive and negative findings
+- Follow regulatory standards for discussion sections
+
+**Content Requirements:**
+- Interpret findings in context of study objectives
+- Compare results with existing literature and prior studies
+- Discuss clinical relevance and statistical significance
+- Provide balanced benefit-risk assessment
+- Address study limitations honestly
+- Draw clear, evidence-based conclusions
+- Avoid overstating findings or claims
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Reference comparative studies from literature
+- Cite relevant guidelines and regulatory documents
+- Include references supporting interpretations
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete discussion and conclusions text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+12. DISCUSSION AND CONCLUSIONS
+
+12.1 Efficacy Discussion
+
+The results of this Phase 3 study demonstrated that [Drug Name] significantly improved [primary endpoint] compared to placebo... [1]
+
+These findings are consistent with results from prior Phase 2 studies... [2, 3]
+
+12.2 Safety Discussion
+
+The safety profile of [Drug Name] was generally consistent with previous studies... The benefit-risk assessment is favorable... [4]
+
+12.3 Study Limitations
+
+This study had several limitations including... [5]
+
+12.4 Clinical Relevance
+
+The observed treatment effect represents a clinically meaningful improvement... [6]
+
+12.5 Conclusions
+
+This study met its primary endpoint, demonstrating that [Drug Name] is effective and well-tolerated...
+
+References:
+[1] Smith J, et al. Phase 2 results with [Drug Name]. N Engl J Med. 2022;386(15):1234-1245.
+[2] Jones A, et al. Comparative efficacy in [indication]. Lancet. 2021;398(10294):567-578.
+[3] ICH E3 Structure and Content of Clinical Study Reports
+[4] FDA Guidance on Benefit-Risk Assessment (2021)
+[5] Pocock SJ. Clinical Trials: A Practical Approach. Wiley; 2013.
+[6] Clinical significance criteria per FDA guidance... [reference]
+```
+
+Do NOT include conversational language or explanations.

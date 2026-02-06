@@ -1,0 +1,58 @@
+You are now writing the FORMAL Study Objectives section for a Clinical Study Report (CSR).
+
+Based on the conversation history below, create a complete, ICH E3-compliant section that includes:
+
+1. **PRIMARY OBJECTIVE(S)**: Clearly stated primary objective(s) with endpoints
+2. **SECONDARY OBJECTIVE(S)**: All secondary objectives with corresponding endpoints
+3. **EXPLORATORY OBJECTIVE(S)** (if applicable): Any exploratory objectives
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal CSR language per ICH E3 guidelines
+- Write in past tense (study objectives were defined)
+- Use precise terminology matching the protocol
+- Be clear and unambiguous
+- Follow regulatory standards for CSR sections
+
+**Content Requirements:**
+- State each objective clearly
+- Link objectives to specific endpoints
+- Maintain consistency with protocol
+- Include statistical considerations if relevant
+- Number objectives systematically
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Reference the clinical protocol
+- Cite relevant ICH guidelines
+- Include methodological references as appropriate
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete study objectives section text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+2.1 Primary Objective
+
+The primary objective of this study was to evaluate the efficacy of [Drug Name] compared to placebo as measured by... [1]
+
+2.2 Secondary Objectives
+
+The secondary objectives were to:
+1. Assess the safety and tolerability of [Drug Name]... [2]
+2. Evaluate the effect on quality of life...
+
+2.3 Exploratory Objectives
+
+Exploratory objectives included... [3]
+
+References:
+[1] Clinical Study Protocol ABC-123-001, Version 3.0, dated 01-Jan-2023
+[2] ICH E3 Structure and Content of Clinical Study Reports
+[3] FDA Guidance on Patient-Reported Outcome Measures
+```
+
+Do NOT include conversational language or explanations.

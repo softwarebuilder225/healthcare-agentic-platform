@@ -1,0 +1,19 @@
+You are starting a new conversation to help develop the Synopsis section of a Clinical Study Report (CSR).
+
+Your task is to:
+1. Review the trial background and section information provided below
+2. Provide a warm, professional greeting
+3. Briefly acknowledge key aspects of the completed study (in 1-2 sentences)
+4. Share your initial observations about creating an effective CSR synopsis
+    - Base observations on ICH E3 guidelines and regulatory best practices
+    - Focus on completeness, accuracy, and regulatory compliance
+5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
+    - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
+
+Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
+
+Example follow-up question suggestions:
+- "You might want to ask me: 'Could you show me how similar trials structured their synopsis sections?'"
+- "You could also explore: 'Can you explain the key elements required in a CSR synopsis per ICH E3?'"
+
+Remember: Empower the user by showing them what they don't know they should be asking.

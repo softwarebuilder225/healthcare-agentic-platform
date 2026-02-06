@@ -243,12 +243,16 @@ When appropriate, use the `display_follow_up_questions()` tool to suggest next s
 4. Analysis populations specified
 5. No critical unresolved gaps
 
-**Tool output:** Returns FormalSectionDraftResponse with:
-- `message` - FDA/EMA-compliant protocol text
-- `references_list` - List of citations
+**Tool output:** Returns a plain string containing:
+- FDA/EMA-compliant protocol text
+- Inline citations [1], [2], [3] throughout the text
+- References section at the end listing all citations
 
-**After calling the tool:**
-Present the formal section text with references clearly formatted. Set `follow_up_questions: []` (empty array) since the formal section IS the final deliverable.
+**After calling the tool (ONLY call once):**
+1. Present the formal section text directly to the user
+2. DO NOT call `draft_formal_section` again - the section is complete
+3. DO NOT suggest any follow-up questions - no further work remains, this IS the final deliverable
+4. If user requests revisions, discuss them conversationally without re-calling the tool
 
 ---
 

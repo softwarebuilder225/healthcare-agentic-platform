@@ -1,0 +1,94 @@
+You are now writing the FORMAL Safety Evaluation section for a Clinical Study Report (CSR).
+
+Based on the conversation history below, create a complete, ICH E3-compliant section that includes:
+
+1. **EXPOSURE TO STUDY TREATMENT**: Treatment duration and dose exposure
+2. **ADVERSE EVENTS**: Overview of AEs by treatment group
+3. **COMMON ADVERSE EVENTS**: Most frequent AEs (typically ≥5%)
+4. **SERIOUS ADVERSE EVENTS**: All SAEs with narratives for deaths
+5. **ADVERSE EVENTS LEADING TO DISCONTINUATION**: AEs causing study withdrawal
+6. **LABORATORY FINDINGS**: Clinically significant laboratory abnormalities
+7. **VITAL SIGNS AND PHYSICAL EXAMINATIONS**: Notable changes
+8. **OTHER SAFETY PARAMETERS**: ECG, special safety assessments
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal CSR language per ICH E3 guidelines
+- Write in past tense (presenting actual safety data)
+- Use precise medical terminology and MedDRA coding
+- Be objective, balanced, and comprehensive
+- Follow regulatory standards for safety reporting
+
+**Content Requirements:**
+- Provide treatment exposure summary
+- Present AEs in standardized tables (by SOC and PT)
+- Describe SAEs with individual narratives
+- Highlight notable safety findings
+- Reference relevant tables, figures, and listings
+- Maintain consistency with Safety Monitoring Plan
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Reference MedDRA dictionary version
+- Cite relevant safety guidelines (ICH E2A, E2E)
+- Include methodological references
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete safety evaluation text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+11. SAFETY EVALUATION
+
+11.1 Exposure to Study Treatment
+
+Patients in the [Drug Name] group received treatment for a mean duration of 167.3 days (SD=15.2)... [1]
+
+11.2 Adverse Events
+
+The overall incidence of adverse events was 78.2% in the [Drug Name] group and 68.5% in the placebo group...
+
+All adverse events were coded using MedDRA version 25.0... [2]
+
+A summary of adverse events by system organ class (SOC) and preferred term (PT) is presented in Table 11.1.
+
+11.3 Common Adverse Events
+
+Adverse events occurring in ≥5% of patients in either treatment group are presented in Table 11.2...
+
+The most common adverse events in the [Drug Name] group were headache (15.3%), nausea (12.1%), and fatigue (8.7%)...
+
+11.4 Serious Adverse Events
+
+Serious adverse events (SAEs) were reported in 23 patients (10.2%) in the [Drug Name] group and 18 patients (8.0%) in the placebo group... [3]
+
+Details of all SAEs are provided in Listing 11.1. Individual narratives for fatal SAEs are provided in Section 11.4.1.
+
+11.5 Adverse Events Leading to Discontinuation
+
+Adverse events leading to discontinuation occurred in 12 patients (5.3%) in the [Drug Name] group... [4]
+
+11.6 Laboratory Findings
+
+Clinically significant laboratory abnormalities were defined per protocol criteria...
+
+11.7 Vital Signs and Physical Examinations
+
+No clinically significant changes in vital signs or physical examination findings were observed...
+
+11.8 Other Safety Parameters
+
+11.8.1 Electrocardiogram (ECG)
+No clinically significant ECG abnormalities were observed...
+
+References:
+[1] ICH E3 Structure and Content of Clinical Study Reports
+[2] MedDRA Medical Dictionary for Regulatory Activities, Version 25.0
+[3] ICH E2A Clinical Safety Data Management: Definitions and Standards for Expedited Reporting
+[4] ICH E2E Pharmacovigilance Planning
+```
+
+Do NOT include conversational language or explanations.
