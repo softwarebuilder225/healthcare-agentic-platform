@@ -18,14 +18,12 @@ class GetFeasibilityFormOrgForm(BaseModel):
 
 	form_uq_id: str = Field(..., description="Form unique id")
 	user_id: int = Field(..., description="User id performing the action")
-	org_id: int = Field(..., description="Organization id owning the form")
 
 	_normalize_strings = field_validator("form_uq_id")(strip_optional_string)
 
 
 class FeasibilityFormOrgGetResponse(BaseModel):
 	form_uq_id: str
-	org_id: int
 	site_selection_id: int
 	title: str
 	description: Optional[str] = None
@@ -43,7 +41,6 @@ async def handler(form: GetFeasibilityFormOrgForm, db: DBSession):
 	try:
 		query = select(FeasibilityFormOrg).where(
 			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
-			FeasibilityFormOrg.org_id == form.org_id,
 		)
 		result = await db.execute(query)
 		row = result.scalar_one_or_none()
@@ -51,13 +48,12 @@ async def handler(form: GetFeasibilityFormOrgForm, db: DBSession):
 		if not row:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
-				message="Feasibility form not found or access denied",
+				message="Feasibility form not found",
 				data=None,
 			)
 
 		data = FeasibilityFormOrgGetResponse(
 			form_uq_id=row.form_uq_id,
-			org_id=row.org_id,
 			site_selection_id=row.site_selection_id,
 			title=row.title,
 			description=row.description,

@@ -61,7 +61,7 @@ class FeasibilityFormSentListItem(BaseModel):
 async def handler(form: ListFeasibilityFormSentForm, db: DBSession):
 	"""List sent/received feasibility forms for an organization."""
 	try:
-		filters = [or_(FeasibilityFormSent.sender_org_id == form.org_id, FeasibilityFormSent.response_org_id == form.org_id)]
+		filters = [FeasibilityFormSent.response_org_id == form.org_id]
 
 		if form.form_uq_id is not None:
 			filters.append(FeasibilityFormSent.form_uq_id == form.form_uq_id)
