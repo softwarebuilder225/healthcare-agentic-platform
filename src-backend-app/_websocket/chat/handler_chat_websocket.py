@@ -172,14 +172,14 @@ async def handler(
                 f"(org_id={org_id}, user_id={user_id})"
             )
             
-            # Stream response with real-time updates for agent thinking and tool usage
-            async for message_chunk in chat_service.send_message_with_tools_streaming(
+            # Stream agent response with tool visibility           
+            async for message_chunk in chat_service.send_message_with_tools_streaming_using_ag_ui(
                 conversation_id=form.conversation_id,
                 message=form.message,
                 metadata=form.metadata
             ):
-                # Stream each chunk to the WebSocket in real-time
-                # Types: thinking_delta, tool_call_start, tool_call, output, done
+                # Stream each event to WebSocket
+                # Event types: thinking_delta, tool_call_start, tool_call, output, done
                 
                 # Wrap chunk with context fields (always included outside the chunk)
                 full_message = {
