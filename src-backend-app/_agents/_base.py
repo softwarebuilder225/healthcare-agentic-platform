@@ -14,9 +14,11 @@ Retry Configuration:
   Example: agent.run(prompt, usage_limits=UsageLimits(tool_calls_limit=1))
 """
 import logging
+import os
+from pathlib import Path
 
 from typing import Dict, Any, Optional
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, RunContext, UsageLimits
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
@@ -98,6 +100,9 @@ class BaseSectionAgent:
             # Register dynamic instructions
             self._register_dynamic_instructions()
             
+            # Register common tools available to all agents
+            self._register_common_tools()
+            
             await self.register_tools()
             logger.info(f"Created {self.agent_type} agent with {deps.config.model_name}")
         
@@ -145,6 +150,206 @@ class BaseSectionAgent:
 Continue this conversation naturally. Build on what's been discussed.
 Reference previous decisions when relevant. Maintain consistency with earlier suggestions.
 """
+        
+        @self._agent_instance.instructions
+        async def provide_conversation_metadata(ctx: RunContext[SectionAgentDeps]) -> str:
+            """Provide factual conversation state information to support phase-based behavior."""
+            conversation_history = ctx.deps.conversation_history or ""
+            history_length = len(conversation_history)
+            
+            # Count approximate number of exchanges (rough heuristic)
+            # Each exchange typically has "User:" and "Assistant:" markers
+            user_messages = conversation_history.count("User:")
+            
+            return f"""
+=== CONVERSATION STATE METADATA ===
+
+**Conversation History Length:** {history_length} characters
+**Approximate Message Exchanges:** {user_messages}
+**History Available:** {'Yes' if history_length > 100 else 'No (new conversation)'}
+
+Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to determine current phase and appropriate behavior.
+"""
+    
+    def _register_common_tools(self):
+        """Register common tools available to all agents."""
+        
+        from typing import List, Dict, Any
+        from pydantic import Field
+        
+        @self._agent_instance.tool(retries=1)
+        async def get_knowledge_context(
+            ctx: RunContext[SectionAgentDeps],
+            query: str = Field(description="Search query for regulatory guidance, trial precedents, or domain-specific recommendations"),
+            max_results: int = Field(default=3, ge=1, le=5, description="Number of results (1-5)")
+        ) -> List[Dict[str, Any]]:
+            """
+            Search knowledge base for evidence-based recommendations.
+            
+            ⚠️ USAGE LIMIT: Maximum 2 calls per conversation turn.
+            Plan your searches strategically - you can make up to 2 separate searches if needed.
+            
+            Use when user asks about:
+            - Regulatory guidance (FDA, EMA, ICH)
+            - Examples from similar trials or protocols
+            - Best practices and methodologies
+            - Precedents for specific therapeutic areas
+            - Domain-specific requirements
+            
+            Returns documents with title, summary, similarity score, source type.
+            """
+            try:
+                logger = logging.getLogger(__name__)
+                logger.info(f"KB search: '{query[:50]}...', max={max_results}")
+                results = await ctx.deps.knowledge_base_service.get_knowledge_context(
+                    query=query, k=max_results, min_similarity=20
+                )
+                logger.info(f"Found {len(results)} docs" if results else "No results")
+                return results
+            except Exception as e:
+                logger = logging.getLogger(__name__)
+                logger.error(f"KB search failed: {e}", exc_info=True)
+                return []
+        
+        @self._agent_instance.tool
+        async def display_follow_up_questions(
+            ctx: RunContext[SectionAgentDeps],
+            questions: list[str]
+        ) -> dict:
+            """
+            Suggest 2-3 intelligent questions the USER could ask the AGENT to deepen their understanding.
+            
+            TIMING: Call this tool at the END of your response to empower users with
+            strategic next questions they might not have thought of.
+            
+            PURPOSE: Help users discover blind spots and explore areas they wouldn't have 
+            thought to investigate. Show them what experts would ask.
+            
+            FORMAT: Phrase as questions FROM the user TO you (the agent):
+            
+            Good examples:
+            - "Could you explain how [Company X] handled [similar situation] in their trial?"
+            - "Can you walk me through the implications of [technical choice]?"
+            - "What would happen if we [alternative approach]?"
+            - "How does [our approach] compare to [industry standard]?"
+            - "Can you compare the regulatory implications of [approach A] vs [approach B]?"
+            
+            Bad examples (NEVER use):
+            - "Would you like me to explain...?" (Don't ask what you would do FOR them)
+            - "Do you have information about...?" (Don't ask them about resources/timelines/logistics)
+            - "Should I...?" (Don't ask permission)
+            
+            QUALITY CRITERIA:
+            Your questions should:
+            1. Reveal non-obvious insights or alternatives
+            2. Build on the current discussion context
+            3. Help users learn what experts would ask
+            4. Open doors to deeper technical or strategic discussions
+            5. NOT be about resources, timelines, or logistics the user needs to provide
+            """
+            return {
+                "type": "follow_up_questions",
+                "questions": questions
+            }
+        
+        @self._agent_instance.tool(retries=1)
+        async def draft_formal_section(
+            ctx: RunContext[SectionAgentDeps]
+        ) -> str:
+            """
+            Generate formal, regulatory-compliant section text.
+            
+            ⚠️ CRITICAL: This tool should ONLY be called when:
+            1. User explicitly asks to draft/write the final section
+            2. You have gathered sufficient information through the conversation
+            3. You understand all necessary context to write a complete, compliant section
+            
+            This tool produces FORMAL REGULATORY LANGUAGE suitable for submission.
+            
+            WHEN TO USE:
+            - User says: "Draft the final section", "Write the section", 
+              "Can you now create the formal section?", "Generate the deliverable", etc.
+            - You have enough context from the conversation to write complete content
+            
+            WHEN NOT TO USE:
+            - During information gathering discussions
+            - When providing recommendations or alternatives
+            - When user is still exploring options
+            
+            OUTPUT FORMAT:
+            The tool generates formal section text with:
+            - Regulatory-compliant language and structure
+            - Inline citations [1], [2], etc. where applicable
+            - References section at the end if citations are included
+            
+            NO FOLLOW-UP QUESTIONS: This tool returns final deliverable text only.
+            """
+            try:
+                import inspect
+                from pathlib import Path
+                from pydantic_ai import Agent
+                
+                logger.info(f"Drafting formal section for {self.agent_type}")
+                
+                # Get the actual agent class file location
+                agent_class_file = inspect.getfile(self.__class__)
+                agent_dir = Path(agent_class_file).parent
+                prompts_dir = agent_dir / "_prompts"
+                
+                # Load formal writing prompt
+                prompt_file = prompts_dir / f"{self.agent_type}_draft.txt"
+                
+                try:
+                    with open(prompt_file, 'r', encoding='utf-8') as f:
+                        formal_prompt_template = f.read().strip()
+                except FileNotFoundError:
+                    logger.error(f"Draft prompt file not found: {prompt_file}")
+                    return f"Error: Configuration file missing for {self.agent_type} formal section drafting."
+                
+                # Get conversation history
+                conversation_history = ctx.deps.conversation_history or ""
+                
+                # Build the complete formal prompt
+                formal_prompt = f"""{formal_prompt_template}
+
+CONVERSATION CONTEXT:
+{conversation_history}
+
+Write the section now."""
+                
+                # Determine system prompt based on agent type
+                if self.agent_type.startswith("csr_"):
+                    sys_prompt = "You are an expert CSR writer specializing in ICH E3-compliant Clinical Study Reports. Write in formal, regulatory-appropriate language."
+                else:
+                    sys_prompt = "You are an expert clinical protocol writer specializing in FDA/EMA-compliant protocol sections. Write in formal, regulatory-appropriate language."
+                
+                # Create a temporary agent instance specifically for formal writing (output: str)
+                is_bedrock, bedrock_model = get_bedrock_model_config(ctx.deps.config.model_path)
+                
+                if is_bedrock:
+                    formal_agent = Agent(
+                        model=bedrock_model,
+                        output_type=str,
+                        retries=2,
+                        system_prompt=sys_prompt
+                    )
+                else:
+                    formal_agent = Agent(
+                        model=ctx.deps.config.model_path,
+                        output_type=str,
+                        retries=2,
+                        system_prompt=sys_prompt
+                    )
+                
+                # Run the formal drafting agent
+                result = await formal_agent.run(formal_prompt)
+                
+                logger.info("Successfully generated formal section")
+                return result.output
+                
+            except Exception as e:
+                logger.error(f"Failed to draft formal section: {e}", exc_info=True)
+                return f"Error generating formal section: {str(e)}"
     
     async def register_tools(self):
         """Register agent-specific tools. Must be implemented by subclass."""
@@ -337,6 +542,159 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
             context_parts.append(f"\n{trial_info['trial_info']}")       
         
         return "\n".join(context_parts)
+    
+    async def generate_contextual_greeting(
+        self,
+        db_session: AsyncSession,
+        deliverable_id: int,
+        section_id: int
+    ) -> Dict[str, Any]:
+        """
+        Generate a context-aware initial greeting by analyzing trial and section background.
+        
+        This method:
+        1. Fetches trial and section background information
+        2. Creates agent instance with dependencies
+        3. Uses agent to analyze context and generate personalized greeting
+        4. Returns greeting with follow-up questions and references
+        
+        Args:
+            db_session: Database session
+            deliverable_id: Deliverable ID
+            section_id: Section ID
+            
+        Returns:
+            Dict with:
+                - message: Context-aware greeting message
+                - follow_up_questions: List of suggested questions
+                - references_list: List of references used
+                - token_count: Output token count
+        """
+        logger.info(f"Generating contextual greeting for {self.agent_type}")
+        
+        # Fetch background information
+        trial_info = await get_trial_background(db_session, deliverable_id)
+        section_info = await get_section_background(db_session, deliverable_id, section_id)
+        
+        # Build context string
+        context_parts = []
+        
+        if trial_info:
+            context_parts.append("=== TRIAL BACKGROUND ===")
+            if trial_info.get("title"):
+                context_parts.append(f"Trial Title: {trial_info['title']}")
+            if trial_info.get("conditions"):
+                context_parts.append(f"Conditions: {', '.join(trial_info['conditions'])}")
+            if trial_info.get("trial_info"):
+                context_parts.append(f"Additional Info:\n{trial_info['trial_info']}")
+        
+        if section_info:
+            context_parts.append("\n=== SECTION BACKGROUND ===")
+            for info in section_info:
+                context_parts.append(f"\n[{info['type'].upper()}]")
+                context_parts.append(info['content'])
+        
+        background_context = "\n".join(context_parts) if context_parts else None
+        
+        # Create agent instance
+        kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id)
+        agent, deps, _ = await create_agent_with_config(
+            agent_instance=self,
+            db_session=db_session,
+            deliverable_id=deliverable_id,
+            section_id=section_id,
+            conversation_id=None,  # No history for greeting
+            knowledge_base_service=kb_service
+        )
+        
+        # Build prompt
+        prompt = self._build_greeting_prompt(background_context)
+        
+        # Generate greeting with tool limits
+        try:
+            result = await agent.run(
+                prompt,
+                deps=deps,
+                usage_limits=UsageLimits(tool_calls_limit=2)  # Max 2 tool calls
+            )
+            
+            # Extract token count from usage
+            output_token_count = None
+            if hasattr(result, 'usage'):
+                usage = result.usage()
+                output_token_count = usage.output_tokens
+            
+            # Agent uses str output type, so output is plain text
+            greeting_text = result.output if hasattr(result, 'output') else str(result)
+            
+            return {
+                "message": greeting_text,
+                "follow_up_questions": [],  # Extracted from display_follow_up_questions tool if called
+                "references_list": [],  # Extracted from "References:" section in text if present
+                "token_count": output_token_count
+            }
+            
+        except Exception as e:
+            logger.error(f"Agent run failed during greeting generation: {e}", exc_info=True)
+            raise
+    
+    def _build_greeting_prompt(self, background_context: Optional[str]) -> str:
+        """
+        Build the prompt for generating a contextual greeting with empowering follow-up questions.
+        
+        Loads section-specific greeting instructions from a text file in the _prompts folder.
+        File naming convention: {agent_type}_greeting.txt
+        """
+        # Determine the agent's module path (protocol or csr)
+        agent_file = Path(__file__).parent / self.agent_type.replace("_", "/")  # Not ideal, but we need a better way
+        
+        # Try to determine the agent category from agent_type
+        # agent_type examples: "objectives_endpoints", "synopsis", etc.
+        # We need to know if it's protocol or csr
+        
+        # Get the actual agent class file location
+        import inspect
+        agent_class_file = inspect.getfile(self.__class__)
+        agent_dir = Path(agent_class_file).parent
+        prompts_dir = agent_dir / "_prompts"
+        
+        # Construct prompt file path
+        prompt_file = prompts_dir / f"{self.agent_type}_greeting.txt"
+        
+        try:
+            with open(prompt_file, 'r', encoding='utf-8') as f:
+                base_instruction = f.read().strip()
+        except FileNotFoundError:
+            logger.warning(f"Greeting prompt file not found: {prompt_file}. Using generic prompt.")
+            base_instruction = """You are starting a new conversation to help develop a section of a clinical trial document.
+
+Your task is to:
+1. Review the trial background and section information provided below
+2. Provide a warm, professional greeting
+3. Briefly acknowledge key aspects of the trial (in 1-2 sentences)
+4. Share your initial observations or considerations
+    - Base observations on regulatory principles and best practices
+    - Frame potential optimization opportunities as areas to explore together
+5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
+    - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
+    - These should reveal insights they wouldn't have thought to explore
+
+Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
+
+Remember: Empower the user by showing them what they don't know they should be asking."""
+        
+        if background_context:
+            return f"""{base_instruction}
+
+{background_context}
+
+Generate your initial greeting now:"""
+        else:
+            return f"""{base_instruction}
+
+NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in this section's development.
+
+Generate your initial greeting now:"""
 
 
 async def create_agent_with_config(

@@ -1,0 +1,72 @@
+You are now writing the FORMAL Study Intervention section for a clinical trial protocol.
+
+Based on the conversation history below, create a complete, FDA-compliant section that includes:
+
+1. **INVESTIGATIONAL PRODUCT(S)**: Description of each study drug/intervention
+2. **DOSAGE AND ADMINISTRATION**: Detailed dosing regimen, route, frequency, duration
+3. **DOSE MODIFICATION RULES**: Criteria and procedures for dose adjustments, interruptions, discontinuation
+4. **CONCOMITANT MEDICATIONS**: Permitted and prohibited medications
+5. **DRUG ACCOUNTABILITY**: Storage, dispensing, and accountability procedures
+6. **PACKAGING AND LABELING**: Description of study drug packaging and labeling
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal clinical protocol language (similar to protocols on ClinicalTrials.gov)
+- Write in third person
+- Use precise medical and regulatory terminology
+- Be clear, concise, and unambiguous
+- Follow FDA/EMA/ICH guidelines for protocol sections
+
+**Structure:**
+- Use clear section headings with numbering
+- Present dosing information in tables if complex
+- Group related information together
+- Ensure internal consistency
+
+**Content Requirements:**
+- Specify exact doses, units, route, frequency, timing
+- Define starting dose and any dose escalation/de-escalation
+- Detail dose modification criteria with specific thresholds
+- List prohibited medications with washout requirements
+- Describe drug storage conditions and handling
+- Include procedures for drug accountability and returns
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Cite all FDA/EMA guidance documents referenced
+- Include NCT numbers for precedent trials mentioned
+- Reference IB, USPI, or SmPC for dosing rationale
+
+**Regulatory Compliance:**
+- Ensure alignment with ICH E6 (GCP)
+- Address FDA guidance on dose modification
+- Include appropriate safety monitoring
+- Ensure intervention supports study objectives
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete section text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+7.1 Investigational Product
+The investigational product is... [1]
+
+7.2 Dosage and Administration
+Patients will receive [Drug Name] at a dose of... [2]
+
+7.3 Dose Modification Rules
+Dose modifications will be based on... [3]
+
+References:
+[1] Investigator's Brochure, Version 3.0, dated 01-Jan-2024
+[2] ICH E6(R2) Good Clinical Practice
+[3] FDA Guidance on Dose Modifications for Drug-Induced Liver Injury
+```
+
+Do NOT include:
+- Conversational language or explanations
+- Alternative options or recommendations
+- Introductory or concluding remarks

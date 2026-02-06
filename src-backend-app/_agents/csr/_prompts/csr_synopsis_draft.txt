@@ -1,0 +1,70 @@
+You are now writing the FORMAL Synopsis section for a Clinical Study Report (CSR).
+
+Based on the conversation history below, create a complete, ICH E3-compliant synopsis that includes:
+
+1. **STUDY IDENTIFICATION**: Protocol number, title, phase, therapeutic area
+2. **OBJECTIVES**: Primary and secondary objectives
+3. **METHODOLOGY**: Study design, patient population, interventions, endpoints
+4. **RESULTS**: Key efficacy and safety findings
+5. **CONCLUSIONS**: Main conclusions and implications
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal CSR language per ICH E3 guidelines
+- Write in past tense (study has been completed)
+- Use precise medical and statistical terminology
+- Be clear, concise, and factual
+- Follow regulatory standards for CSR sections
+
+**Structure:**
+- Present information in logical sequence
+- Use clear headings and sub-sections
+- Maintain consistency throughout
+- Keep synopsis concise (typically 2-5 pages)
+
+**Content Requirements:**
+- State objectives clearly
+- Describe methodology comprehensively but concisely
+- Present key results with statistics
+- Provide balanced conclusions
+- Cite relevant regulatory guidance
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Cite all FDA/EMA guidance documents referenced
+- Reference ICH E3 guidelines
+- Include relevant statistical and methodological references
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete synopsis text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+SYNOPSIS
+
+Study Identification
+Protocol Number: ABC-123-001
+Study Title: A Phase 3, Randomized, Double-Blind Study... [1]
+
+Objectives
+The primary objective was to evaluate... [2]
+
+Methodology
+This was a Phase 3, multicenter study... [3]
+
+Results
+A total of 450 patients were randomized...
+
+Conclusions
+The study met its primary endpoint...
+
+References:
+[1] ICH E3 Structure and Content of Clinical Study Reports
+[2] FDA Guidance on Clinical Trial Endpoints
+[3] ICH E9 Statistical Principles for Clinical Trials
+```
+
+Do NOT include conversational language or explanations.

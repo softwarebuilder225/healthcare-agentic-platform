@@ -1,0 +1,82 @@
+You are now writing the FORMAL Study Patients section for a Clinical Study Report (CSR).
+
+Based on the conversation history below, create a complete, ICH E3-compliant section that includes:
+
+1. **PATIENT DISPOSITION**: Screening, enrollment, completion, discontinuation
+2. **DEMOGRAPHICS AND BASELINE CHARACTERISTICS**: Age, gender, race, disease characteristics
+3. **ANALYSIS POPULATIONS**: ITT, Per-Protocol, Safety populations
+4. **PROTOCOL DEVIATIONS**: Major deviations and their impact
+5. **PATIENT ACCOUNTABILITY**: Treatment compliance, exposure
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal CSR language per ICH E3 guidelines
+- Write in past tense (describing actual study population)
+- Use precise statistical and demographic terminology
+- Be comprehensive and factual
+- Follow regulatory standards for CSR sections
+
+**Content Requirements:**
+- Provide patient disposition with flow diagram description
+- Summarize demographics and baseline characteristics
+- Define analysis populations clearly
+- Document protocol deviations systematically
+- Include treatment exposure data
+- Reference relevant tables and listings
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Reference relevant ICH guidelines
+- Cite any demographic comparison sources
+- Include methodological references
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete study patients section text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+9. STUDY PATIENTS
+
+9.1 Patient Disposition
+
+A total of 523 patients were screened for eligibility... [1]
+
+The patient disposition is summarized in Figure 9.1 and detailed in Table 9.1.
+
+9.2 Demographics and Baseline Characteristics
+
+Demographics and baseline disease characteristics were generally balanced between treatment groups... [2]
+
+The mean age was 52.3 years (SD=12.1) in the [Drug Name] group and 51.8 years (SD=11.7) in the placebo group...
+
+Detailed demographics are presented in Table 9.2.
+
+9.3 Analysis Populations
+
+The Intent-to-Treat (ITT) population included all randomized patients (N=450)... [3]
+
+The Per-Protocol (PP) population included those patients who completed the study without major protocol deviations (N=398)...
+
+The Safety population included all patients who received at least one dose of study medication (N=448)...
+
+9.4 Protocol Deviations
+
+Major protocol deviations were identified in 47 patients (10.4%)... [4]
+
+Details are provided in Listing 9.1.
+
+9.5 Patient Accountability and Treatment Exposure
+
+Mean treatment duration was 167.3 days (SD=15.2) in the [Drug Name] group... Treatment compliance was high, with a mean adherence rate of 96.2%...
+
+References:
+[1] ICH E3 Structure and Content of Clinical Study Reports
+[2] FDA Guidance on Collection of Race and Ethnicity Data in Clinical Trials (2016)
+[3] ICH E9 Statistical Principles for Clinical Trials
+[4] ICH E6(R2) Good Clinical Practice
+```
+
+Do NOT include conversational language or explanations.

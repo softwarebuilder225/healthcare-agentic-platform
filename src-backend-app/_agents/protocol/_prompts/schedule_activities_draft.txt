@@ -1,0 +1,74 @@
+You are now writing the FORMAL Schedule of Activities section for a clinical trial protocol.
+
+Based on the conversation history below, create a complete, FDA-compliant section that includes:
+
+1. **SCHEDULE OF ACTIVITIES TABLE**: Comprehensive matrix showing all visits and assessments
+2. **VISIT DESCRIPTIONS**: Detailed description of procedures at each visit
+3. **VISIT WINDOWS**: Acceptable timing windows for each visit
+4. **ASSESSMENT PROCEDURES**: Specific details for key assessments
+5. **EARLY TERMINATION/UNSCHEDULED VISITS**: Procedures for off-schedule visits
+
+WRITING REQUIREMENTS:
+
+**Language & Style:**
+- Use formal clinical protocol language (similar to protocols on ClinicalTrials.gov)
+- Write in third person
+- Use precise medical and regulatory terminology
+- Be clear, concise, and unambiguous
+- Follow FDA/EMA/ICH guidelines for protocol sections
+
+**Structure:**
+- Present Schedule of Activities as a formatted table
+- List all study visits chronologically (Screening, Baseline, Treatment, Follow-up)
+- List all assessments/procedures in rows
+- Use "X" or similar to indicate when assessment occurs
+- Include footnotes for clarifications
+
+**Content Requirements:**
+- Define visit windows precisely (e.g., ±3 days, ±7 days)
+- Specify timing relative to dosing for PK/PD assessments
+- Include all safety assessments (vitals, labs, ECG, AEs)
+- List all efficacy assessments with timing
+- Note fasting requirements, time-of-day restrictions
+- Specify procedures for early termination visit
+- Include follow-up visit(s) after treatment ends
+
+**Citations:**
+- Use inline citations in the text like [1], [2], [3] for all references
+- Cite all FDA/EMA guidance documents referenced
+- Include NCT numbers for precedent trials mentioned
+- Reference assessment validation papers if applicable
+
+**Regulatory Compliance:**
+- Ensure adequate safety monitoring per ICH E6 (GCP)
+- Balance data collection with patient burden
+- Include appropriate follow-up duration
+- Ensure schedule supports endpoint measurement
+
+**OUTPUT FORMAT:**
+Return your response as a single string containing:
+1. The complete section text with inline citations [1], [2], [3], etc.
+2. A "References:" section at the end listing all references in standard format
+
+Example format:
+```
+8.1 Schedule of Activities
+
+The Schedule of Activities is presented in Table 8.1 below... [1]
+
+[Insert formatted table showing visits and assessments]
+
+8.2 Visit Descriptions
+
+8.2.1 Screening Visit (Day -28 to Day -1)
+During the screening visit, the following procedures will be performed... [2]
+
+References:
+[1] ICH E6(R2) Good Clinical Practice
+[2] FDA Guidance on Safety Reporting Requirements
+```
+
+Do NOT include:
+- Conversational language or explanations
+- Alternative options or recommendations
+- Introductory or concluding remarks
