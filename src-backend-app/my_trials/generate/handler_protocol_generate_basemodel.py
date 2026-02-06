@@ -51,9 +51,11 @@ from my_trials.generate.generate_protocol_template import (
 
 )
 from my_trials.generate.template_to_docx import protocol_to_docx
-
+# Create logger
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
+# Suppress noisy third-party logs
+logging.getLogger("LiteLLM").setLevel(logging.WARNING)
 
 class GenerateProtocolDocumentForm(BaseModel):
     """Request model for generating final protocol document"""
@@ -99,7 +101,7 @@ class SectionContext(BaseModel):
     content: str
     version_number: float
     status: str
-
+    
 class GeneratedDocumentResponse(BaseModel):
     """Response model for generated document"""
     deliverable_id: int
@@ -432,6 +434,11 @@ async def generate_section_with_llm(
                 cleaned_response = cleaned_response[:-3]
             cleaned_response = cleaned_response.strip()
             
+            # Parse JSON
+            section_data = json.loads(cleaned_response)
+            
+            # Validate and create BaseModel instance
+            section_instance = section_class(**section_data)
             # Fix subsection numbers to match section number (rules-based)
             section_instance = fix_subsection_numbers(section_instance, section_number)
             
