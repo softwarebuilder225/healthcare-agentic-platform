@@ -36,32 +36,40 @@ def extract_inline_citations(text: str) -> Tuple[str, List[str]]:
     """
     references = []
     
-    # Pattern 1: Look for "References:" section at the end
-    # Format:
-    # References:
-    # [1] Some reference
-    # [2] Another reference
-    ref_section_pattern = r'\n\s*(?:References?|Citations?|Sources?):\s*\n((?:\[\d+\][^\n]+\n?)+)'
-    match = re.search(ref_section_pattern, text, re.IGNORECASE)
+    # Pattern 1: Look for "References" or "Citations" section at the end
+    # Handles multiple formats:
+    # - "References:" or "References" or "## References"
+    # - Plain citations: [1] Source...
+    # - Bold citations: **[1]** Source...
+    # - With or without blank lines
     
-    if match:
-        # Extract the references section
-        ref_section = match.group(1)
+    # First, find the References section header (flexible matching)
+    ref_header_pattern = r'\n\s*(?:#{1,3}\s*)?(?:References?|Citations?|Sources?)(?:\s+and\s+Citations?)?:?\s*\n+'
+    header_match = re.search(ref_header_pattern, text, re.IGNORECASE)
+    
+    if header_match:
+        # Get text after the header
+        text_after_header = text[header_match.end():]
         
-        # Parse individual references
-        ref_pattern = r'\[(\d+)\]\s*(.+?)(?=\n\[|\n*$)'
-        ref_matches = re.finditer(ref_pattern, ref_section, re.DOTALL)
+        # Match individual references - handle both plain [1] and bold **[1]** formats
+        ref_pattern = r'(?:\*\*\[(\d+)\]\*\*|\[(\d+)\])\s*(.+?)(?=\n(?:\*\*\[|\[)|$)'
+        ref_matches = re.finditer(ref_pattern, text_after_header, re.DOTALL)
         
         for ref_match in ref_matches:
-            ref_num = ref_match.group(1)
-            ref_text = ref_match.group(2).strip()
+            # ref_match.group(1) has the number from **[N]** format
+            # ref_match.group(2) has the number from [N] format
+            ref_num = ref_match.group(1) or ref_match.group(2)
+            ref_text = ref_match.group(3).strip()
+            # Clean up any extra whitespace/newlines within the reference
+            ref_text = ' '.join(ref_text.split())
             references.append(ref_text)
         
-        # Remove references section from main text
-        cleaned_text = text[:match.start()].rstrip()
-        
-        logger.info(f"Extracted {len(references)} references from References section")
-        return cleaned_text, references
+        if references:
+            # Remove references section from main text (everything from header onwards)
+            cleaned_text = text[:header_match.start()].rstrip()
+            
+            logger.info(f"Extracted {len(references)} references from text")
+            return cleaned_text, references
     
     # Pattern 2: Look for inline named citations like [FDA Guidance 2018]
     # Extract unique citations that look like source descriptions

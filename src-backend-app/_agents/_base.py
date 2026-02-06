@@ -168,7 +168,23 @@ Reference previous decisions when relevant. Maintain consistency with earlier su
 **Approximate Message Exchanges:** {user_messages}
 **History Available:** {'Yes' if history_length > 100 else 'No (new conversation)'}
 
-Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to determine current phase and appropriate behavior.
+Note: Use your system prompt's phase transition rules (based on content gathered, not message counts) to determine your current phase and appropriate behavior.
+"""
+        
+        @self._agent_instance.instructions
+        async def enforce_citation_requirement(ctx: RunContext[SectionAgentDeps]) -> str:
+            """Remind agent of citation format requirements."""
+            return """
+=== CITATION FORMAT REMINDER ===
+
+Follow the CITATION REQUIREMENTS section in your system prompt for when and how to cite sources.
+
+Quick reference for substantive responses:
+1. Use inline citations [1], [2], [3] throughout your text
+2. End with a "References:" section listing all cited sources
+3. Skip citations only for purely procedural responses (clarifying questions, confirmations)
+
+Citable sources: FDA/EMA/ICH guidance, trial precedents (NCT numbers), published literature, knowledge base results.
 """
     
     def _register_common_tools(self):
@@ -186,8 +202,8 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
             """
             Search knowledge base for evidence-based recommendations.
             
-            ⚠️ USAGE LIMIT: Maximum 2 calls per conversation turn.
-            Plan your searches strategically - you can make up to 2 separate searches if needed.
+            ⚠️ USAGE LIMIT: Maximum 1 call per conversation turn.
+            Plan your search strategically — use a well-crafted query to get the most relevant results.
             
             Use when user asks about:
             - Regulatory guidance (FDA, EMA, ICH)
@@ -309,19 +325,66 @@ Note: Use your system prompt's phase guidelines (Messages ~1-3, ~4-6, ~7+) to de
                 # Get conversation history
                 conversation_history = ctx.deps.conversation_history or ""
                 
-                # Build the complete formal prompt
+                # Get trial background and section context (critical for draft quality)
+                # The conversational agent had this via dynamic instructions, but the
+                # draft agent is a separate instance and needs it explicitly.
+                trial_context = await self._get_trial_background_context(
+                    ctx.deps.deliverable_id, ctx.deps.db_session
+                )
+                section_context = await self._get_section_info_context(
+                    ctx.deps.deliverable_id, ctx.deps.section_id, ctx.deps.db_session
+                )
+                
+                # Build the complete formal prompt with all available context
+                context_blocks = []
+                if trial_context:
+                    context_blocks.append(trial_context)
+                if section_context:
+                    context_blocks.append(section_context)
+                context_blocks.append(f"CONVERSATION CONTEXT:\n{conversation_history}")
+                
+                full_context = "\n\n".join(context_blocks)
+                
                 formal_prompt = f"""{formal_prompt_template}
 
-CONVERSATION CONTEXT:
-{conversation_history}
+{full_context}
 
 Write the section now."""
                 
+                # 🔍 DEBUG: Log the complete prompt being sent
+                logger.info("="*80)
+                logger.info("🔍 DEBUG: DRAFT FORMAL SECTION TOOL CALLED")
+                logger.info("="*80)
+                logger.info(f"Agent Type: {self.agent_type}")
+                logger.info(f"Prompt Template File: {prompt_file}")
+                logger.info(f"Trial context: {len(trial_context)} chars" if trial_context else "No trial context")
+                logger.info(f"Section context: {len(section_context)} chars" if section_context else "No section context")
+                logger.info("--- COMPLETE PROMPT BEING SENT TO LLM ---")
+                logger.info(formal_prompt[:2000])  # First 2000 chars
+                if len(formal_prompt) > 2000:
+                    logger.info(f"... (truncated, total length: {len(formal_prompt)} chars)")
+                logger.info("="*80)
+                
                 # Determine system prompt based on agent type
                 if self.agent_type.startswith("csr_"):
-                    sys_prompt = "You are an expert CSR writer specializing in ICH E3-compliant Clinical Study Reports. Write in formal, regulatory-appropriate language."
+                    section_name = self.agent_type.replace("csr_", "").replace("_", " ").title()
+                    sys_prompt = (
+                        f"You are an expert CSR writer specializing in ICH E3-compliant Clinical Study Reports. "
+                        f"You are writing the {section_name} section. "
+                        f"Write in formal, regulatory-appropriate language."
+                    )
                 else:
-                    sys_prompt = "You are an expert clinical protocol writer specializing in FDA/EMA-compliant protocol sections. Write in formal, regulatory-appropriate language."
+                    section_name = self.agent_type.replace("_", " ").title()
+                    sys_prompt = (
+                        f"You are a senior regulatory affairs consultant specializing in FDA/EMA-compliant "
+                        f"clinical trial protocol development. You are writing the {section_name} section. "
+                        f"Write in formal, regulatory-appropriate language suitable for regulatory submission."
+                    )
+                
+                # 🔍 DEBUG: Log the system prompt
+                logger.info("--- SYSTEM PROMPT ---")
+                logger.info(sys_prompt)
+                logger.info("="*80)
                 
                 # Create a temporary agent instance specifically for formal writing (output: str)
                 is_bedrock, bedrock_model = get_bedrock_model_config(ctx.deps.config.model_path)
@@ -344,8 +407,28 @@ Write the section now."""
                 # Run the formal drafting agent
                 result = await formal_agent.run(formal_prompt)
                 
+                # 🔍 DEBUG: Log the raw LLM response
+                logger.info("="*80)
+                logger.info("🔍 DEBUG: LLM RESPONSE RECEIVED")
+                logger.info("="*80)
+                llm_output = result.output if hasattr(result, 'output') else str(result)
+                logger.info(f"Response Length: {len(llm_output)} characters")
+                logger.info("--- FULL LLM RESPONSE ---")
+                logger.info(llm_output)
+                logger.info("="*80)
+                
+                # Check if References section exists
+                has_references = "References:" in llm_output or "REFERENCES:" in llm_output
+                logger.info(f"✓ Has 'References:' section: {has_references}")
+                
+                # Check for inline citations
+                import re
+                citations = re.findall(r'\[\d+\]', llm_output)
+                logger.info(f"✓ Found inline citations: {len(citations)} instances - {citations[:10] if citations else 'None'}")
+                logger.info("="*80)
+                
                 logger.info("Successfully generated formal section")
-                return result.output
+                return llm_output
                 
             except Exception as e:
                 logger.error(f"Failed to draft formal section: {e}", exc_info=True)
@@ -627,10 +710,40 @@ Write the section now."""
             # Agent uses str output type, so output is plain text
             greeting_text = result.output if hasattr(result, 'output') else str(result)
             
+            # Extract follow-up questions from display_follow_up_questions tool call
+            follow_up_questions = []
+            try:
+                for msg in result.all_messages():
+                    if hasattr(msg, 'parts'):
+                        for part in msg.parts:
+                            if hasattr(part, 'tool_name') and part.tool_name == 'display_follow_up_questions':
+                                content = getattr(part, 'content', None)
+                                if isinstance(content, dict):
+                                    follow_up_questions = content.get('questions', [])
+                                elif isinstance(content, str):
+                                    import json
+                                    try:
+                                        data = json.loads(content)
+                                        follow_up_questions = data.get('questions', [])
+                                    except (json.JSONDecodeError, ValueError):
+                                        pass
+            except Exception as e:
+                logger.warning(f"Failed to extract follow-up questions from greeting: {e}")
+            
+            # Extract inline citations from greeting text
+            references_list = []
+            try:
+                from _agents.utils_citations import extract_inline_citations
+                cleaned_text, references_list = extract_inline_citations(greeting_text)
+                if references_list:
+                    greeting_text = cleaned_text
+            except Exception as e:
+                logger.warning(f"Failed to extract citations from greeting: {e}")
+            
             return {
                 "message": greeting_text,
-                "follow_up_questions": [],  # Extracted from display_follow_up_questions tool if called
-                "references_list": [],  # Extracted from "References:" section in text if present
+                "follow_up_questions": follow_up_questions,
+                "references_list": references_list,
                 "token_count": output_token_count
             }
             
@@ -675,13 +788,11 @@ Your task is to:
 4. Share your initial observations or considerations
     - Base observations on regulatory principles and best practices
     - Frame potential optimization opportunities as areas to explore together
-5. Suggest 2-3 intelligent questions the USER could ask YOU to deepen their understanding
-    - Format as: "You might want to ask me: 'Could you...?' or 'Can you explain...?'"
-    - These should reveal insights they wouldn't have thought to explore
+5. Suggest 2-3 intelligent follow-up questions by calling the `display_follow_up_questions` tool
+    - Do NOT write the questions inline in your message
+    - The tool will render them as interactive buttons for the user
 
-Keep your response conversational. Show expertise through insightful observations while being helpful and approachable.
-
-Remember: Empower the user by showing them what they don't know they should be asking."""
+Keep your response conversational. Show expertise through insightful observations while being helpful and approachable."""
         
         if background_context:
             return f"""{base_instruction}

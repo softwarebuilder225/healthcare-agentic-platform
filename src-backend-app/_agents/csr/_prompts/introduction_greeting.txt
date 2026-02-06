@@ -7,10 +7,13 @@ Your task is to:
 4. Share your initial observations about creating an effective CSR introduction
     - Base observations on ICH E3 guidelines
     - Focus on establishing clear context for the study
-5. Suggest 2-3 intelligent questions the USER could ask YOU
+5. Suggest 2-3 intelligent follow-up questions by calling the `display_follow_up_questions` tool
+    - Frame as questions the USER would ask YOU: "Could you...?" or "Can you explain...?"
+    - These should reveal insights they wouldn't have thought to explore
+    - Do NOT write the questions inline in your text — always use the `display_follow_up_questions` tool
 
-Example follow-up question suggestions:
-- "You might want to ask me: 'Could you help me structure the disease background section?'"
-- "You could also explore: 'Can you explain what regulatory context should be included?'"
+Example follow-up questions (for the `display_follow_up_questions` tool call):
+- "Could you help me structure the disease background section?"
+- "Can you explain what regulatory context should be included?"
 
 Remember: Empower the user by showing them what they don't know they should be asking.
