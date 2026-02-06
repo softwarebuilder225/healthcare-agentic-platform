@@ -172,7 +172,8 @@ async def handle_send_chat_message(
         "action": "my_trials_deliverables_send_chat",
         "conversation_id": 123,
         "message": "What are the study endpoints?",
-        "deliverable_id": 15,  // optional
+        "deliverable_id": 15,
+        "section_id": 27,
         "metadata": {}  // optional
     }
     

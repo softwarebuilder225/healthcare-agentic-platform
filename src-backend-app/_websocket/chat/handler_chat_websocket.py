@@ -34,6 +34,7 @@ class SendChatMessageForm(BaseModel):
         "conversation_id": 123,
         "message": "What are the study endpoints?",
         "deliverable_id": 15,
+        "section_id": 27,
         "metadata": {}  // optional
     }
     """
@@ -41,6 +42,7 @@ class SendChatMessageForm(BaseModel):
     conversation_id: int = Field(..., description="Conversation ID to send message to")
     message: str = Field(..., min_length=1, description="Message text")
     deliverable_id: int = Field(..., description="Deliverable ID for context")
+    section_id: int = Field(..., description="Section ID for context")
     metadata: Optional[dict] = Field(default_factory=dict, description="Optional metadata")
     request_id: Optional[str] = Field(None, description="Optional request ID for tracking")
     
@@ -117,6 +119,7 @@ async def handler(
             "message": msg_content,
             "conversation_id": form.conversation_id,
             "deliverable_id": form.deliverable_id,
+            "section_id": form.section_id,
             **extra_fields
         }
         # Add request_id if provided
@@ -187,6 +190,7 @@ async def handler(
                     "action": "my_trials_deliverables_send_chat",
                     "conversation_id": form.conversation_id,
                     "deliverable_id": form.deliverable_id,
+                    "section_id": form.section_id,
                 }
                 
                 # Add request_id if provided
