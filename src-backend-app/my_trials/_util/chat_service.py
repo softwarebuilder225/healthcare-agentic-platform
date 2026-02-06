@@ -184,7 +184,6 @@ class ChatService:
                 .values(status='active')
             )
             await self.db_session.commit()
-            await self.db_session.commit()
             
             # Re-raise to let handler deal with it
             raise
@@ -320,12 +319,12 @@ class ChatService:
         
         # Set tool call limits based on agent type
         # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
+        # Other section agents: max 4 tool calls per turn (e.g., 1 KB search + 1 draft_formal_section + 1 follow_up_questions + 1 buffer)
         if section_type == "knowledge_base":
             usage_limits = UsageLimits(tool_calls_limit=1)
             logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
         else:
-            usage_limits = UsageLimits(tool_calls_limit=3)
+            usage_limits = UsageLimits(tool_calls_limit=4)
         
         # Configure model settings with max_output_tokens from agent config
         model_settings = {
@@ -498,12 +497,12 @@ class ChatService:
         
         # Set tool call limits based on agent type
         # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 3 tool calls per turn (e.g., 2 KB searches + 1 draft_formal_section)
+        # Other section agents: max 4 tool calls per turn (e.g., 1 KB search + 1 draft_formal_section + 1 follow_up_questions + 1 buffer)
         if section_type == "knowledge_base":
             usage_limits = UsageLimits(tool_calls_limit=1)
             logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
         else:
-            usage_limits = UsageLimits(tool_calls_limit=3)
+            usage_limits = UsageLimits(tool_calls_limit=4)
         
         # Configure model settings with max_output_tokens from agent config
         # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
@@ -621,6 +620,7 @@ class ChatService:
             assistant_text = ""  # Build complete response text from TEXT_DELTA events
             follow_up_questions = []
             follow_up_tool_detected = False
+            follow_up_tool_call_id = None  # Track follow-up tool ID to exclude its result from text
             follow_up_args_buffer = ""  # Build complete tool args from TOOL_CALL_ARGS deltas
             output_token_count = None
             metadata_dict = {}
@@ -667,6 +667,10 @@ class ChatService:
                         # =================================================================
                         event_type = event.get("type")
                         
+                        # 🔍 DEBUG: Log event types to understand streaming (exclude text streaming events)
+                        if event_type not in ["TEXT_DELTA", "text-delta", "TEXT_MESSAGE_CONTENT", "message-delta"]:
+                            logger.info(f"📥 Received event type: {event_type} | Keys: {list(event.keys())}")
+                        
                         # Accumulate text deltas (builds the complete response message)
                         # Support multiple event types for text content
                         if event_type in ["TEXT_DELTA", "TEXT_MESSAGE_CONTENT", "text-delta", "message-delta"]:
@@ -680,6 +684,24 @@ class ChatService:
                             if tool_name == "display_follow_up_questions":
                                 follow_up_tool_detected = True
                                 follow_up_args_buffer = ""
+                                follow_up_tool_call_id = event.get("toolCallId")  # Track this tool's ID
+                        
+                        # Capture tool results (e.g., draft_formal_section output)
+                        # CRITICAL: Tool results contain the actual formal section text with References
+                        # EXCLUDE follow-up questions tool result (that goes to metadata only)
+                        elif event_type == "TOOL_CALL_RESULT":
+                            tool_call_id = event.get("toolCallId")
+                            tool_result = event.get("content")  # AG UI adapter uses "content" key
+                            
+                            # Skip follow-up questions tool result - it's JSON for metadata, not display text
+                            if tool_call_id == follow_up_tool_call_id:
+                                logger.info(f"🔵 Skipping follow-up questions tool result (goes to metadata)")
+                                continue
+                            
+                            # Capture other tool results (like draft_formal_section)
+                            if tool_result and isinstance(tool_result, str):
+                                assistant_text += "\n\n" + tool_result
+                                logger.info(f"✅ Captured tool result: {len(tool_result)} chars")
                         
                         # Accumulate tool arguments (builds complete JSON args)
                         elif event_type == "TOOL_CALL_ARGS":
