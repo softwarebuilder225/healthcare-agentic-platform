@@ -1,24 +1,32 @@
 import re
 from docx import Document
-from docx.shared import Inches, Pt
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Inches, Pt, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.shared import OxmlElement, qn
+from docx.oxml.ns import qn as qn_ns
+from docx.oxml import parse_xml
 import io
 
 
 def format_document_output(content: str, output_format: str) -> tuple[bytes, str]:
     """Format the generated content based on requested output format"""
+    import logging
+    logger = logging.getLogger(__name__)
+    
     try:
         if output_format.lower() == "docx":
             # Create Word document from markdown content
+            logger.info(f"Creating Word document from markdown content (length: {len(content)} chars)")
             doc_bytes = create_word_document(content)
+            logger.info(f"Word document created successfully (size: {len(doc_bytes)} bytes)")
             return doc_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             
         else:  # Default to markdown
             return content.encode('utf-8'), "text/markdown"
             
     except Exception as e:
+        logger.error(f"Error in format_document_output: {str(e)}", exc_info=True)
         raise Exception(f"Error formatting document: {str(e)}")
 
 
@@ -41,6 +49,7 @@ def create_word_document(markdown_content: str) -> bytes:
     lines = markdown_content.split('\n')
     current_table = None
     in_table = False
+    section_count = 0  # Track major sections for page breaks
     
     i = 0
     while i < len(lines):
@@ -53,11 +62,22 @@ def create_word_document(markdown_content: str) -> bytes:
             i += 1
             continue
         
+        # Handle horizontal lines/separators
+        if line == '---' or line.startswith('---'):
+            add_horizontal_line(doc)
+            i += 1
+            continue
+        
         # Handle headers
         if line.startswith('# '):
             add_heading(doc, line[2:], 1)
         elif line.startswith('## '):
-            add_heading(doc, line[3:], 2)
+            # Add page break before major sections (except first section and table of contents)
+            heading_text = line[3:]
+            if section_count > 0 and not heading_text.upper().startswith('TABLE OF CONTENTS') and not heading_text.upper().startswith('DOCUMENT INFORMATION'):
+                add_page_break(doc)
+            add_heading(doc, heading_text, 2)
+            section_count += 1
         elif line.startswith('### '):
             add_heading(doc, line[4:], 3)
         elif line.startswith('#### '):
@@ -114,16 +134,49 @@ def create_word_document(markdown_content: str) -> bytes:
     return doc_io.getvalue()
 
 
+def add_horizontal_line(doc):
+    """Add a horizontal line (border) to the document"""
+    paragraph = doc.add_paragraph()
+    p = paragraph._element
+    pPr = p.get_or_add_pPr()
+    pBdr = OxmlElement('w:pBdr')
+    
+    # Add bottom border
+    bottom = OxmlElement('w:bottom')
+    bottom.set(qn('w:val'), 'single')
+    bottom.set(qn('w:sz'), '12')  # Size in 1/8 pt
+    bottom.set(qn('w:space'), '1')
+    bottom.set(qn('w:color'), '808080')  # Gray color
+    pBdr.append(bottom)
+    pPr.append(pBdr)
+    return paragraph
+
+
+def add_page_break(doc):
+    """Add a page break to the document"""
+    paragraph = doc.add_paragraph()
+    run = paragraph.add_run()
+    run.add_break(WD_BREAK.PAGE)
+    return paragraph
+
+
 def setup_document_styles(doc):
     """Setup custom styles for the document"""
     styles = doc.styles
     
-    # Create custom paragraph style
+    # Create custom paragraph style with reduced line spacing
     try:
         normal_style = styles['Normal']
         normal_font = normal_style.font
         normal_font.name = 'Arial'
-        normal_font.size = Pt(12)
+        normal_font.size = Pt(11)
+        
+        # Set tight line spacing
+        normal_paragraph = normal_style.paragraph_format
+        normal_paragraph.line_spacing = 1.0
+        normal_paragraph.space_after = Pt(0)  # No space after paragraphs
+        normal_paragraph.space_before = Pt(0)
+
     except:
         pass
     
@@ -150,6 +203,13 @@ def add_heading(doc, text, level):
     """Add a heading to the document"""
     heading = doc.add_heading(text, level)
     heading.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    
+    # Set tight line spacing
+    heading.paragraph_format.line_spacing = 1.0
+    heading.paragraph_format.space_after = Pt(6)
+    heading.paragraph_format.space_before = Pt(6)
+    heading.paragraph_format.first_line_indent = Pt(0)  # No indent for headings
+    
     # Ensure Arial font for headings
     for run in heading.runs:
         run.font.name = 'Arial'
@@ -160,6 +220,12 @@ def add_formatted_paragraph(doc, text):
     """Add a formatted paragraph with markdown formatting"""
     paragraph = doc.add_paragraph()
     
+    # Set tight line spacing and add first-line indent
+    paragraph.paragraph_format.line_spacing = 1.0
+    paragraph.paragraph_format.space_after = Pt(0)
+    paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.paragraph_format.first_line_indent = Inches(0.3)
+    
     # Handle bold and italic formatting
     parts = re.split(r'(\*\*.*?\*\*|\*.*?\*)', text)
     
@@ -169,16 +235,19 @@ def add_formatted_paragraph(doc, text):
             run = paragraph.add_run(part[2:-2])
             run.bold = True
             run.font.name = 'Arial'
+            run.font.size = Pt(11)
         elif part.startswith('*') and part.endswith('*'):
             # Italic text
             run = paragraph.add_run(part[1:-1])
             run.italic = True
             run.font.name = 'Arial'
+            run.font.size = Pt(11)
         else:
             # Normal text
             if part:  # Only add non-empty parts
                 run = paragraph.add_run(part)
                 run.font.name = 'Arial'
+                run.font.size = Pt(11)
     
     return paragraph
 
@@ -238,19 +307,24 @@ def add_table_from_markdown(doc, table_lines):
     
     # Create table
     table = doc.add_table(rows=1 + len(data_rows), cols=len(header_cells))
-    table.style = 'Table Grid'
+    table.style = 'Light Grid Accent 1'
     
-    # Add header
+    # Add header with shading
     header_row = table.rows[0]
     for i, header_text in enumerate(header_cells):
         if i < len(header_row.cells):
             cell = header_row.cells[i]
             cell.text = header_text
-            # Make header bold - Ensure Arial font
+            # Make header bold with shading
             for paragraph in cell.paragraphs:
                 for run in paragraph.runs:
                     run.font.bold = True
                     run.font.name = 'Arial'
+                    run.font.size = Pt(11)
+            
+            # Add light gray shading to header
+            shading_elm = parse_xml(r'<w:shd xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:fill="D9D9D9"/>')
+            cell._element.get_or_add_tcPr().append(shading_elm)
 
     # Add data rows - Ensure Arial font for table data
     for row_idx, row_data in enumerate(data_rows):
@@ -263,6 +337,7 @@ def add_table_from_markdown(doc, table_lines):
                 for paragraph in cell.paragraphs:
                     for run in paragraph.runs:
                         run.font.name = 'Arial'
+                        run.font.size = Pt(11)
     
     # Add paragraph after table
     doc.add_paragraph()
