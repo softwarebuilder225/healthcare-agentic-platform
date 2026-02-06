@@ -26,6 +26,38 @@ class AgentMasterInitResponse(BaseModel):
     details: List[Dict[str, Any]]
 
 
+def load_agent_prompt_from_file(agent_type: str, base_dir: Path) -> str | None:
+    """
+    Load agent system prompt from text file.
+    Checks multiple directories: protocol/, csr/, knowledge_base/
+    
+    Args:
+        agent_type: The agent type (e.g., 'objectives_endpoints', 'csr_synopsis', 'knowledge_base')
+        base_dir: Base directory where prompt folders are located
+    
+    Returns:
+        Prompt text if file exists, None otherwise
+    """
+    # Check all possible directories
+    directories = ["protocol", "csr", "knowledge_base"]
+    
+    for dir_name in directories:
+        prompt_dir = base_dir.parent / dir_name
+        prompt_file = prompt_dir / f"{agent_type}.txt"
+        
+        if prompt_file.exists():
+            try:
+                prompt_text = prompt_file.read_text(encoding='utf-8')
+                logger.info(f"Loaded prompt from {prompt_file} for agent '{agent_type}'")
+                return prompt_text
+            except Exception as e:
+                logger.warning(f"Failed to read prompt file {prompt_file}: {str(e)}")
+                continue
+    
+    logger.debug(f"No prompt file found for agent '{agent_type}' in any directory")
+    return None
+
+
 async def load_agent_master_config() -> Dict[str, Any]:
     """Load agent master configuration from JSON files (protocol, CSR, and general)"""
     try:
@@ -44,24 +76,35 @@ async def load_agent_master_config() -> Dict[str, Any]:
             csr_config = json.load(f)
         logger.info(f"Loaded CSR agent configuration from {csr_config_file}")
         
-        # Load general agents
-        general_config_file = current_dir / "agent_master_init_general.json"
-        with open(general_config_file, 'r', encoding='utf-8') as f:
-            general_config = json.load(f)
-        logger.info(f"Loaded general agent configuration from {general_config_file}")
+        # Load knowledge base agents
+        kb_config_file = current_dir / "agent_master_init_knowledge_base.json"
+        with open(kb_config_file, 'r', encoding='utf-8') as f:
+            kb_config = json.load(f)
+        logger.info(f"Loaded knowledge base agent configuration from {kb_config_file}")
         
         # Combine all configurations
         combined_config = {
             "agent_masters": (
                 protocol_config.get("agent_masters", []) + 
                 csr_config.get("agent_masters", []) + 
-                general_config.get("agent_masters", [])
+                kb_config.get("agent_masters", [])
             )
         }
         
+        # Load prompts from text files and override JSON prompts where available
+        prompts_loaded = 0
+        for agent_config in combined_config["agent_masters"]:
+            agent_type = agent_config.get("agent_type")
+            if agent_type:
+                prompt_from_file = load_agent_prompt_from_file(agent_type, current_dir)
+                if prompt_from_file:
+                    agent_config["default_system_prompt"] = prompt_from_file
+                    prompts_loaded += 1
+        
         logger.info(f"Combined {len(protocol_config.get('agent_masters', []))} protocol agents, "
                    f"{len(csr_config.get('agent_masters', []))} CSR agents, and "
-                   f"{len(general_config.get('agent_masters', []))} general agents")
+                   f"{len(kb_config.get('agent_masters', []))} knowledge base agents")
+        logger.info(f"Loaded {prompts_loaded} agent prompts from text files (protocol/, csr/, knowledge_base/)")
         return combined_config
     
     except FileNotFoundError as e:
