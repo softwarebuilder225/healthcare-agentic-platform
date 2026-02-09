@@ -179,6 +179,13 @@ class fastapi_stack(Stack):
             ]
         )
 
+        # Bedrock access policy for AI model invocation
+        policy_bedrock_access = _iam.PolicyStatement(
+            actions=["bedrock:*"],
+            effect=_iam.Effect.ALLOW,
+            resources=["*"]
+        )
+
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
@@ -186,6 +193,7 @@ class fastapi_stack(Stack):
         fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_iam_pass_role_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_s3_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_bedrock_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
