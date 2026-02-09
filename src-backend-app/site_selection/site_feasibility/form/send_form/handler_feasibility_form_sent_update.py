@@ -7,8 +7,8 @@ from sqlalchemy import or_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.enum import FeasibilityFormResponseStatus
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormSent
+from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormResponseStatus
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormSent
 from common.utils.pydantic_validators import clean_string_list, deduplicate_string_list, strip_optional_string
 
 

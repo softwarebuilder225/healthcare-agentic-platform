@@ -6,8 +6,8 @@ from sqlalchemy import and_, desc, func, or_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormSent
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormSent
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import clean_string_list, strip_optional_string
 
