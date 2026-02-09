@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.util_user_permissions import check_kitsa_admin_status
 from common.utils.pydantic_validators import strip_required_string, normalize_string_lower, clean_string_list, deduplicate_string_list
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormQuestion
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormQuestion
 
 
 logger = logging.getLogger(__name__)

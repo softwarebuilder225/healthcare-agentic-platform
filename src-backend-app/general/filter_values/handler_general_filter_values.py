@@ -10,8 +10,8 @@ from common.sqlalchemy_models.my_trials._general.enum import SectionStatus, Sect
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.knowledge_base import KnowledgeBase
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
-from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
+from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials
 from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus
 

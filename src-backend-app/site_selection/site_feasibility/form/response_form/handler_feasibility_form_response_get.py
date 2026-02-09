@@ -6,7 +6,7 @@ from sqlalchemy import and_, or_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.feasibility import (
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import (
 	FeasibilityFormQuestion,
 	FeasibilityFormResponse,
 	FeasibilityFormSent,

@@ -6,8 +6,8 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.enum import FeasibilityFormStatus
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormOrg
+from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormStatus
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
 
 
 logger = logging.getLogger(__name__)
