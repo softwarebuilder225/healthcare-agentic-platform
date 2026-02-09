@@ -6,7 +6,8 @@ from sqlalchemy import and_, desc, func, or_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormOrg, FeasibilityFormSent
+from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormSent
+from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import clean_string_list, strip_optional_string
 
@@ -19,7 +20,7 @@ class ListFeasibilityFormSentForm(BaseModel):
 
 	# Filters
 	form_uq_id: Optional[str] = Field(None, description="Filter by form unique id")
-	site_selection_id: Optional[int] = Field(None, description="Filter by site selection id (via form definition)")
+	site_selection_id: Optional[int] = Field(None, description="Filter by site selection id")
 	status: Optional[List[str]] = Field(None, description="Filter by response status")
 	tags: Optional[List[str]] = Field(None, description="Filter by tags (any match)")
 	search: Optional[str] = Field(None, description="Search in notes")
@@ -36,6 +37,7 @@ class ListFeasibilityFormSentForm(BaseModel):
 class FeasibilityFormSentListItem(BaseModel):
 	id: int
 	form_uq_id: str
+	site_selection_id: Optional[int] = None
 	sender_org_id: int
 	response_org_id: int
 	status: str
@@ -44,6 +46,14 @@ class FeasibilityFormSentListItem(BaseModel):
 	score: Optional[float] = None
 	tags: List[str] = []
 	notes: Optional[str] = None
+
+	# Trial / site selection context (optional; present when site_selection_id is set)
+	trial_id: Optional[str] = None
+	version_name: Optional[str] = None
+	trial_title: Optional[str] = None
+	conditions: Optional[List[str]] = None
+	trial_info: Optional[str] = None
+
 	created_at: str
 	updated_at: str
 
@@ -51,7 +61,7 @@ class FeasibilityFormSentListItem(BaseModel):
 async def handler(form: ListFeasibilityFormSentForm, db: DBSession):
 	"""List sent/received feasibility forms for an organization."""
 	try:
-		filters = [or_(FeasibilityFormSent.sender_org_id == form.org_id, FeasibilityFormSent.response_org_id == form.org_id)]
+		filters = [FeasibilityFormSent.response_org_id == form.org_id]
 
 		if form.form_uq_id is not None:
 			filters.append(FeasibilityFormSent.form_uq_id == form.form_uq_id)
@@ -70,23 +80,18 @@ async def handler(form: ListFeasibilityFormSentForm, db: DBSession):
 		if form.search is not None:
 			filters.append(FeasibilityFormSent.notes.ilike(f"%{form.search}%"))
 
-		# Optional filter via form definition
-		base_stmt = select(FeasibilityFormSent)
 		if form.site_selection_id is not None:
-			base_stmt = base_stmt.join(FeasibilityFormOrg, FeasibilityFormOrg.form_uq_id == FeasibilityFormSent.form_uq_id)
-			filters.append(FeasibilityFormOrg.site_selection_id == form.site_selection_id)
+			filters.append(FeasibilityFormSent.site_selection_id == form.site_selection_id)
 
-		base_stmt = base_stmt.where(and_(*filters))
+		base_stmt = (
+			select(FeasibilityFormSent, MySiteSelection, SiteSelectionTrialInfo)
+			.outerjoin(MySiteSelection, FeasibilityFormSent.site_selection_id == MySiteSelection.id)
+			.outerjoin(SiteSelectionTrialInfo, MySiteSelection.id == SiteSelectionTrialInfo.site_selection_id)
+			.where(and_(*filters))
+		)
 
 		# Total count
-		count_stmt = select(func.count(FeasibilityFormSent.id))
-		if form.site_selection_id is not None:
-			count_stmt = count_stmt.select_from(FeasibilityFormSent).join(
-				FeasibilityFormOrg, FeasibilityFormOrg.form_uq_id == FeasibilityFormSent.form_uq_id
-			)
-		else:
-			count_stmt = count_stmt.select_from(FeasibilityFormSent)
-		count_stmt = count_stmt.where(and_(*filters))
+		count_stmt = select(func.count(FeasibilityFormSent.id)).select_from(FeasibilityFormSent).where(and_(*filters))
 		count_res = await db.execute(count_stmt)
 		total_count = count_res.scalar() or 0
 
@@ -114,25 +119,32 @@ async def handler(form: ListFeasibilityFormSentForm, db: DBSession):
 		stmt = stmt.offset(page * limit).limit(limit)
 
 		res = await db.execute(stmt)
-		rows = res.scalars().all()
+		rows = res.all()
 
-		items: List[Dict[str, Any]] = [
-			FeasibilityFormSentListItem(
-				id=r.id,
-				form_uq_id=r.form_uq_id,
-				sender_org_id=r.sender_org_id,
-				response_org_id=r.response_org_id,
-				status=r.status.value if hasattr(r.status, "value") else str(r.status),
-				sent_at=r.sent_at.isoformat() if r.sent_at else None,
-				responded_at=r.responded_at.isoformat() if r.responded_at else None,
-				score=float(r.score) if r.score is not None else None,
-				tags=r.tags or [],
-				notes=r.notes,
-				created_at=r.created_at.isoformat(),
-				updated_at=r.updated_at.isoformat(),
-			).model_dump()
-			for r in rows
-		]
+		items: List[Dict[str, Any]] = []
+		for sent_row, site_selection_row, trial_info_row in rows:
+			items.append(
+				FeasibilityFormSentListItem(
+					id=sent_row.id,
+					form_uq_id=sent_row.form_uq_id,
+					site_selection_id=sent_row.site_selection_id,
+					sender_org_id=sent_row.sender_org_id,
+					response_org_id=sent_row.response_org_id,
+					status=sent_row.status.value if hasattr(sent_row.status, "value") else str(sent_row.status),
+					sent_at=sent_row.sent_at.isoformat() if sent_row.sent_at else None,
+					responded_at=sent_row.responded_at.isoformat() if sent_row.responded_at else None,
+					score=float(sent_row.score) if sent_row.score is not None else None,
+					tags=sent_row.tags or [],
+					notes=sent_row.notes,
+					trial_id=getattr(site_selection_row, "trial_id", None) if site_selection_row is not None else None,
+					version_name=getattr(site_selection_row, "version_name", None) if site_selection_row is not None else None,
+					trial_title=getattr(trial_info_row, "trial_title", None) if trial_info_row is not None else None,
+					conditions=list(getattr(trial_info_row, "conditions", None) or []) if trial_info_row is not None else None,
+					trial_info=getattr(trial_info_row, "trial_info", None) if trial_info_row is not None else None,
+					created_at=sent_row.created_at.isoformat(),
+					updated_at=sent_row.updated_at.isoformat(),
+				).model_dump()
+			)
 
 		pagination = get_pagination_dict(total_count=total_count, page=page, limit=limit)
 
