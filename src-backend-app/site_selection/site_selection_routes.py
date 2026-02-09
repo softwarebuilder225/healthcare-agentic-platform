@@ -96,6 +96,30 @@ from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sen
     AddFeasibilityFormSentRequest,
 )
 
+from site_selection.site_feasibility.form.response_form.handler_feasibility_form_response_add import (
+    handler as add_feasibility_form_response_handler,
+    AddFeasibilityFormResponseForm,
+    AddFeasibilityFormResponseRequest,
+)
+from site_selection.site_feasibility.form.response_form.handler_feasibility_form_response_update import (
+    handler as update_feasibility_form_response_handler,
+    UpdateFeasibilityFormResponseForm,
+    UpdateFeasibilityFormResponseRequest,
+)
+from site_selection.site_feasibility.form.response_form.handler_feasibility_form_response_edit import (
+    handler as edit_feasibility_form_response_handler,
+    EditFeasibilityFormResponseForm,
+    EditFeasibilityFormResponseRequest,
+)
+from site_selection.site_feasibility.form.response_form.handler_feasibility_form_response_delete import (
+    handler as delete_feasibility_form_response_handler,
+    DeleteFeasibilityFormResponseForm,
+)
+from site_selection.site_feasibility.form.response_form.handler_feasibility_form_response_get import (
+    handler as get_feasibility_form_response_handler,
+    GetFeasibilityFormResponseForm,
+)
+
 site_selection_router = APIRouter()
 
 # ------------------------------------------------
@@ -896,7 +920,6 @@ async def get_feasibility_form_org(
     form = GetFeasibilityFormOrgForm(
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
-        org_id=user_context.get("active_org_id"),
     )
     return await get_feasibility_form_org_handler(form, db)
 
@@ -1079,6 +1102,92 @@ async def delete_feasibility_form_sent(
         org_id=user_context.get("active_org_id"),
     )
     return await delete_feasibility_form_sent_handler(form, db)
+
+
+# ------------------------------------------------
+# Feasibility Form Responses APIs
+# ------------------------------------------------
+
+
+@site_selection_router.get("/feasibility/form/response/get/{sent_id}")
+async def get_feasibility_form_response(
+    sent_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+    include_questions: bool = Query(False, description="Include question metadata"),
+):
+    """Get all responses for a sent feasibility form."""
+    form = GetFeasibilityFormResponseForm(
+        sent_id=sent_id,
+        include_questions=include_questions,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await get_feasibility_form_response_handler(form, db)
+
+
+@site_selection_router.post("/feasibility/form/response/add")
+async def add_feasibility_form_response(
+    payload: AddFeasibilityFormResponseRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Bulk save (upsert) responses for a sent feasibility form (typically on Submit)."""
+    validated_form = AddFeasibilityFormResponseForm(
+        **payload.model_dump(),
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await add_feasibility_form_response_handler(validated_form, db)
+
+
+@site_selection_router.patch("/feasibility/form/response/update/{sent_id}")
+async def update_feasibility_form_response(
+    sent_id: int,
+    payload: UpdateFeasibilityFormResponseRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Bulk PATCH upsert for a subset of responses."""
+    validated_form = UpdateFeasibilityFormResponseForm(
+        **payload.model_dump(exclude_unset=True),
+        sent_id=sent_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await update_feasibility_form_response_handler(validated_form, db)
+
+
+@site_selection_router.put("/feasibility/form/response/edit/{sent_id}")
+async def edit_feasibility_form_response(
+    sent_id: int,
+    payload: EditFeasibilityFormResponseRequest,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Replace all responses for a sent feasibility form."""
+    validated_form = EditFeasibilityFormResponseForm(
+        **payload.model_dump(exclude_unset=True),
+        sent_id=sent_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await edit_feasibility_form_response_handler(validated_form, db)
+
+
+@site_selection_router.delete("/feasibility/form/response/delete/{sent_id}")
+async def delete_feasibility_form_response(
+    sent_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Delete all responses for a sent feasibility form (response org only)."""
+    form = DeleteFeasibilityFormResponseForm(
+        sent_id=sent_id,
+        user_id=user_context["user_id"],
+        org_id=user_context.get("active_org_id"),
+    )
+    return await delete_feasibility_form_response_handler(form, db)
 
 
 # ------------------------------------------------
