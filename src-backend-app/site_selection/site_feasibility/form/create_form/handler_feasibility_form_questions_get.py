@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import strip_optional_string, clean_string_list
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormQuestion
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormQuestion
 
 
 logger = logging.getLogger(__name__)
