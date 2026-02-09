@@ -47,15 +47,15 @@ async def add_site_selection(
     db: DBSession
 ):
     """Create a new site selection"""
-    # Set the org_id in the form if not already set
-    if not site_selection_data.org_id:
-        site_selection_data.org_id = user_context['active_org_id']
+    site_selection_data.user_id = user_context['user_id']
+        
     
     return await add_site_selection_handler(site_selection_data, db)
 
 
-@manage_router.delete("/site-selection/delete/{site_selection_id}")
+@manage_router.delete("/site-selection/delete/{org_id}/{site_selection_id}")
 async def delete_site_selection(
+    org_id: int,
     site_selection_id: int,
     user_context: KitsaAdminContext,
     db: DBSession
@@ -63,7 +63,7 @@ async def delete_site_selection(
     """Delete a site selection by its ID"""
     form = DeleteSiteSelectionForm(
         site_selection_id=site_selection_id,
-        org_id=user_context['active_org_id'],
+        org_id=org_id,
         user_id=user_context['user_id']
     )
     return await delete_site_selection_handler(form, db)
