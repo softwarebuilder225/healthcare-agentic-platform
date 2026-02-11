@@ -9,7 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 # Set default TYPE for my_trials routes
 # os.environ.setdefault("TYPE", "portal")
 
-from common.db.dependencies import DBSession
+from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext, decode_token
 
 # Import handlers
@@ -89,7 +89,8 @@ my_trials_router = APIRouter()
 @my_trials_router.get("/list")
 async def get_trials(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     trial_id: Optional[str] = Query(None, description="Filter by trial ID"),
     status: Optional[List[str]] = Query(None, description="Filter by trial statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
@@ -99,10 +100,9 @@ async def get_trials(
     sort_by: str = Query("updated_at", description="Sort field"),
     sort_dir: str = Query("desc", description="Sort direction (asc/desc)"),
 ):
-    """Get trials for an organization with optional filtering"""
+    """Get trials with optional filtering"""
     form = TrialListForm(
         user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
         trial_id=trial_id,
         status=status,
         tags=tags,
@@ -114,14 +114,15 @@ async def get_trials(
             "sort_dir": sort_dir
         }
     )
-    return await list_trials_handler(form, db)
+    return await list_trials_handler(form, db_t)
 
 
 @my_trials_router.get("/detail/{my_trials_id}")
 async def get_trial_detail(
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get detailed information for a specific trial
@@ -132,11 +133,10 @@ async def get_trial_detail(
     # Create the form object with the request parameters
     form = MyTrialsDetailForm(
         user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
         my_trials_id=my_trials_id
     )
     
-    return await get_trial_detail_handler(form, db)
+    return await get_trial_detail_handler(form, db_t)
 
 
 @my_trials_router.put("/edit/{my_trials_id}")
@@ -144,21 +144,21 @@ async def edit_trial(
     edit_data: EditMyTrialsForm,
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Edit comprehensive trial details
     
     - **my_trials_id**: Trial ID to edit
-    - **edit_data**: Trial data to update (trial_id, my_trials_version_name, status, tags, notes, trial_title, conditions)
+    - **edit_data**: Trial data to update (all trial fields)
     """
     
     # Ensure the my_trials_id from the path is used
     edit_data.my_trials_id = my_trials_id
     edit_data.user_id = user_context['user_id']
-    edit_data.org_id = user_context['active_org_id']
     
-    return await edit_trial_handler(edit_data, db)
+    return await edit_trial_handler(edit_data, db_t)
 
 
 @my_trials_router.put("/update/{my_trials_id}")
@@ -166,7 +166,8 @@ async def update_trial(
     update_data: UpdateMyTrialsForm,
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update simple trial fields (tags, status, notes)
@@ -178,24 +179,24 @@ async def update_trial(
     # Ensure the my_trials_id from the path is used
     update_data.my_trials_id = my_trials_id
     update_data.user_id = user_context['user_id']
-    update_data.org_id = user_context['active_org_id']
     
-    return await update_trial_handler(update_data, db)
+    return await update_trial_handler(update_data, db_t)
 
 
 # ------------------------------------------------
 # Team Member APIs
 # ------------------------------------------------
 
-@my_trials_router.get("/team/{my_trials_id}")
-async def get_team_members(
-    my_trials_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Get team members for a trial"""
-    form = GetTeamMembersForm(my_trials_id=my_trials_id)
-    return await get_team_members_handler(form, db)
+# @my_trials_router.get("/team/{my_trials_id}")
+# async def get_team_members(
+#     my_trials_id: int,
+#     user_context: CurrentUserContext,
+#     db_m: WebsiteDB,
+#     db_t: PortalDB
+# ):
+#     """Get team members for a trial"""
+#     form = GetTeamMembersForm(my_trials_id=my_trials_id)
+#     return await get_team_members_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -205,7 +206,8 @@ async def get_team_members(
 @my_trials_router.get("/data_hub/list/{my_trials_id}")
 async def list_data_hub_items(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     my_trials_id: int = int,
     category: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
@@ -229,14 +231,15 @@ async def list_data_hub_items(
         page=page,
         page_size=page_size,
     )
-    return await list_data_hub_handler(form, db)
+    return await list_data_hub_handler(form, db_t)
 
 
 @my_trials_router.put("/data_hub/update/{id}")
 async def update_data_hub_item(
     id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     # Basic metadata fields via Form
     content: Optional[str] = Form(None),
     summary: Optional[str] = Form(None),
@@ -327,13 +330,14 @@ async def update_data_hub_item(
         file_bytes=file_bytes,
         mime_type=derived_mime,
     )
-    return await update_data_hub_handler(form, db)
+    return await update_data_hub_handler(form, db_t)
 
 
 @my_trials_router.post("/data_hub/add/{my_trials_id}")
 async def add_data_hub_item(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     my_trials_id: int = int,
     source_id_hash: str = Form(...),
     source_content_hash: str = Form(...),
@@ -404,13 +408,14 @@ async def add_data_hub_item(
         tags=tags_list,
         associated_deliverable_ids=assoc_ids_list,
     )
-    return await add_data_hub_handler(form, db)
+    return await add_data_hub_handler(form, db_t)
 
 @my_trials_router.patch("/data_hub/edit/{id}")
 async def edit_data_hub_item(
     id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     update_data: dict = {},
 ):
     # PATCH should only allow tags, notes, and associated_deliverables
@@ -422,21 +427,22 @@ async def edit_data_hub_item(
         tags=update_data.get('tags'),
         associated_deliverable_ids=update_data.get('associated_deliverable_ids'),
     )
-    return await edit_data_hub_handler(form, db)
+    return await edit_data_hub_handler(form, db_t)
 
 
 @my_trials_router.delete("/data_hub/delete/{id}")
 async def delete_data_hub_item(
     id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     form = DeleteDataHubItemForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         id=id,
     )
-    return await delete_data_hub_handler(form, db)
+    return await delete_data_hub_handler(form, db_t)
 
 
 
@@ -445,7 +451,8 @@ async def delete_data_hub_item(
 #     my_trials_id: int,
 #     team_data: AddTeamMembersForm,
 #     user_context: CurrentUserContext,
-#     db: DBSession
+#     db_m: WebsiteDB,
+    db_t: PortalDB
 # ):
 #     """Add team members to a trial"""
 #     # Override the my_trials_id from the URL path
@@ -453,7 +460,7 @@ async def delete_data_hub_item(
 #     team_data.user_id = user_context['user_id']
 #     team_data.org_id = user_context['active_org_id']
 
-#     return await add_team_members_handler(team_data, db)
+#     return await add_team_members_handler(team_data, db_t)
 
 
 # @my_trials_router.put("/team/{my_trials_id}")
@@ -461,7 +468,8 @@ async def delete_data_hub_item(
 #     update_data: UpdateTeamMembersForm,
 #     my_trials_id: int,
 #     user_context: CurrentUserContext,
-#     db: DBSession
+#     db_m: WebsiteDB,
+    db_t: PortalDB
 # ):
 #     """
 #     Sync team members for a trial - adds new members, updates existing ones, and removes those not in the list
@@ -475,7 +483,7 @@ async def delete_data_hub_item(
 #     update_data.user_id = user_context['user_id']
 #     update_data.org_id = user_context['active_org_id']
     
-#     return await update_team_members_handler(update_data, db)
+#     return await update_team_members_handler(update_data, db_t)
 
 
 # @my_trials_router.put("/team/{my_trials_id}/delete")
@@ -483,14 +491,15 @@ async def delete_data_hub_item(
 #     my_trials_id: int,
 #     team_data: DeleteTeamMembersForm,
 #     user_context: CurrentUserContext,
-#     db: DBSession
+#     db_m: WebsiteDB,
+    db_t: PortalDB
 # ):
 #     """Remove team members from a trial"""
 #     # Override the my_trials_id from the URL path
 #     team_data.my_trials_id = my_trials_id
 #     team_data.user_id = user_context['user_id']
 
-#     return await delete_team_members_handler(team_data, db)
+#     return await delete_team_members_handler(team_data, db_t)
 
 
 # @my_trials_router.delete("/team/{my_trials_id}/members/{user_id_to_delete}")
@@ -498,7 +507,8 @@ async def delete_data_hub_item(
 #     my_trials_id: int,
 #     user_id_to_delete: int,
 #     user_context: CurrentUserContext,
-#     db: DBSession
+#     db_m: WebsiteDB,
+    db_t: PortalDB
 # ):
 #     """Remove a single team member from a trial"""
 #     form = DeleteTeamMembersForm(
@@ -507,7 +517,7 @@ async def delete_data_hub_item(
 #         user_id=user_context['user_id']
 #     )
     
-#     return await delete_team_members_handler(form, db)
+#     return await delete_team_members_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -518,7 +528,8 @@ async def delete_data_hub_item(
 async def get_deliverables(
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get all deliverables for a trial
@@ -532,14 +543,15 @@ async def get_deliverables(
         my_trials_id=my_trials_id
     )
     
-    return await get_deliverables_handler(form, db)
+    return await get_deliverables_handler(form, db_t)
 
 
 @my_trials_router.get("/deliverables/{my_trials_id}/available")
 async def get_available_deliverables(
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get all available deliverables with is_added flag for a trial
@@ -553,14 +565,15 @@ async def get_available_deliverables(
         my_trials_id=my_trials_id
     )
     
-    return await get_available_deliverables_handler(form, db)
+    return await get_available_deliverables_handler(form, db_t)
 
 
 @my_trials_router.put("/deliverables/{my_trials_id}")
 async def add_remove_deliverables(
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     update_data: dict,
 ):
     """
@@ -577,14 +590,15 @@ async def add_remove_deliverables(
         **update_data,
     )
 
-    return await add_remove_deliverables_handler(form, db)
+    return await add_remove_deliverables_handler(form, db_t)
 
 
 @my_trials_router.put("/deliverable/{deliverable_id}")
 async def update_deliverable(
     deliverable_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     update_data: dict,
 ):
     """
@@ -601,14 +615,15 @@ async def update_deliverable(
         **update_data,
     )
     
-    return await update_deliverable_handler(form, db)
+    return await update_deliverable_handler(form, db_t)
 
 
 @my_trials_router.put("/deliverables/{my_trials_id}/reorder")
 async def reorder_deliverables(
     my_trials_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     reorder_data: dict,
 ):
     """
@@ -625,14 +640,15 @@ async def reorder_deliverables(
         **reorder_data,
     )
     
-    return await reorder_deliverables_handler(form, db)
+    return await reorder_deliverables_handler(form, db_t)
 
 
 @my_trials_router.put("/deliverable/{deliverable_id}/workflow")
 async def update_deliverable_workflow(
     deliverable_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     workflow_data: dict,
 ):
     """
@@ -649,14 +665,15 @@ async def update_deliverable_workflow(
         **workflow_data,
     )
     
-    return await update_deliverable_workflow_handler(form, db)
+    return await update_deliverable_workflow_handler(form, db_t)
 
 
 @my_trials_router.get("/deliverable/{deliverable_id}/trial-contexts")
 async def get_trial_contexts(
     deliverable_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get all trial context records for a deliverable
@@ -670,14 +687,15 @@ async def get_trial_contexts(
         deliverable_id=deliverable_id
     )
     
-    return await get_trial_contexts_handler(form, db)
+    return await get_trial_contexts_handler(form, db_t)
 
 
 @my_trials_router.put("/deliverable/{deliverable_id}/trial-contexts")
 async def update_trial_contexts(
     deliverable_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     context_data: dict,
 ):
     """
@@ -694,7 +712,7 @@ async def update_trial_contexts(
         **context_data,
     )
     
-    return await update_trial_contexts_handler(form, db)
+    return await update_trial_contexts_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -705,19 +723,21 @@ async def update_trial_contexts(
 async def add_section(
     section_data: InitializeSectionForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Create a new section"""
     section_data.org_id = user_context['active_org_id']
     section_data.user_id = user_context['user_id']
-    return await initialize_section_handler(section_data, db)
+    return await initialize_section_handler(section_data, db_t)
 
 
 @my_trials_router.get("/section/list/{deliverable_id}")
 async def get_section_list(
     user_context: CurrentUserContext,
     deliverable_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Get all sections for a deliverable separated into content and virtual sections"""
     form = SectionListForm(
@@ -725,7 +745,7 @@ async def get_section_list(
         org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id
     )
-    return await get_sections_handler(form, db)
+    return await get_sections_handler(form, db_t)
 
 
 @my_trials_router.get("/section/detail/{deliverable_id}/{section_id}")
@@ -733,7 +753,8 @@ async def get_section_detail(
     deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get detailed information for a specific section
@@ -751,7 +772,7 @@ async def get_section_detail(
         section_id=section_id
     )
     
-    return await get_section_detail_handler(form, db)
+    return await get_section_detail_handler(form, db_t)
 
 
 @my_trials_router.put("/section/update/{deliverable_id}/{section_id}")
@@ -760,7 +781,8 @@ async def update_section(
     deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update a section's tags, status, and/or notes
@@ -777,7 +799,7 @@ async def update_section(
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
     
-    return await update_section_handler(update_data, db)
+    return await update_section_handler(update_data, db_t)
 
 
 @my_trials_router.put("/section/edit/{deliverable_id}/{section_id}")
@@ -786,7 +808,8 @@ async def edit_section(
     deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Edit a section with comprehensive updates
@@ -800,7 +823,7 @@ async def edit_section(
     edit_data.org_id = user_context['active_org_id']
     edit_data.user_id = user_context['user_id']
     
-    return await edit_section_handler(edit_data, db)
+    return await edit_section_handler(edit_data, db_t)
 
 
 @my_trials_router.delete("/section/delete/{deliverable_id}/{section_id}")
@@ -808,7 +831,8 @@ async def delete_section(
     deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Delete a section
@@ -824,7 +848,7 @@ async def delete_section(
         user_id=user_context['user_id']
     )
     
-    return await delete_section_handler(form, db)
+    return await delete_section_handler(form, db_t)
 
 
 @my_trials_router.put("/section/update-members/{deliverable_id}/{section_id}")
@@ -833,7 +857,8 @@ async def update_section_members(
     deliverable_id: int,
     section_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update section members
@@ -846,7 +871,7 @@ async def update_section_members(
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
     
-    return await update_section_members_handler(update_data, db)
+    return await update_section_members_handler(update_data, db_t)
 
 
 @my_trials_router.put("/section/update-workflow-stage-instance/{deliverable_id}/{section_id}/{workflow_stage_id}")
@@ -856,7 +881,8 @@ async def update_workflow_stage_instance(
     section_id: int,
     workflow_stage_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update workflow stage instance properties such as editability
@@ -872,7 +898,7 @@ async def update_workflow_stage_instance(
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
     
-    return await update_workflow_stage_instance_handler(update_data, db)
+    return await update_workflow_stage_instance_handler(update_data, db_t)
 
 
 # ------------------------------------------------
@@ -884,7 +910,8 @@ async def enter_section_chat(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Enter section chat (content section or virtual section)"""
     form = EnterChatForm(
@@ -894,7 +921,7 @@ async def enter_section_chat(
         section_id=section_id
     )
     
-    return await handler_enter_chat(form, db)
+    return await handler_enter_chat(form, db_t)
 
 
 @my_trials_router.get("/chat/history/{deliverable_id}/{section_id}")
@@ -902,7 +929,8 @@ async def get_conversations(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Get conversations for section"""
     form = GetConversationsForm(
@@ -911,7 +939,7 @@ async def get_conversations(
         section_id=section_id
     )
     
-    return await handler_get_conversations(form, db)
+    return await handler_get_conversations(form, db_t)
 
 
 @my_trials_router.post("/chat/start/{deliverable_id}/{section_id}")
@@ -919,7 +947,8 @@ async def start_conversation(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     force_new: bool = True,
     title: Optional[str] = None,
     message_limit: Optional[int] = 50
@@ -935,7 +964,7 @@ async def start_conversation(
         title=title
     )
     
-    return await handler_enter_chat(form, db)
+    return await handler_enter_chat(form, db_t)
 
 
 
@@ -944,25 +973,27 @@ async def send_message_post(
     user_context: CurrentUserContext,
     conversation_id: int,
     request_data: SendMessageForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Send a message - MODERNIZED with simplified parameters"""
     request_data.user_id = user_context['user_id']
     request_data.conversation_id = conversation_id
     
-    return await handler_send_message(request_data, db)
+    return await handler_send_message(request_data, db_t)
 
 
 @my_trials_router.post("/chat/messages/load-more")
 async def load_more_messages(
     user_context: CurrentUserContext,
     request_data: LoadMoreMessagesForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Load more messages for a conversation (timestamp-based pagination)"""
     request_data.user_id = user_context['user_id']
     
-    return await handler_load_more_messages(request_data, db)
+    return await handler_load_more_messages(request_data, db_t)
 
 
 @my_trials_router.get("/chat/detail/{deliverable_id}/{conversation_id}")
@@ -970,7 +1001,8 @@ async def get_conversation_history(
     deliverable_id: int,
     conversation_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     limit: Optional[int] = 50,
     before_timestamp: Optional[str] = None,
     include_metadata: Optional[bool] = True
@@ -985,7 +1017,7 @@ async def get_conversation_history(
         include_metadata=include_metadata
     )
     
-    return await handler_get_conversation_history(form, db)
+    return await handler_get_conversation_history(form, db_t)
 
 
 @my_trials_router.delete("/chat/delete/{deliverable_id}/{conversation_id}")
@@ -993,7 +1025,8 @@ async def delete_conversation(
     deliverable_id: int,
     conversation_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Delete a conversation and all associated data"""
     form = DeleteConversationForm(
@@ -1002,7 +1035,7 @@ async def delete_conversation(
         conversation_id=conversation_id
     )
     
-    return await handler_delete_conversation(form, db)
+    return await handler_delete_conversation(form, db_t)
 
 
 # ------------------------------------------------
@@ -1014,7 +1047,8 @@ async def get_section_content(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     content_version_id: Optional[int] = None,
 ):
     """
@@ -1032,7 +1066,7 @@ async def get_section_content(
         content_version_id= content_version_id
     )
 
-    return await get_content_handler(request_data, db)
+    return await get_content_handler(request_data, db_t)
 
 
 @my_trials_router.get("/content/edit/{deliverable_id}/{section_id}/{content_version_id}")
@@ -1041,7 +1075,8 @@ async def edit_check_content(
     deliverable_id: int,
     section_id: int,
     content_version_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Check if content is editable for a specific section
@@ -1058,7 +1093,7 @@ async def edit_check_content(
         content_version_id=content_version_id
     )
 
-    return await content_edit_handler(request_data, db)
+    return await content_edit_handler(request_data, db_t)
 
 
 @my_trials_router.put("/content/update/{deliverable_id}/{section_id}/{content_version_id}")
@@ -1068,7 +1103,8 @@ async def update_section_content(
     section_id: int,
     content_version_id: int,
     request_data: UpdateSectionContentForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update content for a section
@@ -1083,7 +1119,7 @@ async def update_section_content(
     request_data.section_id = section_id
     request_data.content_version_id = content_version_id
 
-    return await update_content_handler(request_data, db)
+    return await update_content_handler(request_data, db_t)
 
 
 @my_trials_router.put("/content/finish-edit/{deliverable_id}/{section_id}/{content_version_id}")
@@ -1092,7 +1128,8 @@ async def finish_edit_content(
     deliverable_id: int,
     section_id: int,
     content_version_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Finish editing content for a specific section (unlock content)
@@ -1109,7 +1146,7 @@ async def finish_edit_content(
         content_version_id=content_version_id
     )
 
-    return await content_finish_edit_handler(request_data, db)
+    return await content_finish_edit_handler(request_data, db_t)
 
 
 @my_trials_router.put("/content/lock-status/{deliverable_id}/{section_id}/{content_version_id}")
@@ -1119,7 +1156,8 @@ async def update_content_lock_status(
     section_id: int,
     content_version_id: int,
     request_data: LockUnlockContentForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update lock status for a section content
@@ -1134,7 +1172,7 @@ async def update_content_lock_status(
     request_data.section_id = section_id
     request_data.content_version_id = content_version_id
 
-    return await update_content_lock_status_handler(request_data, db)
+    return await update_content_lock_status_handler(request_data, db_t)
 
 
 # ------------------------------------------------
@@ -1148,7 +1186,8 @@ async def add_section_comment(
     section_id: int,
     content_version_id: int,
     request_data: AddSectionCommentForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Add a comment to a section
@@ -1162,7 +1201,7 @@ async def add_section_comment(
     request_data.section_id = section_id
     request_data.content_version_id = content_version_id
 
-    return await add_comment_handler(request_data, db)
+    return await add_comment_handler(request_data, db_t)
 
 
 @my_trials_router.post("/comments/reply/{deliverable_id}/{section_id}/{parent_comment_id}")
@@ -1172,7 +1211,8 @@ async def add_reply_comment(
     section_id: int,
     parent_comment_id: int,
     request_data: AddReplyCommentForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Add a reply to an existing comment in a section
@@ -1185,7 +1225,7 @@ async def add_reply_comment(
     request_data.section_id = section_id
     request_data.parent_comment_id = parent_comment_id
 
-    return await add_reply_comment_handler(request_data, db)
+    return await add_reply_comment_handler(request_data, db_t)
 
 
 @my_trials_router.delete("/comments/delete/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
@@ -1195,7 +1235,8 @@ async def delete_section_comment(
     section_id: int,
     content_version_id: int,
     comment_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Delete a comment from a section
@@ -1215,7 +1256,7 @@ async def delete_section_comment(
         comment_id=comment_id
     )
 
-    return await delete_comment_handler(request_data, db)
+    return await delete_comment_handler(request_data, db_t)
 
 
 @my_trials_router.get("/comments/detail/{deliverable_id}/{section_id}/{content_version_id}")
@@ -1224,7 +1265,8 @@ async def get_content_comments(
     deliverable_id: str,
     section_id: int,
     content_version_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get comments for a specific content version
@@ -1241,7 +1283,7 @@ async def get_content_comments(
         content_version_id=content_version_id
     )
 
-    return await get_comment_detail_handler(request_data, db)
+    return await get_comment_detail_handler(request_data, db_t)
 
 
 @my_trials_router.put("/comments/edit/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
@@ -1252,7 +1294,8 @@ async def edit_section_comment(
     content_version_id: int,
     comment_id: int,
     request_data: EditSectionCommentForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Edit a comment in a section
@@ -1269,7 +1312,7 @@ async def edit_section_comment(
     request_data.content_version_id = content_version_id
     request_data.comment_id = comment_id
 
-    return await edit_comment_handler(request_data, db)
+    return await edit_comment_handler(request_data, db_t)
 
 
 @my_trials_router.get("/feedback/detail/{deliverable_id}/{section_id}")
@@ -1277,7 +1320,8 @@ async def get_section_feedbacks(
     user_context: CurrentUserContext,
     deliverable_id: str,
     section_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get feedbacks for a specific section
@@ -1292,7 +1336,7 @@ async def get_section_feedbacks(
         section_id=section_id
     )
 
-    return await get_feedback_detail_handler(request_data, db)
+    return await get_feedback_detail_handler(request_data, db_t)
 
 
 @my_trials_router.patch("/feedback/update/{deliverable_id}/{section_id}/{feedback_id}")
@@ -1302,7 +1346,8 @@ async def updated_section_feedback(
     section_id: int,
     feedback_id: int,
     request_data: UpdateSectionFeedbackForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Edit a comment in a section
@@ -1318,7 +1363,7 @@ async def updated_section_feedback(
     request_data.section_id = section_id
     request_data.feedback_id = feedback_id
 
-    return await update_feedback_handler(request_data, db)
+    return await update_feedback_handler(request_data, db_t)
 
 
 @my_trials_router.delete("/feedback/delete/{deliverable_id}/{section_id}/{feedback_id}")
@@ -1327,7 +1372,8 @@ async def delete_section_feedback(
     deliverable_id: str,
     section_id: int,
     feedback_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Delete a feedback from a section
@@ -1345,7 +1391,7 @@ async def delete_section_feedback(
         feedback_id=feedback_id
     )
 
-    return await delete_feedback_handler(request_data, db)
+    return await delete_feedback_handler(request_data, db_t)
 
 
 # ------------------------------------------------
@@ -1357,7 +1403,8 @@ async def get_workflow_details(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get workflow details for a section
@@ -1372,7 +1419,7 @@ async def get_workflow_details(
         section_id=section_id
     )
 
-    return await get_workflow_detail_handler(request_data, db)
+    return await get_workflow_detail_handler(request_data, db_t)
 
 
 @my_trials_router.get("/workflow/event-logs/{deliverable_id}/{section_id}")
@@ -1380,7 +1427,8 @@ async def get_section_event_logs(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     content_version_id: Optional[int] = Query(None, description="Search by content_version_id"),
 ):
     """
@@ -1399,7 +1447,7 @@ async def get_section_event_logs(
         content_version_id=content_version_id
     )
 
-    return await get_section_event_logs_handler(request_data, db)
+    return await get_section_event_logs_handler(request_data, db_t)
 
 
 @my_trials_router.put("/workflow/status-update/{deliverable_id}/{section_id}/{content_version_id}")
@@ -1409,7 +1457,8 @@ async def update_workflow_status(
     section_id: int,
     content_version_id: int,
     request_data: WorkflowStatusUpdateForm,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update workflow status for a section
@@ -1425,4 +1474,4 @@ async def update_workflow_status(
     request_data.section_id = section_id
     request_data.content_version_id = content_version_id
 
-    return await update_workflow_status_handler(request_data, db)
+    return await update_workflow_status_handler(request_data, db_t)

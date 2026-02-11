@@ -15,31 +15,38 @@ logging.basicConfig(level=logging.INFO)
 class EditMyTrialsForm(BaseModel):
     """Request model for editing a trial"""
     my_trials_id        : Optional[int] = Field(None, description="Trial ID to edit")
-    org_id              : Optional[int] = Field(None, description="Organization ID")
     user_id             : Optional[int] = Field(None, description="User ID")
     
-    # Basic trial fields
-    trial_id            : Optional[str] = Field(None, description="Trial ID to update")
-    my_trials_version_name : Optional[str] = Field(None, description="Version name to update")
+    # Basic metadata fields
     status              : Optional[str] = Field(None, description="Status to update")
     tags                : Optional[List[str]] = Field(None, description="Tags to update")
     notes               : Optional[str] = Field(None, description="Notes to update")
     
-    # Trial information fields (now direct fields in MyTrial)
-    trial_title         : Optional[str] = Field(None, description="Trial title to update")
-    conditions          : Optional[List[str]] = Field(None, description="Conditions to update")
+    # Comprehensive trial information fields
+    trial_identifiers   : Optional[Dict[str, Any]] = Field(None, description="Trial identifiers (NCT ID, EudraCT, etc.)")
+    official_title      : Optional[str] = Field(None, description="Official trial title")
+    brief_title         : Optional[str] = Field(None, description="Brief trial title")
+    conditions          : Optional[List[str]] = Field(None, description="Medical conditions studied")
+    interventions       : Optional[Dict[str, Any]] = Field(None, description="Trial interventions")
+    phase               : Optional[str] = Field(None, description="Trial phase")
+    study_type          : Optional[str] = Field(None, description="Type of study")
+    primary_sponsors    : Optional[Dict[str, Any]] = Field(None, description="Primary sponsors")
+    all_sponsors        : Optional[Dict[str, Any]] = Field(None, description="All sponsors")
+    study_duration      : Optional[Dict[str, Any]] = Field(None, description="Study duration details")
+    target_enrollment   : Optional[Dict[str, Any]] = Field(None, description="Target enrollment")
+    brief_summary       : Optional[str] = Field(None, description="Brief summary")
+    detailed_description: Optional[str] = Field(None, description="Detailed description")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "my_trials_id": 1,
-                "org_id": 456,
-                "trial_id": "NCT04567890",
-                "my_trials_version_name": "Version 2.0",
+                "user_id": 123,
                 "status": "in_progress",
                 "tags": ["oncology", "updated"],
-                "trial_title": "Updated Trial Title",
-                "conditions": ["New Condition"]
+                "official_title": "Updated Trial Title",
+                "conditions": ["Updated Condition"],
+                "phase": "Phase 3"
             }
         }
     }
@@ -48,10 +55,7 @@ class EditMyTrialsForm(BaseModel):
 async def handler(form: EditMyTrialsForm, db: DBSession):
     try:
         # Find the trial
-        query = select(MyTrial).where(
-            MyTrial.id == form.my_trials_id,
-            MyTrial.org_id == form.org_id
-        )
+        query = select(MyTrial).where(MyTrial.id == form.my_trials_id)
         
         result = await db.execute(query)
         trial = result.scalar_one_or_none()
@@ -59,36 +63,70 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
         if not trial:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Trial not found or access denied",
+                message="Trial not found",
                 data=None
             )
         
-        # Update basic trial fields (fields now in MyTrial directly)
-        if form.trial_id is not None:
-            trial.trial_display_id = form.trial_id
+        # Update basic metadata fields (only if explicitly sent in request)
+        if 'status' in form.model_fields_set:
+            if form.status is not None:
+                trial.status = TrialStatus(form.status)
+            else:
+                trial.status = None
         
-        if form.my_trials_version_name is not None:
-            trial.trial_version = form.my_trials_version_name
+        if 'tags' in form.model_fields_set:
+            if form.tags is not None:
+                # Remove duplicates
+                trial.tags = list(set(form.tags))
+            else:
+                trial.tags = None
         
-        if form.status is not None:
-            trial.status = TrialStatus(form.status)
-        
-        if form.tags is not None:
-            # Remove duplicates
-            trial.tags = list(set(form.tags))
-        
-        if form.notes is not None:
+        if 'notes' in form.model_fields_set:
             trial.notes = form.notes
         
-        # Update trial info fields (now direct fields in MyTrial)
-        if form.trial_title is not None:
-            trial.trial_title = form.trial_title
+        # Update comprehensive trial information fields (only if explicitly sent in request)
+        if 'trial_identifiers' in form.model_fields_set:
+            trial.trial_identifiers = form.trial_identifiers
         
-        if form.conditions is not None:
+        if 'official_title' in form.model_fields_set:
+            trial.official_title = form.official_title
+        
+        if 'brief_title' in form.model_fields_set:
+            trial.brief_title = form.brief_title
+        
+        if 'conditions' in form.model_fields_set:
             trial.conditions = form.conditions
+        
+        if 'interventions' in form.model_fields_set:
+            trial.interventions = form.interventions
+        
+        if 'phase' in form.model_fields_set:
+            trial.phase = form.phase
+        
+        if 'study_type' in form.model_fields_set:
+            trial.study_type = form.study_type
+        
+        if 'primary_sponsors' in form.model_fields_set:
+            trial.primary_sponsors = form.primary_sponsors
+        
+        if 'all_sponsors' in form.model_fields_set:
+            trial.all_sponsors = form.all_sponsors
+        
+        if 'study_duration' in form.model_fields_set:
+            trial.study_duration = form.study_duration
+        
+        if 'target_enrollment' in form.model_fields_set:
+            trial.target_enrollment = form.target_enrollment
+        
+        if 'brief_summary' in form.model_fields_set:
+            trial.brief_summary = form.brief_summary
+        
+        if 'detailed_description' in form.model_fields_set:
+            trial.detailed_description = form.detailed_description
         
         # Commit changes
         await db.commit()
+        await db.refresh(trial)
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -119,13 +157,16 @@ if __name__ == "__main__":
     
     request = EditMyTrialsForm(
         my_trials_id=2,
-        org_id=1,
-        trial_id="NCT04567890",
-        my_trials_version_name="Version 2.0",
-        status="in_progress",
-        tags=["oncology", "updated"],
-        trial_title="Updated Trial Title"
+        user_id=1,
+        status="active",
+        tags=["oncology", "phase3", "updated"],
+        official_title="Updated Official Trial Title",
+        brief_title="Updated Brief Title",
+        conditions=["Breast Cancer", "Stage II-III"],
+        phase="Phase 3",
+        study_type="Interventional",
+        brief_summary="This is an updated summary of the clinical trial."
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print(result)

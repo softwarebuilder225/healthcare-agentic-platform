@@ -14,7 +14,6 @@ logging.basicConfig(level=logging.INFO)
 class UpdateMyTrialsForm(BaseModel):
     """Request model for updating a trial"""
     my_trials_id    : Optional[int] = Field(None, description="Trial ID to update")
-    org_id          : Optional[int] = Field(None, description="Organization ID")
     user_id         : Optional[int] = Field(None, description="User ID")
     tags            : Optional[List[str]] = Field(None, description="Tags to update")
     status          : Optional[str] = Field(None, description="Trial status to update")
@@ -34,11 +33,8 @@ class UpdateMyTrialsForm(BaseModel):
 
 async def handler(form: UpdateMyTrialsForm, db: DBSession):
     try:
-        # Find the trial by ID and org_id
-        query = select(MyTrial).where(
-            MyTrial.id == form.my_trials_id,
-            MyTrial.org_id == form.org_id
-        )
+        # Find the trial by ID
+        query = select(MyTrial).where(MyTrial.id == form.my_trials_id)
         
         result = await db.execute(query)
         trial = result.scalar_one_or_none()
@@ -46,21 +42,24 @@ async def handler(form: UpdateMyTrialsForm, db: DBSession):
         if not trial:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Trial not found or access denied",
+                message="Trial not found",
                 data=None
             )
         
-        # Update tags if provided
-        if form.tags is not None:
-            # Convert tags to set to remove duplicates, then back to list
-            trial.tags = list(set(form.tags))
+        # Update tags if explicitly sent (including null)
+        if 'tags' in form.model_fields_set:
+            if form.tags is not None:
+                # Convert tags to set to remove duplicates, then back to list
+                trial.tags = list(set(form.tags))
+            else:
+                trial.tags = None
         
-        # Update status if provided
-        if form.status is not None:
+        # Update status if explicitly sent (including null)
+        if 'status' in form.model_fields_set:
             trial.status = form.status
         
-        # Update notes if provided
-        if form.notes is not None:
+        # Update notes if explicitly sent (including null)
+        if 'notes' in form.model_fields_set:
             trial.notes = form.notes
         
         # Commit changes
@@ -86,12 +85,11 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = UpdateMyTrialsForm(
-        org_id=1,
         my_trials_id=2,
         tags=["oncology", "phase-3"],
-        status="in_progress",
+        status="active",
         notes="Updated trial with additional requirements"
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print(result)

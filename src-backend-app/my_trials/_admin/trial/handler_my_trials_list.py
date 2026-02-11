@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func, or_
 
 from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
+from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus
 from common.utils.utils_user_details import _get_user_details
@@ -13,28 +14,18 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class PaginationParams(BaseModel):
-    """Pagination parameters"""
-    page: int = Field(default=0, ge=0, description="Page number (0-based)")
-    limit: int = Field(default=20, ge=1, le=100, description="Maximum number of results per page")
-    sort_by: str = Field(default="updated_at", description="Field to sort by")
-    sort_dir: str = Field(default="desc", description="Sort direction (asc/desc)")
-
-
 class TrialListForm(BaseModel):
     """Request model for getting list of trials"""
     user_id: Optional[int] = Field(None, description="User ID")
-    org_id: Optional[int] = Field(None, description="Organization ID")
     trial_id: Optional[str] = Field(None, description="Filter by specific trial ID")
     status: Optional[List[str]] = Field(None, description="Filter by trial statuses")
     tags: Optional[List[str]] = Field(None, description="Filter by tags")
     notes: Optional[str] = Field(None, description="Search in notes")
-    pagination: Optional[PaginationParams] = Field(default_factory=PaginationParams, description="Pagination parameters")
+    pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
 
     model_config = {
         "json_schema_extra": {
             "example": {
-                "org_id": 1,
                 "trial_id": "MT-00000001",
                 "status": ["draft", "in_progress"],
                 "tags": ["oncology", "phase3"],
@@ -50,21 +41,10 @@ class TrialListForm(BaseModel):
     }
 
 
-class TrialListResponse(BaseModel):
-    """Response model for trial list"""
-    trials: List[Dict[str, Any]]
-    total: int
-    page: int
-    limit: int
-    total_pages: int
-
-
 async def handler(form: TrialListForm, db: DBSession):
     try:
-        # Build the base query (fields now in MyTrial directly)
-        query = select(MyTrial).where(
-            MyTrial.org_id == form.org_id
-        )
+        # Build the base query
+        query = select(MyTrial)
         
         # Apply filters
         if form.trial_id:
@@ -99,57 +79,53 @@ async def handler(form: TrialListForm, db: DBSession):
         total_result = await db.execute(count_query)
         total = total_result.scalar()
         
+        # Get pagination parameters
+        page = form.pagination.page
+        limit = form.pagination.limit
+        sort_by = form.pagination.sort_by
+        sort_dir = form.pagination.sort_dir
+        
         # Apply sorting
-        pagination = form.pagination or PaginationParams()
-        sort_field = getattr(MyTrial, pagination.sort_by, MyTrial.updated_at)
-        if pagination.sort_dir.lower() == "asc":
+        sort_field = getattr(MyTrial, sort_by, MyTrial.updated_at)
+        if sort_dir.lower() == "asc":
             query = query.order_by(sort_field.asc())
         else:
             query = query.order_by(sort_field.desc())
         
         # Apply pagination
-        query = query.offset(pagination.page * pagination.limit).limit(pagination.limit)
+        query = query.offset(page * limit).limit(limit)
         
         # Execute query
         result = await db.execute(query)
         trials = result.scalars().unique().all()
         
-        # Prepare response data (all fields now in MyTrial directly)
+        # Prepare response data with only specified fields
         trials_data = []
         for trial in trials:
             trial_data = {
                 "id": trial.id,
-                "trial_id": trial.trial_display_id,
-                "org_id": trial.org_id,
-                "status": trial.status.value if trial.status else None,
-                "tags": trial.tags or [],
-                "notes": trial.notes,
+                "trial_uq_id": trial.trial_uq_id,
+                "trial_display_id": trial.trial_display_id,
                 "trial_title": trial.trial_title,
-                "conditions": trial.conditions or [],
-                "created_at": trial.created_at.isoformat() if trial.created_at else None,
-                "created_by": trial.created_by,
-                "updated_at": trial.updated_at.isoformat() if trial.updated_at else None,
-                "updated_by": trial.updated_by,
-                # Team members deprecated - user implementing permissions later
-                "team_members": []
+                "phase": trial.phase,
+                "conditions": trial.conditions or []
             }
             trials_data.append(trial_data)
         
-        # Calculate total pages
-        total_pages = (total + pagination.limit - 1) // pagination.limit
-        
-        response = TrialListResponse(
-            trials=trials_data,
-            total=total,
-            page=pagination.page,
-            limit=pagination.limit,
-            total_pages=total_pages
+        # Get pagination metadata
+        pagination = get_pagination_dict(
+            total_count=total,
+            page=page,
+            limit=limit
         )
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {len(trials_data)} trials (page {pagination.page + 1} of {total_pages})",
-            data=response.model_dump()
+            message="Trials retrieved successfully",
+            data={
+                "trials": trials_data,
+                "pagination": pagination
+            }
         )
         
     except Exception as e:
@@ -165,14 +141,13 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = TrialListForm(
-        org_id=1,
-        pagination=PaginationParams(
-            page=0,
-            limit=20,
-            sort_by="updated_at",
-            sort_dir="desc"
-        )
+        pagination={
+            "page": 0,
+            "limit": 20,
+            "sort_by": "updated_at",
+            "sort_dir": "desc"
+        }
     )
     
-    result = test_handler(handler, request, stage='dev')
-    print("Trial list result:", result)
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)
