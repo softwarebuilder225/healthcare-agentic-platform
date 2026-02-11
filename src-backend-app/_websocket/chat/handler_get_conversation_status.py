@@ -69,7 +69,7 @@ async def handler(
         async with get_websocket_db_session(connection_id, send_error_on_exception=False) as db_session:
             from my_trials._util.utils_conversation import validate_conversation_access
             from sqlalchemy import update
-            from common.sqlalchemy_models.my_trials._general.chat import Conversation
+            from common.sqlalchemy_models.my_trials._agent.chat import Conversation
             
             # Validate access
             conversation = await validate_conversation_access(

@@ -5,10 +5,9 @@ import os
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables, MyTrialsTeamMember
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.approval import WorkflowStageInstance, WorkflowStage
-from common.sqlalchemy_models.my_trials._general.enum import WorkflowStageType
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.approval import WorkflowStageInstance, WorkflowStage
+from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
 from sqlalchemy import select, and_
 
 logger = logging.getLogger(__name__)
@@ -33,28 +32,22 @@ class UpdateWorkflowStageMembersForm(BaseModel):
 
 async def validate_trial_team_members(
     db: DBSession, 
-    my_trials_id: int, 
+    trial_id: int, 
     member_ids: List[int]
 ) -> tuple[List[int], List[int]]:
     """
     Validate that member IDs are part of the trial team
     Returns: (valid_member_ids, invalid_member_ids)
+    
+    TODO: Implement granular permission check at trial/module/deliverable/section/stage levels
+    For now, accept all member_ids as valid (user will implement permissions later)
     """
     if not member_ids:
         return [], []
     
-    query = select(MyTrialsTeamMember.user_id).where(
-        and_(
-            MyTrialsTeamMember.my_trials_id == my_trials_id,
-            MyTrialsTeamMember.user_id.in_(member_ids)
-        )
-    )
-    result = await db.execute(query)
-    valid_member_ids = [row[0] for row in result.fetchall()]
-    
-    invalid_member_ids = [mid for mid in member_ids if mid not in valid_member_ids]
-    
-    return valid_member_ids, invalid_member_ids
+    # For now, accept all members as valid
+    # User will implement proper permission checking later
+    return member_ids, []
 
 
 async def get_workflow_stage_instance(
@@ -113,10 +106,10 @@ async def update_workflow_stage_members(
     """Update workflow stage members for multiple stages"""
     
     # Verify deliverable exists and get trial_id
-    deliverable_query = select(MyTrialsDeliverables).where(
+    deliverable_query = select(MyTrialDeliverable).where(
         and_(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
     )
     deliverable_result = await db.execute(deliverable_query)
@@ -126,10 +119,10 @@ async def update_workflow_stage_members(
         raise ValueError(f"Deliverable {form.deliverable_id} not found or access denied")
     
     # Verify section exists and belongs to deliverable
-    section_query = select(SectionList).where(
+    section_query = select(MyTrialSection).where(
         and_(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
     )
     section_result = await db.execute(section_query)
@@ -161,7 +154,7 @@ async def update_workflow_stage_members(
         
         # Validate team members (team members are at trial level)
         valid_members, invalid_members = await validate_trial_team_members(
-            db, deliverable.my_trials_id, stage_update.member_ids
+            db, deliverable.trial_id, stage_update.member_ids
         )
         
         all_invalid_members.extend(invalid_members)

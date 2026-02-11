@@ -13,24 +13,20 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, decode_token
 
 # Import handlers
-from my_trials._general.dashboard.handler_my_trials_list import handler as list_trials_handler, TrialListForm
-from my_trials._general.dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
-from my_trials._general.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
-from my_trials._general.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
-from my_trials._general.dashboard.team_members.handler_my_trials_team_get import handler as get_team_members_handler, GetTeamMembersForm
-from my_trials._general.dashboard.team_members.handler_my_trials_team_add import handler as add_team_members_handler, AddTeamMembersForm
-from my_trials._general.dashboard.team_members.handler_my_trials_team_update import handler as update_team_members_handler, UpdateTeamMembersForm
-from my_trials._general.dashboard.team_members.handler_my_trials_team_delete import handler as delete_team_members_handler, DeleteTeamMembersForm
+from my_trials._admin.trial.handler_my_trials_list import handler as list_trials_handler, TrialListForm
+from my_trials._admin.trial.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
+from my_trials._admin.trial.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
+from my_trials._admin.trial.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
 
 # Import deliverables handlers
-from my_trials._general.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
-from my_trials._general.deliverables.handler_my_trials_deliverables_add_remove import handler as add_remove_deliverables_handler, UpdateMyTrialsDeliverablesForm
-from my_trials._general.deliverables.handler_my_trials_deliverables_available import handler as get_available_deliverables_handler, AvailableDeliverablesForm
-from my_trials._general.deliverables.handler_my_trials_deliverables_update import handler as update_deliverable_handler, UpdateDeliverableForm
-from my_trials._general.deliverables.handler_my_trials_deliverables_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
-from my_trials._general.deliverables.handler_my_trials_deliverables_update_workflow import handler as update_deliverable_workflow_handler, UpdateDeliverableWorkflowForm
-from my_trials._general.deliverables.context.handler_trial_context_list import handler as get_trial_contexts_handler, TrialContextListForm
-from my_trials._general.deliverables.context.handler_trial_context_update import handler as update_trial_contexts_handler, UpdateTrialContextsForm
+from my_trials._admin.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
+from my_trials._admin.deliverables.handler_my_trials_deliverables_add_remove import handler as add_remove_deliverables_handler, UpdateMyTrialsDeliverablesForm
+from my_trials._admin.deliverables.handler_my_trials_deliverables_available import handler as get_available_deliverables_handler, AvailableDeliverablesForm
+from my_trials._admin.deliverables.handler_my_trials_deliverables_update import handler as update_deliverable_handler, UpdateDeliverableForm
+from my_trials._admin.deliverables.handler_my_trials_deliverables_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
+from my_trials._admin.deliverables.handler_my_trials_deliverables_update_workflow import handler as update_deliverable_workflow_handler, UpdateDeliverableWorkflowForm
+from my_trials._admin.deliverables.context.handler_trial_context_list import handler as get_trial_contexts_handler, TrialContextListForm
+from my_trials._admin.deliverables.context.handler_trial_context_update import handler as update_trial_contexts_handler, UpdateTrialContextsForm
 
 # Import section handlers
 from my_trials.sections.initialize.handler_sections_initialiaze                  import handler as initialize_section_handler, InitializeSectionForm
@@ -77,11 +73,11 @@ from common.models.protocol.chat_models import (
 )
 
 # Import Data Hub handlers
-from my_trials._general.data_hub.handler_my_trials_data_hub_add import handler as add_data_hub_handler, AddDataHubItemForm
-from my_trials._general.data_hub.handler_my_trials_data_hub_list import handler as list_data_hub_handler, ListDataHubItemsForm
-from my_trials._general.data_hub.handler_my_trials_data_hub_edit import handler as edit_data_hub_handler, EditDataHubItemForm
-from my_trials._general.data_hub.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
-from my_trials._general.data_hub.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
+from my_trials._admin.data_hub.handler_my_trials_data_hub_add import handler as add_data_hub_handler, AddDataHubItemForm
+from my_trials._admin.data_hub.handler_my_trials_data_hub_list import handler as list_data_hub_handler, ListDataHubItemsForm
+from my_trials._admin.data_hub.handler_my_trials_data_hub_edit import handler as edit_data_hub_handler, EditDataHubItemForm
+from my_trials._admin.data_hub.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
+from my_trials._admin.data_hub.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
 
 
 my_trials_router = APIRouter()
@@ -443,74 +439,75 @@ async def delete_data_hub_item(
     return await delete_data_hub_handler(form, db)
 
 
-@my_trials_router.post("/team/{my_trials_id}/add")
-async def add_team_members(
-    my_trials_id: int,
-    team_data: AddTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Add team members to a trial"""
-    # Override the my_trials_id from the URL path
-    team_data.my_trials_id = my_trials_id
-    team_data.user_id = user_context['user_id']
-    team_data.org_id = user_context['active_org_id']
 
-    return await add_team_members_handler(team_data, db)
+# @my_trials_router.post("/team/{my_trials_id}/add")
+# async def add_team_members(
+#     my_trials_id: int,
+#     team_data: AddTeamMembersForm,
+#     user_context: CurrentUserContext,
+#     db: DBSession
+# ):
+#     """Add team members to a trial"""
+#     # Override the my_trials_id from the URL path
+#     team_data.my_trials_id = my_trials_id
+#     team_data.user_id = user_context['user_id']
+#     team_data.org_id = user_context['active_org_id']
+
+#     return await add_team_members_handler(team_data, db)
 
 
-@my_trials_router.put("/team/{my_trials_id}")
-async def update_team_members(
-    update_data: UpdateTeamMembersForm,
-    my_trials_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Sync team members for a trial - adds new members, updates existing ones, and removes those not in the list
+# @my_trials_router.put("/team/{my_trials_id}")
+# async def update_team_members(
+#     update_data: UpdateTeamMembersForm,
+#     my_trials_id: int,
+#     user_context: CurrentUserContext,
+#     db: DBSession
+# ):
+#     """
+#     Sync team members for a trial - adds new members, updates existing ones, and removes those not in the list
     
-    - **my_trials_id**: Trial ID to update team members for
-    - **update_data**: Complete list of team members (will add new, update existing, remove others)
-    """
+#     - **my_trials_id**: Trial ID to update team members for
+#     - **update_data**: Complete list of team members (will add new, update existing, remove others)
+#     """
     
-    # Ensure the my_trials_id from the path is used
-    update_data.my_trials_id = my_trials_id
-    update_data.user_id = user_context['user_id']
-    update_data.org_id = user_context['active_org_id']
+#     # Ensure the my_trials_id from the path is used
+#     update_data.my_trials_id = my_trials_id
+#     update_data.user_id = user_context['user_id']
+#     update_data.org_id = user_context['active_org_id']
     
-    return await update_team_members_handler(update_data, db)
+#     return await update_team_members_handler(update_data, db)
 
 
-@my_trials_router.put("/team/{my_trials_id}/delete")
-async def delete_team_members(
-    my_trials_id: int,
-    team_data: DeleteTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Remove team members from a trial"""
-    # Override the my_trials_id from the URL path
-    team_data.my_trials_id = my_trials_id
-    team_data.user_id = user_context['user_id']
+# @my_trials_router.put("/team/{my_trials_id}/delete")
+# async def delete_team_members(
+#     my_trials_id: int,
+#     team_data: DeleteTeamMembersForm,
+#     user_context: CurrentUserContext,
+#     db: DBSession
+# ):
+#     """Remove team members from a trial"""
+#     # Override the my_trials_id from the URL path
+#     team_data.my_trials_id = my_trials_id
+#     team_data.user_id = user_context['user_id']
 
-    return await delete_team_members_handler(team_data, db)
+#     return await delete_team_members_handler(team_data, db)
 
 
-@my_trials_router.delete("/team/{my_trials_id}/members/{user_id_to_delete}")
-async def delete_single_team_member(
-    my_trials_id: int,
-    user_id_to_delete: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Remove a single team member from a trial"""
-    form = DeleteTeamMembersForm(
-        my_trials_id=my_trials_id,
-        user_ids=[user_id_to_delete],
-        user_id=user_context['user_id']
-    )
+# @my_trials_router.delete("/team/{my_trials_id}/members/{user_id_to_delete}")
+# async def delete_single_team_member(
+#     my_trials_id: int,
+#     user_id_to_delete: int,
+#     user_context: CurrentUserContext,
+#     db: DBSession
+# ):
+#     """Remove a single team member from a trial"""
+#     form = DeleteTeamMembersForm(
+#         my_trials_id=my_trials_id,
+#         user_ids=[user_id_to_delete],
+#         user_id=user_context['user_id']
+#     )
     
-    return await delete_team_members_handler(form, db)
+#     return await delete_team_members_handler(form, db)
 
 
 # ------------------------------------------------

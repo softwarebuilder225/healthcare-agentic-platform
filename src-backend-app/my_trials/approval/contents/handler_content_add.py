@@ -5,11 +5,10 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
-from common.sqlalchemy_models.my_trials._general.chat import ConversationMessage, Conversation
-from common.sqlalchemy_models.my_trials._general.enum import ContentVersionStatus
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.approval import SectionContentVersion
+from common.sqlalchemy_models.my_trials._agent.chat import ConversationMessage, Conversation
+from common.sqlalchemy_models.my_trials._main.enum import ContentVersionStatus
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -63,9 +62,9 @@ class ContentResponse(BaseModel):
 async def handler(form: CopyMessageToSectionForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id       == form.deliverable_id,
-            MyTrialsDeliverables.org_id   == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id       == form.deliverable_id,
+            MyTrialDeliverable.org_id   == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()

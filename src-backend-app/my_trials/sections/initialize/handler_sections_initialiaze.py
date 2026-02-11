@@ -7,16 +7,18 @@ import os
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.sections import (
-    SectionList, SectionInfo, SectionAgentSettings
+from common.sqlalchemy_models.my_trials._main.my_trial import (
+    MyTrialSection, MyTrialSectionContext, MyTrialDeliverable
 )
-from common.sqlalchemy_models.my_trials._general.approval import (
+from common.sqlalchemy_models.my_trials._agent.agent import SectionAgentSettings, AgentMaster
+from common.sqlalchemy_models.my_trials._main.approval import (
     WorkflowDefinition, WorkflowStage, WorkflowStageInstance
 )
-from common.sqlalchemy_models.my_trials._general.agent import AgentMaster
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.enum import (
-    SectionType, SectionStatus, WorkflowType, WorkflowStageType, WorkflowStatus, AgentType
+from common.sqlalchemy_models.my_trials._main.enum import (
+    SectionStatus, SectionType, WorkflowType, WorkflowStageType, WorkflowStatus
+)
+from common.sqlalchemy_models.my_trials._agent.enum import (
+    AgentType
 )
 from sqlalchemy import select, func, and_
 
@@ -86,17 +88,17 @@ async def get_section_definition(config_data: Dict[str, Any], section_type: Sect
     return None
 
 
-async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id: Optional[int] = None) -> Optional[tuple[MyTrialsDeliverables, str]]:
+async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id: Optional[int] = None) -> Optional[tuple[MyTrialDeliverable, str]]:
     """
     Validate that the deliverable exists and optionally belongs to the specified organization
     Returns tuple of (deliverable, deliverable_uq_id) if valid, None otherwise
     """
-    conditions = [MyTrialsDeliverables.id == deliverable_id]
+    conditions = [MyTrialDeliverable.id == deliverable_id]
     
     if org_id is not None:
-        conditions.append(MyTrialsDeliverables.org_id == org_id)
+        conditions.append(MyTrialDeliverable.org_id == org_id)
     
-    query = select(MyTrialsDeliverables).where(and_(*conditions))
+    query = select(MyTrialDeliverable).where(and_(*conditions))
     result = await db.execute(query)
     deliverable = result.scalar_one_or_none()
     
@@ -107,7 +109,7 @@ async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id
             logger.error(f"Deliverable {deliverable_id} not found")
         return None
     
-    # Get deliverable_uq_id from the MyTrialsDeliverables table
+    # Get deliverable_uq_id from the MyTrialDeliverable table
     deliverable_uq_id = deliverable.deliverable_uq_id.value
     
     return (deliverable, deliverable_uq_id)
@@ -115,9 +117,9 @@ async def validate_deliverable_exists(db: DBSession, deliverable_id: int, org_id
 
 async def check_section_exists(db: DBSession, deliverable_id: int, section_type: SectionType) -> bool:
     """Check if a section already exists for this deliverable and type"""
-    query = select(SectionList).where(
-        SectionList.deliverable_id == deliverable_id,
-        SectionList.section_type == section_type
+    query = select(MyTrialSection).where(
+        MyTrialSection.deliverable_id == deliverable_id,
+        MyTrialSection.section_type == section_type.value
     )
     result = await db.execute(query)
     existing_section = result.scalar_one_or_none()
@@ -127,9 +129,9 @@ async def check_section_exists(db: DBSession, deliverable_id: int, section_type:
 async def get_deliverable_workflow_definition(db: DBSession, deliverable_id: int) -> Optional[WorkflowDefinition]:
     """Get the workflow definition for a specific deliverable"""
     query = select(WorkflowDefinition).join(
-        MyTrialsDeliverables, MyTrialsDeliverables.workflow_definition_id == WorkflowDefinition.id
+        MyTrialDeliverable, MyTrialDeliverable.workflow_definition_id == WorkflowDefinition.id
     ).where(
-        MyTrialsDeliverables.id == deliverable_id,
+        MyTrialDeliverable.id == deliverable_id,
         WorkflowDefinition.is_active == True
     )
     result = await db.execute(query)
@@ -139,9 +141,9 @@ async def get_deliverable_workflow_definition(db: DBSession, deliverable_id: int
 async def get_workflow_stages_for_deliverable(db: DBSession, deliverable_id: int) -> List[WorkflowStage]:
     """Get workflow stages for a specific deliverable ordered by stage_order"""
     query = select(WorkflowStage).join(
-        MyTrialsDeliverables, MyTrialsDeliverables.workflow_definition_id == WorkflowStage.workflow_definition_id
+        MyTrialDeliverable, MyTrialDeliverable.workflow_definition_id == WorkflowStage.workflow_definition_id
     ).where(
-        MyTrialsDeliverables.id == deliverable_id
+        MyTrialDeliverable.id == deliverable_id
     ).order_by(WorkflowStage.stage_order)
     result = await db.execute(query)
     return result.scalars().all()
@@ -266,11 +268,11 @@ async def create_section_from_config(
     is_virtual = section_definition.get("is_virtual", False)
     
     # Create the section
-    new_section = SectionList(
+    new_section = MyTrialSection(
         deliverable_id=form.deliverable_id,
-        section_type=form.section_type,
-        section_number=section_definition["section_number"],
-        title=section_definition["title"],
+        section_type=form.section_type.value,
+        section_name=section_definition["title"],
+        section_description=section_definition.get("description"),
         status=SectionStatus.IN_PROGRESS,
         tags=form.tags or [],
         notes=form.notes
@@ -279,15 +281,14 @@ async def create_section_from_config(
     db.add(new_section)
     await db.flush()  # Get the section ID
     
-    # Create section info if background provided
+    # Create section context if background provided
     if form.additional_background:
-        section_info = SectionInfo(
-            deliverable_id=form.deliverable_id,
+        section_context = MyTrialSectionContext(
             section_id=new_section.id,
             info_type="background",
             info_content=form.additional_background
         )
-        db.add(section_info)
+        db.add(section_context)
     
     # Create agent settings
     agent_assignments = section_definition.get("default_agent_assignments", [])

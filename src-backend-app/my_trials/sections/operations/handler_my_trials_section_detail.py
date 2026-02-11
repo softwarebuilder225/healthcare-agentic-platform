@@ -6,11 +6,10 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import (
-    SectionList, SectionInfo
+from common.sqlalchemy_models.my_trials._main.my_trial import (
+    MyTrialDeliverable, MyTrialSection, MyTrialSectionContext
 )
-from common.sqlalchemy_models.my_trials._general.approval import (
+from common.sqlalchemy_models.my_trials._main.approval import (
     WorkflowStageInstance, WorkflowStage, WorkflowDefinition
 )
 
@@ -82,9 +81,9 @@ class DeliverableSectionDetailResponse(BaseModel):
 async def handler(form: SectionDetailForm, db: DBSession):
     try:
         # First verify deliverable exists and belongs to organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -97,9 +96,9 @@ async def handler(form: SectionDetailForm, db: DBSession):
             )
         
         # Find the deliverable section with related info loaded
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -113,10 +112,9 @@ async def handler(form: SectionDetailForm, db: DBSession):
             )
         
         # Get section info records
-        info_query = select(SectionInfo).where(
-            SectionInfo.section_id == form.section_id,
-            SectionInfo.deliverable_id == form.deliverable_id
-        ).order_by(SectionInfo.created_at)
+        info_query = select(MyTrialSectionContext).where(
+            MyTrialSectionContext.section_id == form.section_id
+        ).order_by(MyTrialSectionContext.created_at)
         
         info_result = await db.execute(info_query)
         section_infos = info_result.scalars().all()
