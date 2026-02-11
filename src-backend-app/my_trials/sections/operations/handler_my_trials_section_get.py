@@ -6,9 +6,8 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.models.deliverable_models import DeliverableSectionConfig
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.enum import SectionType, SectionStatus
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -48,9 +47,9 @@ class DeliverableSectionListItemResponse(BaseModel):
 async def handler(form: SectionListForm, db: DBSession):
     try:
         # First verify deliverable exists and belongs to organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -69,9 +68,9 @@ async def handler(form: SectionListForm, db: DBSession):
         content_section_types = DeliverableSectionConfig.get_content_sections(deliverable_uq_id)
         
         # Build query for all sections - sorted by section_number
-        query = select(SectionList).where(
-            SectionList.deliverable_id == form.deliverable_id
-        ).order_by(SectionList.section_number)
+        query = select(MyTrialSection).where(
+            MyTrialSection.deliverable_id == form.deliverable_id
+        ).order_by(MyTrialSection.section_number)
         
         # Execute query
         result = await db.execute(query)

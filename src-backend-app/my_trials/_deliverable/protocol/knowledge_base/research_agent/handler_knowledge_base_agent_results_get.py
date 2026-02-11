@@ -6,8 +6,8 @@ from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.knowledge_base import (
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
     KnowledgeBaseResearchAgentResults,
     KnowledgeBase,
     KnowledgeBaseResearchAgent
@@ -55,9 +55,9 @@ async def handler(form: GetResearchAgentResultsForm, db: DBSession) -> Dict[str,
     """
     try:
         # First verify deliverable exists and belongs to organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()

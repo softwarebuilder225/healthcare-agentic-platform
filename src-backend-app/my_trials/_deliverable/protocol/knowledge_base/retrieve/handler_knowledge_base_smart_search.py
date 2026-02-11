@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -71,9 +71,9 @@ async def handler(form: GetRelevantResultsForm, db: DBSession) -> Dict[str, Any]
     """
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        protocol_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(protocol_query)
         deliverable = deliverable_result.scalar_one_or_none()

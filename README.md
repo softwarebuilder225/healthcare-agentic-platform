@@ -17,6 +17,7 @@ Once the virtualenv is activated, you can install the required dependencies.
 
 ```
 pip install -r requirements.txt
+pip install --upgrade -r requirements.txt
 ```
 
 
@@ -66,6 +67,44 @@ DEPLOY BACKEND STACK IN DEV OR PRD
 ```
 cdk deploy -c stage=dev --all
 ```
+
+##### ALEMBIC MIGRATIONS
+
+1. Create Revision File using -
+
+```
+alembic -c alembic.ini revision -m "<<Message>>>"
+```
+
+909c7a3463d8 - Initial DB & Schema
+92ade6a3a1aa - Enums
+abbfeaadfb67 - My Trials
+f2baacb99586 - My Trial Agents
+c804f644f5c5 - My Trial Indexes
+
+
+
+2. This would create revision file in alembic/versions directory. If creating a table, then a manual update to revision file is needed. Please look at earlier revisions for examples.
+
+3.
+
+```
+STAGE=dev alembic upgrade +1
+STAGE=stg alembic upgrade +1
+STAGE=prd alembic upgrade +1
+```
+
+
+```
+STAGE=dev alembic downgrade -1
+STAGE=stg alembic downgrade -1
+STAGE=prd alembic downgrade -1
+```
+
+# Alembics
+
+13616dc93e75 - Initial DB & Schema
+
 
 
 ## 4. Locally Test Python Code

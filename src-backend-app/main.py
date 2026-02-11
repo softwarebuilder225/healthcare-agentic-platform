@@ -8,7 +8,7 @@ from common.security.security_headers_middleware import SecurityHeadersMiddlewar
 from my_trials._deliverable.protocol.protocol_routes  import protocol_router
 from general.general_routes                 import general_router
 from document.routes                        import document_router
-from manage.manage_routes                   import manage_router
+from kitsa_admin.kitsa_admin_routes         import kitsa_admin_router
 from site_selection.site_selection_routes   import site_selection_router
 from my_trials.my_trials_routes             import my_trials_router
 from _websocket.websocket_routes            import websocket_router
@@ -205,7 +205,7 @@ logger.info(f"Security headers exposed via CORS: {', '.join(security_headers_for
 app.include_router(general_router                   , prefix="/general"         , tags=["general"])
 app.include_router(document_router                  , prefix="/document"        , tags=["document"])
 app.include_router(protocol_router                  , prefix="/protocol"        , tags=["protocol"])
-app.include_router(manage_router                    , prefix="/manage"          , tags=["manage"])
+app.include_router(kitsa_admin_router               , prefix="/manage"          , tags=["manage", "kitsa_admin"])
 app.include_router(site_selection_router            , prefix="/site-selection"  , tags=["site-selection"])
 app.include_router(my_trials_router                 , prefix="/my-trials"       , tags=["my-trials"])
 app.include_router(websocket_router                 , prefix="/ws"              , tags=["websocket"])

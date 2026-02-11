@@ -7,13 +7,13 @@ from fastapi import HTTPException
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.knowledge_base import (
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent
 )
-from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub
-from common.sqlalchemy_models.ctgov import CtgovContent
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
+from common.sqlalchemy_models.my_trials._agent.ctgov_embeddings import CtgovContent
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -75,9 +75,9 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
     """
     try:
         # First verify protocol exists and belongs to organization
-        protocol_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        protocol_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(protocol_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -97,13 +97,13 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 KnowledgeBaseResearchAgent.source_url.label('research_url'),
                 CtgovContent.trial_title.label('ctgov_trial_title'),
                 CtgovContent.nct_id,
-                MyTrialsDataHub.title.label('data_hub_title'),
-                MyTrialsDataHub.s3_url,
-                MyTrialsDataHub.file_name
+                MyTrialDataHub.title.label('data_hub_title'),
+                MyTrialDataHub.s3_url,
+                MyTrialDataHub.file_name
             )
             .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
             .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
-            .outerjoin(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
+            .outerjoin(MyTrialDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialDataHub.id)
             .where(
                 and_(
                     KnowledgeBase.deliverable_id == form.deliverable_id,
@@ -120,7 +120,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             title_filters = or_(
                 KnowledgeBaseResearchAgent.title.ilike(f"%{form.document_name}%"),
                 CtgovContent.trial_title.ilike(f"%{form.document_name}%"),
-                MyTrialsDataHub.title.ilike(f"%{form.document_name}%")
+                MyTrialDataHub.title.ilike(f"%{form.document_name}%")
             )
             filters.append(title_filters)
 
@@ -159,8 +159,8 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
                 KnowledgeBase.ctgov_content_id == CtgovContent.id
             )
             .outerjoin(
-                MyTrialsDataHub,
-                KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id
+                MyTrialDataHub,
+                KnowledgeBase.my_trials_data_hub_id == MyTrialDataHub.id
             )
             .where(
                 and_(
@@ -185,7 +185,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> Dict[str, Any]:
             sort_column = case(
                 (KnowledgeBase.kb_research_agent_id != None, KnowledgeBaseResearchAgent.title),
                 (KnowledgeBase.ctgov_content_id != None, CtgovContent.trial_title),
-                (KnowledgeBase.my_trials_data_hub_id != None, MyTrialsDataHub.title),
+                (KnowledgeBase.my_trials_data_hub_id != None, MyTrialDataHub.title),
                 else_=""
             )
         elif sort_by == "source_type":

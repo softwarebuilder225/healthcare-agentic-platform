@@ -7,14 +7,15 @@ from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.knowledge_base import (
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentResults
 )
-from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub
-from common.sqlalchemy_models.ctgov import CtgovContent
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
+from common.sqlalchemy_models.my_trials._agent.ctgov_embeddings import CtgovContent
+
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -59,22 +60,22 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession):
         kb_query = (
             select(
                 KnowledgeBase,
-                MyTrialsDeliverables.id,
+                MyTrialDeliverable.id,
                 KnowledgeBaseResearchAgent.title.label('research_title'),
                 KnowledgeBaseResearchAgent.source_url.label('research_url'),
                 CtgovContent.trial_title.label('ctgov_trial_title'),
                 CtgovContent.nct_id,
-                MyTrialsDataHub.title.label('data_hub_title'),
-                MyTrialsDataHub.s3_url
+                MyTrialDataHub.title.label('data_hub_title'),
+                MyTrialDataHub.s3_url
             )
-            .join(MyTrialsDeliverables, KnowledgeBase.deliverable_id == MyTrialsDeliverables.id)
+            .join(MyTrialDeliverable, KnowledgeBase.deliverable_id == MyTrialDeliverable.id)
             .outerjoin(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
             .outerjoin(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
-            .outerjoin(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
+            .outerjoin(MyTrialDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialDataHub.id)
             .where(
                 KnowledgeBase.id == form.knowledge_base_id,
                 KnowledgeBase.deliverable_id == form.deliverable_id,
-                MyTrialsDeliverables.org_id == form.org_id
+                MyTrialDeliverable.org_id == form.org_id
             )
         )
         

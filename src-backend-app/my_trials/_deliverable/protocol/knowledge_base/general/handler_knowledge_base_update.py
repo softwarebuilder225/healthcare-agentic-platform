@@ -6,13 +6,13 @@ from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.knowledge_base import (
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent
 )
-from common.sqlalchemy_models.my_trials._general.data_hub import MyTrialsDataHub
-from common.sqlalchemy_models.ctgov import CtgovContent
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
+from common.sqlalchemy_models.my_trials._agent.ctgov_embeddings import CtgovContent
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -49,12 +49,12 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession):
         
         # Fetch knowledge base entry with protocol validation in one query
         kb_query = (
-            select(KnowledgeBase, MyTrialsDeliverables.id)
-            .join(MyTrialsDeliverables, KnowledgeBase.deliverable_id == MyTrialsDeliverables.id)
+            select(KnowledgeBase, MyTrialDeliverable.id)
+            .join(MyTrialDeliverable, KnowledgeBase.deliverable_id == MyTrialDeliverable.id)
             .where(
                 KnowledgeBase.id == form.knowledge_base_id,
                 KnowledgeBase.deliverable_id == form.deliverable_id,
-                MyTrialsDeliverables.org_id == form.org_id
+                MyTrialDeliverable.org_id == form.org_id
             )
         )
         

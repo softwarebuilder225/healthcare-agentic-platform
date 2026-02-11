@@ -13,9 +13,8 @@ from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.sections import SectionAgentSettings
-from common.sqlalchemy_models.my_trials._general.agent import AgentMaster
-from common.sqlalchemy_models.my_trials._general.enum import AgentType
+from common.sqlalchemy_models.my_trials._agent.agent import SectionAgentSettings, AgentMaster
+from common.sqlalchemy_models.my_trials._agent.enum import AgentType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
