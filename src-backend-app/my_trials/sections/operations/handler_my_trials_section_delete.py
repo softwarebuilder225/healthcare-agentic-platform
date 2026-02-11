@@ -5,9 +5,8 @@ from sqlalchemy import select, delete
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import (
-    SectionList, SectionInfo
+from common.sqlalchemy_models.my_trials._main.my_trial import (
+    MyTrialDeliverable, MyTrialSection, MyTrialSectionContext
 )
 
 logger = logging.getLogger(__name__)
@@ -36,9 +35,9 @@ class DeleteSectionForm(BaseModel):
 async def handler(form: DeleteSectionForm, db: DBSession):
     try:
         # First, verify the deliverable exists and belongs to the organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         
         deliverable_result = await db.execute(deliverable_query)
@@ -52,9 +51,9 @@ async def handler(form: DeleteSectionForm, db: DBSession):
             )
         
         # Find the deliverable section by ID and deliverable_id
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -68,14 +67,14 @@ async def handler(form: DeleteSectionForm, db: DBSession):
             )
         
         # Store section info for response
-        section_type = section.section_type.value
-        section_title = section.title
+        section_type = section.section_type
+        section_name = section.section_name
             
         # Delete the deliverable section directly without relying on cascade
         # This avoids issues with missing related tables
-        delete_section_stmt = delete(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        delete_section_stmt = delete(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         await db.execute(delete_section_stmt)

@@ -6,8 +6,8 @@ from pydantic import BaseModel
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import RefDeliverables
-from common.sqlalchemy_models.my_trials._general.enum import DeliverableType
+from common.sqlalchemy_models.my_trials._main.reference_tables import RefDeliverables
+from common.sqlalchemy_models.my_trials._main.enum import DeliverableType
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 

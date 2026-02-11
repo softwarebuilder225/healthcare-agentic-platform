@@ -161,7 +161,7 @@ class ChatService:
             
             # Mark conversation as active now that initialization is complete
             from sqlalchemy import update
-            from common.sqlalchemy_models.my_trials._general.chat import Conversation
+            from common.sqlalchemy_models.my_trials._agent.chat import Conversation
             await self.db_session.execute(
                 update(Conversation)
                 .where(Conversation.id == conversation.id)
@@ -177,7 +177,7 @@ class ChatService:
             # Don't rollback - conversation already created and committed
             # Just mark as active so user can retry
             from sqlalchemy import update
-            from common.sqlalchemy_models.my_trials._general.chat import Conversation
+            from common.sqlalchemy_models.my_trials._agent.chat import Conversation
             await self.db_session.execute(
                 update(Conversation)
                 .where(Conversation.id == conversation.id)

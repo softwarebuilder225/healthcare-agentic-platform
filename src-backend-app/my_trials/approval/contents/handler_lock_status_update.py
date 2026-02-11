@@ -5,15 +5,14 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.approval import (
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
     WorkflowStage,
     WorkflowDefinition
 )
-from common.sqlalchemy_models.my_trials._general.enum import WorkflowStageType
+from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
 from common.utils.utils_user_details import _get_user_details
 
 logger = logging.getLogger(__name__)
@@ -60,9 +59,9 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
         target_action = form.action.lower()
 
         # First verify protocol exists and belongs to organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()

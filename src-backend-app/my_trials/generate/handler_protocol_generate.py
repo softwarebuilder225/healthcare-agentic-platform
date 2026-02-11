@@ -11,10 +11,10 @@ from botocore.exceptions import ClientError, NoCredentialsError
 
 from common.db.dependencies                             import DBSession
 from common.models.api_models                           import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials        import MyTrialsDeliverables, MyTrialsDeliverablesTrialContext, MyTrialsInfo
-from common.sqlalchemy_models.my_trials._general.sections         import SectionList
-from common.sqlalchemy_models.my_trials._general.approval         import SectionContentVersion
-from common.sqlalchemy_models.my_trials._general.enum             import ContentVersionStatus
+from common.sqlalchemy_models.my_trials._main.my_trial        import MyTrialDeliverable, MyTrialDeliverableContext, MyTrial
+from common.sqlalchemy_models.my_trials._main.my_trial         import MyTrialSection
+from common.sqlalchemy_models.my_trials._main.approval         import SectionContentVersion
+from common.sqlalchemy_models.my_trials._main.enum             import ContentVersionStatus
 from common.models.protocol.chat_models                 import ProtocolGenerationResponse
 
 from my_trials.generate.helper_functions                 import format_document_output
@@ -161,10 +161,10 @@ async def get_protocol_information(db: DBSession, deliverable_id: int, org_id: i
     """Retrieve comprehensive protocol information including trial info from deliverable contexts"""
     try:
         # Query deliverable
-        deliverable_query = select(MyTrialsDeliverables).where(
+        deliverable_query = select(MyTrialDeliverable).where(
             and_(
-                MyTrialsDeliverables.id == deliverable_id,
-                MyTrialsDeliverables.org_id == org_id
+                MyTrialDeliverable.id == deliverable_id,
+                MyTrialDeliverable.org_id == org_id
             )
         )
         
@@ -175,39 +175,39 @@ async def get_protocol_information(db: DBSession, deliverable_id: int, org_id: i
             return None
         
         # Query all trial contexts for this deliverable
-        trial_context_query = select(MyTrialsDeliverablesTrialContext).where(
-            MyTrialsDeliverablesTrialContext.deliverable_id == deliverable_id
-        ).order_by(MyTrialsDeliverablesTrialContext.id)
+        trial_context_query = select(MyTrialDeliverableContext).where(
+            MyTrialDeliverableContext.deliverable_id == deliverable_id
+        ).order_by(MyTrialDeliverableContext.id)
         
         trial_context_result = await db.execute(trial_context_query)
         trial_contexts = trial_context_result.scalars().all()
         
-        # Concatenate all trial_info fields with separators
+        # Concatenate all context_value fields with separators
         concatenated_trial_info = None
         if trial_contexts:
-            trial_info_parts = [tc.trial_info for tc in trial_contexts if tc.trial_info and tc.trial_info.strip()]
+            trial_info_parts = [tc.context_value for tc in trial_contexts if tc.context_value and tc.context_value.strip()]
             if trial_info_parts:
                 concatenated_trial_info = "\n\n".join(trial_info_parts)
         
-        # Query trial info from parent my_trials for trial_title and conditions
-        trial_info_query = select(MyTrialsInfo).where(
-            MyTrialsInfo.my_trials_id == deliverable.my_trials_id
+        # Query trial from parent for trial_title and conditions (fields now in MyTrial)
+        trial_query = select(MyTrial).where(
+            MyTrial.id == deliverable.trial_id
         )
-        trial_info_result = await db.execute(trial_info_query)
-        trial_info = trial_info_result.scalar_one_or_none()
+        trial_result = await db.execute(trial_query)
+        trial = trial_result.scalar_one_or_none()
         
         # Build protocol info object
         protocol_info = ProtocolInfo(
             deliverable_id=deliverable.id,
             protocol_uq_id=f"DEL-{deliverable.id}",  # Generate a unique ID for deliverable
-            trial_id=str(deliverable.my_trials_id),
+            trial_id=str(deliverable.trial_id),
             protocol_version_name=deliverable.name,
             status=deliverable.status.value,
             tags=deliverable.tags or [],
             notes=deliverable.notes,
-            # Trial info from parent my_trials
-            trial_title=trial_info.trial_title if trial_info else None,
-            conditions=trial_info.conditions or [] if trial_info else [],
+            # Trial info from parent trial (fields now in MyTrial directly)
+            trial_title=trial.trial_title if trial else None,
+            conditions=trial.conditions or [] if trial else [],
             # Concatenated trial info from deliverable contexts
             trial_info=concatenated_trial_info,
         )

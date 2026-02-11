@@ -7,10 +7,10 @@ from sqlalchemy.orm import joinedload, selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.my_trials._general.my_trials import (
-    MyTrials, MyTrialsInfo, MyTrialsDeliverables
+from common.sqlalchemy_models.my_trials._main.my_trial import (
+    MyTrial, MyTrialDeliverable
 )
-from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus, DeliverableType
+from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, DeliverableType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -66,39 +66,36 @@ async def handler(form: ProtocolListForm, db: DBSession):
         # Build base query with required org_id filter
         # Select specific columns from each table for clarity
         query = select(
-            # From MyTrials
-            MyTrials.id.label('trial_id'),
-            MyTrials.my_trials_uq_id,
-            MyTrials.org_id,
-            MyTrials.trial_id.label('trial_nct_id'),
-            MyTrials.my_trials_version_name,
-            # From MyTrialsInfo
-            MyTrialsInfo.trial_title,
-            MyTrialsInfo.conditions,
-            # From MyTrialsDeliverables (protocol)
-            MyTrialsDeliverables.id.label('deliverable_id'),
-            MyTrialsDeliverables.status.label('deliverable_status'),
-            MyTrialsDeliverables.name.label('deliverable_name'),
-            MyTrialsDeliverables.tags.label('deliverable_tags'),
-            MyTrialsDeliverables.notes.label('deliverable_notes'),
-            MyTrialsDeliverables.created_at.label('deliverable_created_at'),
-            MyTrialsDeliverables.updated_at.label('deliverable_updated_at'),
-        ).outerjoin(
-            MyTrialsInfo, MyTrials.id == MyTrialsInfo.my_trials_id
+            # From MyTrial
+            MyTrial.id.label('trial_id'),
+            MyTrial.trial_uq_id,
+            MyTrial.org_id,
+            MyTrial.trial_display_id.label('trial_nct_id'),
+            MyTrial.trial_version.label('my_trials_version_name'),
+            MyTrial.trial_title,
+            MyTrial.conditions,
+            # From MyTrialDeliverable (protocol)
+            MyTrialDeliverable.id.label('deliverable_id'),
+            MyTrialDeliverable.status.label('deliverable_status'),
+            MyTrialDeliverable.name.label('deliverable_name'),
+            MyTrialDeliverable.tags.label('deliverable_tags'),
+            MyTrialDeliverable.notes.label('deliverable_notes'),
+            MyTrialDeliverable.created_at.label('deliverable_created_at'),
+            MyTrialDeliverable.updated_at.label('deliverable_updated_at'),
         ).join(
-            MyTrialsDeliverables, 
+            MyTrialDeliverable, 
             and_(
-                MyTrials.id == MyTrialsDeliverables.my_trials_id,
-                MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
+                MyTrial.id == MyTrialDeliverable.trial_id,
+                MyTrialDeliverable.deliverable_uq_id == DeliverableType.FULL_PROTOCOL
             )
-        ).where(MyTrials.org_id == form.org_id)
+        ).where(MyTrial.org_id == form.org_id)
         
         # Apply additional filters
         filters = []
         
         # Status filter - simple string comparison
         if form.status:
-            filters.append(MyTrialsDeliverables.status.in_(form.status))
+            filters.append(MyTrialDeliverable.status.in_(form.status))
         
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
@@ -107,7 +104,7 @@ async def handler(form: ProtocolListForm, db: DBSession):
                 # Use array_to_string and ILIKE for case-insensitive matching
                 # This avoids set-returning functions in WHERE clause
                 tag_conditions.append(
-                    func.array_to_string(MyTrialsDeliverables.tags, ',').ilike(f'%{tag.lower()}%')
+                    func.array_to_string(MyTrialDeliverable.tags, ',').ilike(f'%{tag.lower()}%')
                 )
             if tag_conditions:
                 filters.append(or_(*tag_conditions))
@@ -115,13 +112,13 @@ async def handler(form: ProtocolListForm, db: DBSession):
         # Search query filter (search in trial_id)
         if form.trial_id:
             filters.append(
-                MyTrials.trial_id.ilike(f"%{form.trial_id}%")
+                MyTrial.trial_display_id.ilike(f"%{form.trial_id}%")
             )
         
         # Search query filter (search in notes)
         if form.notes:
             filters.append(
-                MyTrialsDeliverables.notes.ilike(f"%{form.notes}%")
+                MyTrialDeliverable.notes.ilike(f"%{form.notes}%")
             )
         
         # Apply all filters
@@ -129,13 +126,13 @@ async def handler(form: ProtocolListForm, db: DBSession):
             query = query.where(and_(*filters))
         
         # Get total count for pagination with proper joins
-        count_query = select(func.count(MyTrials.id)).join(
-            MyTrialsDeliverables,
+        count_query = select(func.count(MyTrial.id)).join(
+            MyTrialDeliverable,
             and_(
-                MyTrials.id == MyTrialsDeliverables.my_trials_id,
-                MyTrialsDeliverables.deliverable_uq_id == 'full_protocol'
+                MyTrial.id == MyTrialDeliverable.trial_id,
+                MyTrialDeliverable.deliverable_uq_id == DeliverableType.FULL_PROTOCOL
             )
-        ).where(MyTrials.org_id == form.org_id)
+        ).where(MyTrial.org_id == form.org_id)
         if filters:
             count_query = count_query.where(and_(*filters))
         
@@ -147,13 +144,13 @@ async def handler(form: ProtocolListForm, db: DBSession):
         sort_dir = form.pagination.sort_dir
         
         if sort_by == "updated_at":
-            sort_column = MyTrialsDeliverables.updated_at
+            sort_column = MyTrialDeliverable.updated_at
         elif sort_by == "created_at":
-            sort_column = MyTrialsDeliverables.created_at
+            sort_column = MyTrialDeliverable.created_at
         elif sort_by == "status":
-            sort_column = MyTrialsDeliverables.status
+            sort_column = MyTrialDeliverable.status
         else:
-            sort_column = MyTrialsDeliverables.updated_at
+            sort_column = MyTrialDeliverable.updated_at
         
         if sort_dir.lower() == "desc":
             sort_column = desc(sort_column)
@@ -176,7 +173,7 @@ async def handler(form: ProtocolListForm, db: DBSession):
                 trial_id=row.trial_id,
                 deliverable_id=row.deliverable_id,
                 deliverable_uq_id='full_protocol',
-                protocol_uq_id=row.my_trials_uq_id,
+                protocol_uq_id=row.trial_uq_id,
                 org_id=row.org_id,
                 trial_nct_id=row.trial_nct_id,
                 protocol_version_name=row.my_trials_version_name,
