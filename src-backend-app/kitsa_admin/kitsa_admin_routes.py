@@ -2,7 +2,7 @@ from fastapi import APIRouter, Query
 from typing import List, Optional
 
 
-from common.db.dependencies     import DBSession
+from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies   import KitsaAdminContext, KitsaViewerContext
 
 
@@ -38,13 +38,14 @@ kitsa_admin_router = APIRouter()
 async def add_site_selection(
     site_selection_data: CreateSiteSelectionForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Create a new site selection"""
     site_selection_data.user_id = user_context['user_id']
         
     
-    return await add_site_selection_handler(site_selection_data, db)
+    return await add_site_selection_handler(site_selection_data, db_t)
 
 
 @kitsa_admin_router.delete("/site-selection/delete/{org_id}/{site_selection_id}")
@@ -52,7 +53,8 @@ async def delete_site_selection(
     org_id: int,
     site_selection_id: int,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Delete a site selection by its ID"""
     form = DeleteSiteSelectionForm(
@@ -60,13 +62,14 @@ async def delete_site_selection(
         org_id=org_id,
         user_id=user_context['user_id']
     )
-    return await delete_site_selection_handler(form, db)
+    return await delete_site_selection_handler(form, db_t)
 
 
 @kitsa_admin_router.get("/site-selection/list")
 async def list_site_selections(
     user_context: KitsaViewerContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
     status: Optional[List[str]] = Query(None, description="Filter by site selection statuses", alias="status[]"),
@@ -92,14 +95,15 @@ async def list_site_selections(
             "sort_dir": sort_dir
         }
     )
-    return await list_site_selection_handler(form, db)
+    return await list_site_selection_handler(form, db_t)
 
 @kitsa_admin_router.get("/site-selection/detail/{org_id}/{site_selection_id}")
 async def get_site_selection_detail(
     org_id: int,
     site_selection_id: int,
     user_context: KitsaViewerContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Get detailed information about a specific site selection"""
     form = SiteSelectionDetailForm(
@@ -107,7 +111,7 @@ async def get_site_selection_detail(
         org_id=org_id,
         site_selection_id=site_selection_id
     )
-    return await detail_site_selection_handler(form, db)
+    return await detail_site_selection_handler(form, db_t)
 
 
 @kitsa_admin_router.put("/protocols/edit/{org_id}/{site_selection_id}")
@@ -116,7 +120,8 @@ async def edit_site_selection(
     site_selection_id: int,
     edit_data: EditSiteSelectionForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Edit a site selection with comprehensive updates including trial information
@@ -136,7 +141,7 @@ async def edit_site_selection(
     edit_data.site_selection_id = site_selection_id
     edit_data.org_id = org_id
 
-    return await edit_site_selection_handler(edit_data, db)
+    return await edit_site_selection_handler(edit_data, db_t)
 
 
 @kitsa_admin_router.patch("/site-selection/update/{org_id}/{site_selection_id}")
@@ -145,7 +150,8 @@ async def update_site_selection(
     site_selection_id: int,
     update_data: UpdateSiteSelectionForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update a site selection's tags, status, and/or notes
@@ -160,7 +166,7 @@ async def update_site_selection(
     update_data.site_selection_id = site_selection_id
     update_data.org_id = org_id
 
-    return await update_site_selection_handler(update_data, db)
+    return await update_site_selection_handler(update_data, db_t)
 
 
 # ------------------------------------------------
@@ -171,11 +177,12 @@ async def get_site_selection_team_members(
     org_id: int,
     site_selection_id: int,
     user_context: KitsaViewerContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Get team members for a site selection"""
     form = GetSiteSelectionTeamMembersForm(site_selection_id=site_selection_id)
-    return await get_site_selection_team_members_handler(form, db)
+    return await get_site_selection_team_members_handler(form, db_t)
 
 
 @kitsa_admin_router.post("/site-selection/team/{org_id}/{site_selection_id}/add")
@@ -184,7 +191,8 @@ async def add_site_selection_team_members(
     site_selection_id: int,
     team_data: AddSiteSelectionTeamMembersForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Add team members to a site selection"""
     # Override the site_selection_id from the URL path
@@ -192,7 +200,7 @@ async def add_site_selection_team_members(
     team_data.user_id = user_context['user_id']
     team_data.org_id = org_id
 
-    return await add_site_selection_team_members_handler(team_data, db)
+    return await add_site_selection_team_members_handler(team_data, db_t)
 
 @kitsa_admin_router.put("/site-selection/team/{org_id}/{site_selection_id}/update")
 async def update_site_selection_team_members(
@@ -200,7 +208,8 @@ async def update_site_selection_team_members(
     site_selection_id: int,
     team_data: UpdateSiteSelectionTeamMembersForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Update team members for a site selection"""
     # Override the site_selection_id from the URL path
@@ -208,7 +217,7 @@ async def update_site_selection_team_members(
     team_data.user_id = user_context['user_id']
     team_data.org_id = org_id
 
-    return await update_site_selection_team_members_handler(team_data, db)
+    return await update_site_selection_team_members_handler(team_data, db_t)
 
 
 @kitsa_admin_router.put("/site-selection/team/{org_id}/{site_selection_id}/delete")
@@ -217,13 +226,14 @@ async def delete_site_selection_team_members(
     site_selection_id: int,
     team_data: DeleteSiteSelectionTeamMembersForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Remove team members from a site selection"""
     # Override the site_selection_id from the URL path
     team_data.site_selection_id = site_selection_id
 
-    return await delete_site_selection_team_members_handler(team_data, db)
+    return await delete_site_selection_team_members_handler(team_data, db_t)
 
 
 @kitsa_admin_router.delete("/site-selection/team/{org_id}/{site_selection_id}/members/{user_id_to_delete}")
@@ -232,7 +242,8 @@ async def delete_single_site_selection_team_member(
     site_selection_id: int,
     user_id_to_delete: int,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Remove a single team member from a site selection"""
     form = DeleteSiteSelectionTeamMembersForm(
@@ -240,7 +251,7 @@ async def delete_single_site_selection_team_member(
         user_ids=[user_id_to_delete]
     )
     
-    return await delete_site_selection_team_members_handler(form, db)
+    return await delete_site_selection_team_members_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -250,37 +261,33 @@ async def delete_single_site_selection_team_member(
 async def add_my_trial(
     trial_data: CreateMyTrialsForm,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Create a new my trial"""
-    # Set the org_id in the form if not already set
-    if not trial_data.org_id:
-        trial_data.org_id = user_context['active_org_id']
-    
-    return await add_my_trials_handler(trial_data, db)
+    return await add_my_trials_handler(trial_data, db_t)
 
 
-@kitsa_admin_router.delete("/my-trials/delete/{org_id}/{trial_id}")
+@kitsa_admin_router.delete("/my-trials/delete/{trial_id}")
 async def delete_my_trial(
-    org_id: int,
     trial_id: int,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """Delete a my_trial by its ID"""
     form = DeleteMyTrialsForm(
         my_trials_id=trial_id,
-        org_id=org_id,
         user_id=user_context['user_id']
     )
-    return await delete_my_trials_handler(form, db)
+    return await delete_my_trials_handler(form, db_t)
 
 
 @kitsa_admin_router.get("/my-trials/list")
 async def list_my_trials(
     user_context: KitsaViewerContext,
-    db: DBSession,
-    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
     status: Optional[List[str]] = Query(None, description="Filter by trial statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
@@ -293,7 +300,6 @@ async def list_my_trials(
     """Get my-trials with optional filtering and pagination"""
     form = MyTrialsListForm(
         user_id=user_context['user_id'],
-        org_id=org_id,
         trial_id=trial_id,
         status=status,
         tags=tags,
@@ -305,14 +311,15 @@ async def list_my_trials(
             "sort_dir": sort_dir
         }
     )
-    return await list_my_trials_handler(form, db)
+    return await list_my_trials_handler(form, db_t)
 
 
 @kitsa_admin_router.get("/my-trials/detail/{my_trials_id}")
 async def get_trial_detail(
     my_trials_id: int,
     user_context: KitsaViewerContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Get detailed information for a specific trial
@@ -323,11 +330,10 @@ async def get_trial_detail(
     # Create the form object with the request parameters
     form = MyTrialsDetailForm(
         user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
         my_trials_id=my_trials_id
     )
     
-    return await get_trial_detail_handler(form, db)
+    return await get_trial_detail_handler(form, db_t)
 
 
 @kitsa_admin_router.put("/my-trials/edit/{my_trials_id}")
@@ -335,21 +341,21 @@ async def edit_trial(
     edit_data: EditMyTrialsForm,
     my_trials_id: int,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Edit comprehensive trial details
     
     - **my_trials_id**: Trial ID to edit
-    - **edit_data**: Trial data to update (trial_id, my_trials_version_name, status, tags, notes, trial_title, conditions)
+    - **edit_data**: Trial data to update (all trial fields)
     """
     
     # Ensure the my_trials_id from the path is used
     edit_data.my_trials_id = my_trials_id
     edit_data.user_id = user_context['user_id']
-    edit_data.org_id = user_context['active_org_id']
     
-    return await edit_trial_handler(edit_data, db)
+    return await edit_trial_handler(edit_data, db_t)
 
 
 @kitsa_admin_router.put("/my-trials/update/{my_trials_id}")
@@ -357,7 +363,8 @@ async def update_trial(
     update_data: UpdateMyTrialsForm,
     my_trials_id: int,
     user_context: KitsaAdminContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Update simple trial fields (tags, status, notes)
@@ -369,9 +376,8 @@ async def update_trial(
     # Ensure the my_trials_id from the path is used
     update_data.my_trials_id = my_trials_id
     update_data.user_id = user_context['user_id']
-    update_data.org_id = user_context['active_org_id']
     
-    return await update_trial_handler(update_data, db)
+    return await update_trial_handler(update_data, db_t)
 
 
 # # ------------------------------------------------

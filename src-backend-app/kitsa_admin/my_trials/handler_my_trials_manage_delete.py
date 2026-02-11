@@ -13,14 +13,12 @@ logging.basicConfig(level=logging.INFO)
 class DeleteMyTrialsForm(BaseModel):
     """Request model for deleting a trial"""
     user_id: int = Field(..., description="ID of the user requesting the deletion")
-    org_id: int = Field(..., description="Organization ID")
     my_trials_id: int = Field(..., description="Trial ID to delete")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
-                "org_id": 456,
                 "my_trials_id": 1
             }
         }
@@ -29,10 +27,9 @@ class DeleteMyTrialsForm(BaseModel):
 
 async def handler(form: DeleteMyTrialsForm, db: DBSession):
     try:
-        # Find the trial by ID and org_id
+        # Find the trial by ID
         query = select(MyTrial).where(
-            MyTrial.id == form.my_trials_id,
-            MyTrial.org_id == form.org_id
+            MyTrial.id == form.my_trials_id
         )
         
         result = await db.execute(query)
@@ -41,14 +38,13 @@ async def handler(form: DeleteMyTrialsForm, db: DBSession):
         if not trial:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Trial not found or access denied",
+                message="Trial not found",
                 data=None
             )
         
-        # Delete the trial directly without relying on cascade
+        # Delete the trial (cascade will handle related records)
         delete_stmt = delete(MyTrial).where(
-            MyTrial.id == form.my_trials_id,
-            MyTrial.org_id == form.org_id
+            MyTrial.id == form.my_trials_id
         )
         
         await db.execute(delete_stmt)
@@ -75,9 +71,8 @@ if __name__ == "__main__":
     
     request = DeleteMyTrialsForm(
         user_id=41,
-        org_id=1,
         my_trials_id=1
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print(result)
