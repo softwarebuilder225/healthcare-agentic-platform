@@ -23,17 +23,17 @@ class EditMyTrialsForm(BaseModel):
     notes               : Optional[str] = Field(None, description="Notes to update")
     
     # Comprehensive trial information fields
-    trial_identifiers   : Optional[Dict[str, Any]] = Field(None, description="Trial identifiers (NCT ID, EudraCT, etc.)")
+    trial_identifiers   : Optional[List[str]] = Field(None, description="Trial identifiers (NCT ID, EudraCT, etc.)")
     official_title      : Optional[str] = Field(None, description="Official trial title")
     brief_title         : Optional[str] = Field(None, description="Brief trial title")
     conditions          : Optional[List[str]] = Field(None, description="Medical conditions studied")
-    interventions       : Optional[Dict[str, Any]] = Field(None, description="Trial interventions")
+    interventions       : Optional[List[str]] = Field(None, description="Trial interventions")
     phase               : Optional[str] = Field(None, description="Trial phase")
     study_type          : Optional[str] = Field(None, description="Type of study")
-    primary_sponsors    : Optional[Dict[str, Any]] = Field(None, description="Primary sponsors")
-    all_sponsors        : Optional[Dict[str, Any]] = Field(None, description="All sponsors")
-    study_duration      : Optional[Dict[str, Any]] = Field(None, description="Study duration details")
-    target_enrollment   : Optional[Dict[str, Any]] = Field(None, description="Target enrollment")
+    primary_sponsors    : Optional[List[str]] = Field(None, description="Primary sponsors")
+    all_sponsors        : Optional[List[str]] = Field(None, description="All sponsors")
+    study_duration      : Optional[str] = Field(None, description="Study duration details")
+    target_enrollment   : Optional[int] = Field(None, description="Target enrollment")
     brief_summary       : Optional[str] = Field(None, description="Brief summary")
     detailed_description: Optional[str] = Field(None, description="Detailed description")
     
