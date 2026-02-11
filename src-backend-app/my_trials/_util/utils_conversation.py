@@ -282,9 +282,9 @@ async def delete_conversation_data(
     Delete a conversation and all associated data
     
     This function deletes:
+    - Conversation summaries (must be deleted first - they reference messages)
     - All conversation messages
     - Agent state for the conversation
-    - Conversation summaries (if any)
     - The conversation itself
     
     Args:
@@ -292,7 +292,16 @@ async def delete_conversation_data(
         conversation_id: ID of conversation to delete
     """
     
-    # Delete all messages for this conversation
+    # Delete conversation summaries FIRST (before messages)
+    # Summaries have foreign keys (start_message_id, end_message_id) to messages
+    # If we delete messages first, the foreign key constraint tries to SET NULL,
+    # but the columns are NOT NULL, causing a constraint violation
+    delete_summaries_stmt = delete(ConversationSummary).where(
+        ConversationSummary.conversation_id == conversation_id
+    )
+    await db_session.execute(delete_summaries_stmt)
+    
+    # Delete all messages for this conversation (now safe - no summaries reference them)
     delete_messages_stmt = delete(ConversationMessage).where(
         ConversationMessage.conversation_id == conversation_id
     )
@@ -303,12 +312,6 @@ async def delete_conversation_data(
         AgentState.conversation_id == conversation_id
     )
     await db_session.execute(delete_agent_state_stmt)
-    
-    # Delete conversation summaries (if any)
-    delete_summaries_stmt = delete(ConversationSummary).where(
-        ConversationSummary.conversation_id == conversation_id
-    )
-    await db_session.execute(delete_summaries_stmt)
     
     # Finally, delete the conversation itself
     delete_conversation_stmt = delete(Conversation).where(
