@@ -7,9 +7,9 @@ from common.auth.dependencies   import KitsaAdminContext, KitsaViewerContext
 
 
 # Site Selection Handlers
-from kitsa_admin.site_selection.handler_my_site_selection_add                                import handler as add_site_selection_handler, CreateSiteSelectionForm
-from kitsa_admin.site_selection.handler_my_site_selection_delete                             import handler as delete_site_selection_handler, DeleteSiteSelectionForm
-from kitsa_admin.site_selection.handler_my_site_selection_list                               import handler as list_site_selection_handler, SiteSelectionListForm
+from kitsa_admin.site_selection.handler_my_site_selection_add                           import handler as add_site_selection_handler, CreateSiteSelectionForm
+from kitsa_admin.site_selection.handler_my_site_selection_delete                        import handler as delete_site_selection_handler, DeleteSiteSelectionForm
+from kitsa_admin.site_selection.handler_my_site_selection_list                          import handler as list_site_selection_handler, SiteSelectionListForm
 
 from site_selection.my_site_selection.handler_my_site_selection_edit                    import handler as edit_site_selection_handler, EditSiteSelectionForm
 from site_selection.my_site_selection.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
@@ -20,12 +20,12 @@ from site_selection.my_site_selection.handler_my_site_selection_team_update     
 from site_selection.my_site_selection.handler_my_site_selection_team_delete             import handler as delete_site_selection_team_members_handler, DeleteTeamMembersForm as DeleteSiteSelectionTeamMembersForm
 
 # My Trials Handlers
-from kitsa_admin.my_trials.handler_my_trials_manage_add                                             import handler as add_my_trials_handler, CreateMyTrialsForm
-from kitsa_admin.my_trials.handler_my_trials_manage_delete                                          import handler as delete_my_trials_handler, DeleteMyTrialsForm
-from my_trials._admin.trial.handler_my_trials_list                                             import handler as list_my_trials_handler, TrialListForm as MyTrialsListForm
-from my_trials._admin.trial.handler_my_trials_edit                                             import handler as edit_trial_handler, EditMyTrialsForm
-from my_trials._admin.trial.handler_my_trials_update                                           import handler as update_trial_handler, UpdateMyTrialsForm
-from my_trials._admin.trial.handler_my_trials_detail                                           import handler as get_trial_detail_handler, MyTrialsDetailForm
+from kitsa_admin.my_trials.handler_my_trials_manage_add                                 import handler as add_my_trials_handler, CreateMyTrialsForm
+from kitsa_admin.my_trials.handler_my_trials_manage_delete                              import handler as delete_my_trials_handler, DeleteMyTrialsForm
+from my_trials._admin.trial.handler_my_trials_list                                      import handler as list_my_trials_handler, TrialListForm as MyTrialsListForm
+from my_trials._admin.trial.handler_my_trials_edit                                      import handler as edit_trial_handler, EditMyTrialsForm
+from my_trials._admin.trial.handler_my_trials_update                                    import handler as update_trial_handler, UpdateMyTrialsForm
+from my_trials._admin.trial.handler_my_trials_detail                                    import handler as get_trial_detail_handler, MyTrialsDetailForm
 
 # Create router with prefix and tag
 kitsa_admin_router = APIRouter()

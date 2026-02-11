@@ -15,14 +15,12 @@ logging.basicConfig(level=logging.INFO)
 class MyTrialsDetailForm(BaseModel):
     """Request model for retrieving trial details"""
     user_id: int = Field(..., description="ID of the user requesting the details")
-    org_id: int = Field(..., description="Organization ID")
     my_trials_id: int = Field(..., description="Trial ID to retrieve")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
-                "org_id": 456,
                 "my_trials_id": 1
             }
         }
@@ -36,49 +34,41 @@ class UserDetail(BaseModel):
     profile_photo_thumbnail_url: Optional[str] = None
 
 
-class TeamMemberDetail(BaseModel):
-    """Team member details in trial response"""
-    user_id: int
-    details: UserDetail
-    role: str
-    can_edit: bool
-    can_manage_team: bool
-    created_at: str
-
-
 class MyTrialsDetailResponse(BaseModel):
     """Response model for trial details"""
     id: int
     trial_uq_id: str
-    org_id: int
-    trial_id: str
-    my_trials_version_name: str
+    trial_display_id: str
+    trial_version: str
     status: str
     tags: list[str]
     notes: Optional[str] = None
     created_at: str
     updated_at: str
     
-    # Trial information (flattened from MyTrial)
+    # Trial identifiers
+    trial_identifiers: Optional[list[str]] = None
     trial_title: Optional[str] = None
-    conditions: Optional[list[str]] = None
+    official_title: Optional[str] = None
     
-    # Team members (deprecated - user will implement permissions later)
-    # team_members: List[TeamMemberDetail] = Field(default_factory=list, description="Trial team members")
-
-
-# Team member functionality deprecated - user implementing granular permissions
-# async def get_trial_team_members(db_session: DBSession, trial_id: int):
-#     """Get all team members for a trial - DEPRECATED"""
-#     return []
-
+    # Trial info
+    conditions: Optional[list[str]] = None
+    interventions: Optional[list[str]] = None
+    phase: Optional[str] = None
+    study_type: Optional[str] = None
+    primary_sponsors: Optional[list[str]] = None
+    all_sponsors: Optional[list[str]] = None
+    study_duration: Optional[str] = None
+    target_enrollment: Optional[int] = None
+    brief_summary: Optional[str] = None
+    detailed_description: Optional[str] = None
+    
 
 async def handler(form: MyTrialsDetailForm, db: DBSession):
     try:
         # Simple query - all fields now in MyTrial
         query = select(MyTrial).where(
-            MyTrial.id == form.my_trials_id,
-            MyTrial.org_id == form.org_id
+            MyTrial.id == form.my_trials_id
         )
         
         result = await db.execute(query)
@@ -95,18 +85,26 @@ async def handler(form: MyTrialsDetailForm, db: DBSession):
         response = MyTrialsDetailResponse(
             id=trial.id,
             trial_uq_id=trial.trial_uq_id,
-            org_id=trial.org_id,
-            trial_id=trial.trial_display_id,
-            my_trials_version_name=trial.trial_version,
-            status=trial.status.value if hasattr(trial.status, 'value') else trial.status,
+            trial_display_id=trial.trial_display_id,
+            trial_version=trial.trial_version,
+            status=trial.status if isinstance(trial.status, str) else trial.status.value,
             tags=trial.tags or [],
             notes=trial.notes,
             created_at=trial.created_at.isoformat(),
             updated_at=trial.updated_at.isoformat(),
+            trial_identifiers=trial.trial_identifiers or [],
             trial_title=trial.trial_title,
+            official_title=trial.official_title,
             conditions=trial.conditions or [],
-            # Team members deprecated - user implementing permissions
-            # team_members=[]
+            interventions=trial.interventions or [],
+            phase=trial.phase,
+            study_type=trial.study_type,
+            primary_sponsors=trial.primary_sponsors or [],
+            all_sponsors=trial.all_sponsors or [],
+            study_duration=trial.study_duration,
+            target_enrollment=trial.target_enrollment,
+            brief_summary=trial.brief_summary,
+            detailed_description=trial.detailed_description,
         )
         
         return StandardResponse(
@@ -129,9 +127,8 @@ if __name__ == "__main__":
     
     request = MyTrialsDetailForm(
         user_id=41,
-        org_id=1,
         my_trials_id=2
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print(result)
