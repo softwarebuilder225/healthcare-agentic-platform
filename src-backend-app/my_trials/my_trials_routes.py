@@ -19,12 +19,10 @@ from my_trials._admin.trial.handler_my_trials_edit import handler as edit_trial_
 from my_trials._admin.trial.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
 
 # Import deliverables handlers
-from my_trials._admin.deliverables.handler_my_trials_deliverables_list import handler as get_deliverables_handler, MyTrialsDeliverablesListForm
-from my_trials._admin.deliverables.handler_my_trials_deliverables_add_remove import handler as add_remove_deliverables_handler, UpdateMyTrialsDeliverablesForm
-from my_trials._admin.deliverables.handler_my_trials_deliverables_available import handler as get_available_deliverables_handler, AvailableDeliverablesForm
-from my_trials._admin.deliverables.handler_my_trials_deliverables_update import handler as update_deliverable_handler, UpdateDeliverableForm
-from my_trials._admin.deliverables.handler_my_trials_deliverables_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
-from my_trials._admin.deliverables.handler_my_trials_deliverables_update_workflow import handler as update_deliverable_workflow_handler, UpdateDeliverableWorkflowForm
+from my_trials.components.deliverables.handler_deliverable_list import handler as get_deliverables_handler, ListDeliverablesForm
+from my_trials.components.deliverables.handler_deliverable_available import handler as get_available_deliverables_handler, AvailableDeliverablesForm
+from my_trials.components.deliverables.handler_deliverable_update import handler as update_deliverable_handler, UpdateDeliverableForm
+from my_trials.components.deliverables.handler_deliverable_reorder import handler as reorder_deliverables_handler, ReorderDeliverablesForm
 from my_trials._admin.deliverables.context.handler_trial_context_list import handler as get_trial_contexts_handler, TrialContextListForm
 from my_trials._admin.deliverables.context.handler_trial_context_update import handler as update_trial_contexts_handler, UpdateTrialContextsForm
 
@@ -67,7 +65,7 @@ from my_trials.approval.workflow.handler_workflow_status_updates                
 from my_trials.approval.workflow.handler_workflow_details                        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
 
 # Import models
-from common.models.protocol.chat_models import (
+from common.models.my_trials.chat_models import (
     EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
     SendMessageForm, LoadMoreMessagesForm, DeleteConversationForm
 )
@@ -537,10 +535,10 @@ async def get_deliverables(
     - **my_trials_id**: Trial ID to get deliverables for
     """
     
-    form = MyTrialsDeliverablesListForm(
+    form = ListDeliverablesForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        my_trials_id=my_trials_id
+        trial_id=my_trials_id
     )
     
     return await get_deliverables_handler(form, db_t)
@@ -566,31 +564,6 @@ async def get_available_deliverables(
     )
     
     return await get_available_deliverables_handler(form, db_t)
-
-
-@my_trials_router.put("/deliverables/{my_trials_id}")
-async def add_remove_deliverables(
-    my_trials_id: int,
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    update_data: dict,
-):
-    """
-    Add/Remove deliverables for a trial (Kitsa Admin only)
-
-    - **my_trials_id**: Trial ID to update deliverables for
-    - **update_data**: List of deliverable unique IDs to keep (others will be removed)
-    """
-
-    form = UpdateMyTrialsDeliverablesForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        my_trials_id=my_trials_id,
-        **update_data,
-    )
-
-    return await add_remove_deliverables_handler(form, db_t)
 
 
 @my_trials_router.put("/deliverable/{deliverable_id}")
@@ -641,31 +614,6 @@ async def reorder_deliverables(
     )
     
     return await reorder_deliverables_handler(form, db_t)
-
-
-@my_trials_router.put("/deliverable/{deliverable_id}/workflow")
-async def update_deliverable_workflow(
-    deliverable_id: int,
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    workflow_data: dict,
-):
-    """
-    Update workflow definition for a deliverable and reinitialize workflow stage instances (Kitsa Admin only)
-    
-    - **deliverable_id**: Deliverable ID to update workflow for
-    - **workflow_data**: New workflow_definition_id to assign
-    """
-    
-    form = UpdateDeliverableWorkflowForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
-        **workflow_data,
-    )
-    
-    return await update_deliverable_workflow_handler(form, db_t)
 
 
 @my_trials_router.get("/deliverable/{deliverable_id}/trial-contexts")

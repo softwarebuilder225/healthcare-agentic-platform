@@ -60,7 +60,7 @@ from fastapi import HTTPException
     
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.models.protocol.chat_models     import (
+from common.models.my_trials.chat_models     import (
     EnterChatForm, GetConversationsForm, SendMessageForm,
     GetConversationHistoryForm, LoadMoreMessagesForm, DeleteConversationForm
 )

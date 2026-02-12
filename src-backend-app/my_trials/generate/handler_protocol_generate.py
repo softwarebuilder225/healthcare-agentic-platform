@@ -15,7 +15,7 @@ from common.sqlalchemy_models.my_trials._main.my_trial        import MyTrialDeli
 from common.sqlalchemy_models.my_trials._main.my_trial         import MyTrialSection
 from common.sqlalchemy_models.my_trials._main.approval         import SectionContentVersion
 from common.sqlalchemy_models.my_trials._main.enum             import ContentVersionStatus
-from common.models.protocol.chat_models                 import ProtocolGenerationResponse
+from common.models.my_trials.chat_models                 import ProtocolGenerationResponse
 
 from my_trials.generate.helper_functions                 import format_document_output
 from my_trials.generate.make_prompt                      import make_input_prompt

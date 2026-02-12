@@ -1,55 +1,53 @@
-import logging
-from typing import List
+"""
+Handler: Reorder Deliverables
+Update display order of deliverables for a trial
+"""
+
 from pydantic import BaseModel, Field
+from typing import List, Optional
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial, MyTrialDeliverable
 
-logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO)
-
 
 class ReorderDeliverablesForm(BaseModel):
-    """Request model for reordering deliverables"""
-    user_id: int = Field(..., description="ID of the user making the update")
-    org_id: int = Field(..., description="Organization ID")
-    my_trials_id: int = Field(..., description="Trial ID to reorder deliverables for")
+    """Form for reordering deliverables"""
+    trial_id: int = Field(..., description="Trial ID to reorder deliverables for")
     deliverable_ids: List[int] = Field(..., description="List of deliverable IDs in desired order")
+    user_id: Optional[int] = None
+    org_id: Optional[int] = None
+
+
+async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardResponse:
+    """
+    Update the display_order of deliverables based on provided list order
     
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "user_id": 123,
-                "org_id": 456,
-                "my_trials_id": 1,
-                "deliverable_ids": [5, 3, 1, 7, 2]
-            }
-        }
-    }
-
-
-async def handler(form: ReorderDeliverablesForm, db: DBSession):
+    Args:
+        form: Reorder deliverables form data
+        db: Database session
+        
+    Returns:
+        StandardResponse with reordered deliverables
+    """
     try:
         # Verify the trial exists
-        trial_query = select(MyTrial).where(
-            MyTrial.id == form.my_trials_id,
-            MyTrial.org_id == form.org_id
+        trial_result = await db.execute(
+            select(MyTrial).where(MyTrial.id == form.trial_id)
         )
-        trial_result = await db.execute(trial_query)
         trial = trial_result.scalar_one_or_none()
         
         if not trial:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Trial not found or access denied",
+                message="Trial not found",
                 data=None
             )
         
         # Get all deliverables for this trial
         deliverables_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.trial_id == form.my_trials_id
+            MyTrialDeliverable.trial_id == form.trial_id
         )
         deliverables_result = await db.execute(deliverables_query)
         deliverables = {d.id: d for d in deliverables_result.scalars().all()}
@@ -82,7 +80,7 @@ async def handler(form: ReorderDeliverablesForm, db: DBSession):
         
         # Get updated deliverables list
         updated_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.trial_id == form.my_trials_id
+            MyTrialDeliverable.trial_id == form.trial_id
         ).order_by(MyTrialDeliverable.display_order)
         
         updated_result = await db.execute(updated_query)
@@ -91,8 +89,8 @@ async def handler(form: ReorderDeliverablesForm, db: DBSession):
         deliverable_list = [
             {
                 "id": d.id,
-                "deliverable_uq_id": d.deliverable_uq_id.value,
-                "name": d.name,
+                "deliverable_type": d.deliverable_type.value if d.deliverable_type else None,
+                "deliverable_name": d.deliverable_name,
                 "display_order": d.display_order,
                 "category": d.category,
                 "stage": d.stage
@@ -104,30 +102,30 @@ async def handler(form: ReorderDeliverablesForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message=f"Successfully reordered {len(deliverable_list)} deliverable(s)",
             data={
-                "my_trials_id": form.my_trials_id,
+                "trial_id": form.trial_id,
                 "deliverables": deliverable_list
             }
         )
         
     except Exception as e:
-        logger.error(f"Error reordering deliverables: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error reordering deliverables: {str(e)}",
+            message=f"Failed to reorder deliverables: {str(e)}",
             data=None
         )
 
 
-if __name__ == "__main__":
-    from common.utils.utils_test import test_handler
-    
-    request = ReorderDeliverablesForm(
-        user_id=41,
-        org_id=1,
-        my_trials_id=2,
-        deliverable_ids=[5, 3, 1, 7, 2]
+# Test function
+async def test_reorder_deliverables(db: AsyncSession):
+    """Test deliverable reordering"""
+    form = ReorderDeliverablesForm(
+        trial_id=1,
+        deliverable_ids=[5, 3, 1, 7, 2],
+        user_id=1,
+        org_id=1
     )
     
-    result = test_handler(handler, request, stage='dev')
-    print(result)
+    result = await handler(form, db)
+    print(f"Test Result: {result}")
+    return result

@@ -181,17 +181,31 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_my_trial_stage_access_user_id', 'my_trial_stage_access', ['user_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stage_access_access_level', 'my_trial_stage_access', ['access_level'], 'my_trials')
 
+    # ref_modules table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'ref_modules', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_modules_sequence_order', 'ref_modules', ['sequence_order'], 'my_trials')
+
     # ref_deliverables table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'ref_deliverables', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_deliverables_module_uq_id', 'ref_deliverables', ['module_uq_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_deliverables_sequence_order', 'ref_deliverables', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_deliverables_category', 'ref_deliverables', ['category'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_deliverables_stage', 'ref_deliverables', ['stage'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_ref_deliverables_display_order', 'ref_deliverables', ['display_order'], 'my_trials')
     
     # GIN index for tags array
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_ref_deliverables_tags_gin 
         ON my_trials.ref_deliverables USING GIN (tags)
     """)
+
+    # ref_sections table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'ref_sections', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_module_uq_id', 'ref_sections', ['module_uq_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_deliverable_uq_id', 'ref_sections', ['deliverable_uq_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_section_type', 'ref_sections', ['section_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_sequence_order', 'ref_sections', ['sequence_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_is_virtual', 'ref_sections', ['is_virtual'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_auto_initialize', 'ref_sections', ['auto_initialize'], 'my_trials')
 
     # --------------------------------------------
     # Indexes for My Trials Schema - Data Hub Tables
