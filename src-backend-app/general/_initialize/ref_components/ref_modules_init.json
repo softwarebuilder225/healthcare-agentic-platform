@@ -1,0 +1,22 @@
+{
+  "reference_modules": [
+    {
+      "module_uq_id": "regulatory_documents",
+      "module_name": "Regulatory Documents",
+      "description": "All regulatory submission documents including protocols, CSRs, briefing packages, and regulatory strategy documents",
+      "sequence_order": 1
+    },
+    {
+      "module_uq_id": "site_selection",
+      "module_name": "Site Selection",
+      "description": "Site feasibility, selection, and evaluation documentation",
+      "sequence_order": 2
+    },
+    {
+      "module_uq_id": "prescreening",
+      "module_name": "Pre-Screening",
+      "description": "Patient pre-screening and recruitment materials",
+      "sequence_order": 3
+    }
+  ]
+}
