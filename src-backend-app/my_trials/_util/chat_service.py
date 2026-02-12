@@ -274,7 +274,7 @@ class ChatService:
         from _agents._main import SectionAgentFactory
         from _agents._base import create_agent_with_config
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-        from common.models.protocol.knowledge_base_models   import KnowledgeSearchResult
+        from common.models.my_trials.knowledge_base_models   import KnowledgeSearchResult
         
         # Validate access
         conversation = await validate_conversation_access(

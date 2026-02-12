@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
 from my_trials._util.util_openai_embed import OpenAIEmbedder, OpenAIConfig
 
-from common.models.protocol.knowledge_base_models  import KnowledgeSearchResult
+from common.models.my_trials.knowledge_base_models  import KnowledgeSearchResult
 from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
