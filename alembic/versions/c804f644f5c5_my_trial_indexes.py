@@ -258,6 +258,7 @@ def upgrade() -> None:
 
     # ref_stages table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'ref_stages', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_stages_workflow_id', 'ref_stages', ['workflow_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_stages_sequence_order', 'ref_stages', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_stages_stage_type', 'ref_stages', ['stage_type'], 'my_trials')
     
