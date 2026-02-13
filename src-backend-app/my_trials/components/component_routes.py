@@ -12,6 +12,7 @@ from my_trials.components.modules.handler_module_list import handler as list_mod
 from my_trials.components.modules.handler_module_detail import handler as get_module_detail_handler, ModuleDetailForm
 from my_trials.components.modules.handler_module_update import handler as update_module_handler, UpdateModuleForm
 from my_trials.components.modules.handler_module_delete import handler as delete_module_handler, DeleteModuleForm
+from my_trials.components.modules.handler_module_available import handler as available_modules_handler, AvailableModulesForm
 
 # Import Deliverable handlers
 from my_trials.components.deliverables.handler_deliverable_create import handler as create_deliverable_handler, CreateDeliverableForm
@@ -29,6 +30,7 @@ from my_trials.components.sections.handler_section_create import handler as crea
 # from my_trials.components.sections.handler_section_detail import handler as get_section_detail_handler, SectionDetailForm
 from my_trials.components.sections.handler_section_update import handler as update_section_handler, UpdateSectionForm
 from my_trials.components.sections.handler_section_delete import handler as delete_section_handler, DeleteSectionForm
+from my_trials.components.sections.handler_section_available import handler as available_sections_handler, AvailableSectionsForm
 # TODO: Refactor to use RefStages and MyTrialStage instead of deleted WorkflowDefinition, WorkflowStage, WorkflowStageInstance
 # from my_trials.components.sections.handler_section_assign_workflow import handler as assign_section_workflow_handler, AssignSectionWorkflowForm
 
@@ -146,6 +148,26 @@ async def delete_module(
         module_id=module_id
     )
     return await delete_module_handler(form, db_t)
+
+
+@component_router.get("/modules/available")
+async def list_available_modules(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID to check available modules")
+):
+    """
+    List all available modules from reference catalog with indication of which are added
+    
+    - **trial_id**: Trial ID to check modules for
+    """
+    form = AvailableModulesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id
+    )
+    return await available_modules_handler(form, db_t)
 
 
 # ================================================
@@ -405,6 +427,32 @@ async def delete_section(
         section_id=section_id
     )
     return await delete_section_handler(form, db_t)
+
+
+@component_router.get("/sections/available")
+async def list_available_sections(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Module ID"),
+    deliverable_id: int = Query(..., description="Deliverable ID to check available sections")
+):
+    """
+    List all available sections from reference catalog for a deliverable with indication of which are added
+    
+    - **trial_id**: Trial ID
+    - **module_id**: Module ID
+    - **deliverable_id**: Deliverable ID to check sections for
+    """
+    form = AvailableSectionsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id
+    )
+    return await available_sections_handler(form, db_t)
 
 
 # TODO: Refactor to use RefStages and MyTrialStage instead of deleted WorkflowDefinition, WorkflowStage, WorkflowStageInstance
