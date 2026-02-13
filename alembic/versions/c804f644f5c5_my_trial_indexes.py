@@ -256,44 +256,15 @@ def upgrade() -> None:
     # Indexes for My Trials Schema - Workflow Tables
     # --------------------------------------------
 
-    # workflow_definitions table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'workflow_definitions', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_definitions_workflow_type', 'workflow_definitions', ['workflow_type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_definitions_is_active', 'workflow_definitions', ['is_active'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_definitions_is_default', 'workflow_definitions', ['is_default'], 'my_trials')
-    
-    # GIN index for stages_config JSONB
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_workflow_definitions_stages_config_gin 
-        ON my_trials.workflow_definitions USING GIN (stages_config)
-    """)
-
-    # workflow_stages table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'workflow_stages', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stages_workflow_definition_id', 'workflow_stages', ['workflow_definition_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stages_stage_type', 'workflow_stages', ['stage_type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stages_stage_order', 'workflow_stages', ['stage_order'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stages_is_required', 'workflow_stages', ['is_required'], 'my_trials')
+    # ref_stages table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'ref_stages', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_stages_sequence_order', 'ref_stages', ['sequence_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_stages_stage_type', 'ref_stages', ['stage_type'], 'my_trials')
     
     # GIN index for workflow_actions JSONB
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_workflow_stages_workflow_actions_gin 
-        ON my_trials.workflow_stages USING GIN (workflow_actions)
-    """)
-
-    # workflow_stage_instances table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'workflow_stage_instances', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stage_instances_deliverable_id', 'workflow_stage_instances', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stage_instances_section_id', 'workflow_stage_instances', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stage_instances_workflow_stage_id', 'workflow_stage_instances', ['workflow_stage_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stage_instances_status', 'workflow_stage_instances', ['status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stage_instances_is_current', 'workflow_stage_instances', ['is_current'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_workflow_stage_instances_is_editable', 'workflow_stage_instances', ['is_editable'], 'my_trials')
-    
-    # GIN index for member_ids array
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_workflow_stage_instances_member_ids_gin 
-        ON my_trials.workflow_stage_instances USING GIN (member_ids)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_ref_stages_workflow_actions_gin 
+        ON my_trials.ref_stages USING GIN (workflow_actions)
     """)
 
     # --------------------------------------------
@@ -341,8 +312,8 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_section_event_log_content_version_id', 'section_event_log', ['content_version_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_action', 'section_event_log', ['action'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_user_id', 'section_event_log', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_from_stage_id', 'section_event_log', ['from_stage_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_to_stage_id', 'section_event_log', ['to_stage_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_section_event_log_from_stage_uq_id', 'section_event_log', ['from_stage_uq_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_section_event_log_to_stage_uq_id', 'section_event_log', ['to_stage_uq_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_from_status', 'section_event_log', ['from_status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_to_status', 'section_event_log', ['to_status'], 'my_trials')
     

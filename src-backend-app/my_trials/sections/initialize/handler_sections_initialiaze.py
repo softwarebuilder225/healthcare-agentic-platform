@@ -11,9 +11,10 @@ from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialSection, MyTrialSectionContext, MyTrialDeliverable
 )
 from common.sqlalchemy_models.my_trials._agent.agent import SectionAgentSettings, AgentMaster
-from common.sqlalchemy_models.my_trials._main.approval import (
-    WorkflowDefinition, WorkflowStage, WorkflowStageInstance
-)
+# TODO: Refactor to use MyTrialStage and RefStages instead
+# from common.sqlalchemy_models.my_trials._main.approval import (
+#     WorkflowDefinition, WorkflowStage, WorkflowStageInstance
+# )
 from common.sqlalchemy_models.my_trials._main.enum import (
     SectionStatus, SectionType, WorkflowType, WorkflowStageType, WorkflowStatus
 )
@@ -126,27 +127,29 @@ async def check_section_exists(db: DBSession, deliverable_id: int, section_type:
     return existing_section is not None
 
 
-async def get_deliverable_workflow_definition(db: DBSession, deliverable_id: int) -> Optional[WorkflowDefinition]:
-    """Get the workflow definition for a specific deliverable"""
-    query = select(WorkflowDefinition).join(
-        MyTrialDeliverable, MyTrialDeliverable.workflow_definition_id == WorkflowDefinition.id
-    ).where(
-        MyTrialDeliverable.id == deliverable_id,
-        WorkflowDefinition.is_active == True
-    )
-    result = await db.execute(query)
-    return result.scalar_one_or_none()
+# TODO: Refactor to use RefStages instead of deleted WorkflowDefinition
+# async def get_deliverable_workflow_definition(db: DBSession, deliverable_id: int) -> Optional[WorkflowDefinition]:
+#     """Get the workflow definition for a specific deliverable"""
+#     query = select(WorkflowDefinition).join(
+#         MyTrialDeliverable, MyTrialDeliverable.workflow_definition_id == WorkflowDefinition.id
+#     ).where(
+#         MyTrialDeliverable.id == deliverable_id,
+#         WorkflowDefinition.is_active == True
+#     )
+#     result = await db.execute(query)
+#     return result.scalar_one_or_none()
 
 
-async def get_workflow_stages_for_deliverable(db: DBSession, deliverable_id: int) -> List[WorkflowStage]:
-    """Get workflow stages for a specific deliverable ordered by stage_order"""
-    query = select(WorkflowStage).join(
-        MyTrialDeliverable, MyTrialDeliverable.workflow_definition_id == WorkflowStage.workflow_definition_id
-    ).where(
-        MyTrialDeliverable.id == deliverable_id
-    ).order_by(WorkflowStage.stage_order)
-    result = await db.execute(query)
-    return result.scalars().all()
+# TODO: Refactor to use RefStages instead of deleted WorkflowStage
+# async def get_workflow_stages_for_deliverable(db: DBSession, deliverable_id: int) -> List[WorkflowStage]:
+#     """Get workflow stages for a specific deliverable ordered by stage_order"""
+#     query = select(WorkflowStage).join(
+#         MyTrialDeliverable, MyTrialDeliverable.workflow_definition_id == WorkflowStage.workflow_definition_id
+#     ).where(
+#         MyTrialDeliverable.id == deliverable_id
+#     ).order_by(WorkflowStage.stage_order)
+#     result = await db.execute(query)
+#     return result.scalars().all()
 
 
 async def get_agent_master(db: DBSession, agent_type: AgentType) -> Optional[AgentMaster]:
@@ -209,29 +212,30 @@ async def create_section_agent_settings(
     return relations
 
 
-async def create_workflow_instances_empty(
-    db: DBSession,
-    deliverable_id: int,
-    section_id: int, 
-    workflow_stages: List[WorkflowStage]
-) -> List[WorkflowStageInstance]:
-    """Create workflow stage instances for the section with empty member lists"""
-    workflow_instances = []
-    
-    for stage in workflow_stages:
-        instance = WorkflowStageInstance(
-            deliverable_id=deliverable_id,
-            section_id=section_id,
-            workflow_stage_id=stage.id,
-            member_ids=[],  # Start with empty member list
-            status=WorkflowStatus.NOT_STARTED,
-            additional_metadata={}
-        )
-        
-        db.add(instance)
-        workflow_instances.append(instance)
-    
-    return workflow_instances
+# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance
+# async def create_workflow_instances_empty(
+#     db: DBSession,
+#     deliverable_id: int,
+#     section_id: int, 
+#     workflow_stages: List[WorkflowStage]
+# ) -> List[WorkflowStageInstance]:
+#     """Create workflow stage instances for the section with empty member lists"""
+#     workflow_instances = []
+#     
+#     for stage in workflow_stages:
+#         instance = WorkflowStageInstance(
+#             deliverable_id=deliverable_id,
+#             section_id=section_id,
+#             workflow_stage_id=stage.id,
+#             member_ids=[],  # Start with empty member list
+#             status=WorkflowStatus.NOT_STARTED,
+#             additional_metadata={}
+#         )
+#         
+#         db.add(instance)
+#         workflow_instances.append(instance)
+#     
+#     return workflow_instances
 
 
 async def create_section_from_config(
@@ -298,16 +302,17 @@ async def create_section_from_config(
     
     # For virtual sections, skip workflow instance creation
     # For regular sections, create workflow instances with empty member lists
+    # TODO: Refactor to use MyTrialStage instead
     workflow_instances = []
-    if not is_virtual:
-        workflow_stages = await get_workflow_stages_for_deliverable(db, form.deliverable_id)
-        
-        if workflow_stages:
-            workflow_instances = await create_workflow_instances_empty(
-                db, form.deliverable_id, new_section.id, workflow_stages
-            )
-        else:
-            logger.warning(f"No workflow stages found for deliverable {form.deliverable_id}. Section created without workflow instances.")
+    # if not is_virtual:
+    #     workflow_stages = await get_workflow_stages_for_deliverable(db, form.deliverable_id)
+    #     
+    #     if workflow_stages:
+    #         workflow_instances = await create_workflow_instances_empty(
+    #             db, form.deliverable_id, new_section.id, workflow_stages
+    #         )
+    #     else:
+    #         logger.warning(f"No workflow stages found for deliverable {form.deliverable_id}. Section created without workflow instances.")
     
     await db.flush()
     

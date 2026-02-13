@@ -114,16 +114,50 @@ async def handler(form: InitializeRefDeliverablesForm, db: DBSession):
         # Commit all changes
         await db.commit()
         
-        message = f"Successfully initialized {deliverables_created} reference deliverable(s)"
-        
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message=message,
-            data={
-                "deliverables_created": deliverables_created,
-                "details": details
-            }
+        # Query and log sorted data
+        from sqlalchemy import select
+        result = await db.execute(
+            select(RefDeliverables).order_by(RefDeliverables.module_uq_id, RefDeliverables.sequence_order, RefDeliverables.deliverable_uq_id)
         )
+        sorted_deliverables = result.scalars().all()
+        logger.info("=== Sorted Reference Deliverables ===")
+        for deliverable in sorted_deliverables:
+            logger.info(f"  {deliverable.module_uq_id}/{deliverable.sequence_order}: {deliverable.deliverable_uq_id} - {deliverable.name}")
+        
+        # Determine status based on results
+        total_deliverables = len(reference_deliverables)
+        failed_count = sum(1 for d in details if d.get("action") == "failed")
+        
+        if deliverables_created == 0 and failed_count > 0:
+            # All failed
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Failed to initialize any reference deliverables. All {total_deliverables} deliverable(s) failed.",
+                data={
+                    "deliverables_created": deliverables_created,
+                    "details": details
+                }
+            )
+        elif deliverables_created > 0 and failed_count > 0:
+            # Partial success
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message=f"Partially initialized reference deliverables: {deliverables_created} succeeded, {failed_count} failed out of {total_deliverables} total",
+                data={
+                    "deliverables_created": deliverables_created,
+                    "details": details
+                }
+            )
+        else:
+            # All succeeded
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message=f"Successfully initialized {deliverables_created} reference deliverable(s)",
+                data={
+                    "deliverables_created": deliverables_created,
+                    "details": details
+                }
+            )
         
     except Exception as e:
         logger.error(f"Error initializing reference deliverables: {str(e)}")
@@ -148,6 +182,6 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = InitializeRefDeliverablesForm()
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev',db='t')
     print("=== Initialize Reference Deliverables ===")
     print(result)

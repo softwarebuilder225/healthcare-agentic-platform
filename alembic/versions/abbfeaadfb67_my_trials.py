@@ -262,42 +262,14 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # =============================================================================
-    # Workflow Tables (needed before deliverables)
-    # =============================================================================
-    
-    create_table_safely('workflow_definitions',
+    # Reference Stages
+    create_table_safely('ref_stages',
     [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('name', sa.String(100), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('workflow_type', workflow_type, nullable=False),
-        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('is_default', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('stages_config', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-    ],
-        schema='my_trials'
-    )
-
-    create_table_safely('workflow_stages',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('workflow_definition_id', sa.BigInteger(), nullable=False),
+        sa.Column('stage_uq_id', sa.String(100), nullable=False),
+        sa.Column('sequence_order', sa.Integer(), nullable=True),
         sa.Column('stage_name', sa.String(100), nullable=False),
         sa.Column('stage_type', workflow_stage_type, nullable=False),
-        sa.Column('stage_order', sa.Integer(), nullable=False),
         sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('is_required', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('can_skip', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('min_approvers', sa.Integer(), nullable=True, server_default='1'),
-        sa.Column('max_approvers', sa.Integer(), nullable=True, server_default='1'),
         sa.Column('workflow_actions', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -305,8 +277,7 @@ def upgrade() -> None:
         sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['workflow_definition_id'], ['my_trials.workflow_definitions.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('stage_uq_id'),
     ],
         schema='my_trials'
     )
@@ -320,7 +291,6 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
         sa.Column('module_id', sa.BigInteger(), nullable=False),
-        sa.Column('workflow_definition_id', sa.BigInteger(), nullable=True),
         sa.Column('deliverable_type', deliverable_type, nullable=False),
         sa.Column('deliverable_name', sa.String(255), nullable=False),
         sa.Column('deliverable_description', sa.Text(), nullable=True),
@@ -341,7 +311,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['workflow_definition_id'], ['my_trials.workflow_definitions.id']),
     ],
         schema='my_trials'
     )
@@ -637,34 +606,9 @@ def upgrade() -> None:
     )
 
     # =============================================================================
-    # Workflow and Approval Tables
+    # Content Management Tables
     # =============================================================================
     
-    create_table_safely('workflow_stage_instances',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
-        sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('workflow_stage_id', sa.BigInteger(), nullable=False),
-        sa.Column('member_ids', postgresql.ARRAY(sa.BigInteger()), nullable=False),
-        sa.Column('status', workflow_status, nullable=False, server_default='not_started'),
-        sa.Column('is_current', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('is_editable', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['workflow_stage_id'], ['my_trials.workflow_stages.id'], ondelete='CASCADE'),
-    ],
-        schema='my_trials'
-    )
-
     create_table_safely('section_content_versions',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -761,8 +705,8 @@ def upgrade() -> None:
         sa.Column('content_version_id', sa.BigInteger(), nullable=True),
         sa.Column('action', sa.String(200), nullable=False),
         sa.Column('user_id', sa.BigInteger(), nullable=True),
-        sa.Column('from_stage_id', sa.BigInteger(), nullable=True),
-        sa.Column('to_stage_id', sa.BigInteger(), nullable=True),
+        sa.Column('from_stage_uq_id', sa.String(100), nullable=True),
+        sa.Column('to_stage_uq_id', sa.String(100), nullable=True),
         sa.Column('from_status', workflow_status, nullable=True),
         sa.Column('to_status', workflow_status, nullable=True),
         sa.Column('comments', sa.Text(), nullable=True),
@@ -777,8 +721,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['content_version_id'], ['my_trials.section_content_versions.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['from_stage_id'], ['my_trials.workflow_stages.id']),
-        sa.ForeignKeyConstraint(['to_stage_id'], ['my_trials.workflow_stages.id']),
+        sa.ForeignKeyConstraint(['from_stage_uq_id'], ['my_trials.ref_stages.stage_uq_id']),
+        sa.ForeignKeyConstraint(['to_stage_uq_id'], ['my_trials.ref_stages.stage_uq_id']),
     ],
         schema='my_trials'
     )
@@ -790,7 +734,6 @@ def downgrade() -> None:
     op.drop_table('section_comment_anchors', schema='my_trials')
     op.drop_table('section_content_comments', schema='my_trials')
     op.drop_table('section_content_versions', schema='my_trials')
-    op.drop_table('workflow_stage_instances', schema='my_trials')
     op.drop_table('my_trial_data_hub_deliverables', schema='my_trials')
     op.drop_table('my_trial_data_hub_embeddings', schema='my_trials')
     op.drop_table('my_trial_data_hub', schema='my_trials')
@@ -802,8 +745,7 @@ def downgrade() -> None:
     op.drop_table('my_trial_deliverable_context', schema='my_trials')
     op.drop_table('my_trial_deliverable_access', schema='my_trials')
     op.drop_table('my_trial_deliverables', schema='my_trials')
-    op.drop_table('workflow_stages', schema='my_trials')
-    op.drop_table('workflow_definitions', schema='my_trials')
+    op.drop_table('ref_stages', schema='my_trials')
     op.drop_table('ref_sections', schema='my_trials')
     op.drop_table('ref_deliverables', schema='my_trials')
     op.drop_table('ref_modules', schema='my_trials')

@@ -25,19 +25,31 @@ class InitializeRefSectionsForm(BaseModel):
 
 
 async def load_ref_sections_config() -> Dict[str, Any]:
-    """Load reference sections configuration from JSON file"""
+    """Load reference sections configuration from JSON files"""
     try:
         current_dir = Path(__file__).parent
-        config_file = current_dir / "ref_sections_init.json"
+        config_files = [
+            current_dir / "ref_sections_protocol_init.json",
+            current_dir / "ref_sections_csr_init.json"
+        ]
         
-        with open(config_file, 'r', encoding='utf-8') as f:
-            config_data = json.load(f)
+        all_sections = []
         
-        logger.info(f"Loaded reference sections configuration from {config_file}")
-        return config_data
+        for config_file in config_files:
+            if config_file.exists():
+                with open(config_file, 'r', encoding='utf-8') as f:
+                    config_data = json.load(f)
+                    sections = config_data.get("reference_sections", [])
+                    all_sections.extend(sections)
+                    logger.info(f"Loaded {len(sections)} sections from {config_file.name}")
+        
+        if not all_sections:
+            raise FileNotFoundError("No reference sections configuration files found")
+        
+        return {"reference_sections": all_sections}
     
-    except FileNotFoundError:
-        logger.error(f"Reference sections configuration file not found: {config_file}")
+    except FileNotFoundError as e:
+        logger.error(f"Reference sections configuration file not found: {str(e)}")
         raise
     except json.JSONDecodeError as e:
         logger.error(f"Invalid JSON in reference sections configuration: {str(e)}")
@@ -61,6 +73,7 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
         
         for section_config in reference_sections:
             try:
+                section_uq_id = section_config["section_uq_id"]
                 deliverable_uq_id_str = section_config["deliverable_uq_id"]
                 section_type_str = section_config["section_type"]
                 title = section_config["title"]
@@ -74,6 +87,8 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
                 
                 # Create section dict
                 new_section_dict = {
+                    "section_uq_id": section_uq_id,
+                    "module_uq_id": section_config.get("module_uq_id"),
                     "deliverable_uq_id": deliverable_type_enum,
                     "section_type": section_type_enum,
                     "section_number": section_config.get("section_number"),
@@ -116,16 +131,50 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
         # Commit all changes
         await db.commit()
         
-        message = f"Successfully initialized {sections_created} reference section(s)"
-        
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message=message,
-            data={
-                "sections_created": sections_created,
-                "details": details
-            }
+        # Query and log sorted data
+        from sqlalchemy import select
+        result = await db.execute(
+            select(RefSections).order_by(RefSections.module_uq_id, RefSections.deliverable_uq_id, RefSections.sequence_order, RefSections.section_uq_id)
         )
+        sorted_sections = result.scalars().all()
+        logger.info("=== Sorted Reference Sections ===")
+        for section in sorted_sections:
+            logger.info(f"  {section.module_uq_id}/{section.deliverable_uq_id}/{section.sequence_order}: {section.section_uq_id} - {section.title}")
+        
+        # Determine status based on results
+        total_sections = len(reference_sections)
+        failed_count = sum(1 for d in details if d.get("action") == "failed")
+        
+        if sections_created == 0 and failed_count > 0:
+            # All failed
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Failed to initialize any reference sections. All {total_sections} section(s) failed.",
+                data={
+                    "sections_created": sections_created,
+                    "details": details
+                }
+            )
+        elif sections_created > 0 and failed_count > 0:
+            # Partial success
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message=f"Partially initialized reference sections: {sections_created} succeeded, {failed_count} failed out of {total_sections} total",
+                data={
+                    "sections_created": sections_created,
+                    "details": details
+                }
+            )
+        else:
+            # All succeeded
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message=f"Successfully initialized {sections_created} reference section(s)",
+                data={
+                    "sections_created": sections_created,
+                    "details": details
+                }
+            )
         
     except Exception as e:
         logger.error(f"Error initializing reference sections: {str(e)}")
@@ -150,6 +199,6 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = InitializeRefSectionsForm()
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print("=== Initialize Reference Sections ===")
     print(result)

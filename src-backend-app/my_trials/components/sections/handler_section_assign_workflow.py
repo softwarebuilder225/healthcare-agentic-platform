@@ -11,12 +11,13 @@ from sqlalchemy import select, delete
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import (
-    WorkflowDefinition, 
-    WorkflowStage, 
-    WorkflowStageInstance,
-    WorkflowStatus
-)
+# TODO: Refactor to use MyTrialStage and RefStages instead
+# from common.sqlalchemy_models.my_trials._main.approval import (
+#     WorkflowDefinition, 
+#     WorkflowStage, 
+#     WorkflowStageInstance,
+#     WorkflowStatus
+# )
 
 logger = logging.getLogger(__name__)
 
