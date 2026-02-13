@@ -1,0 +1,68 @@
+{
+  "reference_stages": [
+    {
+      "stage_uq_id": "author",
+      "sequence_order": 1,
+      "stage_name": "Author",
+      "stage_type": "author",
+      "description": "Initial authoring stage",
+      "is_required": true,
+      "can_skip": false,
+      "min_approvers": 1,
+      "max_approvers": 1,
+      "workflow_actions": {
+        "submit_for_review": {
+          "label": "Submit for Review",
+          "stage_name": "reviewer",
+          "requires_comment": false
+        }
+      }
+    },
+    {
+      "stage_uq_id": "reviewer",
+      "sequence_order": 2,
+      "stage_name": "Reviewer",
+      "stage_type": "review",
+      "description": "Review stage",
+      "is_required": true,
+      "can_skip": false,
+      "min_approvers": 1,
+      "max_approvers": 1,
+      "workflow_actions": {
+        "submit_for_approval": {
+          "label": "Submit for Approval",
+          "stage_name": "approver",
+          "requires_comment": false
+        },
+        "request_changes": {
+          "label": "Request Changes",
+          "stage_name": "author",
+          "requires_comment": true
+        }
+      }
+    },
+    {
+      "stage_uq_id": "approver",
+      "sequence_order": 3,
+      "stage_name": "Approver",
+      "stage_type": "approve",
+      "description": "Final approval stage",
+      "is_required": true,
+      "can_skip": false,
+      "min_approvers": 1,
+      "max_approvers": 1,
+      "workflow_actions": {
+        "approve": {
+          "label": "Approve",
+          "stage_name": null,
+          "requires_comment": false
+        },
+        "reject": {
+          "label": "Reject",
+          "stage_name": "author",
+          "requires_comment": true
+        }
+      }
+    }
+  ]
+}

@@ -6,7 +6,8 @@ import os
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import WorkflowStageInstance, WorkflowStage
+# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance and WorkflowStage
+# from common.sqlalchemy_models.my_trials._main.approval import WorkflowStageInstance, WorkflowStage
 from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
 from sqlalchemy import select, and_
 

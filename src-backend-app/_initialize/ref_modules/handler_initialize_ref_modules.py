@@ -100,16 +100,51 @@ async def handler(form: InitializeRefModulesForm, db: DBSession):
         # Commit all changes
         await db.commit()
         
-        message = f"Successfully initialized {modules_created} reference module(s)"
-        
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message=message,
-            data={
-                "modules_created": modules_created,
-                "details": details
-            }
+        # Query and log sorted data
+        from sqlalchemy import select
+        result = await db.execute(
+            select(RefModules).order_by(RefModules.sequence_order, RefModules.module_uq_id)
         )
+        sorted_modules = result.scalars().all()
+        logger.info("=== Sorted Reference Modules ===")
+        for module in sorted_modules:
+            logger.info(f"  {module.sequence_order}: {module.module_uq_id} - {module.name}")
+        
+        # Determine status based on results
+        total_modules = len(reference_modules)
+        failed_count = sum(1 for d in details if d.get("action") == "failed")
+        
+        if modules_created == 0 and failed_count > 0:
+            # All failed
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Failed to initialize any reference modules. All {total_modules} module(s) failed.",
+                data={
+                    "modules_created": modules_created,
+                    "details": details
+                }
+            )
+        elif modules_created > 0 and failed_count > 0:
+            # Partial success
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message=f"Partially initialized reference modules: {modules_created} succeeded, {failed_count} failed out of {total_modules} total",
+                data={
+                    "modules_created": modules_created,
+                    "details": details
+                }
+            )
+        else:
+            # All succeeded
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message=f"Successfully initialized {modules_created} reference module(s)",
+                data={
+                    "modules_created": modules_created,
+                    "details": details
+                }
+            )
+        
         
     except Exception as e:
         logger.error(f"Error initializing reference modules: {str(e)}")
@@ -134,6 +169,6 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = InitializeRefModulesForm()
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print("=== Initialize Reference Modules ===")
     print(result)
