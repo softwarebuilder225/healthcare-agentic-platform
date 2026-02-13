@@ -2,6 +2,7 @@
   "reference_stages": [
     {
       "stage_uq_id": "author",
+      "workflow_id": 1,
       "sequence_order": 1,
       "stage_name": "Author",
       "stage_type": "author",
@@ -20,6 +21,7 @@
     },
     {
       "stage_uq_id": "reviewer",
+      "workflow_id": 1,
       "sequence_order": 2,
       "stage_name": "Reviewer",
       "stage_type": "review",
@@ -43,6 +45,7 @@
     },
     {
       "stage_uq_id": "approver",
+      "workflow_id": 1,
       "sequence_order": 3,
       "stage_name": "Approver",
       "stage_type": "approve",
