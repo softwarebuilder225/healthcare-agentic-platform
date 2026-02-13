@@ -107,20 +107,12 @@ async def handler(form: UpdateDeliverableForm, db: AsyncSession) -> StandardResp
             message=f"Failed to update deliverable: {str(e)}",
             data=None
         )
-        
-    except Exception as e:
-        await db.rollback()
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message=f"Failed to update deliverable: {str(e)}",
-            data=None
-        )
 
 
-# Test function
-async def test_update_deliverable(db: AsyncSession):
-    """Test deliverable update"""
-    form = UpdateDeliverableForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = UpdateDeliverableForm(
         deliverable_id=1,
         deliverable_name="Updated Deliverable Name",
         deliverable_description="Updated description",
@@ -131,6 +123,5 @@ async def test_update_deliverable(db: AsyncSession):
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

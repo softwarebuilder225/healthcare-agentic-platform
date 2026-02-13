@@ -61,9 +61,13 @@ async def handler(form: DeliverableDetailForm, db: AsyncSession) -> StandardResp
                 "id": deliverable.id,
                 "trial_id": deliverable.trial_id,
                 "module_id": deliverable.module_id,
-                "name": deliverable.name,
-                "description": deliverable.description,
+                "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
+                "deliverable_name": deliverable.deliverable_name,
+                "deliverable_description": deliverable.deliverable_description,
+                "stage": deliverable.stage,
+                "category": deliverable.category,
                 "sequence_order": deliverable.sequence_order,
+                "status": deliverable.status.value if deliverable.status else None,
                 "section_count": section_count,
                 "created_at": deliverable.created_at.isoformat() if deliverable.created_at else None,
                 "updated_at": deliverable.updated_at.isoformat() if deliverable.updated_at else None
@@ -78,15 +82,14 @@ async def handler(form: DeliverableDetailForm, db: AsyncSession) -> StandardResp
         )
 
 
-# Test function
-async def test_get_deliverable_detail(db: AsyncSession):
-    """Test deliverable detail retrieval"""
-    form = DeliverableDetailForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = DeliverableDetailForm(
         deliverable_id=1,
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

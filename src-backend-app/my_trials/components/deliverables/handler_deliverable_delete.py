@@ -67,15 +67,14 @@ async def handler(form: DeleteDeliverableForm, db: AsyncSession) -> StandardResp
         )
 
 
-# Test function
-async def test_delete_deliverable(db: AsyncSession):
-    """Test deliverable deletion"""
-    form = DeleteDeliverableForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = DeleteDeliverableForm(
         deliverable_id=1,
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

@@ -78,9 +78,7 @@ async def handler(form: InitializeRefDeliverablesForm, db: DBSession):
                     "description": deliverable_config.get("description"),
                     "stage": deliverable_config.get("regulatory_stage"),
                     "category": deliverable_config.get("category"),
-                    "sequence_order": deliverable_config.get("sequence_order"),
-                    "notes": None,
-                    "tags": []
+                    "sequence_order": deliverable_config.get("sequence_order")
                 }
 
                 # Upsert: insert or update on conflict
@@ -169,19 +167,10 @@ async def handler(form: InitializeRefDeliverablesForm, db: DBSession):
         )
 
 
-# Test function
-async def test_initialize_ref_deliverables(db: DBSession):
-    """Test reference deliverables initialization"""
-    form = InitializeRefDeliverablesForm()
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
-
-
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = InitializeRefDeliverablesForm()
-    result = test_handler(handler, request, stage='dev',db='t')
+    result = test_handler(handler, request, stage='dev', db='t')
     print("=== Initialize Reference Deliverables ===")
     print(result)
