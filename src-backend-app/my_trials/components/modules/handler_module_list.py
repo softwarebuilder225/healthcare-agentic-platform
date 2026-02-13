@@ -35,7 +35,7 @@ async def handler(form: ListModulesForm, db: AsyncSession) -> StandardResponse:
         result = await db.execute(
             select(MyTrialModule).where(
                 MyTrialModule.trial_id == form.trial_id
-            ).order_by(MyTrialModule.sequence_order, MyTrialModule.name)
+            ).order_by(MyTrialModule.sequence_order.nullslast(), MyTrialModule.module_name)
         )
         modules = result.scalars().all()
         
@@ -53,8 +53,9 @@ async def handler(form: ListModulesForm, db: AsyncSession) -> StandardResponse:
             module_list.append({
                 "id": module.id,
                 "trial_id": module.trial_id,
-                "name": module.name,
-                "description": module.description,
+                "module_type": module.module_type.value if module.module_type else None,
+                "module_name": module.module_name,
+                "module_description": module.module_description,
                 "sequence_order": module.sequence_order,
                 "deliverable_count": deliverable_count,
                 "created_at": module.created_at.isoformat() if module.created_at else None,
@@ -78,15 +79,14 @@ async def handler(form: ListModulesForm, db: AsyncSession) -> StandardResponse:
         )
 
 
-# Test function
-async def test_list_modules(db: AsyncSession):
-    """Test module listing"""
-    form = ListModulesForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = ListModulesForm(
         trial_id=1,
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

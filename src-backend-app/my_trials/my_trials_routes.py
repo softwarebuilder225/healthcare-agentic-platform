@@ -82,8 +82,14 @@ from my_trials._admin.data_hub.handler_my_trials_data_hub_edit import handler as
 from my_trials._admin.data_hub.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
 from my_trials._admin.data_hub.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
 
+# Import the components router
+from my_trials.components.component_routes import component_router
+
 
 my_trials_router = APIRouter()
+
+# Include the components router
+my_trials_router.include_router(component_router, prefix="/components")
 
 # ------------------------------------------------
 # My Trials APIs
