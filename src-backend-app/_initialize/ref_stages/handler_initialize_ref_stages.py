@@ -75,6 +75,7 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
                 # Create stage dict
                 new_stage_dict = {
                     "stage_uq_id": stage_uq_id,
+                    "workflow_id": stage_config["workflow_id"],
                     "sequence_order": stage_config["sequence_order"],
                     "stage_name": stage_name,
                     "stage_type": stage_type_enum,
