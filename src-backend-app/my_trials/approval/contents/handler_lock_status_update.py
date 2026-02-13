@@ -7,11 +7,14 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.approval import (
-    SectionContentVersion, 
-    WorkflowStageInstance, 
-    WorkflowStage,
-    WorkflowDefinition
+    SectionContentVersion
 )
+# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance
+# from common.sqlalchemy_models.my_trials._main.approval import (
+#     WorkflowStageInstance, 
+#     WorkflowStage,
+#     WorkflowDefinition
+# )
 from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
 from common.utils.utils_user_details import _get_user_details
 
@@ -105,26 +108,27 @@ async def handler(form: LockUnlockContentForm, db: DBSession):
                 data=None
             )
         
+        # TODO: Refactor to use MyTrialStage for permission check
         # Check if user has permission (assigned to an editable workflow stage for this section)
-        workflow_permission_query = select(WorkflowStageInstance).join(
-            WorkflowStage,
-            WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
-            WorkflowStageInstance.section_id == form.section_id,
-            WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-            WorkflowStageInstance.is_editable == True,
-            WorkflowStageInstance.is_current == True  # Only editable stages can lock/unlock content
-        )
-        
-        workflow_permission_result = await db.execute(workflow_permission_query)
-        workflow_assignment = workflow_permission_result.scalar_one_or_none()
-        
-        if not workflow_assignment:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Access denied. Only users assigned to editable workflow stages can lock/unlock content for this section.",
-                data=None
-            )
+        # workflow_permission_query = select(WorkflowStageInstance).join(
+        #     WorkflowStage,
+        #     WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
+        # ).where(
+        #     WorkflowStageInstance.section_id == form.section_id,
+        #     WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
+        #     WorkflowStageInstance.is_editable == True,
+        #     WorkflowStageInstance.is_current == True  # Only editable stages can lock/unlock content
+        # )
+        # 
+        # workflow_permission_result = await db.execute(workflow_permission_query)
+        # workflow_assignment = workflow_permission_result.scalar_one_or_none()
+        # 
+        # if not workflow_assignment:
+        #     return StandardResponse(
+        #         status=ResponseStatus.ERROR,
+        #         message="Access denied. Only users assigned to editable workflow stages can lock/unlock content for this section.",
+        #         data=None
+        #     )
 
         # Check current lock status
         current_is_locked = content_version.is_locked

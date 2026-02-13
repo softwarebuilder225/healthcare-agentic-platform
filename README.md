@@ -134,13 +134,15 @@ uvicorn main:app --reload
 
 
 # FOR A NEW ENVIRONMENT
-1. Initialize Workflow - src-backend-app/protocol/initialize/workflow/handler_initialize_workflow.py
-2. Initialize Reference Deliverables - src-backend-app/general/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
+1. Initialize Reference Modules         - src-backend-app/_initialize/ref_modules/handler_initialize_ref_modules.py
+2. Initialize Reference Deliverables    - src-backend-app/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
+3. Initialize Reference Sections        - src-backend-app/_initialize/ref_sections/handler_initialize_ref_sections.py
+4. Initialize Reference Stages          - src-backend-app/_initialize/ref_stages/handler_initialize_ref_stages.py
 
-3. Initialize Models - src-backend-app/_agents/_initialize/_code/handler_initialize_agent_models.py
-4. Initiliaze Agents - src-backend-app/_agents/_initialize/_code/handler_initialize_agent_master.py
-5. Update Existing Initialized Sections - src-backend-app/_agents/_initialize/_code/handler_update_section_agent_prompts.py
+5. Initialize Models                    - src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
+6. Initiliaze Agents                    - src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
+7. Update Existing Initialized Sections - src-backend-app/_initialize/agent_master/handler_update_section_agent_prompts.py
 
 
 # For Demo
-1. Load demo chats - src-backend-app/general/_initialize/demo_conversation/handler_protocol_demo_conversation.py
+1. Load demo chats - src-backend-app/_initialize/demo_conversation/handler_protocol_demo_conversation.py

@@ -7,10 +7,11 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+# TODO: Refactor to use RefStages instead of deleted WorkflowStage
 from common.sqlalchemy_models.my_trials._main.approval import (
     SectionContentVersion, 
-    SectionEventLog,
-    WorkflowStage
+    SectionEventLog
+    # WorkflowStage
 )
 from common.utils.utils_user_details import _get_user_details
 

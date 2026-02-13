@@ -9,9 +9,10 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialDeliverable, MyTrialSection, MyTrialSectionContext
 )
-from common.sqlalchemy_models.my_trials._main.approval import (
-    WorkflowStageInstance, WorkflowStage, WorkflowDefinition
-)
+# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance
+# from common.sqlalchemy_models.my_trials._main.approval import (
+#     WorkflowStageInstance, WorkflowStage, WorkflowDefinition
+# )
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -119,15 +120,17 @@ async def handler(form: SectionDetailForm, db: DBSession):
         info_result = await db.execute(info_query)
         section_infos = info_result.scalars().all()
 
+        # TODO: Refactor to use MyTrialStage instead
         # Get workflow instances with stage details
-        workflow_query = select(WorkflowStageInstance, WorkflowStage).join(
-            WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
-            WorkflowStageInstance.section_id == form.section_id
-        ).order_by(WorkflowStage.stage_order, WorkflowStageInstance.created_at)
-        
-        workflow_result = await db.execute(workflow_query)
-        workflow_data = workflow_result.all()
+        # workflow_query = select(WorkflowStageInstance, WorkflowStage).join(
+        #     WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
+        # ).where(
+        #     WorkflowStageInstance.section_id == form.section_id
+        # ).order_by(WorkflowStage.stage_order, WorkflowStageInstance.created_at)
+        # 
+        # workflow_result = await db.execute(workflow_query)
+        # workflow_data = workflow_result.all()
+        workflow_data = []
         
         # Extract additional background (flattened)
         additional_background = None
@@ -149,24 +152,25 @@ async def handler(form: SectionDetailForm, db: DBSession):
             )
             section_info_details.append(info_detail)
 
+        # TODO: Refactor to use MyTrialStage instead
         # Prepare workflow instance details
         workflow_instance_details = []
-        for instance, stage in workflow_data:
-            workflow_detail = WorkflowInstanceDetail(
-                id=instance.id,
-                workflow_stage_id=instance.workflow_stage_id,
-                stage_name=stage.stage_name,
-                stage_type=stage.stage_type.value,
-                stage_order=stage.stage_order,
-                member_ids=instance.member_ids or [],
-                status=instance.status.value,
-                is_required=stage.is_required,
-                can_skip=stage.can_skip,
-                additional_metadata=instance.additional_metadata,
-                created_at=instance.created_at.isoformat(),
-                updated_at=instance.updated_at.isoformat()
-            )
-            workflow_instance_details.append(workflow_detail)
+        # for instance, stage in workflow_data:
+        #     workflow_detail = WorkflowInstanceDetail(
+        #         id=instance.id,
+        #         workflow_stage_id=instance.workflow_stage_id,
+        #         stage_name=stage.stage_name,
+        #         stage_type=stage.stage_type.value,
+        #         stage_order=stage.stage_order,
+        #         member_ids=instance.member_ids or [],
+        #         status=instance.status.value,
+        #         is_required=stage.is_required,
+        #         can_skip=stage.can_skip,
+        #         additional_metadata=instance.additional_metadata,
+        #         created_at=instance.created_at.isoformat(),
+        #         updated_at=instance.updated_at.isoformat()
+        #     )
+        #     workflow_instance_details.append(workflow_detail)
         
         # Prepare response
         response = DeliverableSectionDetailResponse(

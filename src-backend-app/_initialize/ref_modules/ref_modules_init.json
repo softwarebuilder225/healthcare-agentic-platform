@@ -14,8 +14,8 @@
     },
     {
       "module_uq_id": "prescreening",
-      "module_name": "Pre-Screening",
-      "description": "Patient pre-screening and recruitment materials",
+      "module_name": "PreScreening",
+      "description": "Patient prescreening and recruitment materials",
       "sequence_order": 3
     }
   ]
