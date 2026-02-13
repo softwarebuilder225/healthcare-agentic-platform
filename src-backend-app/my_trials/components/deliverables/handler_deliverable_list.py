@@ -40,7 +40,7 @@ async def handler(form: ListDeliverablesForm, db: AsyncSession) -> StandardRespo
         if form.module_id is not None:
             query = query.where(MyTrialDeliverable.module_id == form.module_id)
         
-        query = query.order_by(MyTrialDeliverable.display_order, MyTrialDeliverable.created_at)
+        query = query.order_by(MyTrialDeliverable.sequence_order, MyTrialDeliverable.created_at)
         
         # Get deliverables
         result = await db.execute(query)
@@ -67,7 +67,7 @@ async def handler(form: ListDeliverablesForm, db: AsyncSession) -> StandardRespo
                 "workflow_definition_id": deliverable.workflow_definition_id,
                 "stage": deliverable.stage,
                 "category": deliverable.category,
-                "display_order": deliverable.display_order,
+                "sequence_order": deliverable.sequence_order,
                 "status": deliverable.status.value if deliverable.status else None,
                 "notes": deliverable.notes,
                 "tags": deliverable.tags or [],

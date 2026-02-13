@@ -138,10 +138,10 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
         )
 
 
-# Test function
-async def test_create_module(db: AsyncSession):
-    """Test module creation"""
-    form = CreateModuleForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = CreateModuleForm(
         trial_id=1,
         modules=[
             ModuleItem(module_uq_id="regulatory_documents"),
@@ -151,6 +151,5 @@ async def test_create_module(db: AsyncSession):
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

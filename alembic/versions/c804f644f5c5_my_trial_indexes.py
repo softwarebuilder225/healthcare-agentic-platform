@@ -64,6 +64,7 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_modules', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_trial_id', 'my_trial_modules', ['trial_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_module_type', 'my_trial_modules', ['module_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_modules_sequence_order', 'my_trial_modules', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_is_active', 'my_trial_modules', ['is_active'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_status', 'my_trial_modules', ['status'], 'my_trials')
     
@@ -89,7 +90,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_deliverable_type', 'my_trial_deliverables', ['deliverable_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_status', 'my_trial_deliverables', ['status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_workflow_definition_id', 'my_trial_deliverables', ['workflow_definition_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_deliverables_display_order', 'my_trial_deliverables', ['display_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_deliverables_sequence_order', 'my_trial_deliverables', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_is_active', 'my_trial_deliverables', ['is_active'], 'my_trials')
     
     # GIN indexes for JSONB and array fields
@@ -128,7 +129,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_my_trial_sections_deliverable_id', 'my_trial_sections', ['deliverable_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_section_type', 'my_trial_sections', ['section_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_status', 'my_trial_sections', ['status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_sections_display_order', 'my_trial_sections', ['display_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_sections_sequence_order', 'my_trial_sections', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_is_active', 'my_trial_sections', ['is_active'], 'my_trials')
     
     # GIN indexes for JSONB and array fields
@@ -162,7 +163,7 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_stages', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stages_section_id', 'my_trial_stages', ['section_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stages_status', 'my_trial_stages', ['status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_stages_display_order', 'my_trial_stages', ['display_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_stages_sequence_order', 'my_trial_stages', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stages_is_active', 'my_trial_stages', ['is_active'], 'my_trials')
     
     # GIN indexes for JSONB and array fields
