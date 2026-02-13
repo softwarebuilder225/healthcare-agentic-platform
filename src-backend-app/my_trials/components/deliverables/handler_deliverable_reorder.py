@@ -22,7 +22,7 @@ class ReorderDeliverablesForm(BaseModel):
 
 async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardResponse:
     """
-    Update the display_order of deliverables based on provided list order
+    Update the sequence_order of deliverables based on provided list order
     
     Args:
         form: Reorder deliverables form data
@@ -70,10 +70,10 @@ async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardRe
                 data=None
             )
         
-        # Update display_order for each deliverable based on position in list
+        # Update sequence_order for each deliverable based on position in list
         for index, deliverable_id in enumerate(form.deliverable_ids, start=1):
             deliverable = deliverables[deliverable_id]
-            deliverable.display_order = index
+            deliverable.sequence_order = index
         
         # Commit changes
         await db.commit()
@@ -81,7 +81,7 @@ async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardRe
         # Get updated deliverables list
         updated_query = select(MyTrialDeliverable).where(
             MyTrialDeliverable.trial_id == form.trial_id
-        ).order_by(MyTrialDeliverable.display_order)
+        ).order_by(MyTrialDeliverable.sequence_order)
         
         updated_result = await db.execute(updated_query)
         updated_deliverables = updated_result.scalars().all()
@@ -91,7 +91,7 @@ async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardRe
                 "id": d.id,
                 "deliverable_type": d.deliverable_type.value if d.deliverable_type else None,
                 "deliverable_name": d.deliverable_name,
-                "display_order": d.display_order,
+                "sequence_order": d.sequence_order,
                 "category": d.category,
                 "stage": d.stage
             }

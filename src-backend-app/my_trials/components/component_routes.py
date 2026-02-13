@@ -61,7 +61,7 @@ async def create_module(
     - **trial_id**: ID of the trial to add the module to
     - **name**: Name of the module
     - **description**: Optional description
-    - **display_order**: Optional display order
+    - **sequence_order**: Optional display order
     """
     module_data.user_id = user_context['user_id']
     module_data.org_id = user_context['active_org_id']
@@ -166,7 +166,7 @@ async def create_deliverable(
     - **module_id**: Optional ID of the module
     - **name**: Name of the deliverable
     - **description**: Optional description
-    - **display_order**: Optional display order
+    - **sequence_order**: Optional display order
     """
     deliverable_data.user_id = user_context['user_id']
     deliverable_data.org_id = user_context['active_org_id']
@@ -315,7 +315,7 @@ async def create_section(
     - **deliverable_id**: ID of the deliverable
     - **name**: Name of the section
     - **description**: Optional description
-    - **display_order**: Optional display order
+    - **sequence_order**: Optional display order
     """
     section_data.user_id = user_context['user_id']
     section_data.org_id = user_context['active_org_id']

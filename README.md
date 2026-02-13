@@ -134,14 +134,14 @@ uvicorn main:app --reload
 
 
 # FOR A NEW ENVIRONMENT
-1. Initialize Reference Modules         - src-backend-app/_initialize/ref_modules/handler_initialize_ref_modules.py
-2. Initialize Reference Deliverables    - src-backend-app/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
-3. Initialize Reference Sections        - src-backend-app/_initialize/ref_sections/handler_initialize_ref_sections.py
-4. Initialize Reference Stages          - src-backend-app/_initialize/ref_stages/handler_initialize_ref_stages.py
+1. Initialize Reference Modules         - python src-backend-app/_initialize/ref_modules/handler_initialize_ref_modules.py
+2. Initialize Reference Deliverables    - python src-backend-app/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
+3. Initialize Reference Sections        - python src-backend-app/_initialize/ref_sections/handler_initialize_ref_sections.py
+4. Initialize Reference Stages          - python src-backend-app/_initialize/ref_stages/handler_initialize_ref_stages.py
 
-5. Initialize Models                    - src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
-6. Initiliaze Agents                    - src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
-7. Update Existing Initialized Sections - src-backend-app/_initialize/agent_master/handler_update_section_agent_prompts.py
+5. Initialize Models                    - python src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
+6. Initiliaze Agents                    - python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
+7. Update Existing Initialized Sections - python src-backend-app/_initialize/agent_master/handler_update_section_agent_prompts.py
 
 
 # For Demo

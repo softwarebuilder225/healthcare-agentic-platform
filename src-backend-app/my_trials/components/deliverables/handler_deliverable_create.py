@@ -83,8 +83,8 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                 deliverable_name = deliv_item.name or ref_deliv.name
                 deliverable_description = deliv_item.description or ref_deliv.description
                 
-                # Auto-assign display_order from ref sequence_order
-                display_order = ref_deliv.sequence_order
+                # Auto-assign sequence_order from ref sequence_order
+                sequence_order = ref_deliv.sequence_order
                 
                 # Create deliverable
                 deliverable = MyTrialDeliverable(
@@ -95,7 +95,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                     deliverable_description=deliverable_description,
                     stage=ref_deliv.stage,
                     category=ref_deliv.category,
-                    display_order=display_order,
+                    sequence_order=sequence_order,
                     created_by=form.user_id
                 )
                 
@@ -111,7 +111,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                     "deliverable_description": deliverable.deliverable_description,
                     "stage": deliverable.stage,
                     "category": deliverable.category,
-                    "display_order": deliverable.display_order
+                    "sequence_order": deliverable.sequence_order
                 })
                 
             except Exception as e:

@@ -88,8 +88,8 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
                 section_name = section_item.name or ref_section.title
                 section_description = section_item.description or ref_section.description
                 
-                # Auto-assign display_order from ref sequence_order
-                display_order = ref_section.sequence_order
+                # Auto-assign sequence_order from ref sequence_order
+                sequence_order = ref_section.sequence_order
                 
                 # Create section
                 section = MyTrialSection(
@@ -99,7 +99,7 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
                     section_type=section_type,
                     section_name=section_name,
                     section_description=section_description,
-                    display_order=display_order,
+                    sequence_order=sequence_order,
                     created_by=form.user_id
                 )
                 
@@ -114,7 +114,7 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
                     "section_type": section.section_type.value if section.section_type else None,
                     "section_name": section.section_name,
                     "section_description": section.section_description,
-                    "display_order": section.display_order
+                    "sequence_order": section.sequence_order
                 })
                 
             except Exception as e:

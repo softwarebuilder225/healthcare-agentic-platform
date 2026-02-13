@@ -101,20 +101,12 @@ async def handler(form: UpdateModuleForm, db: AsyncSession) -> StandardResponse:
             message=f"Failed to update module: {str(e)}",
             data=None
         )
-        
-    except Exception as e:
-        await db.rollback()
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message=f"Failed to update module: {str(e)}",
-            data=None
-        )
 
 
-# Test function
-async def test_update_module(db: AsyncSession):
-    """Test module update"""
-    form = UpdateModuleForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = UpdateModuleForm(
         module_id=1,
         module_name="Updated Module Name",
         module_description="Updated description",
@@ -123,6 +115,5 @@ async def test_update_module(db: AsyncSession):
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)
