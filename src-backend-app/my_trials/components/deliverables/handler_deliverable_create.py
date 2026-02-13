@@ -140,7 +140,7 @@ if __name__ == "__main__":
         module_id=1,
         deliverables=[
             "full_protocol",
-            "informed_consent_form"
+            "clinical_study_report"
         ],
         user_id=1,
         org_id=1
