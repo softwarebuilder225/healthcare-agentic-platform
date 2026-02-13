@@ -53,6 +53,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
         components = []
         for module in modules:
             module_data = {
+                "id": module.id,
                 "module_uq_id": module.module_type.value if module.module_type else None,
                 "name": module.module_name,
                 "sequence_order": module.sequence_order if module.sequence_order is not None else 0
@@ -67,6 +68,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
             deliverables_list = []
             for deliverable in sorted_deliverables:
                 deliverable_data = {
+                    "id": deliverable.id,
                     "deliverable_uq_id": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
                     "name": deliverable.deliverable_name,
                     "sequence_order": deliverable.sequence_order if deliverable.sequence_order is not None else 0
@@ -81,6 +83,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
                 sections_list = []
                 for section in sorted_sections:
                     section_data = {
+                        "id": section.id,
                         "section_uq_id": section.section_type.value if section.section_type else None,
                         "name": section.section_name,
                         "sequence_order": section.sequence_order if section.sequence_order is not None else 0
@@ -95,6 +98,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
                     stages_list = []
                     for stage in sorted_stages:
                         stage_data = {
+                            "id": stage.id,
                             "stage_uq_id": stage.stage_type,
                             "name": stage.stage_name,
                             "sequence_order": stage.sequence_order if stage.sequence_order is not None else 0

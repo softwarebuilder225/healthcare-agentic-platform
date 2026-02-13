@@ -64,7 +64,6 @@ async def handler(form: ListDeliverablesForm, db: AsyncSession) -> StandardRespo
                 "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
                 "deliverable_name": deliverable.deliverable_name,
                 "deliverable_description": deliverable.deliverable_description,
-                "workflow_definition_id": deliverable.workflow_definition_id,
                 "stage": deliverable.stage,
                 "category": deliverable.category,
                 "sequence_order": deliverable.sequence_order,
