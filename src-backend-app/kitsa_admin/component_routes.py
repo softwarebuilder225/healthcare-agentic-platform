@@ -6,6 +6,9 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import KitsaAdminContext, KitsaViewerContext
 
+# Import Dashboard handlers
+from my_trials.components.dashboard.handler_my_trials_compoments_dashboard import handler as trial_components_handler, TrialComponentsForm
+
 # Import Module handlers
 from my_trials.components.modules.handler_module_create import handler as create_module_handler, CreateModuleForm
 from my_trials.components.modules.handler_module_list import handler as list_modules_handler, ListModulesForm
@@ -44,6 +47,31 @@ from my_trials.components.sections.handler_section_available import handler as a
 
 
 component_router = APIRouter()
+
+
+# ================================================
+# DASHBOARD ROUTES
+# ================================================
+
+@component_router.get("/dashboard")
+async def get_trial_components(
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID to get components for")
+):
+    """
+    Get complete hierarchical structure of trial components
+    Returns modules with nested deliverables, sections, and stages
+    
+    - **trial_id**: Trial ID to get components for
+    """
+    form = TrialComponentsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id
+    )
+    return await trial_components_handler(form, db_t)
 
 
 # ================================================

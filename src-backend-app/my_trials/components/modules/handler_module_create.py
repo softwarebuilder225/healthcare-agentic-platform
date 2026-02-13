@@ -66,6 +66,7 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
             # Use values from reference module
             module_name = ref_module.name
             module_description = ref_module.description
+            sequence_order = ref_module.sequence_order
             
             # Check if module already exists for this trial
             existing_check = await db.execute(
@@ -88,6 +89,7 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
                 module_type=module_type,
                 module_name=module_name,
                 module_description=module_description,
+                sequence_order=sequence_order,
                 created_by=form.user_id
             )
             
