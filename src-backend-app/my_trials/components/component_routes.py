@@ -7,7 +7,7 @@ from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext
 
 # Import Dashboard handlers
-from my_trials.components.dashboard.handler_my_trials_compoments_dashboard import handler as trial_components_handler, TrialComponentsForm
+from my_trials.components.dashboard.handler_my_trials_components_dashboard import handler as trial_components_handler, TrialComponentsForm
 
 # Import Module handlers
 from my_trials.components.modules.handler_module_create import handler as create_module_handler, CreateModuleForm
