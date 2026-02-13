@@ -40,7 +40,7 @@ async def handler(form: ListDeliverablesForm, db: AsyncSession) -> StandardRespo
         if form.module_id is not None:
             query = query.where(MyTrialDeliverable.module_id == form.module_id)
         
-        query = query.order_by(MyTrialDeliverable.sequence_order, MyTrialDeliverable.created_at)
+        query = query.order_by(MyTrialDeliverable.sequence_order.nullslast(), MyTrialDeliverable.created_at)
         
         # Get deliverables
         result = await db.execute(query)
@@ -94,16 +94,15 @@ async def handler(form: ListDeliverablesForm, db: AsyncSession) -> StandardRespo
         )
 
 
-# Test function
-async def test_list_deliverables(db: AsyncSession):
-    """Test deliverable listing"""
-    form = ListDeliverablesForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = ListDeliverablesForm(
         trial_id=1,
         module_id=1,
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

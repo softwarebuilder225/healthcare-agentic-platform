@@ -116,16 +116,15 @@ async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardRe
         )
 
 
-# Test function
-async def test_reorder_deliverables(db: AsyncSession):
-    """Test deliverable reordering"""
-    form = ReorderDeliverablesForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = ReorderDeliverablesForm(
         trial_id=1,
         deliverable_ids=[5, 3, 1, 7, 2],
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

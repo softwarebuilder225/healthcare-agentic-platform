@@ -222,8 +222,6 @@ def upgrade() -> None:
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('stage', sa.String(100), nullable=True),
         sa.Column('category', sa.String(100), nullable=True),
-        sa.Column('notes', sa.Text(), nullable=True),
-        sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

@@ -14,19 +14,12 @@ from common.sqlalchemy_models.my_trials._main.reference_tables import RefSection
 from common.sqlalchemy_models.my_trials._main.enum import SectionType
 
 
-class SectionItem(BaseModel):
-    """Single section to create"""
-    section_type: str = Field(..., description="Section type from SectionType enum")
-    name: Optional[str] = Field(None, min_length=1, max_length=255, description="Override section name")
-    description: Optional[str] = Field(None, description="Override section description")
-
-
 class CreateSectionForm(BaseModel):
     """Form for creating one or more sections"""
     trial_id: int = Field(..., description="Trial ID")
     module_id: int = Field(..., description="Module ID")
     deliverable_id: int = Field(..., description="Deliverable ID")
-    sections: List[SectionItem] = Field(..., description="List of sections to create")
+    sections: List[str] = Field(..., description="List of section_type strings to create")
     user_id: Optional[int] = None
     org_id: Optional[int] = None
 
@@ -34,16 +27,16 @@ class CreateSectionForm(BaseModel):
 async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse:
     """
     Create one or more sections for a deliverable based on RefSections definitions
+    All sections must be valid or none will be created.
     
     Args:
         form: Section creation form data with list of sections
         db: Database session
         
     Returns:
-        StandardResponse with list of created sections and any errors
+        StandardResponse with list of created sections or error
     """
     created_sections = []
-    errors = []
     
     try:
         # Verify deliverable exists and get its type once
@@ -62,90 +55,75 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
                 data=None
             )
         
-        for section_item in form.sections:
+        for section_type_str in form.sections:
+            # Convert to SectionType enum
             try:
-                # Convert to SectionType enum
-                try:
-                    section_type = SectionType(section_item.section_type)
-                except ValueError:
-                    errors.append({"section_type": section_item.section_type, "error": f"Invalid section type: {section_item.section_type}"})
-                    continue
-                
-                # Look up reference section
-                ref_section_result = await db.execute(
-                    select(RefSections).where(
-                        RefSections.deliverable_uq_id == deliverable.deliverable_type,
-                        RefSections.section_type == section_type
-                    )
+                section_type = SectionType(section_type_str)
+            except ValueError:
+                await db.rollback()
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Invalid section type: {section_type_str}",
+                    data=None
                 )
-                ref_section = ref_section_result.scalar_one_or_none()
-                
-                if not ref_section:
-                    errors.append({"section_type": section_item.section_type, "error": f"Reference section '{section_item.section_type}' not found for deliverable type '{deliverable.deliverable_type.value}'"})
-                    continue
-                
-                # Use provided values or fall back to reference defaults
-                section_name = section_item.name or ref_section.title
-                section_description = section_item.description or ref_section.description
-                
-                # Auto-assign sequence_order from ref sequence_order
-                sequence_order = ref_section.sequence_order
-                
-                # Create section
-                section = MyTrialSection(
-                    trial_id=form.trial_id,
-                    module_id=form.module_id,
-                    deliverable_id=form.deliverable_id,
-                    section_type=section_type,
-                    section_name=section_name,
-                    section_description=section_description,
-                    sequence_order=sequence_order,
-                    created_by=form.user_id
+            
+            # Look up reference section
+            ref_section_result = await db.execute(
+                select(RefSections).where(
+                    RefSections.deliverable_uq_id == deliverable.deliverable_type,
+                    RefSections.section_type == section_type
                 )
-                
-                db.add(section)
-                await db.flush()  # Flush to get ID
-                
-                created_sections.append({
-                    "id": section.id,
-                    "trial_id": section.trial_id,
-                    "module_id": section.module_id,
-                    "deliverable_id": section.deliverable_id,
-                    "section_type": section.section_type.value if section.section_type else None,
-                    "section_name": section.section_name,
-                    "section_description": section.section_description,
-                    "sequence_order": section.sequence_order
-                })
-                
-            except Exception as e:
-                errors.append({"section_type": section_item.section_type, "error": str(e)})
+            )
+            ref_section = ref_section_result.scalar_one_or_none()
+            
+            if not ref_section:
+                await db.rollback()
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Reference section '{section_type_str}' not found for deliverable type '{deliverable.deliverable_type.value}'",
+                    data=None
+                )
+            
+            # Use values from reference section
+            section_name = ref_section.title
+            section_description = ref_section.description
+            
+            # Auto-assign sequence_order from ref sequence_order
+            sequence_order = ref_section.sequence_order
+            
+            # Create section
+            section = MyTrialSection(
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                deliverable_id=form.deliverable_id,
+                section_type=section_type,
+                section_name=section_name,
+                section_description=section_description,
+                sequence_order=sequence_order,
+                created_by=form.user_id
+            )
+            
+            db.add(section)
+            await db.flush()  # Flush to get ID
+            
+            created_sections.append({
+                "id": section.id,
+                "trial_id": section.trial_id,
+                "module_id": section.module_id,
+                "deliverable_id": section.deliverable_id,
+                "section_type": section.section_type.value if section.section_type else None,
+                "section_name": section.section_name,
+                "section_description": section.section_description,
+                "sequence_order": section.sequence_order
+            })
         
         # Commit all successful creates
         await db.commit()
         
-        # Determine status
-        if not created_sections and errors:
-            status = ResponseStatus.ERROR
-            message = f"Failed to create any sections. {len(errors)} errors occurred."
-        elif created_sections and errors:
-            status = ResponseStatus.SUCCESS
-            message = f"Created {len(created_sections)} section(s). {len(errors)} error(s) occurred."
-        else:
-            status = ResponseStatus.SUCCESS
-            message = f"Successfully created {len(created_sections)} section(s)"
-        
         return StandardResponse(
-            status=status,
-            message=message,
-            data={
-                "created": created_sections,
-                "errors": errors,
-                "summary": {
-                    "total_requested": len(form.sections),
-                    "created": len(created_sections),
-                    "failed": len(errors)
-                }
-            }
+            status=ResponseStatus.SUCCESS,
+            message=f"Successfully created {len(created_sections)} section(s)",
+            data=created_sections
         )
         
     except Exception as e:
@@ -157,21 +135,20 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
         )
 
 
-# Test function
-async def test_create_section(db: AsyncSession):
-    """Test section creation"""
-    form = CreateSectionForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = CreateSectionForm(
         trial_id=1,
         module_id=1,
         deliverable_id=1,
         sections=[
-            SectionItem(section_type="objectives_endpoints"),
-            SectionItem(section_type="study_design")
+            "objectives_endpoints",
+            "study_design"
         ],
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)
