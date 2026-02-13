@@ -4,7 +4,7 @@ Get all reference deliverables with indication of which are added to the trial
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -30,8 +30,6 @@ class AvailableDeliverableItem(BaseModel):
     stage: Optional[str] = None
     category: Optional[str] = None
     sequence_order: Optional[int] = None
-    notes: Optional[str] = None
-    tags: List[str] = []
     is_added: bool = Field(..., description="Whether this deliverable is added to the trial")
     deliverable_id: Optional[int] = Field(None, description="ID of the deliverable if added")
 
@@ -97,8 +95,6 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
                     stage=ref_deliverable.stage,
                     category=ref_deliverable.category,
                     sequence_order=ref_deliverable.sequence_order,
-                    notes=ref_deliverable.notes,
-                    tags=ref_deliverable.tags or [],
                     is_added=is_added,
                     deliverable_id=existing_deliverables[deliverable_type].id if is_added else None
                 )
@@ -132,15 +128,14 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
         )
 
 
-# Test function
-async def test_available_deliverables(db: AsyncSession):
-    """Test available deliverables listing"""
-    form = AvailableDeliverablesForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = AvailableDeliverablesForm(
         trial_id=1,
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

@@ -192,12 +192,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_ref_deliverables_sequence_order', 'ref_deliverables', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_deliverables_category', 'ref_deliverables', ['category'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_deliverables_stage', 'ref_deliverables', ['stage'], 'my_trials')
-    
-    # GIN index for tags array
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_ref_deliverables_tags_gin 
-        ON my_trials.ref_deliverables USING GIN (tags)
-    """)
 
     # ref_sections table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'ref_sections', 'my_trials')

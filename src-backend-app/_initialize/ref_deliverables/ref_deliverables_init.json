@@ -34,7 +34,7 @@
       "description": "Executive snapshot of the protocol for feasibility & regulatory",
       "regulatory_stage": "Pre-IND → IND",
       "category": "Protocol Design",
-      "sequence_order": 10
+      "sequence_order": 4
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -43,7 +43,7 @@
       "description": "Full Clinical Trial Protocol (objectives, endpoints, design, schema, schedules)",
       "regulatory_stage": "IND",
       "category": "Protocol Design",
-      "sequence_order": 11
+      "sequence_order": 5
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -52,7 +52,7 @@
       "description": "Structured inclusion/exclusion with logic + feasibility scoring",
       "regulatory_stage": "Pre-IND/IND",
       "category": "Protocol Design",
-      "sequence_order": 12
+      "sequence_order": 6
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -61,7 +61,7 @@
       "description": "Clinical + nonclinical summary, safety, pharmacology",
       "regulatory_stage": "IND",
       "category": "Clinical/Nonclinical Documents",
-      "sequence_order": 20
+      "sequence_order": 7
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -70,7 +70,7 @@
       "description": "Plain language patient documents; translations",
       "regulatory_stage": "IND/CTA",
       "category": "Clinical/Nonclinical Documents",
-      "sequence_order": 21
+      "sequence_order": 8
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -79,7 +79,7 @@
       "description": "Endpoints, estimands, methods, mock shells",
       "regulatory_stage": "IND → NDA",
       "category": "Clinical/Nonclinical Documents",
-      "sequence_order": 22
+      "sequence_order": 9
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -88,7 +88,7 @@
       "description": "Formal request for regulatory meeting with objectives",
       "regulatory_stage": "Any",
       "category": "Agency Meetings",
-      "sequence_order": 30
+      "sequence_order": 10
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -97,7 +97,7 @@
       "description": "Full regulatory briefing with questions and rationale",
       "regulatory_stage": "Any",
       "category": "Agency Meetings",
-      "sequence_order": 31
+      "sequence_order": 11
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -106,7 +106,7 @@
       "description": "Executive slides + appendices",
       "regulatory_stage": "Any",
       "category": "Agency Meetings",
-      "sequence_order": 32
+      "sequence_order": 12
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -115,7 +115,7 @@
       "description": "Reconcile sponsor notes with agency minutes",
       "regulatory_stage": "Any",
       "category": "Agency Meetings",
-      "sequence_order": 33
+      "sequence_order": 13
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -124,7 +124,7 @@
       "description": "FDA end-of-phase data package",
       "regulatory_stage": "EOP1/EOP2",
       "category": "Agency Meetings",
-      "sequence_order": 34
+      "sequence_order": 14
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -133,7 +133,7 @@
       "description": "Evidence of rarity + medical plausibility",
       "regulatory_stage": "Pre-IND",
       "category": "Designations",
-      "sequence_order": 40
+      "sequence_order": 15
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -142,7 +142,7 @@
       "description": "Serious condition + unmet need + development plan",
       "regulatory_stage": "Pre-IND → Phase 2",
       "category": "Designations",
-      "sequence_order": 41
+      "sequence_order": 16
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -151,7 +151,7 @@
       "description": "Substantial improvement evidence summary",
       "regulatory_stage": "Phase 2 → Pre-NDA",
       "category": "Designations",
-      "sequence_order": 42
+      "sequence_order": 17
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -160,7 +160,7 @@
       "description": "Pediatric plan including waivers",
       "regulatory_stage": "Pre-IND/EOP2",
       "category": "Pediatric Plans",
-      "sequence_order": 50
+      "sequence_order": 18
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -169,7 +169,7 @@
       "description": "EU pediatric plan",
       "regulatory_stage": "Pre-IND/EOP2",
       "category": "Pediatric Plans",
-      "sequence_order": 51
+      "sequence_order": 19
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -178,7 +178,7 @@
       "description": "Gap analysis of Module 2/3 content",
       "regulatory_stage": "IND",
       "category": "IND/CTA Submission",
-      "sequence_order": 60
+      "sequence_order": 20
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -187,7 +187,7 @@
       "description": "Clinical + nonclinical + CMC summary for EU CTA",
       "regulatory_stage": "CTA",
       "category": "IND/CTA Submission",
-      "sequence_order": 61
+      "sequence_order": 21
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -196,7 +196,7 @@
       "description": "Redlines + rationale + impact assessment",
       "regulatory_stage": "IND",
       "category": "IND/CTA Maintenance",
-      "sequence_order": 70
+      "sequence_order": 22
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -205,7 +205,7 @@
       "description": "Cumulative safety + exposure",
       "regulatory_stage": "IND",
       "category": "IND/CTA Maintenance",
-      "sequence_order": 71
+      "sequence_order": 23
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -214,7 +214,7 @@
       "description": "ICH E3 CSR including narratives, tables, patient flow",
       "regulatory_stage": "Post-Study → NDA",
       "category": "Study Reports",
-      "sequence_order": 80
+      "sequence_order": 24
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -223,7 +223,7 @@
       "description": "Pharmacology + toxicology integration",
       "regulatory_stage": "NDA",
       "category": "NDA/BLA Module 2",
-      "sequence_order": 90
+      "sequence_order": 25
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -232,7 +232,7 @@
       "description": "Integrated clinical benefit–risk summary",
       "regulatory_stage": "NDA",
       "category": "NDA/BLA Module 2",
-      "sequence_order": 91
+      "sequence_order": 26
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -241,7 +241,7 @@
       "description": "Written + tabulated nonclinical",
       "regulatory_stage": "NDA",
       "category": "NDA/BLA Module 2",
-      "sequence_order": 92
+      "sequence_order": 27
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -250,7 +250,7 @@
       "description": "Efficacy + safety structured summaries",
       "regulatory_stage": "NDA",
       "category": "NDA/BLA Module 2",
-      "sequence_order": 93
+      "sequence_order": 28
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -259,7 +259,7 @@
       "description": "Module 3 executive summary",
       "regulatory_stage": "NDA",
       "category": "Quality & CMC",
-      "sequence_order": 100
+      "sequence_order": 29
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -268,7 +268,7 @@
       "description": "Annotated label & sources",
       "regulatory_stage": "NDA",
       "category": "Labeling",
-      "sequence_order": 110
+      "sequence_order": 30
     },
     {
       "module_uq_id": "regulatory_documents",
@@ -277,7 +277,7 @@
       "description": "Evidence narrative + Q&A",
       "regulatory_stage": "NDA",
       "category": "Advisory Committee",
-      "sequence_order": 120
+      "sequence_order": 31
     }
   ]
 }
