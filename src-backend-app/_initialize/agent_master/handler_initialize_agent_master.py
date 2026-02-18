@@ -42,7 +42,7 @@ def load_agent_prompt_from_file(agent_type: str, base_dir: Path) -> str | None:
     directories = ["protocol", "csr", "knowledge_base"]
     
     for dir_name in directories:
-        prompt_dir = base_dir.parent / dir_name
+        prompt_dir = base_dir / dir_name
         prompt_file = prompt_dir / f"{agent_type}.txt"
         
         if prompt_file.exists():
@@ -288,6 +288,6 @@ if __name__ == "__main__":
     
     # Test initialization
     request = InitializeAgentMasterForm()
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev',db='t')
     print("=== Initialize Agent Masters ===")
     print(result)
