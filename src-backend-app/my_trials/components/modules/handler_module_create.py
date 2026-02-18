@@ -128,7 +128,7 @@ if __name__ == "__main__":
     request = CreateModuleForm(
         trial_id=1,
         modules=[
-            "regulatory_documents",
+            "kscribe",
             "site_selection"
         ],
         user_id=1,

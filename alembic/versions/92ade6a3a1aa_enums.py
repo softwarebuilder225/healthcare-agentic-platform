@@ -26,7 +26,7 @@ def upgrade() -> None:
     
     create_enum_if_not_exists('trialstatus', ['initialized', 'active', 'on_hold', 'completed', 'archived'], schema='my_trials')
     
-    create_enum_if_not_exists('moduletype', ['regulatory_documents', 'site_selection', 'pre_screening'], schema='my_trials')
+    create_enum_if_not_exists('moduletype', ['kscribe', 'site_selection', 'pre_screening'], schema='my_trials')
     
     create_enum_if_not_exists('accesslevel', ['deny', 'none', 'view', 'member', 'admin'], schema='my_trials')
     
