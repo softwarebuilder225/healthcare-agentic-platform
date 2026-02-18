@@ -2,7 +2,7 @@
   "reference_sections": [
     {
       "section_uq_id": "full_protocol_knowledge_base",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "knowledge_base",
       "section_number": "KB",
@@ -14,7 +14,7 @@
     },
     {
       "section_uq_id": "full_protocol_objectives_endpoints",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "objectives_endpoints",
       "section_number": "1.0",
@@ -26,7 +26,7 @@
     },
     {
       "section_uq_id": "full_protocol_study_design",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "study_design",
       "section_number": "2.0",
@@ -38,7 +38,7 @@
     },
     {
       "section_uq_id": "full_protocol_eligibility_criteria",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "eligibility_criteria",
       "section_number": "3.0",
@@ -50,7 +50,7 @@
     },
     {
       "section_uq_id": "full_protocol_study_intervention",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "study_intervention",
       "section_number": "4.0",
@@ -62,7 +62,7 @@
     },
     {
       "section_uq_id": "full_protocol_schedule_activities",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "schedule_activities",
       "section_number": "5.0",
@@ -74,7 +74,7 @@
     },
     {
       "section_uq_id": "full_protocol_statistical_considerations",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "section_type": "statistical_considerations",
       "section_number": "6.0",

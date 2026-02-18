@@ -2,7 +2,7 @@
   "reference_sections": [
     {
       "section_uq_id": "csr_knowledge_base",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "knowledge_base",
       "section_number": "KB",
@@ -14,7 +14,7 @@
     },
     {
       "section_uq_id": "csr_synopsis",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_synopsis",
       "section_number": "1.0",
@@ -26,7 +26,7 @@
     },
     {
       "section_uq_id": "csr_introduction",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_introduction",
       "section_number": "2.0",
@@ -38,7 +38,7 @@
     },
     {
       "section_uq_id": "csr_study_objectives",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_study_objectives",
       "section_number": "3.0",
@@ -50,7 +50,7 @@
     },
     {
       "section_uq_id": "csr_investigational_plan",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_investigational_plan",
       "section_number": "4.0",
@@ -62,7 +62,7 @@
     },
     {
       "section_uq_id": "csr_study_patients",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_study_patients",
       "section_number": "5.0",
@@ -74,7 +74,7 @@
     },
     {
       "section_uq_id": "csr_efficacy_evaluation",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_efficacy_evaluation",
       "section_number": "6.0",
@@ -86,7 +86,7 @@
     },
     {
       "section_uq_id": "csr_safety_evaluation",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_safety_evaluation",
       "section_number": "7.0",
@@ -98,7 +98,7 @@
     },
     {
       "section_uq_id": "csr_discussion_conclusions",
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "section_type": "csr_discussion_conclusions",
       "section_number": "8.0",

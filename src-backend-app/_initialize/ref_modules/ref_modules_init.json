@@ -1,7 +1,7 @@
 {
   "reference_modules": [
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "module_name": "Regulatory Documents",
       "description": "All regulatory submission documents including protocols, CSRs, briefing packages, and regulatory strategy documents",
       "sequence_order": 1

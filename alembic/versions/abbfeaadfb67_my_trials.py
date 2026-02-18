@@ -26,7 +26,7 @@ def upgrade() -> None:
     # Create ENUM references for use in tables (enums already exist from schema file)
     trial_status = ENUM('initialized', 'active', 'on_hold', 'completed', 'archived', 
                         name='trialstatus', schema='my_trials', create_type=False)
-    module_type = ENUM('regulatory_documents', 'site_selection', 'pre_screening',
+    module_type = ENUM('kscribe', 'site_selection', 'pre_screening',
                        name='moduletype', schema='my_trials', create_type=False)
     access_level = ENUM('deny', 'none', 'view', 'member', 'admin',
                         name='accesslevel', schema='my_trials', create_type=False)

@@ -1,7 +1,7 @@
 {
   "reference_deliverables": [
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "reg_strategy_memo",
       "deliverable_name": "Regulatory Strategy Memo",
       "description": "Pathway analysis (505(b)(1)/(2), EU route)",
@@ -10,7 +10,7 @@
       "sequence_order": 1
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "tpp_profile",
       "deliverable_name": "Target Product Profile (TPP)",
       "description": "Strategic product positioning and target claims",
@@ -19,7 +19,7 @@
       "sequence_order": 2
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "label_gap_assess",
       "deliverable_name": "Labeling Gap Assessment",
       "description": "Matches intended label vs. evidence gaps",
@@ -28,7 +28,7 @@
       "sequence_order": 3
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "protocol_synopsis",
       "deliverable_name": "Protocol Synopsis",
       "description": "Executive snapshot of the protocol for feasibility & regulatory",
@@ -37,7 +37,7 @@
       "sequence_order": 4
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",
       "deliverable_name": "Protocol",
       "description": "Full Clinical Trial Protocol (objectives, endpoints, design, schema, schedules)",
@@ -46,7 +46,7 @@
       "sequence_order": 5
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "elig_criteria_pkg",
       "deliverable_name": "Eligibility Criteria Package",
       "description": "Structured inclusion/exclusion with logic + feasibility scoring",
@@ -55,7 +55,7 @@
       "sequence_order": 6
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "investigator_brochure",
       "deliverable_name": "Investigator's Brochure (IB)",
       "description": "Clinical + nonclinical summary, safety, pharmacology",
@@ -64,7 +64,7 @@
       "sequence_order": 7
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "informed_consent_form",
       "deliverable_name": "Informed Consent Form (ICF)",
       "description": "Plain language patient documents; translations",
@@ -73,7 +73,7 @@
       "sequence_order": 8
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "stat_analysis_plan",
       "deliverable_name": "Statistical Analysis Plan (SAP)",
       "description": "Endpoints, estimands, methods, mock shells",
@@ -82,7 +82,7 @@
       "sequence_order": 9
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "meeting_request_letter",
       "deliverable_name": "Meeting Request Letter",
       "description": "Formal request for regulatory meeting with objectives",
@@ -91,7 +91,7 @@
       "sequence_order": 10
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "briefing_package",
       "deliverable_name": "Briefing Package (Pre-IND / Type B/C/SA)",
       "description": "Full regulatory briefing with questions and rationale",
@@ -100,7 +100,7 @@
       "sequence_order": 11
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "preind_slide_deck",
       "deliverable_name": "Slide Deck for FDA/EMA Meetings",
       "description": "Executive slides + appendices",
@@ -109,7 +109,7 @@
       "sequence_order": 12
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "minutes_recon",
       "deliverable_name": "Minutes Reconciliation",
       "description": "Reconcile sponsor notes with agency minutes",
@@ -118,7 +118,7 @@
       "sequence_order": 13
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "eop_meeting_package",
       "deliverable_name": "EOP1/EOP2 Meeting Package",
       "description": "FDA end-of-phase data package",
@@ -127,7 +127,7 @@
       "sequence_order": 14
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "odd_designation",
       "deliverable_name": "Orphan Drug Designation Package (ODD)",
       "description": "Evidence of rarity + medical plausibility",
@@ -136,7 +136,7 @@
       "sequence_order": 15
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "fasttrack_designation",
       "deliverable_name": "Fast Track Designation",
       "description": "Serious condition + unmet need + development plan",
@@ -145,7 +145,7 @@
       "sequence_order": 16
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "bt_rmat_prime_pkg",
       "deliverable_name": "Breakthrough / RMAT / PRIME Package",
       "description": "Substantial improvement evidence summary",
@@ -154,7 +154,7 @@
       "sequence_order": 17
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "ipsp_plan",
       "deliverable_name": "Initial Pediatric Study Plan (iPSP/PSP)",
       "description": "Pediatric plan including waivers",
@@ -163,7 +163,7 @@
       "sequence_order": 18
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "pip_plan",
       "deliverable_name": "Pediatric Investigation Plan (PIP)",
       "description": "EU pediatric plan",
@@ -172,7 +172,7 @@
       "sequence_order": 19
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "ind_readiness_map",
       "deliverable_name": "IND Content Readiness Map",
       "description": "Gap analysis of Module 2/3 content",
@@ -181,7 +181,7 @@
       "sequence_order": 20
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "cta_impd_package",
       "deliverable_name": "CTA Package + IMPD",
       "description": "Clinical + nonclinical + CMC summary for EU CTA",
@@ -190,7 +190,7 @@
       "sequence_order": 21
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "ind_amendments",
       "deliverable_name": "IND Amendments",
       "description": "Redlines + rationale + impact assessment",
@@ -199,7 +199,7 @@
       "sequence_order": 22
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "ind_annual_report",
       "deliverable_name": "IND Annual Report",
       "description": "Cumulative safety + exposure",
@@ -208,7 +208,7 @@
       "sequence_order": 23
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
       "deliverable_name": "Clinical Study Report (CSR)",
       "description": "ICH E3 CSR including narratives, tables, patient flow",
@@ -217,7 +217,7 @@
       "sequence_order": 24
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "nonclinical_overview_24",
       "deliverable_name": "Nonclinical Overview (2.4)",
       "description": "Pharmacology + toxicology integration",
@@ -226,7 +226,7 @@
       "sequence_order": 25
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_overview_25",
       "deliverable_name": "Clinical Overview (Module 2.5)",
       "description": "Integrated clinical benefit–risk summary",
@@ -235,7 +235,7 @@
       "sequence_order": 26
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "nonclinical_summaries_26",
       "deliverable_name": "Nonclinical Summaries (2.6)",
       "description": "Written + tabulated nonclinical",
@@ -244,7 +244,7 @@
       "sequence_order": 27
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_summaries_27",
       "deliverable_name": "Clinical Summaries (Module 2.7)",
       "description": "Efficacy + safety structured summaries",
@@ -253,7 +253,7 @@
       "sequence_order": 28
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "quality_overall_summary",
       "deliverable_name": "Quality Overall Summary (QOS)",
       "description": "Module 3 executive summary",
@@ -262,7 +262,7 @@
       "sequence_order": 29
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "labeling_pack",
       "deliverable_name": "USPI / SmPC Drafting",
       "description": "Annotated label & sources",
@@ -271,7 +271,7 @@
       "sequence_order": 30
     },
     {
-      "module_uq_id": "regulatory_documents",
+      "module_uq_id": "kscribe",
       "deliverable_uq_id": "adcom_briefing_book",
       "deliverable_name": "Advisory Committee Briefing Book",
       "description": "Evidence narrative + Q&A",
