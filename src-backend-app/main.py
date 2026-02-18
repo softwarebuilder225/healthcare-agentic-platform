@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from common.security.security_headers_middleware import SecurityHeadersMiddleware, SecurityHeadersConfig
 
 # Import routers
 from my_trials._deliverable.protocol.protocol_routes  import protocol_router
@@ -19,6 +18,14 @@ from common.llm.config import initialize_llm_config
 from common.utils.utils_sentry import initialize_fastapi_agentic_platform_sentry
 from common.utils.config_settings import get_settings
 from common.auth.config import get_auto_refresh_config, is_auto_refresh_enabled
+from common.security import (
+    SecurityHeadersMiddleware,
+    SecurityHeadersConfig,
+    get_security_headers_for_cors,
+    RateLimitMiddleware,
+    BotDetectionMiddleware,
+    AuthContextMiddleware
+)
 
 # Centralized logging - no need to define logger anymore!
 from common.utils.utils_logging import setup_logging, logger
@@ -55,6 +62,27 @@ async def lifespan(app: FastAPI):
     # Use multi-database lifespan manager
     # This initializes BOTH website and portal databases
     async with multi_db_lifespan(app, db_types=["website", "portal"]):
+        # Store Redis availability in the app state
+        try:
+            from common.cache.redis_config import get_redis_client
+            redis = await get_redis_client()
+            await redis.ping()
+            app.state.redis_available = True
+            logger.info("Redis is available")
+        except Exception as e:
+            app.state.redis_available = False
+            logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
+        
+        # Initialize WebSocket Redis Pub/Sub listener
+        try:
+            from common.utils.utils_websocket import websocket_manager
+            logger.info("Starting WebSocket Redis Pub/Sub listener...")
+            await websocket_manager.start_pubsub_listener()
+            logger.info("WebSocket Redis Pub/Sub listener started successfully")
+        except Exception as e:
+            logger.error(f"Error starting WebSocket Pub/Sub listener: {e}")
+            # Don't raise - allow app to start even if pub/sub fails
+        
         # Initialize agent cache (requires DB to be ready)
         try:
             logger.info("Initializing agent configuration cache...")
@@ -106,13 +134,41 @@ app.add_middleware(
     minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
 
-# Add Security Headers middleware (VAPT compliance)
-security_config = SecurityHeadersConfig.get_balanced_config()
+# CRITICAL: Add Auth Context Middleware FIRST
+# This extracts JWT authentication and sets request.state.user_context
+# so downstream middleware (rate limiting, bot detection) can identify authenticated users
+app.add_middleware(AuthContextMiddleware)
+logger.info("Authentication context middleware enabled")
+
+# Add Bot Detection Middleware - should be early to block bots before processing
+# Strict mode can be enabled in production for more aggressive blocking
+bot_strict_mode = settings.STAGE in ["dev", "prd", "stg"]
 app.add_middleware(
-    SecurityHeadersMiddleware,
-    **security_config
+    BotDetectionMiddleware,
+    redis_available_checker=lambda: getattr(app.state, 'redis_available', False),
+    strict_mode=bot_strict_mode
 )
-logger.info(f"Security headers middleware enabled for {settings.STAGE} environment")
+logger.info(f"Bot detection middleware enabled (strict_mode={bot_strict_mode})")
+
+# Add Rate Limiting Middleware - protects against scraping and abuse
+# Set the app instance so middleware can access routes
+RateLimitMiddleware.set_app(app)
+app.add_middleware(
+    RateLimitMiddleware,
+    redis_available_checker=lambda: getattr(app.state, 'redis_available', False)
+)
+logger.info("Rate limiting middleware enabled with authenticated user detection")
+
+# Add Security Headers middleware for comprehensive security protection
+# Get environment-specific configuration
+if settings.STAGE == "dev":
+    security_config = SecurityHeadersConfig.get_development_config()
+else:  # Use balanced config to avoid breaking legitimate functionality
+    # Strict config can break: image loading, iframes, CORS, third-party integrations
+    security_config = SecurityHeadersConfig.get_balanced_config()
+
+app.add_middleware(SecurityHeadersMiddleware, **security_config)
+logger.info(f"Comprehensive security headers middleware enabled for {settings.STAGE} environment")
 
 # Add Auto Token Refresh Middleware - should be added early in the middleware stack
 # Only add if auto refresh is enabled
@@ -140,7 +196,6 @@ else:
     cors_methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 
 # Get security headers that should be exposed based on current environment
-from common.security.security_headers_middleware import get_security_headers_for_cors
 security_headers_for_cors = get_security_headers_for_cors(environment=settings.STAGE)
 
 app.add_middleware(
@@ -182,8 +237,11 @@ app.add_middleware(
         "Set-Cookie",
         "X-Token-Refreshed",     # Allow frontend to detect token refresh
         "X-Token-Expires-In",    # Token expiration info
-        "X-RateLimit-Remaining", # Rate limiting info (if implemented)
+        # Rate limiting headers (now exposed)
+        "X-RateLimit-Limit",     # Rate limit maximum
+        "X-RateLimit-Remaining", # Rate limiting info
         "X-RateLimit-Reset",     # Rate limiting reset time
+        "Retry-After",           # Retry after (for 429 responses)
         # Custom context headers for debugging/monitoring
         "X-Org-Context",
         "X-User-Context",
