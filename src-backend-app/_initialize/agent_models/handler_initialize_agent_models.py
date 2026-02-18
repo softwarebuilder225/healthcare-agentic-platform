@@ -168,6 +168,6 @@ if __name__ == "__main__":
     
     # Test initialization
     request = InitializeAgentModelsForm()
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db = 't')
     print("=== Initialize Agent Models ===")
     print(result)
