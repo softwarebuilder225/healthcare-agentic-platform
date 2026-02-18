@@ -76,11 +76,11 @@ from common.models.my_trials.chat_models import (
 )
 
 # Import Data Hub handlers
-from my_trials._admin.data_hub.handler_my_trials_data_hub_add import handler as add_data_hub_handler, AddDataHubItemForm
-from my_trials._admin.data_hub.handler_my_trials_data_hub_list import handler as list_data_hub_handler, ListDataHubItemsForm
-from my_trials._admin.data_hub.handler_my_trials_data_hub_edit import handler as edit_data_hub_handler, EditDataHubItemForm
-from my_trials._admin.data_hub.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
-from my_trials._admin.data_hub.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
+from my_trials.data_hub.handler_my_trials_data_hub_add import handler as add_data_hub_handler, AddDataHubItemForm
+from my_trials.data_hub.handler_my_trials_data_hub_list import handler as list_data_hub_handler, ListDataHubItemsForm
+from my_trials.data_hub.handler_my_trials_data_hub_edit import handler as edit_data_hub_handler, EditDataHubItemForm
+from my_trials.data_hub.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
+from my_trials.data_hub.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
 
 # Import the components router
 from my_trials.components.component_routes import component_router
