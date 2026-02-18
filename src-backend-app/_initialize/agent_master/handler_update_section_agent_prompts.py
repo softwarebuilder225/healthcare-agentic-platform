@@ -320,6 +320,6 @@ if __name__ == "__main__":
     request = UpdateSectionAgentPromptsForm(
         dry_run=False
     )
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev',db='t')
     print(result)
     
