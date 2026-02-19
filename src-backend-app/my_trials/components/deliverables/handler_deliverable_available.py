@@ -9,14 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial, MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefDeliverables
 
 
 class AvailableDeliverablesForm(BaseModel):
     """Form for listing available deliverables"""
-    trial_id: int = Field(..., description="Trial ID to check deliverables for")
-    module_uq_id: Optional[str] = Field(None, description="Optional module filter")
+    module_uq_id: Optional[str] = Field(None, description="Optional module type filter")
+    module_id: Optional[int] = Field(None, description="Optional module instance ID to check which deliverables are already added")
     user_id: Optional[int] = None
     org_id: Optional[int] = None
 
@@ -46,19 +46,6 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
         StandardResponse with available deliverables list
     """
     try:
-        # Verify the trial exists
-        trial_result = await db.execute(
-            select(MyTrial).where(MyTrial.id == form.trial_id)
-        )
-        trial = trial_result.scalar_one_or_none()
-        
-        if not trial:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Trial not found",
-                data=None
-            )
-        
         # Get all reference deliverables
         ref_query = select(RefDeliverables).order_by(
             RefDeliverables.module_uq_id,
@@ -73,12 +60,14 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
         ref_result = await db.execute(ref_query)
         ref_deliverables = ref_result.scalars().all()
         
-        # Get existing deliverables for this trial
-        existing_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.trial_id == form.trial_id
-        )
-        existing_result = await db.execute(existing_query)
-        existing_deliverables = {d.deliverable_type: d for d in existing_result.scalars().all()}
+        # Get existing deliverables for the module instance if provided
+        existing_deliverables = {}
+        if form.module_id is not None:
+            existing_query = select(MyTrialDeliverable).where(
+                MyTrialDeliverable.module_id == form.module_id
+            )
+            existing_result = await db.execute(existing_query)
+            existing_deliverables = {d.deliverable_type: d for d in existing_result.scalars().all()}
         
         # Build response with is_added flag
         available_deliverables = []
@@ -109,8 +98,8 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
             status=ResponseStatus.SUCCESS,
             message=f"Retrieved {total_available} available deliverable(s)",
             data={
-                "trial_id": form.trial_id,
-                "trial_uq_id": trial.trial_uq_id,
+                "module_uq_id": form.module_uq_id,
+                "module_id": form.module_id,
                 "deliverables": [d.model_dump() for d in available_deliverables],
                 "summary": {
                     "total_available": total_available,
@@ -132,7 +121,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AvailableDeliverablesForm(
-        trial_id=1,
+        module_uq_id="kscribe",  # optional - omit to get all
+        module_id=1,             # optional - omit to get all without is_added check
         user_id=1,
         org_id=1
     )
