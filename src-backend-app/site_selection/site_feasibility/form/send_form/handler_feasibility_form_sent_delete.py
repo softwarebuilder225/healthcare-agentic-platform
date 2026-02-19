@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormSent
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormSent
 
 
 logger = logging.getLogger(__name__)

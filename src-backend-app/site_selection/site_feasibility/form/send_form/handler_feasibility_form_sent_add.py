@@ -7,8 +7,8 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
-from common.sqlalchemy_models.site_selection.enum import FeasibilityFormResponseStatus
-from common.sqlalchemy_models.site_selection.feasibility import FeasibilityFormOrg, FeasibilityFormSent
+from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormResponseStatus
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg, FeasibilityFormSent
 from common.utils.pydantic_validators import (
 	clean_string_list,
 	deduplicate_string_list,
@@ -24,6 +24,10 @@ class AddFeasibilityFormSentForm(BaseModel):
 	"""Request model for sending a feasibility form to another organization."""
 
 	form_uq_id: str = Field(..., description="Form unique id")
+	site_selection_id: Optional[int] = Field(
+		None,
+		description="Site selection id (optional; defaults to the form's site_selection_id)",
+	)
 	response_org_ids: List[int] = Field(..., description="Organizations receiving/responding to the form")
 	status: Optional[str] = Field(None, description="Response status (default: sent)")
 	sent_at: Optional[datetime] = Field(None, description="Sent timestamp (default: now)")
@@ -42,7 +46,11 @@ class AddFeasibilityFormSentForm(BaseModel):
 class AddFeasibilityFormSentRequest(BaseModel):
 	"""API request model (frontend payload). user_id/org_id are set from user_context."""
 
-	form_uq_id: str = Field(..., description="Form unique id")	
+	form_uq_id: str = Field(..., description="Form unique id")
+	site_selection_id: Optional[int] = Field(
+		None,
+		description="Site selection id (optional; defaults to the form's site_selection_id)",
+	)
 	response_org_ids: List[int] = Field(..., description="Organizations receiving/responding to the form")
 	status: Optional[str] = Field(None, description="Response status (default: sent)")
 	sent_at: Optional[datetime] = Field(None, description="Sent timestamp (default: now)")
@@ -58,6 +66,7 @@ class AddFeasibilityFormSentRequest(BaseModel):
 class FeasibilityFormSentResponse(BaseModel):
 	id: int
 	form_uq_id: str
+	site_selection_id: Optional[int] = None
 	sender_org_id: int
 	response_org_id: int
 	status: str
@@ -111,6 +120,17 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 				data=None,
 			)
 
+		# Set/validate site_selection_id
+		inferred_site_selection_id = getattr(form_row, "site_selection_id", None)
+		if form.site_selection_id is not None and inferred_site_selection_id is not None:
+			if int(form.site_selection_id) != int(inferred_site_selection_id):
+				return StandardResponse(
+					status=ResponseStatus.ERROR,
+					message="site_selection_id does not match the form's site_selection_id",
+					data=None,
+				)
+		site_selection_id_value = form.site_selection_id if form.site_selection_id is not None else inferred_site_selection_id
+
 		# Prevent duplicates
 		dup_stmt = select(FeasibilityFormSent.response_org_id).where(
 			FeasibilityFormSent.form_uq_id == form.form_uq_id,
@@ -125,7 +145,7 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 
 		if not to_create:
 			return StandardResponse(
-				status=ResponseStatus.ERROR,
+				status=ResponseStatus.SUCCESS,
 				message="Form already sent to all provided organizations",
 				data={"skipped_response_org_ids": skipped},
 			)
@@ -145,6 +165,7 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 		for response_org_id in to_create:
 			row = FeasibilityFormSent(
 				form_uq_id=form.form_uq_id,
+				site_selection_id=site_selection_id_value,
 				sender_org_id=form.org_id,
 				response_org_id=response_org_id,
 				status=status_value,
@@ -165,6 +186,7 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 			FeasibilityFormSentResponse(
 				id=row.id,
 				form_uq_id=row.form_uq_id,
+				site_selection_id=row.site_selection_id,
 				sender_org_id=row.sender_org_id,
 				response_org_id=row.response_org_id,
 				status=row.status.value if hasattr(row.status, "value") else str(row.status),

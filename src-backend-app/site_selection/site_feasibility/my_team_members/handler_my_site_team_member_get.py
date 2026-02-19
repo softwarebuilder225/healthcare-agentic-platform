@@ -6,7 +6,7 @@ from sqlalchemy import select, or_, func, and_
 from common.db.dependencies                                     import DBSession
 from common.models.api_models                                   import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination                                    import get_pagination_dict
-from common.sqlalchemy_models.site_selection.my_site_selection  import MySiteTeamMember
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection  import MySiteTeamMember
 from common.sqlalchemy_models.sites.site                        import KitsaSite
 
 logger = logging.getLogger(__name__)

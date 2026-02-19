@@ -8,8 +8,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity, SiteSelectionActivityDocument
-from common.sqlalchemy_models.site_selection.enum import PriorityType
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity, SiteSelectionActivityDocument
+from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.utils.config_settings import get_settings
 

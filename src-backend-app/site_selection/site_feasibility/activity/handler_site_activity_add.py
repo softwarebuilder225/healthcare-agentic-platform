@@ -6,12 +6,12 @@ from fastapi import UploadFile
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.site_selection.my_site_selection import (
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import (
     MySiteSelectionSites,
     SiteSelectionActivity,
     SiteSelectionActivityDocument
 )
-from common.sqlalchemy_models.site_selection.enum import PriorityType
+from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite
 from common.utils.config_settings import get_settings
 from common.utils.utils_documents import (
