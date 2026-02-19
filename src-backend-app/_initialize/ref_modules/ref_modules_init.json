@@ -2,7 +2,7 @@
   "reference_modules": [
     {
       "module_uq_id": "kscribe",
-      "module_name": "Regulatory Documents",
+      "module_name": "KScribe",
       "description": "All regulatory submission documents including protocols, CSRs, briefing packages, and regulatory strategy documents",
       "sequence_order": 1
     },
@@ -13,7 +13,7 @@
       "sequence_order": 2
     },
     {
-      "module_uq_id": "prescreening",
+      "module_uq_id": "pre_screening",
       "module_name": "PreScreening",
       "description": "Patient prescreening and recruitment materials",
       "sequence_order": 3

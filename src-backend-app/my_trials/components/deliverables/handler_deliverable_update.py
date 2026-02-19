@@ -118,7 +118,7 @@ if __name__ == "__main__":
         deliverable_description="Updated description",
         stage="Pre-IND",
         category="Protocol Documents",
-        status="in_progress",
+        status="active",
         user_id=1,
         org_id=1
     )
