@@ -10,10 +10,10 @@ from common.auth.dependencies   import KitsaAdminContext, KitsaViewerContext
 # My Trials Handlers
 from kitsa_admin.my_trials.handler_my_trials_manage_add                                 import handler as add_my_trials_handler, CreateMyTrialsForm
 from kitsa_admin.my_trials.handler_my_trials_manage_delete                              import handler as delete_my_trials_handler, DeleteMyTrialsForm
-from my_trials._admin.trial.handler_my_trials_list                                      import handler as list_my_trials_handler, TrialListForm as MyTrialsListForm
-from my_trials._admin.trial.handler_my_trials_edit                                      import handler as edit_trial_handler, EditMyTrialsForm
-from my_trials._admin.trial.handler_my_trials_update                                    import handler as update_trial_handler, UpdateMyTrialsForm
-from my_trials._admin.trial.handler_my_trials_detail                                    import handler as get_trial_detail_handler, MyTrialsDetailForm
+from my_trials.dashboard.handler_my_trials_list                                      import handler as list_my_trials_handler, TrialListForm as MyTrialsListForm
+from my_trials.dashboard.handler_my_trials_edit                                      import handler as edit_trial_handler, EditMyTrialsForm
+from my_trials.dashboard.handler_my_trials_update                                    import handler as update_trial_handler, UpdateMyTrialsForm
+from my_trials.dashboard.handler_my_trials_detail                                    import handler as get_trial_detail_handler, MyTrialsDetailForm
 
 # Import component router
 from kitsa_admin.component_routes import component_router
