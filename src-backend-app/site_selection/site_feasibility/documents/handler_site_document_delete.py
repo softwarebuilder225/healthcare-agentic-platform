@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
 from common.utils.utils_documents import delete_s3_objects
 
 logger = logging.getLogger(__name__)

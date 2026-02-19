@@ -8,7 +8,7 @@ from fastapi import UploadFile
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
 from common.utils.utils_documents import (
     validate_document_file, upload_document_to_s3,
     delete_s3_objects, generate_random_key, get_site_selection_document_prefix

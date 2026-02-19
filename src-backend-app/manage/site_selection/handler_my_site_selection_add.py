@@ -1,15 +1,13 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from datetime import datetime, timezone
-from sqlalchemy import select
+from fastapi import HTTPException, status
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-
-
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
-from common.sqlalchemy_models.site_selection.enum import SiteSelectionStatus, SiteStatus
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 
 logger = logging.getLogger(__name__)
@@ -19,7 +17,8 @@ logging.basicConfig(level=logging.INFO)
 class CreateSiteSelectionForm(BaseModel):
     """Request model for creating a new site selection"""
 
-    org_id                  : Optional[int] = Field(None, description="Organization ID")
+    user_id                 : int = Field(..., description="User ID of the creator - Added by system, not from request")
+    org_id                  : int = Field(..., description="Organization ID")
     trial_id                : str = Field(..., description="Trial ID associated with this site selection")
     version_name            : str = Field(..., description="Version name for the site selection")
 
@@ -64,6 +63,17 @@ class SiteSelectionResponse(BaseModel):
 
 async def handler(form: CreateSiteSelectionForm, db: DBSession):
     try:
+        user_id = form.user_id
+        
+        # First, check if user is a Kitsa admin or superadmin
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(user_id, db)
+        
+        if not is_kitsa_admin_superadmin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You don't have permission to create site selection. Kitsa admin or higher role required."
+            )
+
         # Generate unique site selection ID
         site_selection_uq_id = MySiteSelection.generate_site_selection_id()
 

@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
 from common.utils.config_settings import get_settings
 from common.utils.utils_user_details import _get_user_details
 from common.utils.utils_documents import (
