@@ -12,11 +12,6 @@ from site_selection.my_site_selection.handler_my_site_selection_edit            
 from site_selection.my_site_selection.handler_my_site_selection_update                  import handler as update_site_selection_handler, UpdateSiteSelectionForm
 from site_selection.my_site_selection.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
 
-from site_selection.my_site_selection.handler_my_site_selection_team_get                import handler as get_team_members_handler, GetTeamMembersForm
-from site_selection.my_site_selection.handler_my_site_selection_team_add                import handler as add_team_members_handler, AddTeamMembersForm
-from site_selection.my_site_selection.handler_my_site_selection_team_update             import handler as update_team_members_handler, UpdateTeamMembersForm
-from site_selection.my_site_selection.handler_my_site_selection_team_delete             import handler as delete_team_members_handler, DeleteTeamMembersForm
-
 from site_selection.my_site_selection_sites.handler_sites_get                           import handler as get_site_selection_sites_handler, SiteSelectionSitesListForm
 from site_selection.my_site_selection_sites.handler_sites_update                        import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
 from site_selection.my_site_selection_sites.handler_sites_delete                        import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSitesForm
@@ -216,80 +211,6 @@ async def update_site_selection(
 
     return await update_site_selection_handler(update_data, db)
 
-
-# ------------------------------------------------
-# Site Selection Team Management APIs
-# ------------------------------------------------
-@site_selection_router.get("/team/{site_selection_id}")
-async def get_site_selection_team_members(
-    site_selection_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Get team members for a site selection"""
-    form = GetTeamMembersForm(site_selection_id=site_selection_id)
-    return await get_team_members_handler(form, db)
-
-
-@site_selection_router.post("/team/{site_selection_id}/add")
-async def add_site_selection_team_members(
-    site_selection_id: int,
-    team_data: AddTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Add team members to a site selection"""
-    # Override the site_selection_id from the URL path
-    team_data.site_selection_id = site_selection_id
-    team_data.user_id = user_context['user_id']
-    team_data.org_id = user_context['active_org_id']
-
-    return await add_team_members_handler(team_data, db)
-
-@site_selection_router.put("/team/{site_selection_id}/update")
-async def update_site_selection_team_members(
-    site_selection_id: int,
-    team_data: UpdateTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Update team members for a site selection"""
-    # Override the site_selection_id from the URL path
-    team_data.site_selection_id = site_selection_id
-    team_data.user_id = user_context['user_id']
-    team_data.org_id = user_context['active_org_id']
-
-    return await update_team_members_handler(team_data, db)
-
-
-@site_selection_router.put("/team/{site_selection_id}/delete")
-async def delete_site_selection_team_members(
-    site_selection_id: int,
-    team_data: DeleteTeamMembersForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Remove team members from a site selection"""
-    # Override the site_selection_id from the URL path
-    team_data.site_selection_id = site_selection_id
-
-    return await delete_team_members_handler(team_data, db)
-
-
-@site_selection_router.delete("/team/{site_selection_id}/members/{user_id_to_delete}")
-async def delete_single_site_selection_team_member(
-    site_selection_id: int,
-    user_id_to_delete: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Remove a single team member from a site selection"""
-    form = DeleteTeamMembersForm(
-        site_selection_id=site_selection_id,
-        user_ids=[user_id_to_delete]
-    )
-    
-    return await delete_team_members_handler(form, db)
 
 
 # ------------------------------------------------
