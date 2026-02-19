@@ -13,7 +13,6 @@ import json
 import logging
 import asyncio
 import traceback
-import mimetypes
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from pydantic import BaseModel, Field, ValidationError
@@ -29,28 +28,25 @@ from common.sqlalchemy_models.my_trials._general.my_trials import (
 from common.sqlalchemy_models.my_trials._general.sections import SectionList
 from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
 from common.sqlalchemy_models.my_trials._general.enum import ContentVersionStatus, SectionType
-from common.utils.config_settings import get_settings
-from common.ai.ai_settings import get_ai_settings
 from common.utils.utils_litellm import LiteLLMClient
 from common.utils.utils_documents import upload_document_to_s3
 from common.sqlalchemy_models.user.org import Organization
 
 from my_trials.generate.section_mapping import (
     get_template_section_class,
-    get_section_display_name,
     DEFAULT_SECTIONS
 )
 from my_trials.generate.generate_protocol_template import (
     ClinicalTrialProtocol,
-    Section1_ObjectivesEndpoints,
-    Section2_StudyDesign,
-    Section3_EligibilityCriteria,
-    Section4_StudyIntervention,
-    Section5_ScheduleOfActivities,
-    Section6_StatisticalConsiderations,
+    Section_ObjectivesEndpoints,
+    Section_StudyDesign,
+    Section_EligibilityCriteria,
+    Section_StudyIntervention,
+    Section_ScheduleOfActivities,
+    Section_StatisticalConsiderations,
 
 )
-from my_trials.generate.template_to_docx import protocol_to_docx
+from my_trials.generate.doc_section_filler import protocol_section_filler
 # Create logger
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -130,6 +126,7 @@ def upload_protocol_to_s3(file_bytes: bytes, filename: str, s3_prefix: str = "pr
         
         # Build full S3 key
         s3_key = f"{s3_prefix.rstrip('/')}/{filename}"
+        print(f"S3 key for upload: {s3_key}")
         
         # Determine content type
         content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -151,38 +148,6 @@ def upload_protocol_to_s3(file_bytes: bytes, filename: str, s3_prefix: str = "pr
     except Exception as e:
         logger.error(f"Error uploading protocol to S3: {str(e)}")
         return None
-
-
-
-def fix_subsection_numbers(section_instance: Any, section_number: int) -> Any:
-    """
-    Fix subsection numbers to match the section number (rules-based, not LLM-based).
-    
-    For example, if section_number=3, all subsections should be numbered 3.1, 3.2, 3.3, etc.
-    This ensures consistent numbering regardless of what the LLM generated.
-    
-    Args:
-        section_instance: The section BaseModel instance to fix
-        section_number: The section number (1-6)
-    """
-    try:
-        subsection_counter = 1
-        
-        # Get all subsections through the get_all_subsections method
-        all_subsections = section_instance.get_all_subsections()
-        
-        for subsection in all_subsections:
-            # Set the subsection number based on section number
-            subsection.number = f"{section_number}.{subsection_counter}"
-            subsection_counter += 1
-        
-        logger.info(f"Fixed subsection numbers for Section {section_number}: {subsection_counter - 1} subsections")
-    except Exception as e:
-        logger.error(f"Error fixing subsection numbers for Section {section_number}: {str(e)}")
-    
-    return section_instance
-
-
 
 
 
@@ -261,6 +226,7 @@ async def get_section_contexts(db: DBSession, deliverable_id: int) -> List[Secti
             SectionContentVersion.content,
             SectionContentVersion.version_number,
             SectionContentVersion.status,
+            SectionList.title,
             SectionList.section_type,
             SectionList.section_number
         ).join(
@@ -281,7 +247,7 @@ async def get_section_contexts(db: DBSession, deliverable_id: int) -> List[Secti
             section_context = SectionContext(
                 section_id=row.section_id,
                 section_type=row.section_type,
-                section_name=row.section_type.value.replace('_', ' ').title(),
+                section_name=row.title,
                 section_number=row.section_number,
                 content=row.content,
                 version_number=row.version_number,
@@ -297,8 +263,7 @@ async def get_section_contexts(db: DBSession, deliverable_id: int) -> List[Secti
 
 def create_section_prompt(
     section_class: type,
-    section_number: int,
-    section_contexts: List[SectionContext],
+    section_context: SectionContext,
     protocol_info: ProtocolInfo
 ) -> str:
     """
@@ -306,22 +271,24 @@ def create_section_prompt(
     
     Args:
         section_class: BaseModel class for the section
-        section_number: Section number (1-15)
-        section_contexts: List of relevant section contexts from DB
+        section_context: Relevant section context from DB
         protocol_info: Protocol metadata
         
     Returns:
         Formatted prompt string
     """
+    # Get section info from context (section_number kept for logging/files only, NOT exposed to LLM)
+    section_name = section_context.section_name if section_context else "Section"
+    
     # Get JSON schema for the section
     schema = section_class.model_json_schema()
     schema_json = json.dumps(schema, indent=2)
     
     # Build context from DB sections
     context_text = ""
-    for ctx in section_contexts:
-        context_text += f"\n### {ctx.section_name} (Section {ctx.section_number})\n"
-        context_text += f"{ctx.content}\n"
+    if section_context:
+        context_text += f"\n### {section_context.section_name}\n"
+        context_text += f"{section_context.content}\n"
         context_text += "-" * 80 + "\n"
     
     prompt = f"""You are a medical writing expert creating a clinical trial protocol document.
@@ -337,7 +304,7 @@ def create_section_prompt(
 {protocol_info.trial_info or 'No additional trial context provided'}
 
 ## Section to Generate
-**Section {section_number}: {get_section_display_name(section_number)}**
+**{section_name}**
 
 ## Available Content from Database
 {context_text}
@@ -351,30 +318,41 @@ You must populate the following Pydantic BaseModel structure with comprehensive,
 ```
 
 ## Instructions
-1. **CRITICAL: Your section is Section {section_number} with subsections {section_number}.1, {section_number}.2, {section_number}.3, etc.**
-   - Do NOT use old protocol numbering schemes (e.g., Section 5 for Eligibility Criteria)
-   - Do NOT change the "number" field from the JSON schema
-   - The subsections must be numbered as {section_number}.1, {section_number}.2, {section_number}.3, etc.
-   - Example for Section 3: subsections should be 3.1, 3.2, 3.3 (NOT 5.1, 5.2, 5.3)
-2. **Populate ALL subsections** defined in the schema with detailed, professional content
-3. **Use the provided database content** as source material - transform and enhance it
-4. **Identify where tables should appear** and populate them with relevant data
-5. **Identify where images/figures should be placed** (set image_path to placeholder like "figure_X.png")
-6. **Create multiple paragraphs (Para)** within each subsection for better organization
-7. **Use proper formatting**:
-   - Set is_bulleted_list=true for bullet points
-   - Set is_numbered_list=true for numbered lists
-   - Use indent_level for hierarchical content
-8. **Be comprehensive** - this is a regulatory document that must be complete and detailed
-9. **Return ONLY valid JSON** matching the schema - no explanations, no markdown, no preamble
+
+### Numbering Rules (STRICTLY FOLLOW)
+- Do NOT set any "number" field on subsections — these are assigned automatically by the system.
+- The ONLY numbering you must set is `title_number` on `Para` objects that have a non-empty `title`.
+- Use the format **x.S.P** where:
+  - `x` is the literal character "x" (placeholder for the section number, resolved later)
+  - `S` is the 1-based index of the subsection within this section (1, 2, 3, …)
+  - `P` is the 1-based index of the titled paragraph within that subsection (1, 2, 3, …)
+  - Example: first titled paragraph of the second subsection → `"x.2.1"`
+- If a `Para` has no `title`, leave `title_number` as null.
+
+### Content Rules
+1. **Populate ALL subsections** defined in the schema with detailed, professional content.
+   - Use the subsection titles to determine what each subsection should cover.
+   - Create multiple `Para` objects per subsection for better organisation.
+
+2. **Use the provided database content** as source material — extract, enhance, and professionalise it.
+
+3. **Tables**: where structured data is appropriate, populate a `TableElement` with proper headers, rows, and a caption.
+
+4. **Figures**: where a diagram or figure is appropriate, set `image_path` to a placeholder (e.g., `"figure_1.png"`) with a descriptive caption and `alt_text`.
+
+5. **Paragraph formatting**:
+   - `is_bulleted_list: true` for bullet-point paragraphs.
+   - `is_numbered_list: true` for numbered-list paragraphs; set `list_index` to the item number (1, 2, 3, …).
+   - Use `indent_level` for hierarchical/nested content.
+
+6. **Be comprehensive** — this is a regulatory document requiring complete, precise, professional language.
 
 ## Output Format
-Return a valid JSON object that can be parsed directly into the BaseModel. Ensure:
-- All required fields are populated
-- Arrays contain appropriate objects
-- Strings are properly escaped
-- Boolean and number types are correct
-- **SUBSECTION NUMBERS MUST BE {section_number}.1, {section_number}.2, {section_number}.3, etc.**
+Return a **single valid JSON object** matching the schema exactly. Rules:
+- All required fields must be present.
+- Do NOT include "number" on any subsection object.
+- `title_number` must follow the `x.S.P` format described above, or be null.
+- No explanations, no markdown fences, no preamble — raw JSON only.
 
 Begin your JSON output now:
 """
@@ -383,77 +361,144 @@ Begin your JSON output now:
 
 
 async def generate_section_with_llm(
-    section_number: int,
     section_class: type,
-    section_contexts: List[SectionContext],
+    section_context: SectionContext,
     protocol_info: ProtocolInfo,
-    llm_client: LiteLLMClient
+    llm_client: LiteLLMClient,
+    max_attempts: int = 3,
+    approval_threshold: int = 80
 ) -> Optional[Any]:
     """
-    Generate a single section using LLM
+    Generate a single section using LLM with validation and retry
     
     Args:
-        section_number: Section number (1-15)
         section_class: BaseModel class for section
-        section_contexts: Relevant section contexts from DB
+        section_context: Relevant section context from DB
         protocol_info: Protocol metadata
         llm_client: LLM client instance
+        max_attempts: Maximum generation attempts (default: 3)
+        approval_threshold: Minimum validation score (default: 80)
         
     Returns:
         Populated BaseModel instance or None on error
     """
-    logger.info(f"Generating Section {section_number}: {get_section_display_name(section_number)}")
+    from my_trials.generate.section_validator import validate_section_simple
     
-    try:
-        # Create prompt
-        prompt = create_section_prompt(section_class, section_number, section_contexts, protocol_info)
+    # Get section info from context
+    section_number = section_context.section_number if section_context else 0
+    section_name = section_context.section_name if section_context else "Unknown Section"
+    
+    logger.info(f"Generating '{section_name}' (DB Section {section_number})")
+    
+    feedback_history = []
+    
+    for attempt in range(1, max_attempts + 1):
+        logger.info(f"Attempt {attempt}/{max_attempts}")
         
-        # Call LLM
-        loop = asyncio.get_event_loop()
-        response = await loop.run_in_executor(
-            None,
-            lambda: llm_client.generate_response(
+        try:
+            # Create prompt (with feedback from previous attempt if exists)
+            base_prompt = create_section_prompt(section_class, section_context, protocol_info)
+            
+            if feedback_history:
+                # Add validation feedback to prompt
+                feedback_section = "\n\n" + "="*60 + "\n"
+                feedback_section += "PREVIOUS ATTEMPT HAD ISSUES - ADDRESS THESE:\n"
+                feedback_section += "="*60 + "\n"
+                for i, feedback in enumerate(feedback_history, 1):
+                    feedback_section += f"\nAttempt {i} Feedback:\n{feedback}\n"
+                feedback_section += "="*60 + "\n"
+                
+                prompt = base_prompt + feedback_section
+            else:
+                prompt = base_prompt
+            
+            # Call LLM
+            response = await asyncio.to_thread(
+                llm_client.generate_response,
                 prompt=prompt,
                 system_prompt="You are a medical writing AI that generates structured JSON for clinical trial protocols. Always return valid JSON that matches the provided schema exactly."
             )
-        )
-        
-        if not response or not response.strip():
-            logger.warning(f"Empty response for section {section_number}")
-            return section_class()
-        
-        # Parse JSON response
-        try:
-            # Clean response (remove markdown code blocks if present)
-            cleaned_response = response.strip()
-            if cleaned_response.startswith("```json"):
-                cleaned_response = cleaned_response[7:]
-            if cleaned_response.startswith("```"):
-                cleaned_response = cleaned_response[3:]
-            if cleaned_response.endswith("```"):
-                cleaned_response = cleaned_response[:-3]
-            cleaned_response = cleaned_response.strip()
             
-            # Parse JSON
-            section_data = json.loads(cleaned_response)
+            if not response or not response.strip():
+                logger.warning(f"Empty response for '{section_name}'")
+                if attempt >= max_attempts:
+                    return section_class()
+                continue
             
-            # Validate and create BaseModel instance
-            section_instance = section_class(**section_data)
-            # Fix subsection numbers to match section number (rules-based)
-            section_instance = fix_subsection_numbers(section_instance, section_number)
+            # Parse JSON response
+            try:
+                # Clean response (remove markdown code blocks if present)
+                cleaned_response = response.strip()
+                if cleaned_response.startswith("```json"):
+                    cleaned_response = cleaned_response[7:]
+                if cleaned_response.startswith("```"):
+                    cleaned_response = cleaned_response[3:]
+                if cleaned_response.endswith("```"):
+                    cleaned_response = cleaned_response[:-3]
+                cleaned_response = cleaned_response.strip()
+                
+                # Parse JSON
+                section_data = json.loads(cleaned_response)
+                
+                # Validate and create BaseModel instance
+                section_instance = section_class(**section_data)
+                
+                logger.info(f"Successfully generated '{section_name}' (attempt {attempt})")
+                
+                # ==================== VALIDATION STEP ====================
+                
+                validation_result = await validate_section_simple(
+                    section_instance=section_instance,
+                    section_context=section_context,
+                    llm_client=llm_client,
+                    approval_threshold=approval_threshold
+                )
+                
+                # Log validation results
+                logger.info(f"Validation Score: {validation_result.score}/100")
+                
+                if validation_result.issues:
+                    logger.info(f"Issues found: {', '.join(validation_result.issues)}")
+                
+                # Check if approved
+                if validation_result.approved:
+                    logger.info(f"✅ '{section_name}' APPROVED on attempt {attempt}")
+                    return section_instance
+                
+                else:
+                    # Not approved - add feedback for next attempt
+                    logger.warning(f"❌ '{section_name}' NOT APPROVED (score: {validation_result.score})")
+                    
+                    if attempt < max_attempts:
+                        feedback_history.append(validation_result.feedback)
+                        logger.info(f"Retrying with feedback (attempt {attempt + 1}/{max_attempts})...")
+                    else:
+                        logger.warning(f"Max attempts ({max_attempts}) reached for '{section_name}'")
+                        logger.warning(f"Final issues: {validation_result.issues}")
+                        logger.warning(f"Suggestions: {validation_result.suggestions}")
+                        
+                        # Return best attempt even if not approved (with warning)
+                        logger.warning(f"Returning '{section_name}' despite validation failure")
+                        return section_instance
+                
+            except (json.JSONDecodeError, ValidationError) as e:
+                logger.error(f"Error parsing JSON for '{section_name}' using class {section_class.__name__} (attempt {attempt}): {str(e)}")
+                logger.debug(f"Raw response: {response[:500]}...")
+                
+                if attempt >= max_attempts:
+                    return section_class()
+                continue
             
-            logger.info(f"Successfully generated section {section_number}")
-            return section_instance
+        except Exception as e:
+            logger.error(f"Error generating '{section_name}' (attempt {attempt}): {str(e)}")
             
-        except (json.JSONDecodeError, ValidationError) as e:
-            logger.error(f"Error parsing JSON for section {section_number}: {str(e)}")
-            logger.debug(f"Raw response: {response[:500]}...")
-            # Return empty section on parse error
-            return section_class()
-        
-    except Exception as e:
-        logger.error(f"Error generating section {section_number}: {str(e)}")
-        return section_class()
+            if attempt >= max_attempts:
+                return section_class()
+            continue
+    
+    # All attempts failed
+    logger.error(f"Failed to generate '{section_name}' after {max_attempts} attempts")
+    return section_class()
 
 
 async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> StandardResponse:
@@ -490,54 +535,43 @@ async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> Standard
         
         llm_client = LiteLLMClient(
             variable_name="ANTHROPIC_API_KEY",
-            model_name="claude-haiku-4-5-20251001",
-            api_key=ANTHROPIC_API_KEY
+            model_name="claude-sonnet-4-5",
+            api_key=ANTHROPIC_API_KEY,
             # temperature=0.7,
-            # max_tokens=8000
+            # max_tokens=8000,
+            num_retries = 2
         )
         
         # Group contexts by template section
-        section_context_map: Dict[int, List[SectionContext]] = {}
+        section_context_map: Dict[any,any] ={}
         for ctx in section_contexts:
             mapping = get_template_section_class(ctx.section_type)
             if mapping:
-                section_num, _ = mapping
-                if section_num not in section_context_map:
-                    section_context_map[section_num] = []
-                section_context_map[section_num].append(ctx)
+                print(f"Mapping DB section '{ctx.section_name}' (type {ctx.section_type}) to template section class {mapping.__name__}")
+                section_context_map[mapping] = ctx 
         
         # Generate all sections in parallel
         logger.info("Generating all sections with LLM...")
         
         section_tasks = []
-        section_numbers = []
         
         # Sections with DB content
-        for section_num, contexts in section_context_map.items():
-            from my_trials.generate.section_mapping import SECTION_TYPE_TO_TEMPLATE_MAP
-            
-            # Find section class
-            section_class = None
-            for section_type, (num, cls) in SECTION_TYPE_TO_TEMPLATE_MAP.items():
-                if num == section_num:
-                    section_class = cls
-                    break
+        for section_class, context in section_context_map.items():
             
             if section_class:
                 section_tasks.append(
                     generate_section_with_llm(
-                        section_num, section_class, contexts, protocol_info, llm_client
+                        section_class, context, protocol_info, llm_client
                     )
                 )
-                section_numbers.append(section_num)
         
         # Execute all tasks in parallel
         generated_sections = await asyncio.gather(*section_tasks)
         
         # Build section dictionary
         sections_dict = {}
-        for section_num, section_instance in zip(section_numbers, generated_sections):
-            sections_dict[section_num] = section_instance
+        for section_class, section_instance in zip(section_context_map.keys(), generated_sections):
+            sections_dict[section_class] = section_instance
         
         # Fill in default sections (those without DB content)
         for section_num, section_class in DEFAULT_SECTIONS.items():
@@ -553,24 +587,25 @@ async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> Standard
             protocol_date=datetime.now().date(),
             study_title=protocol_info.trial_title or f"Protocol {protocol_info.protocol_uq_id}",
             sponsor=protocol_info.organization_name,
-            section_1_objectives_endpoints=sections_dict.get(1, Section1_ObjectivesEndpoints()),
-            section_2_study_design=sections_dict.get(2, Section2_StudyDesign()),
-            section_3_eligibility_criteria=sections_dict.get(3, Section3_EligibilityCriteria()),
-            section_4_study_intervention=sections_dict.get(4, Section4_StudyIntervention()),
-            section_5_schedule_activities=sections_dict.get(5, Section5_ScheduleOfActivities()),
-            section_6_statistical=sections_dict.get(6, Section6_StatisticalConsiderations()),
+            section_objectives_endpoints=sections_dict.get( Section_ObjectivesEndpoints),
+            section_study_design=sections_dict.get(Section_StudyDesign),
+            section_eligibility_criteria=sections_dict.get( Section_EligibilityCriteria),
+            section_study_intervention=sections_dict.get(Section_StudyIntervention),
+            section_schedule_activities=sections_dict.get(Section_ScheduleOfActivities),
+            section_statistical=sections_dict.get(Section_StatisticalConsiderations),
         )
         
         logger.info(f"Protocol assembled with {protocol.get_total_subsections()} subsections")
         
-        # Convert to DOCX
-        logger.info("Converting protocol to DOCX...")
-        doc_bytes = protocol_to_docx(protocol)
-        
+
         # Upload to S3
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"{protocol_info.trial_id}_protocol_{timestamp}.docx"
         s3_prefix = f"protocol-documents/{protocol_info.trial_id}/"
+        # Convert to DOCX
+        logger.info("Converting protocol to DOCX...")
+        doc_bytes = protocol_section_filler(protocol,protocol_info.trial_id,s3_prefix)
+        
         s3_key = upload_protocol_to_s3(doc_bytes, filename, s3_prefix)
         
         if not s3_key:
@@ -628,7 +663,7 @@ if __name__ == "__main__":
     request = GenerateProtocolDocumentForm(
         user_id=61,
         org_id=1,
-        deliverable_id=156,
+        deliverable_id=253,
         output_format="docx"
     )
     
