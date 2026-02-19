@@ -9,14 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial, MyTrialModule
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialModule
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefModules
 from common.sqlalchemy_models.my_trials._main.enum import ModuleType
 
 
 class AvailableModulesForm(BaseModel):
     """Form for listing available modules"""
-    trial_id: int = Field(..., description="Trial ID to check modules for")
+    trial_id: Optional[int] = Field(None, description="Optional trial instance ID to check which modules are already added")
     user_id: Optional[int] = None
     org_id: Optional[int] = None
 
@@ -43,19 +43,6 @@ async def handler(form: AvailableModulesForm, db: AsyncSession) -> StandardRespo
         StandardResponse with available modules list
     """
     try:
-        # Verify the trial exists
-        trial_result = await db.execute(
-            select(MyTrial).where(MyTrial.id == form.trial_id)
-        )
-        trial = trial_result.scalar_one_or_none()
-        
-        if not trial:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Trial not found",
-                data=None
-            )
-        
         # Get all reference modules
         ref_query = select(RefModules).order_by(
             RefModules.sequence_order,
@@ -65,12 +52,14 @@ async def handler(form: AvailableModulesForm, db: AsyncSession) -> StandardRespo
         ref_result = await db.execute(ref_query)
         ref_modules = ref_result.scalars().all()
         
-        # Get existing modules for this trial
-        existing_query = select(MyTrialModule).where(
-            MyTrialModule.trial_id == form.trial_id
-        )
-        existing_result = await db.execute(existing_query)
-        existing_modules = {m.module_type: m for m in existing_result.scalars().all()}
+        # Get existing modules for the trial instance if provided
+        existing_modules = {}
+        if form.trial_id is not None:
+            existing_query = select(MyTrialModule).where(
+                MyTrialModule.trial_id == form.trial_id
+            )
+            existing_result = await db.execute(existing_query)
+            existing_modules = {m.module_type: m for m in existing_result.scalars().all()}
         
         # Build response with is_added flag
         available_modules = []
@@ -105,7 +94,6 @@ async def handler(form: AvailableModulesForm, db: AsyncSession) -> StandardRespo
             message=f"Retrieved {total_available} available module(s)",
             data={
                 "trial_id": form.trial_id,
-                "trial_uq_id": trial.trial_uq_id,
                 "modules": [m.model_dump() for m in available_modules],
                 "summary": {
                     "total_available": total_available,
@@ -127,7 +115,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AvailableModulesForm(
-        trial_id=1,
+        trial_id=1,  # optional - omit to get all without is_added check
         user_id=1,
         org_id=1
     )

@@ -1,6 +1,6 @@
 """
 Handler: List Available Sections
-Get all reference sections for a deliverable with indication of which are added
+Get all reference sections for a deliverable type with indication of which are added
 """
 
 from pydantic import BaseModel, Field
@@ -9,16 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefSections
-from common.sqlalchemy_models.my_trials._main.enum import SectionType
 
 
 class AvailableSectionsForm(BaseModel):
     """Form for listing available sections"""
-    trial_id: int = Field(..., description="Trial ID")
-    module_id: int = Field(..., description="Module ID")
-    deliverable_id: int = Field(..., description="Deliverable ID to check sections for")
+    deliverable_uq_id: str = Field(..., description="Deliverable type to list available sections for")
+    deliverable_id: Optional[int] = Field(None, description="Optional deliverable instance ID to check which sections are already added")
     user_id: Optional[int] = None
     org_id: Optional[int] = None
 
@@ -32,13 +30,14 @@ class AvailableSectionItem(BaseModel):
     sequence_order: Optional[int] = None
     section_number: Optional[str] = None
     is_virtual: bool = False
-    is_added: bool = Field(..., description="Whether this section is added to the deliverable")
+    is_added: bool = Field(..., description="Whether this section is added to the deliverable instance")
     section_id: Optional[int] = Field(None, description="ID of the section if added")
 
 
 async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResponse:
     """
-    Get all available sections from RefSections for a deliverable with indication of which are added
+    Get all available sections from RefSections for a deliverable type.
+    Optionally checks which are already added if deliverable_id is provided.
     
     Args:
         form: Available sections form data
@@ -48,26 +47,9 @@ async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResp
         StandardResponse with available sections list
     """
     try:
-        # Verify the deliverable exists and get its type
-        deliv_result = await db.execute(
-            select(MyTrialDeliverable).where(
-                MyTrialDeliverable.id == form.deliverable_id,
-                MyTrialDeliverable.trial_id == form.trial_id,
-                MyTrialDeliverable.module_id == form.module_id
-            )
-        )
-        deliverable = deliv_result.scalar_one_or_none()
-        
-        if not deliverable:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Deliverable {form.deliverable_id} not found",
-                data=None
-            )
-        
         # Get all reference sections for this deliverable type
         ref_query = select(RefSections).where(
-            RefSections.deliverable_uq_id == deliverable.deliverable_type
+            RefSections.deliverable_uq_id == form.deliverable_uq_id
         ).order_by(
             RefSections.sequence_order,
             RefSections.title
@@ -76,12 +58,14 @@ async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResp
         ref_result = await db.execute(ref_query)
         ref_sections = ref_result.scalars().all()
         
-        # Get existing sections for this deliverable
-        existing_query = select(MyTrialSection).where(
-            MyTrialSection.deliverable_id == form.deliverable_id
-        )
-        existing_result = await db.execute(existing_query)
-        existing_sections = {s.section_type: s for s in existing_result.scalars().all()}
+        # Get existing sections for the deliverable instance if provided
+        existing_sections = {}
+        if form.deliverable_id is not None:
+            existing_query = select(MyTrialSection).where(
+                MyTrialSection.deliverable_id == form.deliverable_id
+            )
+            existing_result = await db.execute(existing_query)
+            existing_sections = {s.section_type: s for s in existing_result.scalars().all()}
         
         # Build response with is_added flag
         available_sections = []
@@ -109,12 +93,10 @@ async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResp
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {total_available} available section(s) for deliverable",
+            message=f"Retrieved {total_available} available section(s) for deliverable type '{form.deliverable_uq_id}'",
             data={
-                "trial_id": form.trial_id,
-                "module_id": form.module_id,
+                "deliverable_uq_id": form.deliverable_uq_id,
                 "deliverable_id": form.deliverable_id,
-                "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
                 "sections": [s.model_dump() for s in available_sections],
                 "summary": {
                     "total_available": total_available,
@@ -136,9 +118,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AvailableSectionsForm(
-        trial_id=1,
-        module_id=1,
-        deliverable_id=1,
+        deliverable_uq_id="full_protocol",
+        deliverable_id=1,  # optional - omit to get all without is_added check
         user_id=1,
         org_id=1
     )
