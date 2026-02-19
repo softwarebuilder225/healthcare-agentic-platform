@@ -121,7 +121,7 @@ if __name__ == "__main__":
     
     request = ReorderDeliverablesForm(
         trial_id=1,
-        deliverable_ids=[5, 3, 1, 7, 2],
+        deliverable_ids=[2,1],
         user_id=1,
         org_id=1
     )

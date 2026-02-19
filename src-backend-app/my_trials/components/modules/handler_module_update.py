@@ -108,9 +108,7 @@ if __name__ == "__main__":
     
     request = UpdateModuleForm(
         module_id=1,
-        module_name="Updated Module Name",
         module_description="Updated description",
-        status="active",
         user_id=1,
         org_id=1
     )
