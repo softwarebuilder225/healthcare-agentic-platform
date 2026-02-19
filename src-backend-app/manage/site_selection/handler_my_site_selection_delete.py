@@ -1,13 +1,12 @@
 import logging
-from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
+from fastapi import HTTPException, status
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-
-
-from common.sqlalchemy_models.site_selection.my_site_selection import MySiteSelection
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 
 logger = logging.getLogger(__name__)
@@ -16,9 +15,9 @@ logging.basicConfig(level=logging.INFO)
 
 class DeleteSiteSelectionForm(BaseModel):
     """Request model for deleting a site selection"""
-    user_id: int = Field(..., description="ID of the user requesting the deletion")
-    org_id: int = Field(..., description="Organization ID")
-    site_selection_id: int = Field(..., description="Site Selection ID to delete")
+    user_id             : int = Field(..., description="ID of the user requesting the deletion")
+    org_id              : int = Field(..., description="Organization ID")
+    site_selection_id   : int = Field(..., description="Site Selection ID to delete")
 
     model_config = {
         "json_schema_extra": {
@@ -33,6 +32,17 @@ class DeleteSiteSelectionForm(BaseModel):
 
 async def handler(form: DeleteSiteSelectionForm, db: DBSession):
     try:
+        user_id = form.user_id
+        
+        # First, check if user is a Kitsa admin or superadmin
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(user_id, db)
+        
+        if not is_kitsa_admin_superadmin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You don't have permission to delete site selection. Kitsa admin or higher role required."
+            )
+
         # Find the site selection by ID and org_id
         query = select(MySiteSelection).where(
             MySiteSelection.id == form.site_selection_id,
