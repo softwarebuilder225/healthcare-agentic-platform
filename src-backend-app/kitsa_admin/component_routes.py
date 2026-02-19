@@ -28,9 +28,9 @@ from my_trials.components.deliverables.handler_deliverable_reorder import handle
 
 # Import Section handlers
 from my_trials.components.sections.handler_section_create import handler as create_section_handler, CreateSectionForm
-# TODO: Refactor - MyTrialWorkflowStage model file doesn't exist
-# from my_trials.components.sections.handler_section_list import handler as list_sections_handler, ListSectionsForm
-# from my_trials.components.sections.handler_section_detail import handler as get_section_detail_handler, SectionDetailForm
+from my_trials.components.sections.handler_section_list import handler as list_sections_handler, ListSectionsForm
+from my_trials.components.sections.handler_section_detail import handler as get_section_detail_handler, SectionDetailForm
+from my_trials.components.sections.handler_section_reorder import handler as reorder_sections_handler, ReorderSectionsForm
 from my_trials.components.sections.handler_section_update import handler as update_section_handler, UpdateSectionForm
 from my_trials.components.sections.handler_section_delete import handler as delete_section_handler, DeleteSectionForm
 from my_trials.components.sections.handler_section_available import handler as available_sections_handler, AvailableSectionsForm
@@ -123,12 +123,12 @@ async def list_available_modules(
     user_context: KitsaViewerContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    trial_id: int = Query(..., description="Trial ID to check available modules")
+    trial_id: Optional[int] = Query(None, description="Optional trial ID to check which modules are already added")
 ):
     """
     List all available modules from reference catalog with indication of which are added
     
-    - **trial_id**: Trial ID to check modules for
+    - **trial_id**: Optional trial ID to check which modules are already added
     """
     form = AvailableModulesForm(
         user_id=user_context['user_id'],
@@ -251,20 +251,20 @@ async def list_available_deliverables(
     user_context: KitsaViewerContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    trial_id: int = Query(..., description="Trial ID to check available deliverables"),
-    module_uq_id: Optional[str] = Query(None, description="Optional module filter")
+    module_uq_id: Optional[str] = Query(None, description="Optional module type filter"),
+    module_id: Optional[int] = Query(None, description="Optional module ID to check which deliverables are already added")
 ):
     """
     List all available deliverables from reference catalog with indication of which are added
     
-    - **trial_id**: Trial ID to check deliverables for
-    - **module_uq_id**: Optional module filter
+    - **module_uq_id**: Optional module type filter
+    - **module_id**: Optional module ID to check which deliverables are already added
     """
     form = AvailableDeliverablesForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        trial_id=trial_id,
-        module_uq_id=module_uq_id
+        module_uq_id=module_uq_id,
+        module_id=module_id
     )
     return await available_deliverables_handler(form, db_t)
 
@@ -379,70 +379,87 @@ async def list_available_sections(
     user_context: KitsaViewerContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    trial_id: int = Query(..., description="Trial ID"),
-    module_id: int = Query(..., description="Module ID"),
-    deliverable_id: int = Query(..., description="Deliverable ID to check available sections")
+    deliverable_uq_id: str = Query(..., description="Deliverable type to list available sections for"),
+    deliverable_id: Optional[int] = Query(None, description="Optional deliverable ID to check which sections are already added")
 ):
     """
-    List all available sections from reference catalog for a deliverable with indication of which are added
+    List all available sections from reference catalog for a deliverable type
     
-    - **trial_id**: Trial ID
-    - **module_id**: Module ID
-    - **deliverable_id**: Deliverable ID to check sections for
+    - **deliverable_uq_id**: Deliverable type to list available sections for
+    - **deliverable_id**: Optional deliverable ID to check which sections are already added
     """
     form = AvailableSectionsForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        trial_id=trial_id,
-        module_id=module_id,
+        deliverable_uq_id=deliverable_uq_id,
         deliverable_id=deliverable_id
     )
     return await available_sections_handler(form, db_t)
 
 
-# TODO: Refactor - MyTrialWorkflowStage model file doesn't exist
-# @component_router.get("/sections/list")
-# async def list_sections(
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB,
-#     trial_id: int = Query(..., description="Trial ID to list sections for"),
-#     deliverable_id: int = Query(..., description="Deliverable ID to filter sections")
-# ):
-#     """
-#     List all sections for a deliverable
-#     
-#     - **trial_id**: Trial ID
-#     - **deliverable_id**: Deliverable ID to filter sections
-#     """
-#     form = ListSectionsForm(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         trial_id=trial_id,
-#         deliverable_id=deliverable_id
-#     )
-#     return await list_sections_handler(form, db_t)
+@component_router.get("/sections/list")
+async def list_sections(
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID to list sections for"),
+    deliverable_id: int = Query(..., description="Deliverable ID to filter sections")
+):
+    """
+    List all sections for a deliverable
+    
+    - **trial_id**: Trial ID
+    - **deliverable_id**: Deliverable ID to filter sections
+    """
+    form = ListSectionsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        deliverable_id=deliverable_id
+    )
+    return await list_sections_handler(form, db_t)
 
 
-# TODO: Refactor - MyTrialWorkflowStage model file doesn't exist
-# @component_router.get("/sections/{section_id}")
-# async def get_section_detail(
-#     section_id: int,
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Get detailed information for a specific section
-#     
-#     - **section_id**: Section ID to retrieve details for
-#     """
-#     form = SectionDetailForm(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         section_id=section_id
-#     )
-#     return await get_section_detail_handler(form, db_t)
+@component_router.put("/sections/{deliverable_id}/reorder")
+async def reorder_sections(
+    deliverable_id: int,
+    reorder_data: ReorderSectionsForm,
+    user_context: KitsaAdminContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID")
+):
+    """
+    Reorder sections for a deliverable
+    
+    - **deliverable_id**: Deliverable ID to reorder sections for
+    - **section_ids**: List of section IDs in desired order
+    """
+    reorder_data.deliverable_id = deliverable_id
+    reorder_data.trial_id = trial_id
+    reorder_data.user_id = user_context['user_id']
+    reorder_data.org_id = user_context['active_org_id']
+    return await reorder_sections_handler(reorder_data, db_t)
+
+
+@component_router.get("/sections/{section_id}")
+async def get_section_detail(
+    section_id: int,
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Get detailed information for a specific section
+    
+    - **section_id**: Section ID to retrieve details for
+    """
+    form = SectionDetailForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id
+    )
+    return await get_section_detail_handler(form, db_t)
 
 
 @component_router.put("/sections/{section_id}")
