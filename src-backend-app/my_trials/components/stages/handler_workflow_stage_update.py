@@ -21,6 +21,11 @@ class UpdateWorkflowStageForm(BaseModel):
     stage_type: Optional[str] = Field(None, description="Stage type")
     is_active: Optional[bool] = Field(None, description="Whether stage is active")
     status: Optional[str] = Field(None, description="Stage status")
+    is_required: Optional[bool] = Field(None, description="Whether this stage is required")
+    can_skip: Optional[bool] = Field(None, description="Whether this stage can be skipped")
+    min_approvers: Optional[int] = Field(None, ge=1, description="Minimum number of approvers")
+    max_approvers: Optional[int] = Field(None, ge=1, description="Maximum number of approvers")
+    workflow_actions: Optional[dict] = Field(None, description="Workflow actions configuration")
     notes: Optional[str] = Field(None, description="Stage notes")
     tags: Optional[List[str]] = Field(None, description="Stage tags")
     user_id: Optional[int] = None
@@ -90,6 +95,11 @@ async def handler(form: UpdateWorkflowStageForm, db: AsyncSession) -> StandardRe
                 "stage_type": stage.stage_type,
                 "is_active": stage.is_active,
                 "status": stage.status,
+                "is_required": stage.is_required,
+                "can_skip": stage.can_skip,
+                "min_approvers": stage.min_approvers,
+                "max_approvers": stage.max_approvers,
+                "workflow_actions": stage.workflow_actions or {},
                 "notes": stage.notes,
                 "tags": stage.tags or [],
                 "assigned_member_count": member_count,
@@ -106,27 +116,17 @@ async def handler(form: UpdateWorkflowStageForm, db: AsyncSession) -> StandardRe
             data=None
         )
         
-    except Exception as e:
-        await db.rollback()
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message=f"Failed to update workflow stage: {str(e)}",
-            data=None
-        )
 
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
 
-# Test function
-async def test_update_workflow_stage(db: AsyncSession):
-    """Test workflow stage update"""
-    form = UpdateWorkflowStageForm(
+    request = UpdateWorkflowStageForm(
         stage_id=1,
-        stage_name="Updated Stage Name",
         stage_description="Updated description",
         status="active",
         user_id=1,
         org_id=1
     )
-    
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)
