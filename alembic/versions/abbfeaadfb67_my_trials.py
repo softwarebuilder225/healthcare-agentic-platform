@@ -313,6 +313,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('module_id', 'deliverable_type', name='uq_my_trial_deliverables_module_deliverable_type'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
     ],
@@ -400,6 +401,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('deliverable_id', 'section_type', name='uq_my_trial_sections_deliverable_section_type'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),

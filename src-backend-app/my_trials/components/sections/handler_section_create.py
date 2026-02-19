@@ -67,6 +67,21 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
                     data=None
                 )
             
+            # Check for duplicate section
+            existing_check = await db.execute(
+                select(MyTrialSection).where(
+                    MyTrialSection.deliverable_id == form.deliverable_id,
+                    MyTrialSection.section_type == section_type
+                )
+            )
+            if existing_check.scalar_one_or_none():
+                await db.rollback()
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Section '{section_type_str}' already exists for this deliverable",
+                    data=None
+                )
+            
             # Look up reference section
             ref_section_result = await db.execute(
                 select(RefSections).where(
