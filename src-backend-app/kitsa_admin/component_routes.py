@@ -1,7 +1,6 @@
-from typing import Annotated, Optional, List
+from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, Body
-from common.models.api_models import StandardResponse, ResponseStatus
+from fastapi import APIRouter, Query
 
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import KitsaAdminContext, KitsaViewerContext
@@ -34,16 +33,14 @@ from my_trials.components.sections.handler_section_reorder import handler as reo
 from my_trials.components.sections.handler_section_update import handler as update_section_handler, UpdateSectionForm
 from my_trials.components.sections.handler_section_delete import handler as delete_section_handler, DeleteSectionForm
 from my_trials.components.sections.handler_section_available import handler as available_sections_handler, AvailableSectionsForm
-# TODO: Refactor to use RefStages and MyTrialStage instead of deleted WorkflowDefinition, WorkflowStage, WorkflowStageInstance
-# from my_trials.components.sections.handler_section_assign_workflow import handler as assign_section_workflow_handler, AssignSectionWorkflowForm
 
-# TODO: Refactor - MyTrialWorkflowStage model file doesn't exist
 # Import Workflow Stage handlers
-# from my_trials.components.stages.handler_workflow_stage_create import handler as create_workflow_stage_handler, CreateWorkflowStageForm
-# from my_trials.components.stages.handler_workflow_stage_list import handler as list_workflow_stages_handler, ListWorkflowStagesForm
-# from my_trials.components.stages.handler_workflow_stage_detail import handler as get_workflow_stage_detail_handler, WorkflowStageDetailForm
-# from my_trials.components.stages.handler_workflow_stage_update import handler as update_workflow_stage_handler, UpdateWorkflowStageForm
-# from my_trials.components.stages.handler_workflow_stage_delete import handler as delete_workflow_stage_handler, DeleteWorkflowStageForm
+from my_trials.components.stages.handler_workflow_stage_create import handler as create_workflow_stage_handler, CreateWorkflowStageForm
+from my_trials.components.stages.handler_workflow_stage_list import handler as list_workflow_stages_handler, ListWorkflowStagesForm
+from my_trials.components.stages.handler_workflow_stage_detail import handler as get_workflow_stage_detail_handler, WorkflowStageDetailForm
+from my_trials.components.stages.handler_workflow_stage_update import handler as update_workflow_stage_handler, UpdateWorkflowStageForm
+from my_trials.components.stages.handler_workflow_stage_delete import handler as delete_workflow_stage_handler, DeleteWorkflowStageForm
+from my_trials.components.stages.handler_workflow_stage_available import handler as available_workflow_stages_handler, AvailableWorkflowsForm
 
 
 component_router = APIRouter()
@@ -374,29 +371,6 @@ async def create_section(
     return await create_section_handler(section_data, db_t)
 
 
-@component_router.get("/sections/available")
-async def list_available_sections(
-    user_context: KitsaViewerContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    deliverable_uq_id: str = Query(..., description="Deliverable type to list available sections for"),
-    deliverable_id: Optional[int] = Query(None, description="Optional deliverable ID to check which sections are already added")
-):
-    """
-    List all available sections from reference catalog for a deliverable type
-    
-    - **deliverable_uq_id**: Deliverable type to list available sections for
-    - **deliverable_id**: Optional deliverable ID to check which sections are already added
-    """
-    form = AvailableSectionsForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        deliverable_uq_id=deliverable_uq_id,
-        deliverable_id=deliverable_id
-    )
-    return await available_sections_handler(form, db_t)
-
-
 @component_router.get("/sections/list")
 async def list_sections(
     user_context: KitsaViewerContext,
@@ -418,6 +392,29 @@ async def list_sections(
         deliverable_id=deliverable_id
     )
     return await list_sections_handler(form, db_t)
+
+
+@component_router.get("/sections/available")
+async def list_available_sections(
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    deliverable_uq_id: str = Query(..., description="Deliverable type to list available sections for"),
+    deliverable_id: Optional[int] = Query(None, description="Optional deliverable ID to check which sections are already added")
+):
+    """
+    List all available sections from reference catalog for a deliverable type
+    
+    - **deliverable_uq_id**: Deliverable type to list available sections for
+    - **deliverable_id**: Optional deliverable ID to check which sections are already added
+    """
+    form = AvailableSectionsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_uq_id=deliverable_uq_id,
+        deliverable_id=deliverable_id
+    )
+    return await available_sections_handler(form, db_t)
 
 
 @component_router.put("/sections/{deliverable_id}/reorder")
@@ -502,127 +499,131 @@ async def delete_section(
     return await delete_section_handler(form, db_t)
 
 
-# TODO: Refactor to use RefStages and MyTrialStage instead of deleted WorkflowDefinition, WorkflowStage, WorkflowStageInstance
-# @component_router.post("/sections/{section_id}/assign-workflow")
-# async def assign_workflow_to_section(
-#     section_id: int,
-#     workflow_data: AssignSectionWorkflowForm,
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Assign a workflow definition to a section and create workflow stage instances
-#     
-#     - **section_id**: Section ID to assign workflow to
-#     - **workflow_definition_id**: Workflow definition ID to assign
-#     """
-#     workflow_data.section_id = section_id
-#     workflow_data.user_id = user_context['user_id']
-#     workflow_data.org_id = user_context['active_org_id']
-#     return await assign_section_workflow_handler(workflow_data, db_t)
 
-
-# TODO: Refactor - MyTrialWorkflowStage model file doesn't exist
 # ================================================
 # WORKFLOW STAGE ROUTES
 # ================================================
 
-# @component_router.post("/workflow-stages/create")
-# async def create_workflow_stage(
-#     stage_data: CreateWorkflowStageForm,
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Create a new workflow stage for a section
-#     
-#     - **section_id**: ID of the section
-#     - **stage_name**: Name of the workflow stage
-#     - **stage_order**: Order in the workflow
-#     - **description**: Optional description
-#     """
-#     stage_data.user_id = user_context['user_id']
-#     stage_data.org_id = user_context['active_org_id']
-#     return await create_workflow_stage_handler(stage_data, db_t)
-# 
-# 
-# @component_router.get("/workflow-stages/list")
-# async def list_workflow_stages(
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB,
-#     section_id: int = Query(..., description="Section ID to list workflow stages for")
-# ):
-#     """
-#     List all workflow stages for a section
-#     
-#     - **section_id**: Section ID to filter workflow stages
-#     """
-#     form = ListWorkflowStagesForm(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         section_id=section_id
-#     )
-#     return await list_workflow_stages_handler(form, db_t)
-# 
-# 
-# @component_router.get("/workflow-stages/{stage_id}")
-# async def get_workflow_stage_detail(
-#     stage_id: int,
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Get detailed information for a specific workflow stage
-#     
-#     - **stage_id**: Workflow stage ID to retrieve details for
-#     """
-#     form = WorkflowStageDetailForm(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         stage_id=stage_id
-#     )
-#     return await get_workflow_stage_detail_handler(form, db_t)
-# 
-# 
-# @component_router.put("/workflow-stages/{stage_id}")
-# async def update_workflow_stage(
-#     stage_id: int,
-#     stage_data: UpdateWorkflowStageForm,
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Update a workflow stage
-#     
-#     - **stage_id**: Workflow stage ID to update
-#     - **stage_data**: Updated workflow stage data
-#     """
-#     stage_data.stage_id = stage_id
-#     stage_data.user_id = user_context['user_id']
-#     stage_data.org_id = user_context['active_org_id']
-#     return await update_workflow_stage_handler(stage_data, db_t)
-# 
-# 
-# @component_router.delete("/workflow-stages/{stage_id}")
-# async def delete_workflow_stage(
-#     stage_id: int,
-#     user_context: CurrentUserContext,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Delete a workflow stage
-#     
-#     - **stage_id**: Workflow stage ID to delete
-#     """
-#     form = DeleteWorkflowStageForm(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         stage_id=stage_id
-#     )
-#     return await delete_workflow_stage_handler(form, db_t)
+@component_router.post("/workflow-stages/create")
+async def create_workflow_stage(
+    stage_data: CreateWorkflowStageForm,
+    user_context: KitsaAdminContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Add all stages for a workflow to a section.
+    Selecting a workflow_id creates all its ref_stages at once.
+
+    - **section_id**: Section to assign the workflow to
+    - **trial_id / module_id / deliverable_id**: Hierarchy IDs
+    - **workflow_id**: Workflow to add — creates all stages for that workflow
+    """
+    stage_data.user_id = user_context['user_id']
+    stage_data.org_id = user_context['active_org_id']
+    return await create_workflow_stage_handler(stage_data, db_t)
+
+
+@component_router.get("/workflow-stages/list")
+async def list_workflow_stages(
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    section_id: int = Query(..., description="Section ID to list workflow stages for")
+):
+    """
+    List all stages for a section ordered by sequence_order.
+
+    - **section_id**: Section ID to filter workflow stages
+    """
+    form = ListWorkflowStagesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id
+    )
+    return await list_workflow_stages_handler(form, db_t)
+
+
+@component_router.get("/workflow-stages/available")
+async def list_available_workflow_stages(
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    section_id: Optional[int] = Query(None, description="Optional section ID to check which workflows are already assigned")
+):
+    """
+    List all available workflows from ref_stages with is_added flag.
+
+    - **section_id**: Optional section ID to check which workflows are already assigned
+    """
+    form = AvailableWorkflowsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id
+    )
+    return await available_workflow_stages_handler(form, db_t)
+
+
+@component_router.get("/workflow-stages/detail")
+async def get_workflow_stage_detail(
+    user_context: KitsaViewerContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    section_id: int = Query(..., description="Section ID"),
+    workflow_id: int = Query(..., description="Workflow ID to retrieve stages for")
+):
+    """
+    Get all stages for a specific workflow assigned to a section.
+
+    - **section_id**: Section ID
+    - **workflow_id**: Workflow ID to retrieve
+    """
+    form = WorkflowStageDetailForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id,
+        workflow_id=workflow_id
+    )
+    return await get_workflow_stage_detail_handler(form, db_t)
+
+
+@component_router.put("/workflow-stages/{stage_id}")
+async def update_workflow_stage(
+    stage_id: int,
+    stage_data: UpdateWorkflowStageForm,
+    user_context: KitsaAdminContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Update an individual workflow stage.
+
+    - **stage_id**: Stage ID to update
+    """
+    stage_data.stage_id = stage_id
+    stage_data.user_id = user_context['user_id']
+    stage_data.org_id = user_context['active_org_id']
+    return await update_workflow_stage_handler(stage_data, db_t)
+
+
+@component_router.delete("/workflow-stages/delete")
+async def delete_workflow_stage(
+    user_context: KitsaAdminContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    section_id: int = Query(..., description="Section ID"),
+    workflow_id: int = Query(..., description="Workflow ID — all stages for this workflow will be deleted")
+):
+    """
+    Delete all stages for a workflow from a section.
+
+    - **section_id**: Section ID
+    - **workflow_id**: Workflow ID — deletes the entire workflow group
+    """
+    form = DeleteWorkflowStageForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id,
+        workflow_id=workflow_id
+    )
+    return await delete_workflow_stage_handler(form, db_t)

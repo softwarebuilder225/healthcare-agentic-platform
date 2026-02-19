@@ -1,93 +1,135 @@
 """
-Handler: Create Workflow Stage
-Create a new workflow stage for a section
+Handler: Create Workflow Stages
+Add all stages for a workflow to a section. Stages only exist as part of a
+workflow group — selecting a workflow_id creates all its ref_stages at once.
 """
 
 from pydantic import BaseModel, Field
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial_workflow_stages import MyTrialWorkflowStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
+from common.sqlalchemy_models.my_trials._main.reference_tables import RefStages
 
 
 class CreateWorkflowStageForm(BaseModel):
-    """Form for creating a new workflow stage"""
-    section_id: int = Field(..., description="Section ID to add stage to")
-    name: str = Field(..., min_length=1, max_length=255, description="Stage name")
-    sequence_order: int = Field(..., description="Order in the workflow")
-    is_editable: bool = Field(True, description="Whether content can be edited in this stage")
-    description: Optional[str] = Field(None, description="Stage description")
-    user_id: Optional[int] = None
-    org_id: Optional[int] = None
+    """Form for creating all stages for a workflow on a section"""
+    section_id:     int             = Field(..., description="Section ID to assign the workflow to")
+    trial_id:       int             = Field(..., description="Trial ID")
+    module_id:      int             = Field(..., description="Module ID")
+    deliverable_id: int             = Field(..., description="Deliverable ID")
+    workflow_id:    int             = Field(..., description="Workflow ID — all ref_stages for this workflow will be created")
+    user_id:        Optional[int]   = None
+    org_id:         Optional[int]   = None
 
 
 async def handler(form: CreateWorkflowStageForm, db: AsyncSession) -> StandardResponse:
     """
-    Create a new workflow stage for a section
-    
-    Args:
-        form: Workflow stage creation form data
-        db: Database session
-        
-    Returns:
-        StandardResponse with created workflow stage data
+    Create all stages for a workflow on a section.
+    Looks up ref_stages by workflow_id and bulk-creates MyTrialStage records.
     """
     try:
-        # Create workflow stage
-        stage = MyTrialWorkflowStage(
-            section_id=form.section_id,
-            name=form.name,
-            sequence_order=form.sequence_order,
-            is_editable=form.is_editable,
-            description=form.description,
-            status="active",
-            created_by_user_id=form.user_id
+        # Check if stages for this workflow already exist on this section
+        existing = await db.execute(
+            select(MyTrialStage).where(
+                MyTrialStage.section_id == form.section_id,
+                MyTrialStage.workflow_id == form.workflow_id
+            )
         )
-        
-        db.add(stage)
+        if existing.scalar_one_or_none():
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Workflow {form.workflow_id} is already assigned to this section",
+                data=None
+            )
+
+        # Look up all ref_stages for this workflow, ordered by sequence
+        ref_result = await db.execute(
+            select(RefStages).where(
+                RefStages.workflow_id == form.workflow_id
+            ).order_by(RefStages.sequence_order)
+        )
+        ref_stages = ref_result.scalars().all()
+
+        if not ref_stages:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"No reference stages found for workflow {form.workflow_id}",
+                data=None
+            )
+
+        # Bulk-create all stages for the workflow
+        created_stages = []
+        for ref in ref_stages:
+            stage = MyTrialStage(
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                deliverable_id=form.deliverable_id,
+                workflow_id=form.workflow_id,
+                section_id=form.section_id,
+                stage_type=ref.stage_type.value if ref.stage_type else None,
+                stage_name=ref.stage_name,
+                stage_description=ref.description,
+                sequence_order=ref.sequence_order,
+                is_required=ref.is_required,
+                can_skip=ref.can_skip,
+                min_approvers=ref.min_approvers,
+                max_approvers=ref.max_approvers,
+                workflow_actions=ref.workflow_actions or {},
+                status="active",
+                created_by=form.user_id
+            )
+            db.add(stage)
+            await db.flush()
+            created_stages.append({
+                "id": stage.id,
+                "workflow_id": stage.workflow_id,
+                "stage_type": stage.stage_type,
+                "stage_name": stage.stage_name,
+                "sequence_order": stage.sequence_order,
+                "is_required": stage.is_required,
+                "can_skip": stage.can_skip,
+                "min_approvers": stage.min_approvers,
+                "max_approvers": stage.max_approvers,
+                "workflow_actions": stage.workflow_actions or {},
+            })
+
         await db.commit()
-        await db.refresh(stage)
-        
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Workflow stage created successfully",
+            message=f"Created {len(created_stages)} stages for workflow {form.workflow_id}",
             data={
-                "id": stage.id,
-                "section_id": stage.section_id,
-                "name": stage.name,
-                "sequence_order": stage.sequence_order,
-                "is_editable": stage.is_editable,
-                "status": stage.status,
-                "description": stage.description,
-                "created_at": stage.created_at.isoformat() if stage.created_at else None,
-                "updated_at": stage.updated_at.isoformat() if stage.updated_at else None
+                "section_id": form.section_id,
+                "workflow_id": form.workflow_id,
+                "stages": created_stages,
+                "total": len(created_stages)
             }
         )
-        
+
     except Exception as e:
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Failed to create workflow stage: {str(e)}",
+            message=f"Failed to create workflow stages: {str(e)}",
             data=None
         )
 
 
-# Test function
-async def test_create_workflow_stage(db: AsyncSession):
-    """Test workflow stage creation"""
-    form = CreateWorkflowStageForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = CreateWorkflowStageForm(
         section_id=1,
-        name="Draft",
-        sequence_order=1,
-        is_editable=True,
-        description="Initial draft stage",
+        trial_id=1,
+        module_id=1,
+        deliverable_id=1,
+        workflow_id=1,
         user_id=1,
         org_id=1
     )
-    
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

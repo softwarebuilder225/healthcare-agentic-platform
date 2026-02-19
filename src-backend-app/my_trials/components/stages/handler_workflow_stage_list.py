@@ -1,97 +1,88 @@
 """
-Handler: List Workflow Stages
-Get all workflow stages for a section
+Handler: List Stages
+Get all stages for a section
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial_workflow_stages import (
-    MyTrialWorkflowStage,
-    MyTrialWorkflowStageMember
-)
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
 
 
 class ListWorkflowStagesForm(BaseModel):
-    """Form for listing workflow stages"""
-    section_id: int = Field(..., description="Section ID to list stages for")
-    user_id: Optional[int] = None
-    org_id: Optional[int] = None
+    """Form for listing stages"""
+    section_id:     int             = Field(..., description="Section ID to list stages for")
+    user_id:        Optional[int]   = None
+    org_id:         Optional[int]   = None
 
 
 async def handler(form: ListWorkflowStagesForm, db: AsyncSession) -> StandardResponse:
     """
-    Get all workflow stages for a section (ordered by sequence)
-    
-    Args:
-        form: List workflow stages form data
-        db: Database session
-        
-    Returns:
-        StandardResponse with list of workflow stages
+    Get all stages for a section ordered by sequence_order
     """
     try:
-        # Get all workflow stages for the section
         result = await db.execute(
-            select(MyTrialWorkflowStage).where(
-                MyTrialWorkflowStage.section_id == form.section_id
-            ).order_by(MyTrialWorkflowStage.sequence_order)
+            select(MyTrialStage).where(
+                MyTrialStage.section_id == form.section_id
+            ).order_by(MyTrialStage.sequence_order)
         )
         stages = result.scalars().all()
-        
-        # Build response with member counts
-        stage_list = []
-        for stage in stages:
-            # Count assigned members
-            member_result = await db.execute(
-                select(func.count(MyTrialWorkflowStageMember.id)).where(
-                    MyTrialWorkflowStageMember.stage_id == stage.id
-                )
-            )
-            member_count = member_result.scalar() or 0
-            
-            stage_list.append({
+
+        stage_list = [
+            {
                 "id": stage.id,
+                "trial_id": stage.trial_id,
+                "module_id": stage.module_id,
+                "deliverable_id": stage.deliverable_id,
+                "workflow_id": stage.workflow_id,
                 "section_id": stage.section_id,
-                "name": stage.name,
+                "stage_type": stage.stage_type,
+                "stage_name": stage.stage_name,
+                "stage_description": stage.stage_description,
                 "sequence_order": stage.sequence_order,
-                "is_editable": stage.is_editable,
+                "is_active": stage.is_active,
                 "status": stage.status,
-                "description": stage.description,
-                "assigned_member_count": member_count,
+                "is_required": stage.is_required,
+                "can_skip": stage.can_skip,
+                "min_approvers": stage.min_approvers,
+                "max_approvers": stage.max_approvers,
+                "workflow_actions": stage.workflow_actions or {},
+                "notes": stage.notes,
+                "tags": stage.tags or [],
                 "created_at": stage.created_at.isoformat() if stage.created_at else None,
                 "updated_at": stage.updated_at.isoformat() if stage.updated_at else None
-            })
-        
+            }
+            for stage in stages
+        ]
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Retrieved {len(stage_list)} workflow stages",
+            message=f"Retrieved {len(stage_list)} stages",
             data={
                 "stages": stage_list,
                 "total": len(stage_list)
             }
         )
-        
+
     except Exception as e:
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Failed to list workflow stages: {str(e)}",
+            message=f"Failed to list stages: {str(e)}",
             data=None
         )
 
 
-# Test function
-async def test_list_workflow_stages(db: AsyncSession):
-    """Test workflow stage listing"""
-    form = ListWorkflowStagesForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = ListWorkflowStagesForm(
         section_id=1,
         user_id=1,
         org_id=1
     )
-    
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)
