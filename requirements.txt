@@ -37,3 +37,4 @@ pydantic_settings
 python-docx
 requests
 websocket-client
+docxtpl
