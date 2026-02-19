@@ -475,6 +475,7 @@ def upgrade() -> None:
         sa.Column('module_id', sa.BigInteger(), nullable=False),
         sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
         sa.Column('section_id', sa.BigInteger(), nullable=False),
+        sa.Column('workflow_id', sa.Integer(), nullable=False),
         sa.Column('stage_type', sa.String(100), nullable=False),
         sa.Column('stage_name', sa.String(255), nullable=False),
         sa.Column('stage_description', sa.Text(), nullable=True),
