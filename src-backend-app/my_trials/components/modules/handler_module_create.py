@@ -129,7 +129,8 @@ if __name__ == "__main__":
         trial_id=1,
         modules=[
             "kscribe",
-            "site_selection"
+            "site_selection",
+            "pre_screening"
         ],
         user_id=1,
         org_id=1
