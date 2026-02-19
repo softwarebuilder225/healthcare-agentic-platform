@@ -118,6 +118,26 @@ async def list_modules(
     return await list_modules_handler(form, db_t)
 
 
+@component_router.get("/modules/available")
+async def list_available_modules(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID to check available modules")
+):
+    """
+    List all available modules from reference catalog with indication of which are added
+    
+    - **trial_id**: Trial ID to check modules for
+    """
+    form = AvailableModulesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id
+    )
+    return await available_modules_handler(form, db_t)
+
+
 @component_router.get("/modules/{module_id}")
 async def get_module_detail(
     module_id: int,
@@ -178,26 +198,6 @@ async def delete_module(
     return await delete_module_handler(form, db_t)
 
 
-@component_router.get("/modules/available")
-async def list_available_modules(
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    trial_id: int = Query(..., description="Trial ID to check available modules")
-):
-    """
-    List all available modules from reference catalog with indication of which are added
-    
-    - **trial_id**: Trial ID to check modules for
-    """
-    form = AvailableModulesForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        trial_id=trial_id
-    )
-    return await available_modules_handler(form, db_t)
-
-
 # ================================================
 # DELIVERABLE ROUTES
 # ================================================
@@ -244,6 +244,49 @@ async def list_deliverables(
         module_id=module_id
     )
     return await list_deliverables_handler(form, db_t)
+
+
+@component_router.get("/deliverables/available")
+async def list_available_deliverables(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID to check available deliverables"),
+    module_uq_id: Optional[str] = Query(None, description="Optional module filter")
+):
+    """
+    List all available deliverables from reference catalog with indication of which are added
+    
+    - **trial_id**: Trial ID to check deliverables for
+    - **module_uq_id**: Optional module filter
+    """
+    form = AvailableDeliverablesForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_uq_id=module_uq_id
+    )
+    return await available_deliverables_handler(form, db_t)
+
+
+@component_router.put("/deliverables/{trial_id}/reorder")
+async def reorder_deliverables(
+    trial_id: int,
+    reorder_data: ReorderDeliverablesForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Reorder deliverables for a trial
+    
+    - **trial_id**: Trial ID to reorder deliverables for
+    - **deliverable_ids**: List of deliverable IDs in desired order
+    """
+    reorder_data.trial_id = trial_id
+    reorder_data.user_id = user_context['user_id']
+    reorder_data.org_id = user_context['active_org_id']
+    return await reorder_deliverables_handler(reorder_data, db_t)
 
 
 @component_router.get("/deliverables/{deliverable_id}")
@@ -306,47 +349,6 @@ async def delete_deliverable(
     return await delete_deliverable_handler(form, db_t)
 
 
-@component_router.get("/deliverables/available")
-async def list_available_deliverables(
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    trial_id: int = Query(..., description="Trial ID to check available deliverables"),
-    module_uq_id: Optional[str] = Query(None, description="Optional module filter")
-):
-    """
-    List all available deliverables from reference catalog with indication of which are added
-    
-    - **trial_id**: Trial ID to check deliverables for
-    - **module_uq_id**: Optional module filter
-    """
-    form = AvailableDeliverablesForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        trial_id=trial_id,
-        module_uq_id=module_uq_id
-    )
-    return await available_deliverables_handler(form, db_t)
-
-
-@component_router.put("/deliverables/reorder")
-async def reorder_deliverables(
-    reorder_data: ReorderDeliverablesForm,
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """
-    Reorder deliverables for a trial
-    
-    - **trial_id**: Trial ID to reorder deliverables for
-    - **deliverable_ids**: List of deliverable IDs in desired order
-    """
-    reorder_data.user_id = user_context['user_id']
-    reorder_data.org_id = user_context['active_org_id']
-    return await reorder_deliverables_handler(reorder_data, db_t)
-
-
 # ================================================
 # SECTION ROUTES
 # ================================================
@@ -370,6 +372,32 @@ async def create_section(
     section_data.user_id = user_context['user_id']
     section_data.org_id = user_context['active_org_id']
     return await create_section_handler(section_data, db_t)
+
+
+@component_router.get("/sections/available")
+async def list_available_sections(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Module ID"),
+    deliverable_id: int = Query(..., description="Deliverable ID to check available sections")
+):
+    """
+    List all available sections from reference catalog for a deliverable with indication of which are added
+    
+    - **trial_id**: Trial ID
+    - **module_id**: Module ID
+    - **deliverable_id**: Deliverable ID to check sections for
+    """
+    form = AvailableSectionsForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id
+    )
+    return await available_sections_handler(form, db_t)
 
 
 # TODO: Refactor - MyTrialWorkflowStage model file doesn't exist
@@ -455,32 +483,6 @@ async def delete_section(
         section_id=section_id
     )
     return await delete_section_handler(form, db_t)
-
-
-@component_router.get("/sections/available")
-async def list_available_sections(
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    trial_id: int = Query(..., description="Trial ID"),
-    module_id: int = Query(..., description="Module ID"),
-    deliverable_id: int = Query(..., description="Deliverable ID to check available sections")
-):
-    """
-    List all available sections from reference catalog for a deliverable with indication of which are added
-    
-    - **trial_id**: Trial ID
-    - **module_id**: Module ID
-    - **deliverable_id**: Deliverable ID to check sections for
-    """
-    form = AvailableSectionsForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        trial_id=trial_id,
-        module_id=module_id,
-        deliverable_id=deliverable_id
-    )
-    return await available_sections_handler(form, db_t)
 
 
 # TODO: Refactor to use RefStages and MyTrialStage instead of deleted WorkflowDefinition, WorkflowStage, WorkflowStageInstance
