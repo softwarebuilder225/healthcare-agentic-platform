@@ -168,10 +168,6 @@ def upgrade() -> None:
     
     # GIN indexes for JSONB and array fields
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_my_trial_stages_stage_config_gin 
-        ON my_trials.my_trial_stages USING GIN (stage_config)
-    """)
-    op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_my_trial_stages_tags_gin 
         ON my_trials.my_trial_stages USING GIN (tags)
     """)
