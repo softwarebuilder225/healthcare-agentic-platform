@@ -7,10 +7,10 @@ from common.auth.dependencies   import CurrentUserContext
 
 
 # Import handlers
-from site_selection.my_site_selection.handler_my_site_selection_get                     import handler as get_site_selection_handler, SiteSelectionListForm
-from site_selection.my_site_selection.handler_my_site_selection_edit                    import handler as edit_site_selection_handler, EditSiteSelectionForm
-from site_selection.my_site_selection.handler_my_site_selection_update                  import handler as update_site_selection_handler, UpdateSiteSelectionForm
-from site_selection.my_site_selection.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
+from site_selection.dashboard.handler_my_site_selection_get                     import handler as get_site_selection_handler, SiteSelectionListForm
+from site_selection.dashboard.handler_my_site_selection_edit                    import handler as edit_site_selection_handler, EditSiteSelectionForm
+from site_selection.dashboard.handler_my_site_selection_update                  import handler as update_site_selection_handler, UpdateSiteSelectionForm
+from site_selection.dashboard.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
 
 from site_selection.my_site_selection_sites.handler_sites_get                           import handler as get_site_selection_sites_handler, SiteSelectionSitesListForm
 from site_selection.my_site_selection_sites.handler_sites_update                        import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
