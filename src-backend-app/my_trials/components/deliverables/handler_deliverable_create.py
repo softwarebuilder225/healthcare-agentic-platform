@@ -79,6 +79,21 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                     data=None
                 )
             
+            # Check for duplicate: same deliverable_type already added to this module
+            existing_check = await db.execute(
+                select(MyTrialDeliverable).where(
+                    MyTrialDeliverable.module_id == form.module_id,
+                    MyTrialDeliverable.deliverable_type == deliverable_type
+                )
+            )
+            if existing_check.scalar_one_or_none():
+                await db.rollback()
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Deliverable '{deliverable_uq_id}' already exists for this module",
+                    data=None
+                )
+
             # Use values from reference deliverable
             deliverable_name = ref_deliv.name
             deliverable_description = ref_deliv.description
