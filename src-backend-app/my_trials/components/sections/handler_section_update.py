@@ -9,8 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialStage
 
 
 class UpdateSectionForm(BaseModel):
@@ -21,6 +20,7 @@ class UpdateSectionForm(BaseModel):
     status: Optional[str] = Field(None, description="Section status")
     notes: Optional[str] = Field(None, description="Section notes")
     tags: Optional[List[str]] = Field(None, description="Section tags")
+    deliverable_id: Optional[int] = Field(None, description="Move to different deliverable")
     user_id: Optional[int] = None
     org_id: Optional[int] = None
 
@@ -69,7 +69,7 @@ async def handler(form: UpdateSectionForm, db: AsyncSession) -> StandardResponse
         await db.commit()
         await db.refresh(section)
         
-        # Count workflow stages
+        # Count stages
         stage_result = await db.execute(
             select(func.count(MyTrialStage.id)).where(
                 MyTrialStage.section_id == form.section_id
@@ -104,28 +104,18 @@ async def handler(form: UpdateSectionForm, db: AsyncSession) -> StandardResponse
             message=f"Failed to update section: {str(e)}",
             data=None
         )
-        
-    except Exception as e:
-        await db.rollback()
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message=f"Failed to update section: {str(e)}",
-            data=None
-        )
 
 
-# Test function
-async def test_update_section(db: AsyncSession):
-    """Test section update"""
-    form = UpdateSectionForm(
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = UpdateSectionForm(
         section_id=1,
-        section_name="Updated Section Name",
         section_description="Updated description",
-        status="in_progress",
+        status="active",
         user_id=1,
         org_id=1
     )
     
-    result = await handler(form, db)
-    print(f"Test Result: {result}")
-    return result
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)
