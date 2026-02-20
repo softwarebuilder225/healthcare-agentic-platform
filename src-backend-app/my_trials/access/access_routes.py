@@ -36,7 +36,7 @@ from my_trials.access.team_members.handler_team_member_remove        import hand
 
 # ── Permission handlers ───────────────────────────────────────────────────────
 from my_trials.access.permissions.handler_permissions_scope          import handler as permissions_scope_handler, PermissionsScopeForm
-from my_trials.access.permissions.handler_permissions_set            import handler as set_permission_handler, SetPermissionForm
+from my_trials.access.permissions.handler_permissions_set            import handler as set_permission_handler, SetPermissionsForm
 
 
 access_router = APIRouter()
@@ -308,19 +308,19 @@ async def get_permissions_scope(
 
 @access_router.post("/permissions/set")
 async def set_permission(
-    permission_data: SetPermissionForm,
+    permission_data: SetPermissionsForm,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
 ):
     """
-    Grant or revoke a permission for a user or team at any hierarchy level.
-    Pass **access_level=null** to revoke.
+    Batch-update permissions for a user or team across all hierarchy levels in one transaction.
+    Pass the full component list returned by GET /permissions/scope with updated access_level values.
+    Set **access_level=null** on any component to revoke its permission.
+    User clicks Save on the UI triggers this — Cancel discards changes without any API call.
 
     - **trial_id**: Trial ID
-    - **resource_type**: "trial" | "module" | "deliverable" | "section"
-    - **resource_id**: ID of the module/deliverable/section (omit for trial level)
-    - **access_level**: "view" | "member" | "admin" | "deny" — or null to revoke
+    - **components**: List of components with desired access levels (same shape as scope response)
     - **target_user_id** + **target_org_id**: for user permissions
     - **target_team_id**: for team permissions
     """
