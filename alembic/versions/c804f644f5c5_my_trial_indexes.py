@@ -1,7 +1,7 @@
 """My Trial Indexes
 
 Revision ID: c804f644f5c5
-Revises: f2baacb99586
+Revises: ab500bdb2700
 Create Date: 2026-02-10 11:26:36.667902
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_c
 
 # revision identifiers, used by Alembic.
 revision: str = 'c804f644f5c5'
-down_revision: Union[str, None] = 'f2baacb99586'
+down_revision: Union[str, None] = 'ab500bdb2700'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -52,13 +52,20 @@ def upgrade() -> None:
         ON my_trials.my_trials USING GIN (interventions)
     """)
     
-    # my_trial_access table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_access', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_access_trial_id', 'my_trial_access', ['trial_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_access_org_id', 'my_trial_access', ['org_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_access_user_id', 'my_trial_access', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_access_access_level', 'my_trial_access', ['access_level'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_access_user_trial', 'my_trial_access', ['user_id', 'trial_id'], 'my_trials')
+    # my_trial_user_trial_access table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_user_trial_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_trial_access_trial_id', 'my_trial_user_trial_access', ['trial_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_trial_access_org_id', 'my_trial_user_trial_access', ['org_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_trial_access_user_id', 'my_trial_user_trial_access', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_trial_access_access_level', 'my_trial_user_trial_access', ['access_level'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_trial_access_user_trial', 'my_trial_user_trial_access', ['user_id', 'trial_id'], 'my_trials')
+
+    # my_trial_users table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_users', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_users_trial_id', 'my_trial_users', ['trial_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_users_user_id', 'my_trial_users', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_users_is_active', 'my_trial_users', ['is_active'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_users_trial_active', 'my_trial_users', ['trial_id', 'is_active'], 'my_trials')
 
     # my_trial_modules table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_modules', 'my_trials')
@@ -78,18 +85,17 @@ def upgrade() -> None:
         ON my_trials.my_trial_modules USING GIN (tags)
     """)
     
-    # my_trial_module_access table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_module_access', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_module_access_module_id', 'my_trial_module_access', ['module_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_module_access_user_id', 'my_trial_module_access', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_module_access_access_level', 'my_trial_module_access', ['access_level'], 'my_trials')
+    # my_trial_user_module_access table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_user_module_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_module_access_module_id', 'my_trial_user_module_access', ['module_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_module_access_user_id', 'my_trial_user_module_access', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_module_access_access_level', 'my_trial_user_module_access', ['access_level'], 'my_trials')
 
     # my_trial_deliverables table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_deliverables', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_module_id', 'my_trial_deliverables', ['module_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_deliverable_type', 'my_trial_deliverables', ['deliverable_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_status', 'my_trial_deliverables', ['status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_deliverables_workflow_definition_id', 'my_trial_deliverables', ['workflow_definition_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_sequence_order', 'my_trial_deliverables', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_is_active', 'my_trial_deliverables', ['is_active'], 'my_trials')
     
@@ -103,11 +109,11 @@ def upgrade() -> None:
         ON my_trials.my_trial_deliverables USING GIN (tags)
     """)
 
-    # my_trial_deliverable_access table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_deliverable_access', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_deliverable_access_deliverable_id', 'my_trial_deliverable_access', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_deliverable_access_user_id', 'my_trial_deliverable_access', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_deliverable_access_access_level', 'my_trial_deliverable_access', ['access_level'], 'my_trials')
+    # my_trial_user_deliverable_access table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_user_deliverable_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_deliverable_access_deliverable_id', 'my_trial_user_deliverable_access', ['deliverable_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_deliverable_access_user_id', 'my_trial_user_deliverable_access', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_deliverable_access_access_level', 'my_trial_user_deliverable_access', ['access_level'], 'my_trials')
 
     # my_trial_deliverable_context table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_deliverable_context', 'my_trials')
@@ -142,11 +148,11 @@ def upgrade() -> None:
         ON my_trials.my_trial_sections USING GIN (tags)
     """)
 
-    # my_trial_section_access table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_section_access', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_section_access_section_id', 'my_trial_section_access', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_section_access_user_id', 'my_trial_section_access', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_section_access_access_level', 'my_trial_section_access', ['access_level'], 'my_trials')
+    # my_trial_user_section_access table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_user_section_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_section_access_section_id', 'my_trial_user_section_access', ['section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_section_access_user_id', 'my_trial_user_section_access', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_section_access_access_level', 'my_trial_user_section_access', ['access_level'], 'my_trials')
 
     # my_trial_section_context table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_section_context', 'my_trials')
@@ -172,11 +178,11 @@ def upgrade() -> None:
         ON my_trials.my_trial_stages USING GIN (tags)
     """)
 
-    # my_trial_stage_access table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_stage_access', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_stage_access_stage_id', 'my_trial_stage_access', ['stage_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_stage_access_user_id', 'my_trial_stage_access', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_stage_access_access_level', 'my_trial_stage_access', ['access_level'], 'my_trials')
+    # my_trial_user_stage_access table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_user_stage_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_stage_access_stage_id', 'my_trial_user_stage_access', ['stage_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_stage_access_user_id', 'my_trial_user_stage_access', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_user_stage_access_access_level', 'my_trial_user_stage_access', ['access_level'], 'my_trials')
 
     # ref_modules table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'ref_modules', 'my_trials')
@@ -594,6 +600,66 @@ def upgrade() -> None:
         CREATE INDEX IF NOT EXISTS idx_my_trials_generated_documents_generation_metadata_gin 
         ON my_trials.generated_documents USING GIN (generation_metadata)
     """)
+
+    # --------------------------------------------
+    # Indexes for My Trials Schema - Team Tables
+    # --------------------------------------------
+
+    # my_trial_teams table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_teams', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_teams_trial_id', 'my_trial_teams', ['trial_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_teams_is_active', 'my_trial_teams', ['is_active'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_teams_trial_active', 'my_trial_teams', ['trial_id', 'is_active'], 'my_trials')
+
+    # my_trial_team_members table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_team_members', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_members_team_id', 'my_trial_team_members', ['team_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_members_user_id', 'my_trial_team_members', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_members_org_id', 'my_trial_team_members', ['org_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_members_is_active', 'my_trial_team_members', ['is_active'], 'my_trials')
+    # Composite: active members of a team — WHERE team_id=X AND is_active=True
+    create_index_if_not_exists('idx_my_trials_my_trial_team_members_team_active', 'my_trial_team_members', ['team_id', 'is_active'], 'my_trials')
+    # Composite: membership check — WHERE team_id=X AND user_id=Y AND org_id=Z AND is_active=True
+    create_index_if_not_exists('idx_my_trials_my_trial_team_members_team_user_org_active', 'my_trial_team_members', ['team_id', 'user_id', 'org_id', 'is_active'], 'my_trials')
+
+    # --------------------------------------------
+    # Indexes for My Trials Schema - Team Permission Tables
+    # --------------------------------------------
+
+    # my_trial_team_trial_access table indexes (TRIAL level)
+    # UQ is (trial_id, team_id) — covers: WHERE trial_id=X AND team_id=Y
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_team_trial_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_trial_access_team_id', 'my_trial_team_trial_access', ['team_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_trial_access_trial_id', 'my_trial_team_trial_access', ['trial_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_trial_access_is_active', 'my_trial_team_trial_access', ['is_active'], 'my_trials')
+
+    # my_trial_team_module_access table indexes (MODULE level)
+    # UQ is (module_id, team_id) — but queries filter: WHERE team_id=X AND module_id IN(...)
+    # Add team_id-leading composite for that access pattern
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_team_module_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_module_access_team_id', 'my_trial_team_module_access', ['team_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_module_access_module_id', 'my_trial_team_module_access', ['module_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_module_access_is_active', 'my_trial_team_module_access', ['is_active'], 'my_trials')
+    # Composite: WHERE team_id=X AND module_id IN(...) AND is_active=True
+    create_index_if_not_exists('idx_my_trials_my_trial_team_module_access_team_module', 'my_trial_team_module_access', ['team_id', 'module_id', 'is_active'], 'my_trials')
+
+    # my_trial_team_deliverable_access table indexes (DELIVERABLE level)
+    # UQ is (deliverable_id, team_id) — queries filter: WHERE team_id=X AND deliverable_id IN(...)
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_team_deliverable_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_deliverable_access_team_id', 'my_trial_team_deliverable_access', ['team_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_deliverable_access_deliverable_id', 'my_trial_team_deliverable_access', ['deliverable_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_deliverable_access_is_active', 'my_trial_team_deliverable_access', ['is_active'], 'my_trials')
+    # Composite: WHERE team_id=X AND deliverable_id IN(...) AND is_active=True
+    create_index_if_not_exists('idx_my_trials_my_trial_team_deliverable_access_team_deliv', 'my_trial_team_deliverable_access', ['team_id', 'deliverable_id', 'is_active'], 'my_trials')
+
+    # my_trial_team_section_access table indexes (SECTION level)
+    # UQ is (section_id, team_id) — queries filter: WHERE team_id=X AND section_id IN(...)
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_team_section_access', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_section_access_team_id', 'my_trial_team_section_access', ['team_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_section_access_section_id', 'my_trial_team_section_access', ['section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_team_section_access_is_active', 'my_trial_team_section_access', ['is_active'], 'my_trials')
+    # Composite: WHERE team_id=X AND section_id IN(...) AND is_active=True
+    create_index_if_not_exists('idx_my_trials_my_trial_team_section_access_team_section', 'my_trial_team_section_access', ['team_id', 'section_id', 'is_active'], 'my_trials')
 
 
 def downgrade() -> None:
