@@ -16,13 +16,19 @@ from my_trials.dashboard.handler_my_trials_update                               
 from my_trials.dashboard.handler_my_trials_detail                                    import handler as get_trial_detail_handler, MyTrialsDetailForm
 
 # Import component router
-from kitsa_admin.component_routes import component_router
+from my_trials.components.component_routes import component_router
+
+# Import the access router
+from my_trials.access.access_routes import access_router
 
 # Create router with prefix and tag
 kitsa_admin_router = APIRouter()
 
 # Include component routes
 kitsa_admin_router.include_router(component_router, prefix="/components", tags=["Components"])
+
+# Include the access router
+kitsa_admin_router.include_router(access_router, prefix="/access")
 
 
 # ------------------------------------------------
