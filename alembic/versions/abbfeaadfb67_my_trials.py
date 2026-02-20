@@ -99,8 +99,33 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
+    # Trial Users (registry)
+    create_table_safely('my_trial_users',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('trial_id', sa.BigInteger(), nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=False),
+        sa.Column('org_id', sa.BigInteger(), nullable=False),
+        sa.Column('role', sa.String(100), nullable=True),
+        sa.Column('is_owner', sa.Boolean(), nullable=True, server_default='false'),
+        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('trial_id', 'user_id', 'org_id', name='uq_my_trial_users'),
+        sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
     # Trial Permissions
-    create_table_safely('my_trial_access',
+    create_table_safely('my_trial_user_trial_access',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
@@ -120,7 +145,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('trial_id', 'org_id', 'user_id', name='uq_my_trial_access'),
+        sa.UniqueConstraint('trial_id', 'org_id', 'user_id', name='uq_my_trial_user_trial_access'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
@@ -160,7 +185,7 @@ def upgrade() -> None:
     )
 
     # Module Permissions
-    create_table_safely('my_trial_module_access',
+    create_table_safely('my_trial_user_module_access',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
@@ -180,7 +205,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('module_id', 'org_id', 'user_id', name='uq_my_trial_module_access'),
+        sa.UniqueConstraint('module_id', 'org_id', 'user_id', name='uq_my_trial_user_module_access'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
@@ -321,7 +346,7 @@ def upgrade() -> None:
     )
 
     # Deliverable Permissions
-    create_table_safely('my_trial_deliverable_access',
+    create_table_safely('my_trial_user_deliverable_access',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
@@ -342,7 +367,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('deliverable_id', 'org_id', 'user_id', name='uq_my_trial_deliverable_access'),
+        sa.UniqueConstraint('deliverable_id', 'org_id', 'user_id', name='uq_my_trial_user_deliverable_access'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
@@ -410,7 +435,7 @@ def upgrade() -> None:
     )
 
     # Section Permissions
-    create_table_safely('my_trial_section_access',
+    create_table_safely('my_trial_user_section_access',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
@@ -432,7 +457,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('section_id', 'org_id', 'user_id', name='uq_my_trial_section_access'),
+        sa.UniqueConstraint('section_id', 'org_id', 'user_id', name='uq_my_trial_user_section_access'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
@@ -505,7 +530,7 @@ def upgrade() -> None:
     )
 
     # Stage Permissions
-    create_table_safely('my_trial_stage_access',
+    create_table_safely('my_trial_user_stage_access',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
@@ -528,7 +553,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('stage_id', 'org_id', 'user_id', name='uq_my_trial_stage_access'),
+        sa.UniqueConstraint('stage_id', 'org_id', 'user_id', name='uq_my_trial_user_stage_access'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
@@ -748,19 +773,20 @@ def downgrade() -> None:
     op.drop_table('my_trial_data_hub_deliverables', schema='my_trials')
     op.drop_table('my_trial_data_hub_embeddings', schema='my_trials')
     op.drop_table('my_trial_data_hub', schema='my_trials')
-    op.drop_table('my_trial_stage_access', schema='my_trials')
+    op.drop_table('my_trial_user_stage_access', schema='my_trials')
     op.drop_table('my_trial_stages', schema='my_trials')
     op.drop_table('my_trial_section_context', schema='my_trials')
-    op.drop_table('my_trial_section_access', schema='my_trials')
+    op.drop_table('my_trial_user_section_access', schema='my_trials')
     op.drop_table('my_trial_sections', schema='my_trials')
     op.drop_table('my_trial_deliverable_context', schema='my_trials')
-    op.drop_table('my_trial_deliverable_access', schema='my_trials')
+    op.drop_table('my_trial_user_deliverable_access', schema='my_trials')
     op.drop_table('my_trial_deliverables', schema='my_trials')
     op.drop_table('ref_stages', schema='my_trials')
     op.drop_table('ref_sections', schema='my_trials')
     op.drop_table('ref_deliverables', schema='my_trials')
     op.drop_table('ref_modules', schema='my_trials')
-    op.drop_table('my_trial_module_access', schema='my_trials')
+    op.drop_table('my_trial_user_module_access', schema='my_trials')
     op.drop_table('my_trial_modules', schema='my_trials')
-    op.drop_table('my_trial_access', schema='my_trials')
+    op.drop_table('my_trial_user_trial_access', schema='my_trials')
+    op.drop_table('my_trial_users', schema='my_trials')
     op.drop_table('my_trials', schema='my_trials')

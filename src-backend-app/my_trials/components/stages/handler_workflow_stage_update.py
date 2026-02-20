@@ -10,7 +10,7 @@ from sqlalchemy import select, func
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
-from common.sqlalchemy_models.my_trials._main.my_trial_permissions import MyTrialStageAccess
+from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUserStageAccess
 
 
 class UpdateWorkflowStageForm(BaseModel):
@@ -78,8 +78,8 @@ async def handler(form: UpdateWorkflowStageForm, db: AsyncSession) -> StandardRe
         
         # Count assigned members
         member_result = await db.execute(
-            select(func.count(MyTrialStageAccess.id)).where(
-                MyTrialStageAccess.stage_id == form.stage_id
+            select(func.count(MyTrialUserStageAccess.id)).where(
+                MyTrialUserStageAccess.stage_id == form.stage_id
             )
         )
         member_count = member_result.scalar() or 0
