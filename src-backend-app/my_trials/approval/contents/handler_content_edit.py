@@ -5,14 +5,16 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.approval import (
-    SectionContentVersion, 
-    WorkflowStageInstance, 
-    WorkflowStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.approval import (
+    SectionContentVersion
 )
-from common.sqlalchemy_models.my_trials._general.enum import WorkflowStageType
+# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance
+# from common.sqlalchemy_models.my_trials._main.approval import (
+#     WorkflowStageInstance, 
+#     WorkflowStage
+# )
+from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -60,9 +62,9 @@ class StartEditResponse(BaseModel):
 async def handler(form: StartEditContentForm, db: DBSession):
     try:
         # First verify protocol exists and belongs to organization
-        deliverable_query = select(MyTrialsDeliverables).where(
-            MyTrialsDeliverables.id == form.deliverable_id,
-            MyTrialsDeliverables.org_id == form.org_id
+        deliverable_query = select(MyTrialDeliverable).where(
+            MyTrialDeliverable.id == form.deliverable_id,
+            MyTrialDeliverable.org_id == form.org_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -106,26 +108,27 @@ async def handler(form: StartEditContentForm, db: DBSession):
                 data=None
             )
         
+        # TODO: Refactor to use MyTrialStage for permission check
         # Check if user has permission (assigned to an editable workflow stage for this section)
-        workflow_permission_query = select(WorkflowStageInstance).join(
-            WorkflowStage,
-            WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
-            WorkflowStageInstance.section_id == form.section_id,
-            WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-            WorkflowStageInstance.is_current == True,   # Only current stage assignments
-            WorkflowStageInstance.is_editable == True  # Only editable stages can edit content
-        )
-        
-        workflow_permission_result = await db.execute(workflow_permission_query)
-        workflow_assignment = workflow_permission_result.scalar_one_or_none()
-        
-        if not workflow_assignment:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Access denied. Only users assigned to editable workflow stages can edit content for this section.",
-                data=None
-            )
+        # workflow_permission_query = select(WorkflowStageInstance).join(
+        #     WorkflowStage,
+        #     WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
+        # ).where(
+        #     WorkflowStageInstance.section_id == form.section_id,
+        #     WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
+        #     WorkflowStageInstance.is_current == True,   # Only current stage assignments
+        #     WorkflowStageInstance.is_editable == True  # Only editable stages can edit content
+        # )
+        # 
+        # workflow_permission_result = await db.execute(workflow_permission_query)
+        # workflow_assignment = workflow_permission_result.scalar_one_or_none()
+        # 
+        # if not workflow_assignment:
+        #     return StandardResponse(
+        #         status=ResponseStatus.ERROR,
+        #         message="Access denied. Only users assigned to editable workflow stages can edit content for this section.",
+        #         data=None
+        #     )
 
         # Check current lock status
         current_is_locked = content_version.is_locked

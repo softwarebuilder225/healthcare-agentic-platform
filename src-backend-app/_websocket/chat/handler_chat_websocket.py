@@ -11,11 +11,11 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from common.utils.utils_websocket import websocket_manager, Message, get_websocket_db_session
-from common.models.protocol.chat_models import SendMessageForm
+from common.models.my_trials.chat_models import SendMessageForm
 from my_trials._util.chat_service import ChatService
 from _agents._base import AgentConfigurationError
 from sqlalchemy import update
-from common.sqlalchemy_models.my_trials._general.chat import Conversation
+from common.sqlalchemy_models.my_trials._agent.chat import Conversation
 
 logger = logging.getLogger(__name__)
 

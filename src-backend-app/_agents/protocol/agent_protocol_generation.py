@@ -7,7 +7,7 @@ from pydantic import Field
 import os
 import logging
 
-from common.models.protocol.chat_models import ProtocolGenerationResponse
+from common.models.my_trials.chat_models import ProtocolGenerationResponse
 from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 logger = logging.getLogger(__name__)
