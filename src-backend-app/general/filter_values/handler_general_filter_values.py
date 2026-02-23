@@ -6,14 +6,14 @@ from sqlalchemy import func, select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.models.deliverable_models import DeliverableSectionConfig
-from common.sqlalchemy_models.my_trials._general.enum import SectionStatus, SectionType
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials as MyProtocol
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial as MyProtocol
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
+from common.sqlalchemy_models.my_trials._agent.knowledge_base import KnowledgeBase
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrials
-from common.sqlalchemy_models.my_trials._general.enum import MyTrialsStatus
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
+from common.sqlalchemy_models.my_trials._main.enum import TrialStatus
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +70,10 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             # Get unique tags from trials for the organization
             tags_query = select(
                 func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(MyTrials.tags, ','), 
+                    func.array_to_string(MyTrial.tags, ','), 
                     ','
                 )))
-            ).where(MyTrials.org_id == org_id).distinct()
+            ).where(MyTrial.org_id == org_id).distinct()
             
             tags_result = await db.execute(tags_query)
             unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
@@ -82,7 +82,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'tags': sorted(unique_tags),  # Sort tags alphabetically
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
-                    for status in MyTrialsStatus
+                    for status in TrialStatus
                 ]
             }
 
@@ -188,13 +188,13 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 )
 
             # Build the expression for flattening and lowering tags
-            flattened_tags = func.array_to_string(SectionList.tags, ',', '')
+            flattened_tags = func.array_to_string(MyTrialSection.tags, ',', '')
             unnested_tags = func.unnest(func.string_to_array(flattened_tags, ','))
             lowered_tags = func.lower(unnested_tags)
 
             # Build the query
             stmt = select(lowered_tags).distinct().where(
-                SectionList.deliverable_id == form.deliverable_id
+                MyTrialSection.deliverable_id == form.deliverable_id
             )
 
             # Execute the query asynchronously
@@ -248,9 +248,9 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 )
 
             # Get deliverable to determine content sections
-            from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-            deliverable_query = select(MyTrialsDeliverables).where(
-                MyTrialsDeliverables.id == form.deliverable_id
+            from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+            deliverable_query = select(MyTrialDeliverable).where(
+                MyTrialDeliverable.id == form.deliverable_id
             )
             deliverable_result = await db.execute(deliverable_query)
             deliverable = deliverable_result.scalar_one_or_none()

@@ -18,18 +18,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
 from my_trials._util.util_openai_embed import OpenAIEmbedder, OpenAIConfig
 
-from common.models.protocol.knowledge_base_models  import KnowledgeSearchResult
-from common.sqlalchemy_models.my_trials._general.knowledge_base import (
+from common.models.my_trials.knowledge_base_models  import KnowledgeSearchResult
+from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
     KnowledgeBase,
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentEmbedding,
     KnowledgeBaseResearchAgentResults
 )
-from common.sqlalchemy_models.my_trials._general.data_hub import (
-    MyTrialsDataHub,
-    MyTrialsDataHubEmbedding
+from common.sqlalchemy_models.my_trials._main.data_hub import (
+    MyTrialDataHub,
+    MyTrialDataHubEmbedding,
 )
-from common.sqlalchemy_models.ctgov import CtgovContent, CtgovContentEmbedding
+from common.sqlalchemy_models.my_trials._agent.ctgov_embeddings import CtgovContent, CtgovContentEmbedding
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +197,7 @@ class KnowledgeBaseService:
             
             # Subquery 3: Private Documents content
             private_similarity = func.coalesce(
-                literal(1) - MyTrialsDataHubEmbedding.embedding.cosine_distance(embedding),
+                literal(1) - MyTrialDataHubEmbedding.embedding.cosine_distance(embedding),
                 0
             ).label("similarity")
             
@@ -208,16 +208,16 @@ class KnowledgeBaseService:
                     KnowledgeBase.type,
                     KnowledgeBase.tags,
                     KnowledgeBase.notes,
-                    MyTrialsDataHub.title,
-                    MyTrialsDataHub.s3_url.label("url"),
-                    MyTrialsDataHub.summary,
+                    MyTrialDataHub.title,
+                    MyTrialDataHub.s3_url.label("url"),
+                    MyTrialDataHub.summary,
                     literal(None).label("nct_id"),
-                    MyTrialsDataHub.file_name,
+                    MyTrialDataHub.file_name,
                     private_similarity
                 )
                 .select_from(KnowledgeBase)
-                .join(MyTrialsDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialsDataHub.id)
-                .join(MyTrialsDataHubEmbedding, MyTrialsDataHub.id == MyTrialsDataHubEmbedding.data_hub_id)
+                .join(MyTrialDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialDataHub.id)
+                .join(MyTrialDataHubEmbedding, MyTrialDataHub.id == MyTrialDataHubEmbedding.data_hub_id)
                 .where(
                     KnowledgeBase.deliverable_id == self.deliverable_id,
                     KnowledgeBase.is_active == True,

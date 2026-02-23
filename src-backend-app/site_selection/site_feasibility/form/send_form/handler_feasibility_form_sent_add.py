@@ -95,17 +95,6 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 				data=None,
 			)
 
-		# Basic guardrails
-		if form.org_id in recipient_ids:
-			recipient_ids.discard(form.org_id)
-
-		if not recipient_ids:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="response_org_ids cannot include the sender org",
-				data=None,
-			)
-
 		# Ensure form exists and is owned by sender org
 		form_stmt = select(FeasibilityFormOrg).where(
 			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
