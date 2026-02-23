@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import (
@@ -81,38 +82,46 @@ async def handler(form: PermissionsScopeForm, db: AsyncSession) -> StandardRespo
     is_team = form.target_team_id is not None
 
     try:
-        # ── BULK FETCH: all components ────────────────────────────────────────
-        modules_result = await db.execute(
-            select(MyTrialModule)
+        # ── QUERY 1: single LEFT JOIN for the full component hierarchy ─────────
+        Deliverable = aliased(MyTrialDeliverable, flat=True)
+        Section     = aliased(MyTrialSection,     flat=True)
+
+        rows = (await db.execute(
+            select(MyTrialModule, Deliverable, Section)
+            .join(Deliverable, Deliverable.module_id      == MyTrialModule.id, isouter=True)
+            .join(Section,     Section.deliverable_id     == Deliverable.id,   isouter=True)
             .where(MyTrialModule.trial_id == form.trial_id)
-            .order_by(MyTrialModule.sequence_order.nullslast(), MyTrialModule.module_name)
-        )
-        modules = modules_result.scalars().all()
-        module_ids = [m.id for m in modules]
-
-        deliverables: list = []
-        deliverable_ids: list = []
-        if module_ids:
-            deliverables_result = await db.execute(
-                select(MyTrialDeliverable)
-                .where(MyTrialDeliverable.module_id.in_(module_ids))
-                .order_by(MyTrialDeliverable.module_id, MyTrialDeliverable.sequence_order.nullslast(), MyTrialDeliverable.deliverable_name)
+            .order_by(
+                MyTrialModule.sequence_order.nullslast(),  MyTrialModule.module_name,
+                Deliverable.sequence_order.nullslast(),    Deliverable.deliverable_name,
+                Section.sequence_order.nullslast(),        Section.section_name,
             )
-            deliverables = deliverables_result.scalars().all()
-            deliverable_ids = [d.id for d in deliverables]
+        )).all()
 
-        sections: list = []
-        section_ids: list = []
-        if deliverable_ids:
-            sections_result = await db.execute(
-                select(MyTrialSection)
-                .where(MyTrialSection.deliverable_id.in_(deliverable_ids))
-                .order_by(MyTrialSection.deliverable_id, MyTrialSection.sequence_order.nullslast(), MyTrialSection.section_name)
-            )
-            sections = sections_result.scalars().all()
-            section_ids = [s.id for s in sections]
+        # Deduplicate parent rows and build child-index dicts in one pass
+        seen_modules:      set = set()
+        seen_deliverables: set = set()
+        seen_sections:     set = set()
+        modules_ordered:      list = []
+        deliverables_by_module:  dict[int, list] = {}
+        sections_by_deliverable: dict[int, list] = {}
 
-        # ── BULK FETCH: all permission rows for this user/team ────────────────
+        for module, deliverable, section in rows:
+            if module.id not in seen_modules:
+                seen_modules.add(module.id)
+                modules_ordered.append(module)
+            if deliverable is not None and deliverable.id not in seen_deliverables:
+                seen_deliverables.add(deliverable.id)
+                deliverables_by_module.setdefault(module.id, []).append(deliverable)
+            if section is not None and section.id not in seen_sections:
+                seen_sections.add(section.id)
+                sections_by_deliverable.setdefault(deliverable.id, []).append(section)
+
+        module_ids      = list(seen_modules)
+        deliverable_ids = list(seen_deliverables)
+        section_ids     = list(seen_sections)
+
+        # ── QUERIES 2–5: permission rows for this user/team ───────────────────
         if is_team:
             tid = form.target_team_id
 
@@ -227,15 +236,6 @@ async def handler(form: PermissionsScopeForm, db: AsyncSession) -> StandardRespo
                 }
 
         # ── BUILD FLAT HIERARCHY ──────────────────────────────────────────────
-        # Index deliverables and sections by parent for fast O(1) lookup
-        deliverables_by_module: dict[int, list] = {}
-        for d in deliverables:
-            deliverables_by_module.setdefault(d.module_id, []).append(d)
-
-        sections_by_deliverable: dict[int, list] = {}
-        for s in sections:
-            sections_by_deliverable.setdefault(s.deliverable_id, []).append(s)
-
         components = []
 
         # Trial row
@@ -248,7 +248,7 @@ async def handler(form: PermissionsScopeForm, db: AsyncSession) -> StandardRespo
             "access_level": trial_access
         })
 
-        for module in modules:
+        for module in modules_ordered:
             components.append({
                 "component_type": "module",
                 "component_id": module.id,
