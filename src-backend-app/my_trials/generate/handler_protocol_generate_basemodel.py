@@ -57,16 +57,17 @@ class GenerateProtocolDocumentForm(BaseModel):
     """Request model for generating final protocol document"""
     user_id                             : int = Field(..., description="User ID of the requester")
     org_id                              : int = Field(..., description="Organization ID")
-    deliverable_id                         : int = Field(..., description="Protocol ID to generate document for")
+    deliverable_id                      : int = Field(..., description="Protocol ID to generate document for")
     output_format                       : Optional[str] = Field("docx", description="Output format: markdown or docx")
-
+    template_key                        : Optional[str] = Field(None, description="S3 key for DOCX template (if output_format is docx)")
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
                 "org_id": 1,
                 "deliverable_id": 789,
-                "output_format": "docx"
+                "output_format": "docx",
+                "template_key": "protocol-documents/13/template.docx"
             }
         }
     }
@@ -598,18 +599,10 @@ async def handler(form: GenerateProtocolDocumentForm, db: DBSession) -> Standard
         logger.info(f"Protocol assembled with {protocol.get_total_subsections()} subsections")
         
 
-        # Upload to S3
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{protocol_info.trial_id}_protocol_{timestamp}.docx"
-        s3_prefix = f"protocol-documents/{protocol_info.trial_id}/"
-        # Convert to DOCX
-        logger.info("Converting protocol to DOCX...")
-        doc_bytes = protocol_section_filler(protocol,protocol_info.trial_id,s3_prefix)
-        
-        s3_key = upload_protocol_to_s3(doc_bytes, filename, s3_prefix)
-        
-        if not s3_key:
-            logger.warning("Failed to upload document to S3, but continuing")
+        s3_template_key = form.template_key
+        logger.info("Converting protocol to DOCX and uploading from doc_section_filler...")
+        s3_key = protocol_section_filler(protocol, protocol_info.trial_id, s3_template_key)
+        filename = s3_key.rsplit("/", 1)[-1]
         
         # Prepare response
         sections_included = [
@@ -664,7 +657,8 @@ if __name__ == "__main__":
         user_id=61,
         org_id=1,
         deliverable_id=253,
-        output_format="docx"
+        output_format="docx",
+        template_key = "protocol-documents/13/enem_part.docx"
     )
     
     result = test_handler(handler, request, stage='dev')
