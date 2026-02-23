@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from common.db.dependencies import DBSession
-from common.sqlalchemy_models.my_trials._general.approval import SectionContentComment, SectionCommentAnchor
+from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionCommentAnchor
 
 
 logger = logging.getLogger(__name__)

@@ -9,8 +9,8 @@ from sqlalchemy import select, desc, func, delete
 from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
-from common.sqlalchemy_models.my_trials._general.chat import Conversation, ConversationMessage, ConversationSummary
-from common.sqlalchemy_models.my_trials._general.agent import AgentState
+from common.sqlalchemy_models.my_trials._agent.chat import Conversation, ConversationMessage, ConversationSummary
+from common.sqlalchemy_models.my_trials._agent.agent import AgentState
 
 
 async def get_conversation_by_id(
@@ -84,8 +84,8 @@ async def get_latest_research_conversation(
     user_id: int
 ) -> Optional[Conversation]:
     """Get the most recent research/KB conversation (knowledge_base section)"""
-    from common.sqlalchemy_models.my_trials._general.sections import SectionList
-    from common.sqlalchemy_models.my_trials._general.enum import SectionType
+    from common.sqlalchemy_models.my_trials._agent.sections import SectionList
+    from common.sqlalchemy_models.my_trials._main.enum import SectionType
     
     stmt = (
         select(Conversation)
@@ -108,8 +108,8 @@ async def get_all_research_conversations(
     user_id: int
 ) -> list[Conversation]:
     """Get all research/KB conversations for a deliverable"""
-    from common.sqlalchemy_models.my_trials._general.sections import SectionList
-    from common.sqlalchemy_models.my_trials._general.enum import SectionType
+    from common.sqlalchemy_models.my_trials._agent.sections import SectionList
+    from common.sqlalchemy_models.my_trials._main.enum import SectionType
     
     stmt = (
         select(Conversation)
@@ -324,25 +324,25 @@ async def get_trial_background(
     db_session: AsyncSession,
     deliverable_id: int
 ) -> Optional[Dict[str, Any]]:
-    """Fetch trial background information from MyTrialsInfo and MyTrialsDeliverablesTrialContext"""
-    from common.sqlalchemy_models.my_trials._general.my_trials import (
-        MyTrialsDeliverables, 
-        MyTrialsDeliverablesTrialContext,
-        MyTrialsInfo
+    """Fetch trial background information from MyTrial and MyTrialDeliverableContext"""
+    from common.sqlalchemy_models.my_trials._main.my_trial import (
+        MyTrial,
+        MyTrialDeliverable, 
+        MyTrialDeliverableContext
     )
     
     # Single query with joins to get title, conditions, and all trial contexts
     stmt = (
         select(
-            MyTrialsInfo.trial_title,
-            MyTrialsInfo.conditions,
-            func.array_agg(MyTrialsDeliverablesTrialContext.trial_info).label('trial_contexts')
+            MyTrial.trial_title,
+            MyTrial.conditions,
+            func.array_agg(MyTrialDeliverableContext.context_value).label('trial_contexts')
         )
-        .select_from(MyTrialsDeliverables)
-        .outerjoin(MyTrialsInfo, MyTrialsInfo.my_trials_id == MyTrialsDeliverables.my_trials_id)
-        .outerjoin(MyTrialsDeliverablesTrialContext, MyTrialsDeliverablesTrialContext.deliverable_id == MyTrialsDeliverables.id)
-        .where(MyTrialsDeliverables.id == deliverable_id)
-        .group_by(MyTrialsInfo.trial_title, MyTrialsInfo.conditions)
+        .select_from(MyTrialDeliverable)
+        .outerjoin(MyTrial, MyTrial.id == MyTrialDeliverable.trial_id)
+        .outerjoin(MyTrialDeliverableContext, MyTrialDeliverableContext.deliverable_id == MyTrialDeliverable.id)
+        .where(MyTrialDeliverable.id == deliverable_id)
+        .group_by(MyTrial.trial_title, MyTrial.conditions)
     )
     
     result = await db_session.execute(stmt)
@@ -351,7 +351,7 @@ async def get_trial_background(
     if not row:
         return None
     
-    # Concatenate all trial_info entries, filtering out nulls
+    # Concatenate all context_value entries, filtering out nulls
     concatenated_trial_info = "\n\n".join([
         info for info in (row.trial_contexts or []) if info
     ]) if row.trial_contexts and any(row.trial_contexts) else None
@@ -368,24 +368,24 @@ async def get_section_background(
     deliverable_id: int,
     section_id: int
 ) -> Optional[list[Dict[str, str]]]:
-    """Fetch section-specific background information from SectionInfo"""
-    from common.sqlalchemy_models.my_trials._general.sections import SectionInfo
+    """Fetch section-specific background information from MyTrialSectionContext"""
+    from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSectionContext
     
-    stmt = select(SectionInfo).where(
-        SectionInfo.deliverable_id == deliverable_id,
-        SectionInfo.section_id == section_id
+    stmt = select(MyTrialSectionContext).where(
+        MyTrialSectionContext.deliverable_id == deliverable_id,
+        MyTrialSectionContext.section_id == section_id
     )
     result = await db_session.execute(stmt)
-    section_infos = result.scalars().all()
+    section_contexts = result.scalars().all()
     
-    if not section_infos:
+    if not section_contexts:
         return None
     
     return [
         {
-            "type": info.info_type,
-            "content": info.info_content or "",
-            "metadata": info.info_metadata
+            "type": ctx.context_type,
+            "content": ctx.context_value or "",
+            "metadata": ctx.metadata
         }
-        for info in section_infos
+        for ctx in section_contexts
     ]

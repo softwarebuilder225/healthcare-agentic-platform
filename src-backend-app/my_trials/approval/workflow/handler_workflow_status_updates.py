@@ -6,9 +6,8 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._general.my_trials import MyTrialsDeliverables
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
-from common.sqlalchemy_models.my_trials._general.approval import (
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.approval import (
     SectionContentVersion, 
     WorkflowStageInstance, 
     SectionEventLog,
@@ -17,7 +16,7 @@ from common.sqlalchemy_models.my_trials._general.approval import (
     SectionCommentAnchor,
     SectionContentComment
 )
-from common.sqlalchemy_models.my_trials._general.enum import (
+from common.sqlalchemy_models.my_trials._main.enum import (
     ContentVersionStatus, 
     WorkflowStatus,
     WorkflowStageType,
@@ -73,9 +72,9 @@ class WorkflowStatusUpdateForm(BaseModel):
 # Helper Functions
 async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
     """Validate that deliverable and section exist and belong to organization"""
-    deliverable_query = select(MyTrialsDeliverables).where(
-        MyTrialsDeliverables.id == deliverable_id,
-        MyTrialsDeliverables.org_id == org_id
+    deliverable_query = select(MyTrialDeliverable).where(
+        MyTrialDeliverable.id == deliverable_id,
+        MyTrialDeliverable.org_id == org_id
     )
     deliverable_result = await db.execute(deliverable_query)
     deliverable = deliverable_result.scalar_one_or_none()
@@ -83,9 +82,9 @@ async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_
     if not deliverable:
         return None, None, "Deliverable not found or access denied"
     
-    section_query = select(SectionList).where(
-        SectionList.id == section_id,
-        SectionList.deliverable_id == deliverable_id
+    section_query = select(MyTrialSection).where(
+        MyTrialSection.id == section_id,
+        MyTrialSection.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
