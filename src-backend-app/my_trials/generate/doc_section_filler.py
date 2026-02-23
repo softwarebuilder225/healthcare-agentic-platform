@@ -18,6 +18,7 @@ PATCH FORMAT (what the LLM returns per section):
   The LLM only returns items it wants to change — everything else is kept as-is.
 """
 
+from datetime import datetime
 from io import BytesIO
 import json
 import copy
@@ -36,7 +37,7 @@ from my_trials.generate.generate_protocol_template import ClinicalTrialProtocol
 
 from common.utils.utils_litellm import LiteLLMClient, ModelProvider
 from common.utils.config_settings import get_settings
-from common.media.storage import S3MediaStorage, MediaUploadResult
+from common.media.storage import S3MediaStorage
 
 logger = logging.getLogger(__name__)
 
@@ -332,23 +333,6 @@ SECTION NUMBERING:
 
 # ── Protocol context helpers ─────────────────────────────────────────────────
 
-# Maps protocol section field names to keyword sets (all lowercase).
-# A document-section heading that contains ANY of the keywords gets that
-# protocol section included in its context payload.
-_PROTOCOL_SECTION_KEYWORDS: list[tuple[frozenset[str], str]] = [
-    (frozenset({"objective",  "endpoint"}),                              "section_objectives_endpoints"),
-    (frozenset({"design",     "rationale", "overview", "synopsis"}),     "section_study_design"),
-    (frozenset({"eligib",     "inclusion",  "exclusion",
-                "population", "criteria",  "screen", "demographic"}),   "section_eligibility_criteria"),
-    (frozenset({"intervention", "treatment", "drug",   "dose",
-                "dosing",     "concomitant", "blinding", "randomiz",
-                "supply",     "formulation", "administration"}),        "section_study_intervention"),
-    (frozenset({"schedule",   "activities", "calendar", "visit",
-                "assessment", "procedure"}),                             "section_schedule_activities"),
-    (frozenset({"statistic",  "sample size", "analysis", "power",
-                "hypothesis", "estimand"}),                              "section_statistical"),
-]
-
 # Human-readable descriptions used in the semantic classifier prompt.
 _SECTION_DESCRIPTIONS: dict[str, str] = {
     "section_objectives_endpoints":  "Study objectives (primary, secondary, exploratory) and their corresponding endpoints.",
@@ -358,23 +342,6 @@ _SECTION_DESCRIPTIONS: dict[str, str] = {
     "section_schedule_activities":   "Schedule of activities table, visit windows, assessments and procedures.",
     "section_statistical":           "Statistical hypotheses, sample size, analysis populations, primary/secondary analyses, interim analyses.",
 }
-
-
-def _classify_protocol_sections(heading: str) -> list[str]:
-    """
-    Phase 1 — fast keyword-based classifier (no LLM, zero latency).
-    Returns a list of ClinicalTrialProtocol field names whose content is
-    relevant for the given document-section heading.
-    Returns an empty list when nothing matches (triggers semantic fallback).
-    """
-    h = heading.lower()
-    matched = [
-        field
-        for keywords, field in _PROTOCOL_SECTION_KEYWORDS
-        if any(kw in h for kw in keywords)
-    ]
-    return matched
-
 
 def _semantic_classify_batch(headings: list[str], llm_client: LiteLLMClient) -> dict[str, list[str]]:
     """
@@ -418,36 +385,22 @@ Headings to classify:
 
 def precompute_section_mappings(sections: list[dict], llm_client: LiteLLMClient) -> dict[str, list[str]]:
     """
-    Hybrid two-phase classifier for all document section headings.
+    Semantic classifier for all document section headings.
 
-    Phase 1 — keyword match (free, instant) for every heading.
-    Phase 2 — single batched LLM call only for headings that got no keyword
-               match.  This catches semantically clear but keyword-sparse
-               headings such as 'Study Population', 'Investigational Product',
-               'Pharmacokinetics', etc.
+    Runs a single batched LLM call across all headings and returns mapping
+    for every section heading.
 
     Returns { heading -> [field_name, ...] } for ALL sections.
     """
-    mapping: dict[str, list[str]] = {}
-    unmatched: list[str] = []
-
-    for sec in sections:
-        heading = sec["heading"]
-        fields  = _classify_protocol_sections(heading)
-        mapping[heading] = fields
-        if not fields:
-            unmatched.append(heading)
-
-    if unmatched:
-        logger.info(
-            "classifier: %d heading(s) unmatched by keywords — semantic LLM fallback: %s",
-            len(unmatched), unmatched,
-        )
-        semantic = _semantic_classify_batch(unmatched, llm_client)
-        for heading, fields in semantic.items():
-            mapping[heading] = fields
-            if fields:
-                logger.debug("classifier: '%s' → %s (semantic)", heading[:50], fields)
+    headings = [sec["heading"] for sec in sections]
+    logger.info(
+        "classifier: semantic LLM classification for %d heading(s): %s",
+        len(headings), headings,
+    )
+    mapping = _semantic_classify_batch(headings, llm_client)
+    for heading, fields in mapping.items():
+        if fields:
+            logger.debug("classifier: '%s' → %s (semantic)", heading[:50], fields)
     return mapping
 
 
@@ -467,9 +420,8 @@ def build_section_context(
                             is omitted to keep the prompt lean.
 
     ``precomputed_fields`` — if supplied (from precompute_section_mappings),
-                             these field names are used directly, skipping any
-                             further classification.  Pass None to fall back to
-                             keyword-only matching (useful in unit tests).
+                             these field names are used directly.  Pass None to
+                             send metadata-only context.
     """
     metadata: dict = {
         "protocol_number":        protocol.protocol_number,
@@ -484,11 +436,7 @@ def build_section_context(
     }
     metadata = {k: v for k, v in metadata.items() if v is not None}
 
-    matched_fields = (
-        precomputed_fields
-        if precomputed_fields is not None
-        else _classify_protocol_sections(heading)
-    )
+    matched_fields = precomputed_fields or []
     relevant: dict = {}
     for field in matched_fields:
         section_obj = getattr(protocol, field, None)
@@ -623,9 +571,8 @@ def call_llm_for_section(
       - ``metadata``           : always included (title, sponsor, PI, …)
       - ``relevant_sections``  : protocol section(s) whose data is relevant to
                                  this heading.  Resolved via ``precomputed_fields``
-                                 (from the hybrid keyword + semantic classifier
-                                 run before the parallel workers start), or falls
-                                 back to keyword-only matching for standalone calls.
+                                                                 (from semantic classifier run before the parallel
+                                                                 workers start).
     """
     section_number = section.get("section_number", "")
     flat = flatten_elements(section, section_number=section_number)
@@ -869,14 +816,14 @@ def apply_patches(doc, patches: dict):
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def protocol_section_filler(protocol:ClinicalTrialProtocol, trial_id: int, s3_prefix: str) -> BytesIO:
+def protocol_section_filler(protocol:ClinicalTrialProtocol, trial_id: int, s3_template_key: str) -> str:
     # ── Config ────────────────────────────────────────────────────────────────
     model     = ModelProvider.BEDROCK_CLAUDE_SONNET_4_6
 
     # ── Download template from S3 ─────────────────────────────────────────────
     sc = S3MediaStorage()
-    sc.bucket = get_settings().MEDIALIBRARY_BUCKET
-    template_key = s3_prefix + "enem_part.docx"
+    sc.bucket = get_settings().DATASTORE_BUCKET
+    template_key = s3_template_key
     logger.info("downloading template — bucket=%s key=%s", sc.bucket, template_key)
     document_bytes = sc.download(template_key)
     if document_bytes is None:
@@ -912,13 +859,27 @@ def protocol_section_filler(protocol:ClinicalTrialProtocol, trial_id: int, s3_pr
     doc = Document(template_stream)
     apply_patches(doc, all_patches)
 
-    # Return filled document as BytesIO
+    # Save filled document and upload to same folder as template key
     doc_bytes = BytesIO()
     doc.save(doc_bytes)
     doc_bytes.seek(0)
 
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"{trial_id}_protocol_{timestamp}.docx"
+    template_prefix = template_key.rsplit("/", 1)[0] if "/" in template_key else ""
+    output_key = f"{template_prefix}/{filename}" if template_prefix else filename
+
+    uploaded = sc.upload(
+        doc_bytes.getvalue(),
+        output_key,
+        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    if not uploaded:
+        raise RuntimeError(f"Failed to upload filled document to S3: {output_key} (bucket={sc.bucket})")
+
     logger.info("doc_section_filler complete")
-    return doc_bytes
+    logger.info("filled document uploaded to S3: %s (bucket=%s)", output_key, sc.bucket)
+    return output_key
 
 
 if __name__ == "__main__":
