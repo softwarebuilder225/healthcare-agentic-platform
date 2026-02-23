@@ -1,0 +1,112 @@
+{
+  "reference_sections": [
+    {
+      "section_uq_id": "csr_knowledge_base",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "knowledge_base",
+      "section_number": "KB",
+      "title": "Knowledge Base Research",
+      "description": "Research assistant workspace",
+      "is_virtual": true,
+      "auto_initialize": true,
+      "sequence_order": 0
+    },
+    {
+      "section_uq_id": "csr_synopsis",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_synopsis",
+      "section_number": "1.0",
+      "title": "Synopsis",
+      "description": "Provide a comprehensive summary of the clinical study including objectives, design, patient population, results, and conclusions following ICH E3 guidelines.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 1
+    },
+    {
+      "section_uq_id": "csr_introduction",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_introduction",
+      "section_number": "2.0",
+      "title": "Introduction",
+      "description": "Present the background, rationale, and development history of the investigational product, including relevant non-clinical and clinical data.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 2
+    },
+    {
+      "section_uq_id": "csr_study_objectives",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_study_objectives",
+      "section_number": "3.0",
+      "title": "Study Objectives",
+      "description": "Detail the primary and secondary objectives of the study, along with corresponding endpoints used to evaluate efficacy and safety outcomes.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 3
+    },
+    {
+      "section_uq_id": "csr_investigational_plan",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_investigational_plan",
+      "section_number": "4.0",
+      "title": "Investigational Plan",
+      "description": "Describe the study design, treatment groups, randomization procedures, blinding methodology, and overall conduct of the clinical trial.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 4
+    },
+    {
+      "section_uq_id": "csr_study_patients",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_study_patients",
+      "section_number": "5.0",
+      "title": "Study Patients",
+      "description": "Summarize patient disposition, demographic characteristics, baseline characteristics, and protocol deviations for all enrolled subjects.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 5
+    },
+    {
+      "section_uq_id": "csr_efficacy_evaluation",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_efficacy_evaluation",
+      "section_number": "6.0",
+      "title": "Efficacy Evaluation",
+      "description": "Present comprehensive analysis of efficacy results including primary and secondary endpoints, statistical analyses, and clinical significance of findings.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 6
+    },
+    {
+      "section_uq_id": "csr_safety_evaluation",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_safety_evaluation",
+      "section_number": "7.0",
+      "title": "Safety Evaluation",
+      "description": "Provide detailed safety analysis including adverse events, serious adverse events, laboratory findings, vital signs, and other safety assessments.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 7
+    },
+    {
+      "section_uq_id": "csr_discussion_conclusions",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_discussion_conclusions",
+      "section_number": "8.0",
+      "title": "Discussion and Conclusions",
+      "description": "Interpret study results, discuss clinical implications, compare with existing literature, address limitations, and provide overall conclusions and recommendations.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 8
+    }
+  ]
+}

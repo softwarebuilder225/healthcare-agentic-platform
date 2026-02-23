@@ -3,11 +3,13 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy.orm import aliased
 
 from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormSent
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo
+from common.sqlalchemy_models.user.org import Organization
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import clean_string_list, strip_optional_string
 
@@ -34,11 +36,22 @@ class ListFeasibilityFormSentForm(BaseModel):
 	_normalize_lists = field_validator("tags", "status")(clean_string_list)
 
 
+class SenderOrgInfo(BaseModel):
+	org_id: int
+	org_uq_id: str
+	org_name: str
+	org_type: Optional[str] = None
+	profile_id: Optional[str] = None
+	profile_photo_original_url: Optional[str] = None
+	profile_photo_thumbnail_url: Optional[str] = None
+	profile_photo_medium_url: Optional[str] = None
+
+
 class FeasibilityFormSentListItem(BaseModel):
 	id: int
 	form_uq_id: str
 	site_selection_id: Optional[int] = None
-	sender_org_id: int
+	sender_org_info: Optional[SenderOrgInfo] = None
 	response_org_id: int
 	status: str
 	sent_at: Optional[str] = None
@@ -83,10 +96,12 @@ async def handler(form: ListFeasibilityFormSentForm, db: DBSession):
 		if form.site_selection_id is not None:
 			filters.append(FeasibilityFormSent.site_selection_id == form.site_selection_id)
 
+		sender_org = aliased(Organization)
 		base_stmt = (
-			select(FeasibilityFormSent, MySiteSelection, SiteSelectionTrialInfo)
+			select(FeasibilityFormSent, MySiteSelection, SiteSelectionTrialInfo, sender_org)
 			.outerjoin(MySiteSelection, FeasibilityFormSent.site_selection_id == MySiteSelection.id)
 			.outerjoin(SiteSelectionTrialInfo, MySiteSelection.id == SiteSelectionTrialInfo.site_selection_id)
+			.outerjoin(sender_org, FeasibilityFormSent.sender_org_id == sender_org.id)
 			.where(and_(*filters))
 		)
 
@@ -122,13 +137,29 @@ async def handler(form: ListFeasibilityFormSentForm, db: DBSession):
 		rows = res.all()
 
 		items: List[Dict[str, Any]] = []
-		for sent_row, site_selection_row, trial_info_row in rows:
+		for sent_row, site_selection_row, trial_info_row, sender_org_row in rows:
+			sender_org_info = None
+			if sender_org_row is not None:
+				org_type_value = None
+				if getattr(sender_org_row, "org_type", None) is not None:
+					org_type_value = getattr(sender_org_row.org_type, "value", None) or str(sender_org_row.org_type)
+				sender_org_info = SenderOrgInfo(
+					org_id=sender_org_row.id,
+					org_uq_id=sender_org_row.org_uq_id,
+					org_name=sender_org_row.name,
+					org_type=org_type_value,
+					profile_id=sender_org_row.profile_id,
+					profile_photo_original_url=sender_org_row.profile_photo_original_url,
+					profile_photo_thumbnail_url=sender_org_row.profile_photo_thumbnail_url,
+					profile_photo_medium_url=sender_org_row.profile_photo_medium_url,
+				)
+
 			items.append(
 				FeasibilityFormSentListItem(
 					id=sent_row.id,
 					form_uq_id=sent_row.form_uq_id,
 					site_selection_id=sent_row.site_selection_id,
-					sender_org_id=sent_row.sender_org_id,
+					sender_org_info=sender_org_info,
 					response_org_id=sent_row.response_org_id,
 					status=sent_row.status.value if hasattr(sent_row.status, "value") else str(sent_row.status),
 					sent_at=sent_row.sent_at.isoformat() if sent_row.sent_at else None,

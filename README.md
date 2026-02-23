@@ -17,6 +17,7 @@ Once the virtualenv is activated, you can install the required dependencies.
 
 ```
 pip install -r requirements.txt
+pip install --upgrade -r requirements.txt
 ```
 
 
@@ -67,6 +68,45 @@ DEPLOY BACKEND STACK IN DEV OR PRD
 cdk deploy -c stage=dev --all
 ```
 
+##### ALEMBIC MIGRATIONS
+
+1. Create Revision File using -
+
+```
+alembic -c alembic.ini revision -m "<<Message>>>"
+```
+
+909c7a3463d8 - Initial DB & Schema
+92ade6a3a1aa - Enums
+abbfeaadfb67 - My Trials
+f2baacb99586 - My Trial Agents
+ab500bdb2700 - My Trial Access
+c804f644f5c5 - My Trial Indexes
+
+
+
+2. This would create revision file in alembic/versions directory. If creating a table, then a manual update to revision file is needed. Please look at earlier revisions for examples.
+
+3.
+
+```
+STAGE=dev alembic upgrade +1
+STAGE=stg alembic upgrade +1
+STAGE=prd alembic upgrade +1
+```
+
+
+```
+STAGE=dev alembic downgrade -1
+STAGE=stg alembic downgrade -1
+STAGE=prd alembic downgrade -1
+```
+
+# Alembics
+
+13616dc93e75 - Initial DB & Schema
+
+
 
 ## 4. Locally Test Python Code
 
@@ -95,13 +135,15 @@ uvicorn main:app --reload
 
 
 # FOR A NEW ENVIRONMENT
-1. Initialize Workflow - src-backend-app/protocol/initialize/workflow/handler_initialize_workflow.py
-2. Initialize Reference Deliverables - src-backend-app/general/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
+1. Initialize Reference Modules         - python src-backend-app/_initialize/ref_modules/handler_initialize_ref_modules.py
+2. Initialize Reference Deliverables    - python src-backend-app/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
+3. Initialize Reference Sections        - python src-backend-app/_initialize/ref_sections/handler_initialize_ref_sections.py
+4. Initialize Reference Stages          - python src-backend-app/_initialize/ref_stages/handler_initialize_ref_stages.py
 
-3. Initialize Models - src-backend-app/_agents/_initialize/_code/handler_initialize_agent_models.py
-4. Initiliaze Agents - src-backend-app/_agents/_initialize/_code/handler_initialize_agent_master.py
-5. Update Existing Initialized Sections - src-backend-app/_agents/_initialize/_code/handler_update_section_agent_prompts.py
+5. Initialize Models                    - python src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
+6. Initiliaze Agents                    - python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
+7. Update Existing Initialized Sections - python src-backend-app/_initialize/agent_master/handler_update_section_agent_prompts.py
 
 
 # For Demo
-1. Load demo chats - src-backend-app/general/_initialize/demo_conversation/handler_protocol_demo_conversation.py
+1. Load demo chats - src-backend-app/_initialize/demo_conversation/handler_protocol_demo_conversation.py

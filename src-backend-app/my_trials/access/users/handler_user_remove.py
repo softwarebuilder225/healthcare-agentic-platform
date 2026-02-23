@@ -1,0 +1,87 @@
+"""
+Handler: Remove User
+Remove a user from the trial user registry (soft delete via is_active=False)
+"""
+
+from pydantic import BaseModel, Field
+from typing import Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUser
+
+
+class RemoveUserForm(BaseModel):
+    """Form for removing a user from a trial"""
+    trial_id: int = Field(..., description="Trial ID")
+    target_user_id: int = Field(..., description="User ID to remove")
+    target_org_id: int = Field(..., description="Organization ID of the user being removed")
+    user_id: Optional[int] = None
+    org_id: Optional[int] = None
+
+
+async def handler(form: RemoveUserForm, db: AsyncSession) -> StandardResponse:
+    """
+    Remove a user from the trial user registry (soft delete).
+
+    Args:
+        form: Remove user form data
+        db: Database session
+
+    Returns:
+        StandardResponse confirming removal
+    """
+    try:
+        result = await db.execute(
+            select(MyTrialUser).where(
+                MyTrialUser.trial_id == form.trial_id,
+                MyTrialUser.user_id == form.target_user_id,
+                MyTrialUser.org_id == form.target_org_id,
+            )
+        )
+        user = result.scalar_one_or_none()
+
+        if not user:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="User not found in this trial",
+                data=None
+            )
+
+        user.is_active = False
+        user.updated_by = form.user_id
+        await db.commit()
+
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="User removed successfully",
+            data={
+                "trial_id": form.trial_id,
+                "user_id": form.target_user_id,
+                "org_id": form.target_org_id,
+            }
+        )
+
+    except Exception as e:
+        await db.rollback()
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message=f"Failed to remove user: {str(e)}",
+            data=None
+        )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = RemoveUserForm(
+        trial_id=1,
+        target_user_id=2,
+        target_org_id=1,
+        user_id=1,
+        org_id=1
+    )
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

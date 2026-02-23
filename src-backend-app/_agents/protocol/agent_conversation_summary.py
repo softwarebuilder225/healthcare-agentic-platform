@@ -2,7 +2,7 @@
 Conversation Summary Agent - Creates summaries of protocol development conversations
 """
 from _agents._base import BaseSectionAgent
-from common.models.protocol.chat_models import ConversationSummaryResponse
+from common.models.my_trials.chat_models import ConversationSummaryResponse
 
 
 class ConversationSummaryAgent(BaseSectionAgent):

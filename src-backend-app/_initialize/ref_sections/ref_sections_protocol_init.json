@@ -1,0 +1,88 @@
+{
+  "reference_sections": [
+    {
+      "section_uq_id": "full_protocol_knowledge_base",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "knowledge_base",
+      "section_number": "KB",
+      "title": "Knowledge Base Research",
+      "description": "Research assistant workspace",
+      "is_virtual": true,
+      "auto_initialize": true,
+      "sequence_order": 0
+    },
+    {
+      "section_uq_id": "full_protocol_objectives_endpoints",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "objectives_endpoints",
+      "section_number": "1.0",
+      "title": "Objectives and Endpoints",
+      "description": "Define primary and secondary objectives for the clinical trial, along with corresponding endpoints to measure efficacy and safety outcomes.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 1
+    },
+    {
+      "section_uq_id": "full_protocol_study_design",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "study_design",
+      "section_number": "2.0",
+      "title": "Study Design",
+      "description": "Outline the overall study design including randomization strategy, blinding procedures, study phases, and treatment allocation methodology.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 2
+    },
+    {
+      "section_uq_id": "full_protocol_eligibility_criteria",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "eligibility_criteria",
+      "section_number": "3.0",
+      "title": "Eligibility Criteria",
+      "description": "Establish inclusion and exclusion criteria for patient enrollment, defining the target population and screening requirements for study participation.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 3
+    },
+    {
+      "section_uq_id": "full_protocol_study_intervention",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "study_intervention",
+      "section_number": "4.0",
+      "title": "Study Intervention",
+      "description": "Detail the investigational treatment, dosing regimens, administration procedures, and any concomitant medications or interventions.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 4
+    },
+    {
+      "section_uq_id": "full_protocol_schedule_activities",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "schedule_activities",
+      "section_number": "5.0",
+      "title": "Schedule of Activities",
+      "description": "Provide a comprehensive timeline of all study visits, assessments, procedures, and data collection points throughout the trial duration.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 5
+    },
+    {
+      "section_uq_id": "full_protocol_statistical_considerations",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "statistical_considerations",
+      "section_number": "6.0",
+      "title": "Statistical Considerations",
+      "description": "Outline the statistical analysis plan, sample size calculations, power analysis, and methods for handling missing data and interim analyses.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 6
+    }
+  ]
+}
