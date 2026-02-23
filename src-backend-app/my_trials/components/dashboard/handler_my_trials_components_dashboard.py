@@ -4,17 +4,17 @@ Get complete hierarchical structure of a trial including modules, deliverables, 
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialModule,
     MyTrialDeliverable,
     MyTrialSection,
-    MyTrialStage
+    MyTrialStage,
 )
 
 
@@ -38,99 +38,85 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
         StandardResponse with hierarchical structure
     """
     try:
-        # Load modules with all nested relationships
-        result = await db.execute(
-            select(MyTrialModule)
+        # ── SINGLE JOIN across all four hierarchy levels ───────────────────────
+        # Stage is optional (LEFT JOIN) so sections with no stages still appear.
+        # The DB returns one row per (module, deliverable, section, stage) tuple,
+        # ordered so we can assemble the nested tree in a single forward pass.
+        Deliverable = aliased(MyTrialDeliverable, flat=True)
+        Section     = aliased(MyTrialSection,     flat=True)
+        Stage       = aliased(MyTrialStage,       flat=True)
+
+        rows = (await db.execute(
+            select(MyTrialModule, Deliverable, Section, Stage)
+            .join(Deliverable, Deliverable.module_id      == MyTrialModule.id,  isouter=True)
+            .join(Section,     Section.deliverable_id     == Deliverable.id,    isouter=True)
+            .join(Stage,       Stage.section_id           == Section.id,        isouter=True)
             .where(MyTrialModule.trial_id == form.trial_id)
-            .options(
-                selectinload(MyTrialModule.deliverables).selectinload(MyTrialDeliverable.sections).selectinload(MyTrialSection.stages)
+            .order_by(
+                MyTrialModule.sequence_order.nullslast(), MyTrialModule.module_name,
+                Deliverable.sequence_order.nullslast(),   Deliverable.deliverable_name,
+                Section.sequence_order.nullslast(),       Section.section_name,
+                Stage.sequence_order.nullslast(),         Stage.stage_name,
             )
-            .order_by(MyTrialModule.sequence_order.nullslast(), MyTrialModule.module_name)
-        )
-        modules = result.scalars().all()
-        
-        # Build hierarchical structure
-        components = []
-        for module in modules:
-            module_data = {
-                "id": module.id,
-                "module_uq_id": module.module_type.value if module.module_type else None,
-                "name": module.module_name,
-                "sequence_order": module.sequence_order if module.sequence_order is not None else 0
-            }
-            
-            # Sort deliverables by sequence_order
-            sorted_deliverables = sorted(
-                module.deliverables,
-                key=lambda d: (d.sequence_order is None, d.sequence_order, d.deliverable_name)
-            )
-            
-            deliverables_list = []
-            for deliverable in sorted_deliverables:
-                deliverable_data = {
+        )).all()
+
+        # ── Assemble nested tree in one Python pass ────────────────────────────
+        # Use insertion-ordered dicts keyed by ID to deduplicate parent rows.
+        modules_map:      dict = {}
+        deliverables_map: dict = {}
+        sections_map:     dict = {}
+
+        for module, deliverable, section, stage in rows:
+            if module.id not in modules_map:
+                modules_map[module.id] = {
+                    "id": module.id,
+                    "module_uq_id": module.module_type.value if module.module_type else None,
+                    "name": module.module_name,
+                    "sequence_order": module.sequence_order if module.sequence_order is not None else 0,
+                    "deliverables": [],
+                }
+
+            if deliverable is None:
+                continue
+            if deliverable.id not in deliverables_map:
+                d_entry = {
                     "id": deliverable.id,
                     "deliverable_uq_id": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
                     "name": deliverable.deliverable_name,
-                    "sequence_order": deliverable.sequence_order if deliverable.sequence_order is not None else 0
+                    "sequence_order": deliverable.sequence_order if deliverable.sequence_order is not None else 0,
+                    "sections": [],
                 }
-                
-                # Sort sections by sequence_order
-                sorted_sections = sorted(
-                    deliverable.sections,
-                    key=lambda s: (s.sequence_order is None, s.sequence_order, s.section_name)
-                )
-                
-                sections_list = []
-                for section in sorted_sections:
-                    section_data = {
-                        "id": section.id,
-                        "section_uq_id": section.section_type.value if section.section_type else None,
-                        "name": section.section_name,
-                        "sequence_order": section.sequence_order if section.sequence_order is not None else 0
-                    }
-                    
-                    # Sort stages by sequence_order
-                    sorted_stages = sorted(
-                        section.stages,
-                        key=lambda st: (st.sequence_order is None, st.sequence_order, st.stage_name)
-                    )
-                    
-                    stages_list = []
-                    for stage in sorted_stages:
-                        stage_data = {
-                            "id": stage.id,
-                            "stage_uq_id": stage.stage_type,
-                            "name": stage.stage_name,
-                            "sequence_order": stage.sequence_order if stage.sequence_order is not None else 0
-                        }
-                        stages_list.append(stage_data)
-                    
-                    if stages_list:
-                        section_data["stages"] = stages_list
-                    sections_list.append(section_data)
-                
-                if sections_list:
-                    deliverable_data["sections"] = sections_list
-                deliverables_list.append(deliverable_data)
-            
-            if deliverables_list:
-                module_data["deliverables"] = deliverables_list
-            components.append(module_data)
-        
+                deliverables_map[deliverable.id] = d_entry
+                modules_map[module.id]["deliverables"].append(d_entry)
+
+            if section is None:
+                continue
+            if section.id not in sections_map:
+                s_entry = {
+                    "id": section.id,
+                    "section_uq_id": section.section_type.value if section.section_type else None,
+                    "name": section.section_name,
+                    "sequence_order": section.sequence_order if section.sequence_order is not None else 0,
+                    "stages": [],
+                }
+                sections_map[section.id] = s_entry
+                deliverables_map[deliverable.id]["sections"].append(s_entry)
+
+            if stage is not None:
+                sections_map[section.id]["stages"].append({
+                    "id": stage.id,
+                    "stage_uq_id": stage.stage_type,
+                    "name": stage.stage_name,
+                    "sequence_order": stage.sequence_order if stage.sequence_order is not None else 0,
+                })
+
+        components = list(modules_map.values())
+
         # Calculate summary statistics
-        total_modules = len(components)
-        total_deliverables = sum(len(m.get("deliverables", [])) for m in components)
-        total_sections = sum(
-            len(d.get("sections", [])) 
-            for m in components 
-            for d in m.get("deliverables", [])
-        )
-        total_stages = sum(
-            len(s.get("stages", [])) 
-            for m in components 
-            for d in m.get("deliverables", [])
-            for s in d.get("sections", [])
-        )
+        total_modules      = len(modules_map)
+        total_deliverables = len(deliverables_map)
+        total_sections     = len(sections_map)
+        total_stages       = sum(len(s["stages"]) for s in sections_map.values())
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

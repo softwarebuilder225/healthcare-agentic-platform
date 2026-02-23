@@ -30,13 +30,18 @@ from my_trials.access.teams.handler_team_delete                      import hand
 
 
 # ── Team member handlers ──────────────────────────────────────────────────────
-from my_trials.access.team_members.handler_team_member_add           import handler as add_team_member_handler, AddTeamMemberForm
-from my_trials.access.team_members.handler_team_member_remove        import handler as remove_team_member_handler, RemoveTeamMemberForm
+from my_trials.access.team_members.handler_team_member_add              import handler as add_team_member_handler, AddTeamMemberForm
+from my_trials.access.team_members.handler_team_member_remove           import handler as remove_team_member_handler, RemoveTeamMemberForm
 
 
 # ── Permission handlers ───────────────────────────────────────────────────────
-from my_trials.access.permissions.handler_permissions_scope          import handler as permissions_scope_handler, PermissionsScopeForm
-from my_trials.access.permissions.handler_permissions_set            import handler as set_permission_handler, SetPermissionsForm
+from my_trials.access.components.handler_access_components_scope        import handler as permissions_scope_handler, PermissionsScopeForm
+from my_trials.access.components.handler_access_components_set          import handler as set_permission_handler, SetPermissionsForm
+
+# ── Workflow handlers ─────────────────────────────────────────────────────────
+from my_trials.access.workflows.handler_workflow_stages_scope           import handler as workflow_stages_scope_handler, WorkflowStagesScopeForm
+from my_trials.access.workflows.handler_workflow_stage_member_add       import handler as workflow_stage_member_add_handler, WorkflowStageMemberAddForm
+from my_trials.access.workflows.handler_workflow_stage_member_remove    import handler as workflow_stage_member_remove_handler, WorkflowStageMemberRemoveForm
 
 
 access_router = APIRouter()
@@ -327,4 +332,74 @@ async def set_permission(
     permission_data.user_id = user_context["user_id"]
     permission_data.org_id = user_context["active_org_id"]
     return await set_permission_handler(permission_data, db_t)
+
+
+# ============================================================
+# WORKFLOW STAGE ROUTES
+# ============================================================
+
+@access_router.get("/workflows/stages")
+async def get_workflow_stages_scope(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+):
+    """
+    List all workflow stages for a trial with their full hierarchy context
+    (Module → Deliverable → Section → Stage) and currently assigned members.
+
+    This powers the Workflows tab on the Access screen.
+
+    - **trial_id**: Trial ID
+    """
+    form = WorkflowStagesScopeForm(
+        trial_id=trial_id,
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+    )
+    return await workflow_stages_scope_handler(form, db_t)
+
+
+@access_router.post("/workflows/stages/{stage_id}/members/add")
+async def add_workflow_stage_member(
+    stage_id: int,
+    member_data: WorkflowStageMemberAddForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+):
+    """
+    Assign one or more users to a workflow stage.
+    Reactivates prior assignments if a user was previously removed.
+
+    - **stage_id**: Stage ID (path param)
+    - **trial_id**: Trial ID
+    - **members**: List of `{ user_id, org_id }` objects
+    """
+    member_data.stage_id = stage_id
+    member_data.user_id = user_context["user_id"]
+    member_data.org_id = user_context["active_org_id"]
+    return await workflow_stage_member_add_handler(member_data, db_t)
+
+
+@access_router.delete("/workflows/stages/{stage_id}/members/remove")
+async def remove_workflow_stage_member(
+    stage_id: int,
+    member_data: WorkflowStageMemberRemoveForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+):
+    """
+    Remove one or more users from a workflow stage (soft delete).
+
+    - **stage_id**: Stage ID (path param)
+    - **trial_id**: Trial ID
+    - **members**: List of `{ user_id, org_id }` objects to remove
+    """
+    member_data.stage_id = stage_id
+    member_data.user_id = user_context["user_id"]
+    member_data.org_id = user_context["active_org_id"]
+    return await workflow_stage_member_remove_handler(member_data, db_t)
 
