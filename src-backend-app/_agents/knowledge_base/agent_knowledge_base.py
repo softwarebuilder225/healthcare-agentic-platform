@@ -9,7 +9,7 @@ from pydantic_ai import RunContext, UsageLimits
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.models.protocol.knowledge_base_models  import (
+from common.models.my_trials.knowledge_base_models  import (
     KnowledgeSearchResult,
     PerplexitySearchResultItem, 
     PerplexitySearchResult
