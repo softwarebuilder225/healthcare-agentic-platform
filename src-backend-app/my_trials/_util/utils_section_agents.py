@@ -5,9 +5,10 @@ from sqlalchemy             import select, update, delete, desc, func, and_, or_
 from fastapi                import HTTPException, BackgroundTasks
 
 
-from common.sqlalchemy_models.my_trials._general.sections import SectionList, SectionAgentSettings
-from common.sqlalchemy_models.my_trials._general.chat     import Conversation
-from common.sqlalchemy_models.my_trials._general.enum     import SectionType
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
+from common.sqlalchemy_models.my_trials._agent.agent import SectionAgentSettings
+from common.sqlalchemy_models.my_trials._agent.chat     import Conversation
+from common.sqlalchemy_models.my_trials._main.enum     import SectionType
 
 
 
@@ -34,7 +35,7 @@ async def get_section_type_from_section_id(
     section_id: int
 ) -> str:
     """Get section_type from section_id"""
-    stmt = select(SectionList.section_type).where(SectionList.id == section_id)
+    stmt = select(MyTrialSection.section_type).where(MyTrialSection.id == section_id)
     result = await db_session.execute(stmt)
     section_type_enum = result.scalar_one_or_none()
     

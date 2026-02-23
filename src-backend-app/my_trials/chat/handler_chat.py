@@ -60,7 +60,7 @@ from fastapi import HTTPException
     
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.models.protocol.chat_models     import (
+from common.models.my_trials.chat_models     import (
     EnterChatForm, GetConversationsForm, SendMessageForm,
     GetConversationHistoryForm, LoadMoreMessagesForm, DeleteConversationForm
 )
@@ -136,7 +136,7 @@ async def handler_enter_chat(
                     # Stuck conversation - mark as active and continue
                     logger.warning(f"Conversation {existing.id} stuck in {existing.status.value} for {time_elapsed}. Resetting to active.")
                     from sqlalchemy import update
-                    from common.sqlalchemy_models.my_trials._general.chat import Conversation
+                    from common.sqlalchemy_models.my_trials._agent.chat import Conversation
                     await db.execute(
                         update(Conversation)
                         .where(Conversation.id == existing.id)

@@ -1,8 +1,10 @@
 aws-cdk-lib
 fastapi
 uvicorn
+alembic
 sqlalchemy
 asyncpg
+paramiko<3.0.0
 sshtunnel
 boto3
 pydantic
@@ -10,6 +12,7 @@ pydantic[email]
 gunicorn
 httpx
 python-jose[cryptography]
+bcrypt
 passlib[bcrypt]
 python-multipart
 email-validator
