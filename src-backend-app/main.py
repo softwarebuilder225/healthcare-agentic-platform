@@ -10,6 +10,7 @@ from kitsa_admin.kitsa_admin_routes         import kitsa_admin_router
 from site_selection.site_selection_routes   import site_selection_router
 from my_trials.my_trials_routes             import my_trials_router
 from _websocket.websocket_routes            import websocket_router
+from kscribe.kscribe_routes                 import kscribe_router
 
 from common.db.multi_db_lifecycle import multi_db_lifespan
 from common.models.api_models import StandardResponse, ErrorResponse
@@ -64,7 +65,7 @@ async def lifespan(app: FastAPI):
         # Store Redis availability in the app state
         try:
             from common.cache.redis_config import get_redis_client
-            redis = await get_redis_client()
+            redis = await get_redis_client(valkey_id="1")
             await redis.ping()
             app.state.redis_available = True
             logger.info("Redis is available")
@@ -264,6 +265,7 @@ app.include_router(document_router                  , prefix="/document"        
 app.include_router(kitsa_admin_router               , prefix="/manage"          , tags=["manage", "kitsa_admin"])
 app.include_router(site_selection_router            , prefix="/site-selection"  , tags=["site-selection"])
 app.include_router(my_trials_router                 , prefix="/my-trials"       , tags=["my-trials"])
+app.include_router(kscribe_router                   , prefix="/kscribe"         , tags=["kscribe"])
 app.include_router(websocket_router                 , prefix="/ws"              , tags=["websocket"])
 
 
