@@ -11,6 +11,7 @@ from sqlalchemy import select
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial_team_access import MyTrialTeam, MyTrialTeamMember
 from common.sqlalchemy_models.user.user import User
+from common.sqlalchemy_models.user.org import Organization
 
 
 class ListTeamsForm(BaseModel):
@@ -44,9 +45,10 @@ async def handler(form: ListTeamsForm, db: AsyncSession) -> StandardResponse:
         team_list = []
         for team in teams:
             member_result = await db.execute(
-                select(MyTrialTeamMember, User).join(
-                    User, User.id == MyTrialTeamMember.user_id
-                ).where(
+                select(MyTrialTeamMember, User, Organization)
+                .join(User, User.id == MyTrialTeamMember.user_id)
+                .join(Organization, Organization.id == MyTrialTeamMember.org_id)
+                .where(
                     MyTrialTeamMember.team_id == team.id,
                     MyTrialTeamMember.is_active == True
                 )
@@ -61,7 +63,7 @@ async def handler(form: ListTeamsForm, db: AsyncSession) -> StandardResponse:
                 "member_count": len(member_rows),
                 "user_is_member": any(
                     m.user_id == form.user_id and m.org_id == form.org_id
-                    for m, _ in member_rows
+                    for m, _, _ in member_rows
                 ),
                 "created_by": team.created_by,
                 "created_at": team.created_at.isoformat() if team.created_at else None,
@@ -73,13 +75,14 @@ async def handler(form: ListTeamsForm, db: AsyncSession) -> StandardResponse:
                     {
                         "user_id": m.user_id,
                         "org_id": m.org_id,
+                        "org_name": org.name,
                         "email": user.email,
                         "name": user.name,
                         "full_name": user.name or user.email,
                         "profile_photo_thumbnail_url": user.profile_photo_thumbnail_url,
                         "added_at": m.created_at.isoformat() if m.created_at else None
                     }
-                    for m, user in member_rows
+                    for m, user, org in member_rows
                 ]
 
             team_list.append(team_data)

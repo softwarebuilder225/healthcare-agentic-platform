@@ -24,6 +24,7 @@ class EditMyTrialsForm(BaseModel):
     
     # Comprehensive trial information fields
     trial_identifiers   : Optional[List[str]] = Field(None, description="Trial identifiers (NCT ID, EudraCT, etc.)")
+    trial_title         : Optional[str] = Field(None, description="Trial title")
     official_title      : Optional[str] = Field(None, description="Official trial title")
     brief_title         : Optional[str] = Field(None, description="Brief trial title")
     conditions          : Optional[List[str]] = Field(None, description="Medical conditions studied")
@@ -44,6 +45,7 @@ class EditMyTrialsForm(BaseModel):
                 "user_id": 123,
                 "status": "in_progress",
                 "tags": ["oncology", "updated"],
+                "trial_title": "Updated Trial Title",
                 "official_title": "Updated Trial Title",
                 "conditions": ["Updated Condition"],
                 "phase": "Phase 3"
@@ -87,6 +89,9 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
         # Update comprehensive trial information fields (only if explicitly sent in request)
         if 'trial_identifiers' in form.model_fields_set:
             trial.trial_identifiers = form.trial_identifiers
+
+        if 'trial_title' in form.model_fields_set:
+            trial.trial_title = form.trial_title
         
         if 'official_title' in form.model_fields_set:
             trial.official_title = form.official_title
