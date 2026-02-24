@@ -27,6 +27,8 @@ from common.sqlalchemy_models.my_trials._main.my_trial import (
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import (
     MyTrialUserStageAccess,
 )
+from common.sqlalchemy_models.user.user import User
+from common.sqlalchemy_models.user.org import Organization
 
 
 class WorkflowStagesScopeForm(BaseModel):
@@ -91,15 +93,22 @@ async def handler(form: WorkflowStagesScopeForm, db: AsyncSession) -> StandardRe
         stage_members_map: dict[int, list] = {}
         if stage_ids:
             access_rows = (await db.execute(
-                select(MyTrialUserStageAccess).where(
+                select(MyTrialUserStageAccess, User, Organization)
+                .join(User, User.id == MyTrialUserStageAccess.user_id)
+                .join(Organization, Organization.id == MyTrialUserStageAccess.org_id)
+                .where(
                     MyTrialUserStageAccess.stage_id.in_(stage_ids),
                     MyTrialUserStageAccess.is_active == True,
                 )
-            )).scalars().all()
-            for row in access_rows:
+            )).all()
+            for row, user, org in access_rows:
                 stage_members_map.setdefault(row.stage_id, []).append({
                     "user_id": row.user_id,
                     "org_id": row.org_id,
+                    "org_name": org.name,
+                    "email": user.email,
+                    "name": user.name,
+                    "full_name": user.name or user.email,
                     "access_level": row.access_level.value if row.access_level else None,
                     "role": row.role,
                     "granted_at": row.granted_at.isoformat() if row.granted_at else None,
