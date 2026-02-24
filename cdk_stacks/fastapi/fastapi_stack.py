@@ -47,15 +47,6 @@ class fastapi_stack(Stack):
                 f"/{project_name}/{stage}/website/sg/fastapi/nextjs_fargate_fastapi_fargate/sg_id")
         )
 
-        # Create Security Group for FastAPI to connect to Valkey
-        fastapi_fargate_valkey_security_group = _ec2.SecurityGroup.from_security_group_id(
-            self,
-            f"{project_name}-apb-fastapi-fargate-valkey-sg-id-{stage}",
-            security_group_id=_ssm.StringParameter.value_for_string_parameter(
-                self, 
-                 f"/{project_name}/{stage}/{db_type}/sg/fastapi/fastapi_to_valkey/sg_id")
-        )
-
         # -------------------------------------------------------------
         # Service Discovery Namespace
         # -------------------------------------------------------------
@@ -240,7 +231,7 @@ class fastapi_stack(Stack):
             f"{project_name}-fastapi-service-{type}-{stage}",
             cluster                 =   fastapi_ecs_cluster,
             task_definition         =   fastapi_fargate_task,
-            security_groups         =   [nextjs_fargate_fastapi_fargate_security_group, fastapi_fargate_valkey_security_group],
+            security_groups         =   [nextjs_fargate_fastapi_fargate_security_group],
             desired_count           =   2,
             service_name            =   f"{project_name}-fastapi-{type}-{stage}",
             vpc_subnets             =   _ec2.SubnetSelection(subnet_type=_ec2.SubnetType.PRIVATE_ISOLATED),
