@@ -11,6 +11,7 @@ from sqlalchemy import select
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUser
 from common.sqlalchemy_models.user.user import User
+from common.sqlalchemy_models.user.org import Organization
 
 
 class ListUsersForm(BaseModel):
@@ -34,9 +35,10 @@ async def handler(form: ListUsersForm, db: AsyncSession) -> StandardResponse:
     """
     try:
         result = await db.execute(
-            select(MyTrialUser, User).join(
-                User, User.id == MyTrialUser.user_id
-            ).where(
+            select(MyTrialUser, User, Organization)
+            .join(User, User.id == MyTrialUser.user_id)
+            .join(Organization, Organization.id == MyTrialUser.org_id)
+            .where(
                 MyTrialUser.trial_id == form.trial_id,
                 MyTrialUser.is_active == True
             ).order_by(User.name)
@@ -44,7 +46,7 @@ async def handler(form: ListUsersForm, db: AsyncSession) -> StandardResponse:
         rows = result.all()
 
         user_list = []
-        for trial_user, user in rows:
+        for trial_user, user, org in rows:
             name_parts = (user.name or "").split()
             first = name_parts[0][:1].upper() if len(name_parts) > 0 else ""
             last = name_parts[-1][:1].upper() if len(name_parts) > 1 else ""
@@ -54,6 +56,7 @@ async def handler(form: ListUsersForm, db: AsyncSession) -> StandardResponse:
                 "id": trial_user.id,
                 "user_id": user.id,
                 "org_id": trial_user.org_id,
+                "org_name": org.name,
                 "email": user.email,
                 "name": user.name,
                 "full_name": user.name or user.email,
