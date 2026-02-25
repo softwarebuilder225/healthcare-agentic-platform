@@ -17,6 +17,10 @@ from kscribe.dashboard.handler_kscribe_trials_list import (
     handler as list_trials_handler,
     KScribeTrialListForm,
 )
+from kscribe.deliverables.handler_kscribe_deliverables_list import (
+    handler as list_deliverables_handler,
+    KScribeDeliverableListForm,
+)
 
 kscribe_router = APIRouter()
 
@@ -68,3 +72,32 @@ async def get_kscribe_trial_list(
         },
     )
     return await list_trials_handler(form, db)
+
+
+# ---------------------------------------------------------------------------
+# Deliverables
+# ---------------------------------------------------------------------------
+
+@kscribe_router.get(
+    "/trials/{trial_id}/modules/{module_id}/deliverables",
+    summary="List deliverables for a KScribe module",
+    description=(
+        "Returns all deliverables in the module that the user can see. "
+        "Visibility is granted via module-level access, direct deliverable access, "
+        "or access to any section within the deliverable."
+    ),
+)
+async def get_kscribe_deliverable_list(
+    trial_id: int,
+    module_id: int,
+    user_context: CurrentUserContext,
+    db: PortalDB,
+) -> StandardResponse:
+    form = KScribeDeliverableListForm(
+        trial_id=trial_id,
+        module_id=module_id,
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        is_kitsa_admin=_is_kitsa_admin(user_context),
+    )
+    return await list_deliverables_handler(form, db)
