@@ -6,8 +6,8 @@ from fastapi import UploadFile
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubDeliverables
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialModule
 from common.utils.utils_documents import generate_random_key, upload_document_to_s3, validate_document_file
 from common.utils.config_settings import get_settings
 
@@ -37,6 +37,8 @@ class AddDataHubItemForm(BaseModel):
 	notes: Optional[str] = Field(None, description="Notes for this content")
 	tags: Optional[List[str]] = Field(None, description="Tags for this content")
 	associated_deliverable_ids: Optional[List[int]] = Field(None, description="Deliverable IDs to associate")
+	associated_module_ids: Optional[List[int]] = Field(None, description="Module IDs to associate")
+	associated_trial_ids: Optional[List[int]] = Field(None, description="Trial IDs to associate")
 
 	model_config = {
 		"arbitrary_types_allowed": True
@@ -59,9 +61,8 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 				message="Organization ID is required",
 				data=None
 			)
-		# Check for duplicate by unique constraint (org_id + source_content_hash)
+		# Check for duplicate by unique constraint (trial_id + source_content_hash)
 		existing_q = select(MyTrialDataHub).where(
-			MyTrialDataHub.org_id == form.org_id,
 			MyTrialDataHub.trial_id == form.my_trials_id,
 			MyTrialDataHub.source_content_hash == form.source_content_hash
 		)
@@ -69,7 +70,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 		if existing:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
-				message="Content already exists for this organization",
+				message="Content already exists for this trial",
 				data={"id": existing.id}
 			)
 
@@ -176,9 +177,8 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 		db.add(new_item)
 		await db.flush()  # get new_item.id before commit
 
-		# Create associations if provided
+		# Create deliverable associations if provided
 		if form.associated_deliverable_ids:
-			# Validate deliverables belong to same org via MyTrialDeliverable
 			deliverables_q = select(MyTrialDeliverable).where(
 				MyTrialDeliverable.id.in_(form.associated_deliverable_ids)
 			)
@@ -186,10 +186,30 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 			valid_ids = {d.id for d in deliverables}
 			for d_id in form.associated_deliverable_ids:
 				if d_id in valid_ids:
-					db.add(MyTrialDataHubDeliverables(
+					db.add(MyTrialDataHubAssociations(
 						data_hub_id=new_item.id,
 						deliverable_id=d_id
 					))
+
+		# Create module associations if provided
+		if form.associated_module_ids:
+			modules_q = select(MyTrialModule).where(MyTrialModule.id.in_(form.associated_module_ids))
+			modules = (await db.execute(modules_q)).scalars().all()
+			valid_module_ids = {m.id for m in modules}
+			for m_id in form.associated_module_ids:
+				if m_id in valid_module_ids:
+					db.add(MyTrialDataHubAssociations(
+						data_hub_id=new_item.id,
+						module_id=m_id
+					))
+
+		# Create trial associations if provided
+		if form.associated_trial_ids:
+			for t_id in form.associated_trial_ids:
+				db.add(MyTrialDataHubAssociations(
+					data_hub_id=new_item.id,
+					trial_id=t_id
+				))
 
 		await db.commit()
 		await db.refresh(new_item)
@@ -239,4 +259,4 @@ if __name__ == "__main__":
 		notes="Initial upload",
 		tags=["protocol","v1"],
 	)
-	print(test_handler(handler, req, stage='dev'))
+	print(test_handler(handler, req, stage='dev', db='t'))
