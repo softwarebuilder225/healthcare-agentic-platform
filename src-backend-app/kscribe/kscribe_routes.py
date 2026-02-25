@@ -21,6 +21,10 @@ from kscribe.deliverables.handler_kscribe_deliverables_list import (
     handler as list_deliverables_handler,
     KScribeDeliverableListForm,
 )
+from kscribe.deliverables.handler_kscribe_sections_list import (
+    handler as list_sections_handler,
+    KScribeSectionListForm,
+)
 
 kscribe_router = APIRouter()
 
@@ -101,3 +105,29 @@ async def get_kscribe_deliverable_list(
         is_kitsa_admin=_is_kitsa_admin(user_context),
     )
     return await list_deliverables_handler(form, db)
+
+
+@kscribe_router.get(
+    "/trials/{trial_id}/modules/{module_id}/deliverables/{deliverable_id}/sections",
+    summary="List sections for a KScribe deliverable",
+    description=(
+        "Returns all sections in the deliverable that the user can see. "
+        "Visibility is granted via module-level, deliverable-level, or direct section-level access."
+    ),
+)
+async def get_kscribe_section_list(
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
+    user_context: CurrentUserContext,
+    db: PortalDB,
+) -> StandardResponse:
+    form = KScribeSectionListForm(
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        is_kitsa_admin=_is_kitsa_admin(user_context),
+    )
+    return await list_sections_handler(form, db)
