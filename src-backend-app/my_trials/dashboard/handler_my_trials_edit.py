@@ -97,8 +97,8 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
             trial.official_title = form.official_title
         
         if 'brief_title' in form.model_fields_set:
-            trial.brief_title = form.brief_title
-        
+            trial.trial_title = form.brief_title
+                    
         if 'conditions' in form.model_fields_set:
             trial.conditions = form.conditions
         
@@ -161,16 +161,24 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = EditMyTrialsForm(
-        my_trials_id=2,
+        my_trials_id=4,
         user_id=1,
-        status="active",
-        tags=["oncology", "phase3", "updated"],
-        official_title="Updated Official Trial Title",
-        brief_title="Updated Brief Title",
-        conditions=["Breast Cancer", "Stage II-III"],
-        phase="Phase 3",
+        status="initialized",
+        tags=["yo", "updated", "test"],
+        notes="This is a note.",
+        trial_identifiers=[],
+        official_title="",
+        brief_title="test 0112",
+        conditions=[],
+        interventions=[],
+        phase="Phase 2",
         study_type="Interventional",
-        brief_summary="This is an updated summary of the clinical trial."
+        primary_sponsors=[],
+        all_sponsors=[],
+        study_duration="",
+        target_enrollment=None,
+        brief_summary="This is a brief summary.",
+        detailed_description=""
     )
     
     result = test_handler(handler, request, stage='dev', db='t')

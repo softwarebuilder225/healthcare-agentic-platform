@@ -1,0 +1,70 @@
+"""
+KScribe Module Routes
+
+All KScribe endpoints in one file.
+Mounted at /kscribe in main.py.
+"""
+
+from typing import Optional, List
+
+from fastapi import APIRouter, Query
+
+from common.auth.dependencies import CurrentUserContext
+from common.db.multi_db_dependencies import PortalDB
+from common.models.api_models import StandardResponse
+
+from kscribe.dashboard.handler_kscribe_trials_list import (
+    handler as list_trials_handler,
+    KScribeTrialListForm,
+)
+
+kscribe_router = APIRouter()
+
+
+def _is_kitsa_admin(user_context: dict) -> bool:
+    """Return True when the caller is a Kitsa platform admin."""
+    return (
+        user_context.get("org_type") == "kitsa"
+        and user_context.get("role") in ("admin", "superadmin")
+    )
+
+
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+
+@kscribe_router.get(
+    "/dashboard/trials",
+    summary="List KScribe trials for current user",
+    description=(
+        "Returns all trials in which the authenticated user has at least VIEW access "
+        "to the KScribe module (directly, via a team, or through any child resource). "
+        "Kitsa admins receive all trials that have a KScribe module."
+    ),
+)
+async def get_kscribe_trial_list(
+    user_context: CurrentUserContext,
+    db: PortalDB,
+    search: Optional[str] = Query(None, description="Search in trial title or display ID"),
+    status: Optional[List[str]] = Query(None, alias="status[]", description="Filter by trial status"),
+    tags: Optional[List[str]] = Query(None, alias="tags[]", description="Filter by tags"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Results per page"),
+    sort_by: str = Query("updated_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction: asc | desc"),
+) -> StandardResponse:
+    form = KScribeTrialListForm(
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        is_kitsa_admin=_is_kitsa_admin(user_context),
+        search=search,
+        status=status,
+        tags=tags,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        },
+    )
+    return await list_trials_handler(form, db)
