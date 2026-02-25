@@ -13,7 +13,7 @@ from common.sqlalchemy_models.my_trials._agent.knowledge_base import KnowledgeBa
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
-from common.sqlalchemy_models.my_trials._main.enum import TrialStatus
+from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
 
 logger = logging.getLogger(__name__)
 

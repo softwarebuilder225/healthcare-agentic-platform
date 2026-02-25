@@ -183,8 +183,13 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
             visible.append({
                 "id": deliverable.id,
                 "deliverable_name": deliverable.deliverable_name,
+                "deliverable_description": deliverable.deliverable_description,
                 "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
                 "status": deliverable.status.value if deliverable.status else None,
+                "stage": deliverable.stage,
+                "category": deliverable.category,
+                "tags": deliverable.tags,
+                "notes": deliverable.notes,
                 "sequence_order": deliverable.sequence_order,
                 "section_count": len(visible_sections),
                 "sections": visible_sections,
