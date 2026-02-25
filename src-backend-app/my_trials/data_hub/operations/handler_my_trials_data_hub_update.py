@@ -6,7 +6,7 @@ from common.utils.utils_documents import upload_document_to_s3, delete_s3_object
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubDeliverables
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 
 logger = logging.getLogger(__name__)
@@ -154,8 +154,8 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
         # Update associated deliverables if provided (sync to provided set)
         if form.associated_deliverable_ids is not None:
             # Current associations
-            existing_q = select(MyTrialDataHubDeliverables).where(
-                MyTrialDataHubDeliverables.data_hub_id == item.id
+            existing_q = select(MyTrialDataHubAssociations).where(
+                MyTrialDataHubAssociations.data_hub_id == item.id
             )
             existing = (await db.execute(existing_q)).scalars().all()
             current_ids = {a.deliverable_id for a in existing}
@@ -182,7 +182,7 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
             # Add missing associations
             to_add = target_ids - current_ids
             for d_id in to_add:
-                db.add(MyTrialDataHubDeliverables(
+                db.add(MyTrialDataHubAssociations(
                     data_hub_id=item.id,
                     deliverable_id=d_id
                 ))
