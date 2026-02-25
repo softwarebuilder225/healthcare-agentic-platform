@@ -244,10 +244,12 @@ def upgrade() -> None:
         WITH (m = 16, ef_construction = 64)
     """)
 
-    # my_trial_data_hub_deliverables table indexes (junction table)
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_data_hub_deliverables', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_data_hub_deliverables_data_hub_id', 'my_trial_data_hub_deliverables', ['data_hub_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_data_hub_deliverables_deliverable_id', 'my_trial_data_hub_deliverables', ['deliverable_id'], 'my_trials')
+    # my_trial_data_hub_associations table indexes (junction table)
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_data_hub_associations', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_data_hub_associations_data_hub_id', 'my_trial_data_hub_associations', ['data_hub_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_data_hub_associations_trial_id', 'my_trial_data_hub_associations', ['trial_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_data_hub_associations_module_id', 'my_trial_data_hub_associations', ['module_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_data_hub_associations_deliverable_id', 'my_trial_data_hub_associations', ['deliverable_id'], 'my_trials')
 
     # --------------------------------------------
     # Indexes for My Trials Schema - Workflow Tables

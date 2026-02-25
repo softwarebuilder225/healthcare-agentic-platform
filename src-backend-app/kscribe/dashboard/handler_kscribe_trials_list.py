@@ -79,13 +79,32 @@ async def handler(form: KScribeTrialListForm, db: AsyncSession) -> StandardRespo
         # Step 1: Resolve accessible trial IDs through permission system
         # ------------------------------------------------------------------
         checker = PermissionChecker(db)
-        accessible_trial_ids = await checker.get_accessible_trial_ids_for_module(
+        
+        # Get all trials user has access to
+        all_accessible_trial_ids = await checker.get_accessible_trial_ids(
             user_id=form.user_id,
             org_id=form.org_id,
-            module_type=ModuleType.KSCRIBE.value,
             is_kitsa_admin=form.is_kitsa_admin,
         )
 
+        if not all_accessible_trial_ids:
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="No KScribe trials found for this user",
+                data={
+                    "trials": [],
+                    "pagination": get_pagination_dict(
+                        total_count=0,
+                        page=form.pagination.page,
+                        limit=form.pagination.limit,
+                    ),
+                },
+            )
+        
+        # Filter to trials that have KScribe module
+        module_map = await fetch_trial_module_map(db, all_accessible_trial_ids, ModuleType.KSCRIBE)
+        accessible_trial_ids = list(module_map.keys())
+        
         if not accessible_trial_ids:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,

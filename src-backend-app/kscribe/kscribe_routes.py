@@ -13,18 +13,10 @@ from common.auth.dependencies import CurrentUserContext
 from common.db.multi_db_dependencies import PortalDB
 from common.models.api_models import StandardResponse
 
-from kscribe.dashboard.handler_kscribe_trials_list import (
-    handler as list_trials_handler,
-    KScribeTrialListForm,
-)
-from kscribe.deliverables.handler_kscribe_deliverables_list import (
-    handler as list_deliverables_handler,
-    KScribeDeliverableListForm,
-)
-from kscribe.deliverables.handler_kscribe_sections_list import (
-    handler as list_sections_handler,
-    KScribeSectionListForm,
-)
+from kscribe.dashboard.handler_kscribe_trials_list          import handler as list_trials_handler, KScribeTrialListForm
+from kscribe.deliverables.handler_kscribe_deliverables_list import handler as list_deliverables_handler, KScribeDeliverableListForm
+from kscribe.sections.handler_kscribe_sections_list         import handler as list_sections_handler, KScribeSectionListForm
+
 
 kscribe_router = APIRouter()
 

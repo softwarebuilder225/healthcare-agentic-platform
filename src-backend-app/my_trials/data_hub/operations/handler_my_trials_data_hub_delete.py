@@ -19,8 +19,7 @@ class DeleteDataHubItemForm(BaseModel):
 async def handler(form: DeleteDataHubItemForm, db: DBSession):
 	try:
 		q = select(MyTrialDataHub).where(
-			MyTrialDataHub.id == form.id,
-			MyTrialDataHub.org_id == form.org_id
+			MyTrialDataHub.id == form.id
 		)
 		item = (await db.execute(q)).scalar_one_or_none()
 		if not item:

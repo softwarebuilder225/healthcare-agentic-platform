@@ -622,11 +622,13 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    create_table_safely('my_trial_data_hub_deliverables',
+    create_table_safely('my_trial_data_hub_associations',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('data_hub_id', sa.BigInteger(), nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
+        sa.Column('trial_id', sa.BigInteger(), nullable=True),
+        sa.Column('module_id', sa.BigInteger(), nullable=True),
+        sa.Column('deliverable_id', sa.BigInteger(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -634,8 +636,10 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('data_hub_id', 'deliverable_id', name='uq_data_hub_deliverable'),
+        sa.UniqueConstraint('data_hub_id', 'trial_id', 'module_id', 'deliverable_id', name='uq_data_hub_association'),
         sa.ForeignKeyConstraint(['data_hub_id'], ['my_trials.my_trial_data_hub.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
@@ -770,7 +774,7 @@ def downgrade() -> None:
     op.drop_table('section_comment_anchors', schema='my_trials')
     op.drop_table('section_content_comments', schema='my_trials')
     op.drop_table('section_content_versions', schema='my_trials')
-    op.drop_table('my_trial_data_hub_deliverables', schema='my_trials')
+    op.drop_table('my_trial_data_hub_associations', schema='my_trials')
     op.drop_table('my_trial_data_hub_embeddings', schema='my_trials')
     op.drop_table('my_trial_data_hub', schema='my_trials')
     op.drop_table('my_trial_user_stage_access', schema='my_trials')
