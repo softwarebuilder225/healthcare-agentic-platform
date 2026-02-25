@@ -11,10 +11,10 @@ from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext, decode_token
 
 # Import handlers
-from my_trials.dashboard.handler_my_trials_list import handler as list_trials_handler, TrialListForm
-from my_trials.dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
-from my_trials.dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
-from my_trials.dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
+from my_trials.admin_dashboard.handler_my_trials_list import handler as list_trials_handler, TrialListForm
+from my_trials.admin_dashboard.handler_my_trials_detail import handler as get_trial_detail_handler, MyTrialsDetailForm
+from my_trials.admin_dashboard.handler_my_trials_edit import handler as edit_trial_handler, EditMyTrialsForm
+from my_trials.admin_dashboard.handler_my_trials_update import handler as update_trial_handler, UpdateMyTrialsForm
 
 
 # Import chat handlers
