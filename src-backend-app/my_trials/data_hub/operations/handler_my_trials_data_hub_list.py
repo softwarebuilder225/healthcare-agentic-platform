@@ -5,26 +5,31 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubDeliverables
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 settings = get_settings()
-
+ 
 class ListDataHubItemsForm(BaseModel):
 	"""Request model for listing data hub items"""
 	user_id: int
 	org_id: int
 	my_trials_id: int
+	is_kitsa_admin: bool = False
 	category: Optional[str] = None
 	source: Optional[str] = None
 	file_type: Optional[str] = None
 	search: Optional[str] = Field(None, description="Search in title or file_name")
 	tags: Optional[List[str]] = Field(None, description="Filter by tags (match any)")
 	associated_deliverable_id: Optional[int] = Field(None, description="Filter by associated deliverable ID")
+	associated_module_id: Optional[int] = Field(None, description="Filter by associated module ID")
+	associated_trial_id: Optional[int] = Field(None, description="Filter by associated trial ID")
 	page: int = Field(1, ge=1)
 	page_size: int = Field(25, ge=1, le=200)
 
@@ -43,8 +48,9 @@ class DataHubItemResponse(BaseModel):
 
 async def handler(form: ListDataHubItemsForm, db: DBSession):
 	try:
+		# ── Step 1: Fetch items with base filters (category, source, etc.) ────
+		# NO association filters or pagination yet
 		q = select(MyTrialDataHub).where(
-			MyTrialDataHub.org_id == form.org_id,
 			MyTrialDataHub.trial_id == form.my_trials_id
 		)
 
@@ -60,31 +66,114 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 				(MyTrialDataHub.title.ilike(like)) | (MyTrialDataHub.file_name.ilike(like))
 			)
 		if form.tags:
-			# Array containment: requires that 'tags' array contains all provided tags
 			q = q.where(MyTrialDataHub.tags.contains(form.tags))
 
-		if form.associated_deliverable_id is not None:
-			# Filter items that have an association to the given deliverable
-			assoc_subq = select(MyTrialDataHubDeliverables.data_hub_id).where(
-				MyTrialDataHubDeliverables.deliverable_id == form.associated_deliverable_id
-			)
-			q = q.where(MyTrialDataHub.id.in_(assoc_subq))
-
 		q = q.order_by(MyTrialDataHub.id.desc())
-		offset = (form.page - 1) * form.page_size
-		q = q.offset(offset).limit(form.page_size)
-
 		result = await db.execute(q)
 		items = result.scalars().all()
 
-		# Build deliverable association summary
+		# ── Step 2: Permission filter ─────────────────────────────────────
+		# Kitsa admins see everything; otherwise get trial access summary
+		# and filter accordingly.
+		if not form.is_kitsa_admin:
+			checker = PermissionChecker(db)
+			summary = await checker.get_trial_access_summary(
+				user_id=form.user_id,
+				org_id=form.org_id,
+				trial_id=form.my_trials_id,
+			)
+
+			has_broad = summary.get("broad_access", False)
+
+			if not has_broad and items:
+				# User has granular access - filter items by accessible modules/deliverables
+				accessible_modules = set(summary.get("accessible_modules", []))
+				accessible_deliverables = set(summary.get("accessible_deliverables", []))
+				
+				# Fetch all associations for all items
+				item_ids = [i.id for i in items]
+				assoc_rows = (await db.execute(
+					select(MyTrialDataHubAssociations).where(
+						MyTrialDataHubAssociations.data_hub_id.in_(item_ids)
+					)
+				)).scalars().all()
+
+				# Group associations by item
+				item_assoc_map: dict = {}
+				for a in assoc_rows:
+					item_assoc_map.setdefault(a.data_hub_id, []).append(a)
+
+				# Filter: include item if it has no associations (trial-wide doc)
+				# or if ANY association is accessible to the user
+				filtered = []
+				for item in items:
+					assocs = item_assoc_map.get(item.id, [])
+					if not assocs:
+						# No associations = trial-wide doc = accessible (user has some access to trial)
+						filtered.append(item)
+						continue
+					
+					# Check if user has access to any of the associated modules/deliverables
+					accessible = False
+					for a in assocs:
+						if a.module_id is not None:
+							if a.module_id in accessible_modules:
+								accessible = True
+								break
+						elif a.deliverable_id is not None:
+							if a.deliverable_id in accessible_deliverables:
+								accessible = True
+								break
+					
+					if accessible:
+						filtered.append(item)
+				
+				items = filtered
+
+		# ── Step 3: Apply association filters (on the allowed set) ────────
+		if form.associated_deliverable_id is not None or form.associated_module_id is not None or form.associated_trial_id is not None:
+			if items:
+				item_ids = [i.id for i in items]
+				assoc_q = select(MyTrialDataHubAssociations).where(
+					MyTrialDataHubAssociations.data_hub_id.in_(item_ids)
+				)
+				if form.associated_deliverable_id is not None:
+					assoc_q = assoc_q.where(
+						MyTrialDataHubAssociations.deliverable_id == form.associated_deliverable_id
+					)
+				if form.associated_module_id is not None:
+					assoc_q = assoc_q.where(
+						MyTrialDataHubAssociations.module_id == form.associated_module_id
+					)
+				if form.associated_trial_id is not None:
+					assoc_q = assoc_q.where(
+						MyTrialDataHubAssociations.trial_id == form.associated_trial_id
+					)
+				filtered_assocs = (await db.execute(assoc_q)).scalars().all()
+				filtered_item_ids = {a.data_hub_id for a in filtered_assocs}
+				items = [i for i in items if i.id in filtered_item_ids]
+
+		# ── Step 4: Paginate the filtered result ──────────────────────────
+		total_items = len(items)
+		offset = (form.page - 1) * form.page_size
+		items = items[offset:offset + form.page_size]
+
+		# ── Step 5: Build association summary for the page ────────────────
+		# Build association summary
 		item_ids = [i.id for i in items]
-		assoc_map = {}
+		assoc_trial_map = {}
+		assoc_deliverable_map = {}
+		assoc_module_map = {}
 		if item_ids:
-			assoc_q = select(MyTrialDataHubDeliverables).where(MyTrialDataHubDeliverables.data_hub_id.in_(item_ids))
+			assoc_q = select(MyTrialDataHubAssociations).where(MyTrialDataHubAssociations.data_hub_id.in_(item_ids))
 			assocs = (await db.execute(assoc_q)).scalars().all()
 			for a in assocs:
-				assoc_map.setdefault(a.data_hub_id, []).append(a.deliverable_id)
+				if a.trial_id is not None:
+					assoc_trial_map.setdefault(a.data_hub_id, []).append(a.trial_id)
+				if a.deliverable_id is not None:
+					assoc_deliverable_map.setdefault(a.data_hub_id, []).append(a.deliverable_id)
+				if a.module_id is not None:
+					assoc_module_map.setdefault(a.data_hub_id, []).append(a.module_id)
 
 		responses: List[DataHubItemResponse] = [
 			DataHubItemResponse(
@@ -110,12 +199,15 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 			data={
 				"org_id": form.org_id,
 				"my_trials_id": form.my_trials_id,
+				"total_items": total_items,
 				"items": [
 					{
 						**r.model_dump(),
 						"notes": items[idx].notes,
 						"tags": items[idx].tags or [],
-						"associated_deliverables": assoc_map.get(items[idx].id, [])
+						"associated_trials": assoc_trial_map.get(items[idx].id, []),
+						"associated_deliverables": assoc_deliverable_map.get(items[idx].id, []),
+						"associated_modules": assoc_module_map.get(items[idx].id, [])
 					}
 					for idx, r in enumerate(responses)
 				],
@@ -135,5 +227,12 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
-	req = ListDataHubItemsForm(user_id=33, org_id=1, my_trials_id=8, page=1, page_size=10, associated_deliverable_id=None)
-	print(test_handler(handler, req, stage='dev'))
+	req = ListDataHubItemsForm(user_id=33, 
+							org_id=1, 
+							my_trials_id=8, 
+							page=1, 
+							page_size=10, 
+							associated_deliverable_id=None)
+
+	result = test_handler(handler, req, stage='dev', db='t')
+	print(result)

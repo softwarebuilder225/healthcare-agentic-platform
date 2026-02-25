@@ -10,9 +10,10 @@ Visibility rules (checked in order, first match wins):
 
 Performance:
   • 1 DB query: all sections for the deliverable
-  • PermissionChecker.preload_trial_permissions() runs _load() once
-    (5 + 0–4 queries cold, 0 on Redis hit)
-  • All visibility decisions are pure Python from _explicit
+  • PermissionChecker loads trial permissions on first check_*() call
+    (5 queries cold per trial, 0 on Redis hit)
+  • All subsequent checks for same trial use Redis cache (shared across containers)
+  • Visibility decisions are pure Python from cached permission data
 """
 
 import logging
@@ -45,23 +46,22 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
     has at least VIEW access to.
     """
     try:
-        # ── Step 1: Load full permission snapshot ─────────────────────────
+        # ── Step 1: Check deliverable-level access ────────────────────────
+        # If user has deliverable-level VIEW+, they see all sections.
+        # Otherwise, check each section individually.
         checker = PermissionChecker(db)
-        is_owner = False
-        broad_access = False  # module or deliverable level grants access to all sections
+        broad_access = False
+        
         if not form.is_kitsa_admin:
-            await checker.preload_trial_permissions(form.user_id, form.org_id, form.trial_id)
-            is_owner = form.trial_id in checker._owner_trial_ids
-            if not is_owner:
-                # Check deliverable-level (which already walks up through module → trial)
-                deliv_level = checker._resolve_effective(
-                    form.trial_id,
-                    module_id=form.module_id,
-                    deliverable_id=form.deliverable_id,
-                )
-                broad_access = deliv_level >= AccessLevel.VIEW
-            else:
-                broad_access = True
+            has_access, _ = await checker.check_deliverable_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                deliverable_id=form.deliverable_id,
+                required_level=AccessLevel.VIEW,
+            )
+            broad_access = has_access
 
         # ── Step 2: Fetch all sections for this deliverable ───────────────
         rows = (await db.execute(
@@ -89,16 +89,19 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
         visible: List[dict] = []
 
         for section in rows:
-            if form.is_kitsa_admin or is_owner or broad_access:
+            if form.is_kitsa_admin or broad_access:
                 can_see = True
             else:
-                section_level = checker._resolve_effective(
-                    form.trial_id,
+                has_access, _ = await checker.check_section_access(
+                    user_id=form.user_id,
+                    org_id=form.org_id,
+                    trial_id=form.trial_id,
                     module_id=form.module_id,
                     deliverable_id=form.deliverable_id,
                     section_id=section.id,
+                    required_level=AccessLevel.VIEW,
                 )
-                can_see = section_level >= AccessLevel.VIEW
+                can_see = has_access
 
             if not can_see:
                 continue
