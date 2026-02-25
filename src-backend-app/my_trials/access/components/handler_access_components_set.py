@@ -111,13 +111,18 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
 
     is_team = form.target_team_id is not None
 
-    # Build parent_id lookup from the components list so we can derive
+    # Build parent_id lookups from the components list so we can derive
     # module_id / deliverable_id for deeper levels without extra DB queries.
-    # { component_id → parent_id }  for deliverables and sections
-    parent_map: dict[int, Optional[int]] = {
+    # Keep separate maps to avoid ID collisions between component types.
+    deliverable_parent_map: dict[int, Optional[int]] = {
         c.component_id: c.parent_id
         for c in form.components
-        if c.component_type in ("deliverable", "section")
+        if c.component_type == "deliverable"
+    }
+    section_parent_map: dict[int, Optional[int]] = {
+        c.component_id: c.parent_id
+        for c in form.components
+        if c.component_type == "section"
     }
 
     granted = 0
@@ -198,7 +203,7 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
                 )
 
             elif ctype == "deliverable":
-                module_id = parent_map.get(cid)  # parent_id of a deliverable = module_id
+                module_id = deliverable_parent_map.get(cid)  # parent_id of a deliverable = module_id
                 await _upsert_or_revoke(
                     db=db,
                     is_team=is_team,
@@ -236,8 +241,8 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
                 )
 
             elif ctype == "section":
-                deliverable_id = parent_map.get(cid)          # parent_id of a section = deliverable_id
-                module_id = parent_map.get(deliverable_id)    # parent_id of that deliverable = module_id
+                deliverable_id = section_parent_map.get(cid)              # parent_id of a section = deliverable_id
+                module_id = deliverable_parent_map.get(deliverable_id)    # parent_id of that deliverable = module_id
                 await _upsert_or_revoke(
                     db=db,
                     is_team=is_team,
