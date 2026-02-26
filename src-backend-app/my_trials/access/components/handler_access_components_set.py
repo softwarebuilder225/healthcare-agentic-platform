@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import (
     MyTrialUserTrialAccess,
     MyTrialUserModuleAccess,
@@ -288,6 +289,13 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
 
         await db.commit()
 
+        # Invalidate stale Redis cache so permission changes take effect immediately
+        checker = PermissionChecker(db)
+        if form.target_user_id and form.target_org_id:
+            await checker.invalidate_user_cache(form.target_user_id, form.target_org_id, trial_id=form.trial_id)
+        elif form.target_team_id:
+            await checker.invalidate_team_cache(form.target_team_id, trial_id=form.trial_id)
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message=f"Permissions updated: {granted} granted/updated, {revoked} revoked",
@@ -362,17 +370,19 @@ if __name__ == "__main__":
 
     # Simulates frontend POSTing back the scope output after user edits
     request = SetPermissionsForm(
-        trial_id=1,
-        target_user_id=2,
-        target_org_id=1,
+        trial_id=4,
+        target_user_id=43,
+        target_org_id=159,
         user_id=1,
         org_id=1,
         components=[
-            PermissionComponent(component_type="trial",       component_id=1,  parent_id=None, access_level="view"),
-            PermissionComponent(component_type="module",      component_id=1,  parent_id=1,    access_level=None),
-            PermissionComponent(component_type="deliverable", component_id=1,  parent_id=1,    access_level="member"),
-            PermissionComponent(component_type="section",     component_id=1,  parent_id=1,    access_level=None),
-            PermissionComponent(component_type="section",     component_id=2,  parent_id=1,    access_level="admin"),
+            PermissionComponent(component_type="trial",       component_id=4,  parent_id=None, access_level="view"),
+            PermissionComponent(component_type="module",      component_id=15, parent_id=4,    access_level=None),
+            PermissionComponent(component_type="deliverable", component_id=19, parent_id=15,   access_level="deny"),
+            # PermissionComponent(component_type="deliverable", component_id=18, parent_id=15,   access_level=None),
+            # PermissionComponent(component_type="section",     component_id=17, parent_id=18,   access_level=None),
+            # PermissionComponent(component_type="module",      component_id=16, parent_id=4,    access_level=None),
+            # PermissionComponent(component_type="module",      component_id=14, parent_id=4,    access_level=None),
         ]
     )
 
