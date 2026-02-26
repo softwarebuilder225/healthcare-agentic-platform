@@ -2,6 +2,7 @@ import logging
 from typing import Optional, List
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from common.utils.utils_documents import upload_document_to_s3, delete_s3_objects
 
 from common.db.dependencies import DBSession
@@ -38,10 +39,29 @@ class UpdateDataHubItemForm(BaseModel):
 async def handler(form: UpdateDataHubItemForm, db: DBSession):
     try:
         settings = get_settings()
-        q = select(MyTrialDataHub).where(
-            MyTrialDataHub.id == form.id
-        )
-        item = (await db.execute(q)).scalar_one_or_none()
+        q = select(MyTrialDataHub).where(MyTrialDataHub.id == form.id)
+
+        # Retry once for transient stale/dropped pooled connections.
+        item = None
+        for attempt in range(2):
+            try:
+                item = (await db.execute(q)).scalar_one_or_none()
+                break
+            except DBAPIError as db_err:
+                err_text = str(db_err).lower()
+                is_transient_conn_drop = (
+                    "connectiondoesnotexisterror" in err_text
+                    or "connection was closed in the middle of operation" in err_text
+                )
+                if attempt == 0 and is_transient_conn_drop:
+                    logger.warning("Transient DB connection drop while fetching data hub item; retrying once")
+                    try:
+                        await db.rollback()
+                    except Exception:
+                        pass
+                    continue
+                raise
+
         if not item:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
@@ -195,7 +215,7 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
             message="Data hub item updated",
             data={
                 "id": item.id,
-                "org_id": item.org_id,
+                "org_id": form.org_id,
                 "title": item.title,
                 "file_name": item.file_name,
                 "file_type": item.file_type,
