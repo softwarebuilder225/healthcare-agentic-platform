@@ -34,6 +34,7 @@ from docx.table import Table
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import RGBColor
 from my_trials.generate.generate_protocol_template import ClinicalTrialProtocol
+from my_trials.generate.doc_header_footer_filler import fill_header_footer
 
 from common.utils.utils_litellm import LiteLLMClient, ModelProvider
 from common.utils.config_settings import get_settings
@@ -154,7 +155,7 @@ def get_section_props(doc):
         })
     return sections
 
-def create_doc_json(filepath, output_json: Path | None = None, source_label: str = ""):
+def create_doc_json(filepath, source_label: str = ""):
     doc = Document(filepath)
     # ── Section / page layout ─────────────────────────────────────────────────
     sections_data = get_section_props(doc)
@@ -213,10 +214,6 @@ def create_doc_json(filepath, output_json: Path | None = None, source_label: str
         "body":        body,
     }
 
-    if output_json:
-        with open(output_json, "w", encoding="utf-8") as f:
-            json.dump(doc_structure, f, indent=2, ensure_ascii=False)
-        logger.debug("Document structure saved to %s", output_json)
     logger.debug(
         "Document parsed — sections: %d, headers/footers: %d, body elements: %d "
         "(%d paragraphs, %d tables)",
@@ -333,15 +330,42 @@ SECTION NUMBERING:
 
 # ── Protocol context helpers ─────────────────────────────────────────────────
 
-# Human-readable descriptions used in the semantic classifier prompt.
-_SECTION_DESCRIPTIONS: dict[str, str] = {
-    "section_objectives_endpoints":  "Study objectives (primary, secondary, exploratory) and their corresponding endpoints.",
-    "section_study_design":          "Overall study design, scientific rationale, dose justification, end-of-study definition.",
-    "section_eligibility_criteria":  "Inclusion and exclusion criteria, study population, screen failures, recruitment strategies.",
-    "section_study_intervention":    "Investigational product description, dosing, administration, storage, blinding, randomisation, concomitant medications.",
-    "section_schedule_activities":   "Schedule of activities table, visit windows, assessments and procedures.",
-    "section_statistical":           "Statistical hypotheses, sample size, analysis populations, primary/secondary analyses, interim analyses.",
+_AGENT_TYPE_TO_SECTION_KEY: dict[str, str] = {
+    "objectives_endpoints":       "section_objectives_endpoints",
+    "study_design":               "section_study_design",
+    "eligibility_criteria":       "section_eligibility_criteria",
+    "study_intervention":         "section_study_intervention",
+    "schedule_activities":        "section_schedule_activities",
+    "statistical_considerations": "section_statistical",
 }
+
+
+def _load_section_descriptions() -> dict[str, str]:
+
+    json_path = Path(__file__).parent.parent.parent / "_initialize" / "agent_master" / "agent_master_init_protocol.json"
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            data = json.load(f)
+        result: dict[str, str] = {}
+        for agent in data.get("agent_masters", []):
+            section_key = _AGENT_TYPE_TO_SECTION_KEY.get(agent.get("agent_type", ""))
+            description = agent.get("agent_description", "").strip()
+            if section_key and description:
+                result[section_key] = description
+        logger.debug(
+            "section descriptions loaded from %s (%d entries)",
+            json_path.name, len(result),
+        )
+        return result
+    except Exception as exc:
+        logger.warning(
+            "Could not load section descriptions from %s: %s — classifier will have no catalogue",
+            json_path, exc,
+        )
+        return {}
+
+
+_SECTION_DESCRIPTIONS: dict[str, str] = _load_section_descriptions()
 
 def _semantic_classify_batch(headings: list[str], llm_client: LiteLLMClient) -> dict[str, list[str]]:
     """
@@ -372,7 +396,7 @@ No commentary, no markdown fences.
 Headings to classify:
 {headings_json}
 """
-    raw = llm_client.generate_response(prompt, max_tokens=512, temperature=0.0)
+    raw = llm_client.generate_response(prompt)
     raw = re.sub(r"^```json\s*", "", raw)
     raw = re.sub(r"^```\s*",     "", raw)
     raw = re.sub(r"\s*```\s*$",  "", raw)
@@ -597,10 +621,10 @@ def call_llm_for_section(
 
     logger.info(
         "section '%s': sending %d elements (~%d tokens) | context keys: %s",
-        heading[:50], len(flat), len(prompt) // 4, list(section_context.keys()),
+        heading[:50], len(flat), len(prompt) // 4, f"{list(section_context.keys())}" + f" (relevant_sections: {list(section_context['relevant_sections'].keys())})" if "relevant_sections" in section_context else "",
     )
 
-    raw = llm_client.generate_response(prompt, system_prompt=SYSTEM_PROMPT, max_tokens=4096, temperature=0.0)
+    raw = llm_client.generate_response(prompt, system_prompt=SYSTEM_PROMPT)
 
     # Strip markdown fences if present
     raw = re.sub(r"^```json\s*", "", raw)
@@ -854,10 +878,14 @@ def protocol_section_filler(protocol:ClinicalTrialProtocol, trial_id: int, s3_te
     logger.info("total unique patches collected: %d", len(all_patches))
 
     # Apply patches to docx
-    logger.info("[4/4] applying patches to document")
+    logger.info("[4/5] applying patches to document")
     template_stream.seek(0)
     doc = Document(template_stream)
     apply_patches(doc, all_patches)
+
+    # Fill header / footer textboxes
+    logger.info("[5/5] filling header/footer")
+    fill_header_footer(doc, protocol, llm_client)
 
     # Save filled document and upload to same folder as template key
     doc_bytes = BytesIO()
@@ -880,7 +908,3 @@ def protocol_section_filler(protocol:ClinicalTrialProtocol, trial_id: int, s3_te
     logger.info("doc_section_filler complete")
     logger.info("filled document uploaded to S3: %s (bucket=%s)", output_key, sc.bucket)
     return output_key
-
-
-if __name__ == "__main__":
-    protocol_section_filler(None, 13, "protocol-documents/13/")
