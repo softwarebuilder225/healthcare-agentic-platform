@@ -2,6 +2,7 @@ import logging
 from typing import Optional, List
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from common.utils.utils_documents import upload_document_to_s3, delete_s3_objects
 
 from common.db.dependencies import DBSession
@@ -195,7 +196,7 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
             message="Data hub item updated",
             data={
                 "id": item.id,
-                "org_id": item.org_id,
+                "org_id": form.org_id,
                 "title": item.title,
                 "file_name": item.file_name,
                 "file_type": item.file_type,
