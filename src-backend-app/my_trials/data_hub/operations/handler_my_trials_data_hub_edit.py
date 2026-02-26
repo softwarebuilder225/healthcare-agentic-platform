@@ -141,7 +141,7 @@ async def handler(form: EditDataHubItemForm, db: DBSession):
 			message="Retrieved data hub item" if not patch_requested else "Data hub item metadata updated",
 			data={
 				"id": item.id,
-				"org_id": item.org_id,
+				"org_id": form.org_id,
 				"source_id_hash": item.source_id_hash,
 				"s3_url": item.s3_url,
 				"source_content_hash": item.source_content_hash,
