@@ -151,7 +151,6 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 					normalized_file_type = normalized_file_type[:50]
 
 		new_item = MyTrialDataHub(
-			org_id=form.org_id,
 			trial_id=form.my_trials_id,
 			source_id_hash=form.source_id_hash,
 			s3_url=s3_key,
@@ -219,7 +218,7 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 			message="Data hub item added successfully",
 			data={
 				"id": new_item.id,
-				"org_id": new_item.org_id,
+				"org_id": form.org_id,
 				"trial_id": new_item.trial_id,
 				"title": new_item.title,
 				"file_name": new_item.file_name,

@@ -178,7 +178,7 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 		responses: List[DataHubItemResponse] = [
 			DataHubItemResponse(
 				id=i.id,
-				org_id=i.org_id,
+				org_id=form.org_id,
 				title=i.title,
 				file_name=i.file_name,
 				file_type=i.file_type,
