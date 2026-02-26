@@ -34,7 +34,7 @@ from common.models.my_trials.chat_models import (
 )
 
 # Import the components router
-from my_trials.components.component_routes import component_router
+from my_trials.admin_components.component_routes import component_router
 
 # Import the data hub router
 from my_trials.data_hub.data_hub_routes import data_hub_router
