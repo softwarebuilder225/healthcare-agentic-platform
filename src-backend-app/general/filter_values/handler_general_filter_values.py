@@ -3,8 +3,9 @@ from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from common.db.dependencies import DBSession
+from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.permissions.permission_checker import PermissionChecker
 from common.models.deliverable_models import DeliverableSectionConfig
 from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
@@ -21,6 +22,9 @@ class GeneralFilterValuesForm(BaseModel):
     """Request model for general filter values"""
     module              : str = Field(..., description="Module name to get filter values for")
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
+    user_id             : Optional[int] = Field(None, description="User ID")
+    is_kitsa_admin      : bool = Field(False, description="Whether the user is a Kitsa admin")
+    trial_id            : Optional[int] = Field(None, description="Trial ID to filter by")
     deliverable_id      : Optional[int] = Field(None, description="Selected Deliverable ID")
 
     model_config = {
@@ -33,18 +37,46 @@ class GeneralFilterValuesForm(BaseModel):
     }
 
 
-async def handler(form: GeneralFilterValuesForm, db: DBSession):
+async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB):
     """FastAPI async handler for general filter values"""
     try:
         org_id = form.active_org_id
         module = form.module
+
+        # Use portal DB for my_trials modules, website DB for all others
+        _portal_modules = {'my_trials_dashboard', 'content_sections'}
+        db = db_t if module in _portal_modules else db_m
         
         # Initialize output
         output = {}
 
         if module == 'my_trials_dashboard':
-            # We need to get all unique tags and return it in this reponse.
+            # Resolve accessible trial IDs for this user
+            checker = PermissionChecker(db)
+            accessible_trial_ids = await checker.get_accessible_trial_ids(
+                user_id=form.user_id,
+                org_id=org_id,
+                is_kitsa_admin=form.is_kitsa_admin,
+            )
+
+            # Get unique tags from accessible trials, optionally filtered by a specific trial_id
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(MyTrial.tags, ','),
+                    ','
+                )))
+            ).where(MyTrial.id.in_(accessible_trial_ids))
+
+            if form.trial_id:
+                tags_query = tags_query.where(MyTrial.id == form.trial_id)
+
+            tags_query = tags_query.distinct()
+
+            tags_result = await db.execute(tags_query)
+            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+
             output = {
+                'tags': sorted(unique_tags),  # Sort tags alphabetically
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in TrialStatus
@@ -144,25 +176,6 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 ],
             }
 
-        elif module == 'sections_dashboard':
-            if not form.deliverable_id:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="deliverable_id is required for sections_dashboard",
-                    data=None
-                )
-
-            output = {
-                'status': [
-                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
-                    for status in SectionStatus
-                ],
-                'section_types': [
-                    {'value': section_type.value, 'label': section_type.value.replace('_', ' '.title())}
-                    for section_type in SectionType
-                ]
-            }
-
         elif module == 'knowledge_base_dashboard':
             if not form.deliverable_id:
                 return StandardResponse(
@@ -212,8 +225,8 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     data=None
                 )
             
-            # Get deliverable unique ID to determine content sections
-            deliverable_uq_id = deliverable.deliverable_uq_id.value
+            # Get deliverable type to determine content sections
+            deliverable_uq_id = deliverable.deliverable_type.value
             
             # Get content sections from central configuration
             content_section_types = DeliverableSectionConfig.get_content_sections_with_labels(deliverable_uq_id)
@@ -239,88 +252,83 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 
 
 if __name__ == "__main__":
-    from common.utils.utils_test import test_handler
-    
-    # # Test my_trials_dashboard
-    # request_my_trials = GeneralFilterValuesForm(
-    #     module="my_trials_dashboard",
-    #     active_org_id=1,
-    # )
-    
-    # # Test site_selection (for site selections)
-    # request_site_selection = GeneralFilterValuesForm(
-    #     module="site_selection",
-    #     active_org_id=1,
-    # )
-    
-    # # Test site_selection_dashboard (for sites within site selections)
-    # request_site_selection_dashboard = GeneralFilterValuesForm(
-    #     module="site_selection_dashboard",
-    #     active_org_id=1,
-    # )
+    import asyncio, os
+    os.environ['STAGE'] = 'dev'
+    os.environ['TYPE'] = 'portal'  # Needed to initialise portal DB session factory
 
-    # # Test site_feasibility_dashboard (for sites within site selections)
-    # request_site_feasibility_dashboard = GeneralFilterValuesForm(
-    #     module="site_feasibility_dashboard",
-    #     active_org_id=1,
-    # )
-    
-    # Test sections_dashboard (for sections within site selections)
-    request_sections_dashboard = GeneralFilterValuesForm(
-        module="sections_dashboard",
-        deliverable_id=1,
-    )
-    
-    # # Test knowledge_base_dashboard
-    # request_knowledge_base_dashboard = GeneralFilterValuesForm(
-    #     module="knowledge_base_dashboard",
-    #     active_org_id=1,
-    #     deliverable_id=1,
-    # )
-    
-    # # Test content_sections for protocol
-    # request_content_sections_protocol = GeneralFilterValuesForm(
-    #     module="content_sections",
-    #     active_org_id=1,
-    #     deliverable_id=3,  # protocol
-    # )
-    
-    # # Test content_sections for CSR
-    # request_content_sections_csr = GeneralFilterValuesForm(
-    #     module="content_sections",
-    #     active_org_id=1,
-    #     deliverable_id=10,  # CSR
-    # )
+    from common.db.multi_db_session import get_multi_db
+    from common.cache.redis_config import get_redis_client
 
-    
-    # print("\nTesting my_trials_dashboard:")
-    # result = test_handler(handler, request_my_trials, stage='dev')
-    # print(result)
-    
-    # print("\nTesting site_selection:")
-    # result = test_handler(handler, request_site_selection, stage='dev')
-    # print(result)
-    
-    # print("\nTesting site_selection_dashboard:")
-    # result = test_handler(handler, request_site_selection_dashboard, stage='dev')
-    # print(result)
+    async def run():
+        async for db_m in get_multi_db('website'):
+            async for db_t in get_multi_db('portal'):
 
-    # print("\nTesting site_feasibility_dashboard:")
-    # result = test_handler(handler, request_site_feasibility_dashboard, stage='dev')
-    # print(result)
-    
-    print("\nTesting sections_dashboard:")
-    result = test_handler(handler, request_sections_dashboard, stage='dev')
-    print(result)
-    
-    # print("\nTesting knowledge_base_dashboard:")
-    # result = test_handler(handler, request_knowledge_base_dashboard, stage='dev')
-    # print(result)
-    
-    # print("\nTesting content_sections (protocol):")
-    # result = test_handler(handler, request_content_sections_protocol, stage='dev')
-    # print(result)
-    
-    # print("\nTesting content_sections (CSR):")
-    # result = test_handler(handler, request_content_sections_csr, stage='dev')
-    # print(result)
+                # Test my_trials_dashboard
+                request_my_trials = GeneralFilterValuesForm(
+                    module="my_trials_dashboard",
+                    active_org_id=1,
+                    user_id=1,
+                    is_kitsa_admin=False,
+                )
+                print("\nTesting my_trials_dashboard:")
+                result = await handler(request_my_trials, db_m, db_t)
+                print(result)
+
+                # Test site_selection
+                request_site_selection = GeneralFilterValuesForm(
+                    module="site_selection",
+                    active_org_id=1,
+                )
+                print("\nTesting site_selection:")
+                result = await handler(request_site_selection, db_m, db_t)
+                print(result)
+
+                # Test site_selection_dashboard
+                request_site_selection_dashboard = GeneralFilterValuesForm(
+                    module="site_selection_dashboard",
+                    active_org_id=1,
+                )
+                print("\nTesting site_selection_dashboard:")
+                result = await handler(request_site_selection_dashboard, db_m, db_t)
+                print(result)
+
+                # Test site_feasibility_dashboard
+                request_site_feasibility_dashboard = GeneralFilterValuesForm(
+                    module="site_feasibility_dashboard",
+                    active_org_id=1,
+                )
+                print("\nTesting site_feasibility_dashboard:")
+                result = await handler(request_site_feasibility_dashboard, db_m, db_t)
+                print(result)
+
+                # Test knowledge_base_dashboard
+                request_knowledge_base_dashboard = GeneralFilterValuesForm(
+                    module="knowledge_base_dashboard",
+                    active_org_id=1,
+                    deliverable_id=1,
+                )
+                print("\nTesting knowledge_base_dashboard:")
+                result = await handler(request_knowledge_base_dashboard, db_m, db_t)
+                print(result)
+
+                # Test content_sections for protocol
+                request_content_sections_protocol = GeneralFilterValuesForm(
+                    module="content_sections",
+                    active_org_id=1,
+                    deliverable_id=3,  # protocol
+                )
+                print("\nTesting content_sections (protocol):")
+                result = await handler(request_content_sections_protocol, db_m, db_t)
+                print(result)
+
+                # Test content_sections for CSR
+                request_content_sections_csr = GeneralFilterValuesForm(
+                    module="content_sections",
+                    active_org_id=1,
+                    deliverable_id=10,  # CSR
+                )
+                print("\nTesting content_sections (CSR):")
+                result = await handler(request_content_sections_csr, db_m, db_t)
+                print(result)
+
+    asyncio.run(run())
