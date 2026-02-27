@@ -5,16 +5,10 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import (
-    SectionContentVersion
-)
-# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance
-# from common.sqlalchemy_models.my_trials._main.approval import (
-#     WorkflowStageInstance, 
-#     WorkflowStage
-# )
-from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection, MyTrialStage
+from common.sqlalchemy_models.my_trials._main.approval import SectionContentVersion
+from common.sqlalchemy_models.my_trials._main.enum import WorkflowStatus, AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -61,10 +55,9 @@ class StartEditResponse(BaseModel):
 
 async def handler(form: StartEditContentForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
+        # First verify deliverable exists
         deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id,
-            MyTrialDeliverable.org_id == form.org_id
+            MyTrialDeliverable.id == form.deliverable_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -76,10 +69,10 @@ async def handler(form: StartEditContentForm, db: DBSession):
                 data=None
             )
         
-        # Verify the protocol section exists and belongs to the protocol
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        # Verify the section exists and belongs to the deliverable
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -108,27 +101,39 @@ async def handler(form: StartEditContentForm, db: DBSession):
                 data=None
             )
         
-        # TODO: Refactor to use MyTrialStage for permission check
-        # Check if user has permission (assigned to an editable workflow stage for this section)
-        # workflow_permission_query = select(WorkflowStageInstance).join(
-        #     WorkflowStage,
-        #     WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        # ).where(
-        #     WorkflowStageInstance.section_id == form.section_id,
-        #     WorkflowStageInstance.member_ids.contains([form.user_id]),  # Check if user_id is in member_ids array
-        #     WorkflowStageInstance.is_current == True,   # Only current stage assignments
-        #     WorkflowStageInstance.is_editable == True  # Only editable stages can edit content
-        # )
-        # 
-        # workflow_permission_result = await db.execute(workflow_permission_query)
-        # workflow_assignment = workflow_permission_result.scalar_one_or_none()
-        # 
-        # if not workflow_assignment:
-        #     return StandardResponse(
-        #         status=ResponseStatus.ERROR,
-        #         message="Access denied. Only users assigned to editable workflow stages can edit content for this section.",
-        #         data=None
-        #     )
+        # Check if user has permission to edit (must have MEMBER+ access to current stage)
+        current_stage_query = select(MyTrialStage).where(
+            MyTrialStage.section_id == form.section_id,
+            MyTrialStage.status == WorkflowStatus.IN_PROGRESS.value
+        )
+        
+        current_stage_result = await db.execute(current_stage_query)
+        current_stage = current_stage_result.scalar_one_or_none()
+        
+        if not current_stage:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="No active workflow stage found for this section.",
+                data=None
+            )
+        
+        # Use PermissionChecker to validate stage access
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=section.trial_id,
+            section_id=form.section_id,
+            stage_id=current_stage.id,
+            required_level=AccessLevel.MEMBER
+        )
+        
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Access denied. You do not have permission to edit content for this workflow stage.",
+                data=None
+            )
 
         # Check current lock status
         current_is_locked = content_version.is_locked

@@ -6,12 +6,10 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-# TODO: Refactor to use RefStages instead of deleted WorkflowStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection, MyTrialStage
 from common.sqlalchemy_models.my_trials._main.approval import (
     SectionContentVersion, 
     SectionEventLog
-    # WorkflowStage
 )
 from common.utils.utils_user_details import _get_user_details
 
@@ -74,10 +72,9 @@ class SectionEventLogResponse(BaseModel):
     events: List[EventLogEntry]
 
 async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
-    """Validate that deliverable and section exist and belong to organization"""
+    """Validate that deliverable and section exist"""
     deliverable_query = select(MyTrialDeliverable).where(
-        MyTrialDeliverable.id == deliverable_id,
-        MyTrialDeliverable.org_id == org_id
+        MyTrialDeliverable.id == deliverable_id
     )
     deliverable_result = await db.execute(deliverable_query)
     deliverable = deliverable_result.scalar_one_or_none()
@@ -85,9 +82,9 @@ async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_
     if not deliverable:
         return None, None, "Deliverable not found or access denied"
     
-    section_query = select(SectionList).where(
-        SectionList.id == section_id,
-        SectionList.deliverable_id == deliverable_id
+    section_query = select(MyTrialSection).where(
+        MyTrialSection.id == section_id,
+        MyTrialSection.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
@@ -187,10 +184,10 @@ async def handler(form: GetSectionEventLogs, db: DBSession):
         if stage_ids:
             stage_ids = list(set(stage_ids))  # Remove duplicates
             stage_query = select(
-                WorkflowStage.id,
-                WorkflowStage.stage_name,
-                WorkflowStage.stage_type
-            ).where(WorkflowStage.id.in_(stage_ids))
+                MyTrialStage.id,
+                MyTrialStage.stage_name,
+                MyTrialStage.stage_type
+            ).where(MyTrialStage.id.in_(stage_ids))
             
             stage_result = await db.execute(stage_query)
             stages = stage_result.all()
@@ -198,7 +195,7 @@ async def handler(form: GetSectionEventLogs, db: DBSession):
             stage_details = {
                 stage.id: {
                     "stage_name": stage.stage_name,
-                    "stage_type": stage.stage_type.value
+                    "stage_type": stage.stage_type
                 } 
                 for stage in stages
             }
@@ -286,9 +283,9 @@ if __name__ == "__main__":
     version_event_logs_request = GetSectionEventLogs(
         user_id=55,
         org_id=1,
-        deliverable_id=1,
-        section_id=1,
-        content_version_id=2
+        deliverable_id=17,
+        section_id=11,
+        content_version_id=1
     )
-    result = test_handler(handler, version_event_logs_request, stage='dev')
+    result = test_handler(handler, version_event_logs_request, stage='dev', db='t')
     print("Version-specific event logs result:", result)

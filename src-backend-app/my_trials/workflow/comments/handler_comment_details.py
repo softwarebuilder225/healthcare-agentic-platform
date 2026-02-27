@@ -111,8 +111,7 @@ ContentCommentEntry.model_rebuild()
 async def _validate_deliverable_section_content(db: DBSession, org_id: int, deliverable_id: int, section_id: int, content_version_id: int):
     """Validate that deliverable, section, and content version exist and belong to organization"""
     deliverable_query = select(MyTrialDeliverable).where(
-        MyTrialDeliverable.id == deliverable_id,
-        MyTrialDeliverable.org_id == org_id
+        MyTrialDeliverable.id == deliverable_id
     )
     deliverable_result = await db.execute(deliverable_query)
     deliverable = deliverable_result.scalar_one_or_none()
@@ -120,9 +119,9 @@ async def _validate_deliverable_section_content(db: DBSession, org_id: int, deli
     if not deliverable:
         return None, None, None, "Deliverable not found or access denied"
     
-    section_query = select(SectionList).where(
-        SectionList.id == section_id,
-        SectionList.deliverable_id == deliverable_id
+    section_query = select(MyTrialSection).where(
+        MyTrialSection.id == section_id,
+        MyTrialSection.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
@@ -468,10 +467,10 @@ if __name__ == "__main__":
     print("\n=== Test 2: Get All Comments Including Deleted ===")
     all_comments_request = GetContentCommentsForm(
         org_id=1,
-        deliverable_id=69,
-        section_id=6,
+        deliverable_id=17,
+        section_id=11,
         content_version_id=1,
         include_deleted=False
     )
-    result = test_handler(handler, all_comments_request, stage='dev')
+    result = test_handler(handler, all_comments_request, stage='dev',db='t')
     print("All comments result:", result)

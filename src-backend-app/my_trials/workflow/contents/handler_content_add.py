@@ -61,10 +61,9 @@ class ContentResponse(BaseModel):
 
 async def handler(form: CopyMessageToSectionForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
+        # First verify deliverable exists
         deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id       == form.deliverable_id,
-            MyTrialDeliverable.org_id   == form.org_id
+            MyTrialDeliverable.id == form.deliverable_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -77,9 +76,9 @@ async def handler(form: CopyMessageToSectionForm, db: DBSession):
             )
         
         # Find the section by ID and deliverable_id
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
