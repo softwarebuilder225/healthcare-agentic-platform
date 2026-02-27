@@ -312,8 +312,8 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_section_event_log_content_version_id', 'section_event_log', ['content_version_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_action', 'section_event_log', ['action'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_user_id', 'section_event_log', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_from_stage_uq_id', 'section_event_log', ['from_stage_uq_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_to_stage_uq_id', 'section_event_log', ['to_stage_uq_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_section_event_log_from_stage_id', 'section_event_log', ['from_stage_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_section_event_log_to_stage_id', 'section_event_log', ['to_stage_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_from_status', 'section_event_log', ['from_status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_section_event_log_to_status', 'section_event_log', ['to_status'], 'my_trials')
     
