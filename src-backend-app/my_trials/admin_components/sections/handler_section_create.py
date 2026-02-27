@@ -4,14 +4,18 @@ Create one or more sections for a deliverable
 """
 
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+import logging
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefSections
 from common.sqlalchemy_models.my_trials._main.enum import SectionType
+from my_trials.admin_components.sections.util_section_initialize import initialize_section_agents
+
+logger = logging.getLogger(__name__)
 
 
 class CreateSectionForm(BaseModel):
@@ -35,8 +39,15 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
         
     Returns:
         StandardResponse with list of created sections or error
+        
+    Features:
+        - Creates sections from RefSections templates
+        - Automatically initializes corresponding agent for each section
+        - Agent type matches section type (e.g., objectives_endpoints section → objectives_endpoints agent)
+        - Transactional: all-or-nothing (sections + agents must succeed together)
     """
     created_sections = []
+    total_agents_created = 0
     
     try:
         # Verify deliverable exists and get its type once
@@ -121,7 +132,8 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
             db.add(section)
             await db.flush()  # Flush to get ID
             
-            created_sections.append({
+            # Initialize section data
+            section_data = {
                 "id": section.id,
                 "trial_id": section.trial_id,
                 "module_id": section.module_id,
@@ -129,16 +141,55 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
                 "section_type": section.section_type.value if section.section_type else None,
                 "section_name": section.section_name,
                 "section_description": section.section_description,
-                "sequence_order": section.sequence_order
-            })
+                "sequence_order": section.sequence_order,
+                "agents_created": 0,
+                "agent_types": []
+            }
+            
+            # Automatically initialize agent matching the section type
+            # Agent type matches section type (e.g., objectives_endpoints section → objectives_endpoints agent)
+            agent_config = [
+                {
+                    "agent_type": section_type.value  # Use section_type as agent_type
+                }
+            ]
+            
+            agent_result = await initialize_section_agents(
+                db=db,
+                deliverable_id=form.deliverable_id,
+                section_id=section.id,
+                agent_assignments=agent_config
+            )
+            
+            section_data["agents_created"] = agent_result["agents_created"]
+            section_data["agent_types"] = agent_result["agent_types"]
+            total_agents_created += agent_result["agents_created"]
+            
+            logger.info(
+                f"Initialized {agent_result['agents_created']} agents for section {section.id} "
+                f"({section_type_str}): {agent_result['agent_types']}"
+            )
+            
+            created_sections.append(section_data)
         
         # Commit all successful creates
         await db.commit()
         
+        # Build success message
+        message = f"Successfully created {len(created_sections)} section(s)"
+        if total_agents_created > 0:
+            message += f" with {total_agents_created} agent(s)"
+        
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"Successfully created {len(created_sections)} section(s)",
-            data=created_sections
+            message=message,
+            data={
+                "sections": created_sections,
+                "summary": {
+                    "sections_created": len(created_sections),
+                    "agents_created": total_agents_created
+                }
+            }
         )
         
     except Exception as e:
@@ -153,13 +204,13 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
+    # Create sections with automatic agent initialization
     request = CreateSectionForm(
         trial_id=1,
         module_id=1,
-        deliverable_id=1,
+        deliverable_id=17,
         sections=[
             "objectives_endpoints",
-            "study_design"
         ],
         user_id=1,
         org_id=1
