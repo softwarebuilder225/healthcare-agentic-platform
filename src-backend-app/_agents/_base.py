@@ -26,7 +26,11 @@ from sqlalchemy import select, desc
 from common.sqlalchemy_models.my_trials._agent.chat import ConversationSummary, ConversationMessage
 from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-from my_trials._util.utils_conversation import get_section_background, get_trial_background
+from my_trials._util.utils_conversation import (
+    get_trial_context_for_deliverable,
+    get_deliverable_context,
+    get_section_context
+)
 from common.utils.util_ml import get_bedrock_model_config
 
 
@@ -127,14 +131,16 @@ class BaseSectionAgent:
         """Register dynamic instructions following Pydantic AI's recommended pattern."""
         
         @self._agent_instance.instructions
-        async def add_trial_background(ctx: RunContext[SectionAgentDeps]) -> str:
-            """Add trial background information as instruction."""
-            return await self._get_trial_background_context(ctx.deps.deliverable_id, ctx.deps.db_session)
-        
-        @self._agent_instance.instructions
-        async def add_section_info(ctx: RunContext[SectionAgentDeps]) -> str:
-            """Add section-specific information as instruction."""
-            return await self._get_section_info_context(ctx.deps.deliverable_id, ctx.deps.section_id, ctx.deps.db_session)
+        async def add_trial_deliverable_section_background(ctx: RunContext[SectionAgentDeps]) -> str:
+            """Add complete background: trial, deliverable, and section context."""
+            # Get all three levels of context
+            trial_ctx = await self._format_trial_context(ctx.deps.deliverable_id, ctx.deps.db_session)
+            deliverable_ctx = await self._format_deliverable_context(ctx.deps.deliverable_id, ctx.deps.db_session)
+            section_ctx = await self._format_section_context(ctx.deps.section_id, ctx.deps.db_session)
+            
+            # Combine non-empty contexts
+            contexts = [c for c in [trial_ctx, deliverable_ctx, section_ctx] if c]
+            return "\n\n".join(contexts) if contexts else ""
         
         @self._agent_instance.instructions
         async def add_conversation_context(ctx: RunContext[SectionAgentDeps]) -> str:
@@ -325,20 +331,25 @@ Citable sources: FDA/EMA/ICH guidance, trial precedents (NCT numbers), published
                 # Get conversation history
                 conversation_history = ctx.deps.conversation_history or ""
                 
-                # Get trial background and section context (critical for draft quality)
+                # Get all three levels of context (critical for draft quality)
                 # The conversational agent had this via dynamic instructions, but the
                 # draft agent is a separate instance and needs it explicitly.
-                trial_context = await self._get_trial_background_context(
+                trial_context = await self._format_trial_context(
                     ctx.deps.deliverable_id, ctx.deps.db_session
                 )
-                section_context = await self._get_section_info_context(
-                    ctx.deps.deliverable_id, ctx.deps.section_id, ctx.deps.db_session
+                deliverable_context = await self._format_deliverable_context(
+                    ctx.deps.deliverable_id, ctx.deps.db_session
+                )
+                section_context = await self._format_section_context(
+                    ctx.deps.section_id, ctx.deps.db_session
                 )
                 
                 # Build the complete formal prompt with all available context
                 context_blocks = []
                 if trial_context:
                     context_blocks.append(trial_context)
+                if deliverable_context:
+                    context_blocks.append(deliverable_context)
                 if section_context:
                     context_blocks.append(section_context)
                 context_blocks.append(f"CONVERSATION CONTEXT:\n{conversation_history}")
@@ -358,6 +369,7 @@ Write the section now."""
                 logger.info(f"Agent Type: {self.agent_type}")
                 logger.info(f"Prompt Template File: {prompt_file}")
                 logger.info(f"Trial context: {len(trial_context)} chars" if trial_context else "No trial context")
+                logger.info(f"Deliverable context: {len(deliverable_context)} chars" if deliverable_context else "No deliverable context")
                 logger.info(f"Section context: {len(section_context)} chars" if section_context else "No section context")
                 logger.info("--- COMPLETE PROMPT BEING SENT TO LLM ---")
                 logger.info(formal_prompt[:2000])  # First 2000 chars
@@ -590,25 +602,9 @@ Write the section now."""
         result = await db_session.execute(stmt)
         return result.scalar_one_or_none()
     
-    async def _get_section_info_context(self, deliverable_id: int, section_id: int, db_session: AsyncSession) -> str:
-        """Get section-specific information from SectionInfo table."""
-        
-        section_infos = await get_section_background(db_session, deliverable_id, section_id)
-        
-        if not section_infos:
-            return ""
-        
-        context_parts = ["=== SECTION SPECIFIC INSTRUCTIONS ==="]
-        for info in section_infos:
-            context_parts.append(f"\n[{info['type'].upper()}]")
-            context_parts.append(info['content'])
-        
-        return "\n".join(context_parts)
-    
-    async def _get_trial_background_context(self, deliverable_id: int, db_session: AsyncSession) -> str:
-        """Get general trial background information from ProtocolTrialInfo table."""
-        
-        trial_info = await get_trial_background(db_session, deliverable_id)
+    async def _format_trial_context(self, deliverable_id: int, db_session: AsyncSession) -> str:
+        """Format trial-level metadata (title, conditions) for agent context."""
+        trial_info = await get_trial_context_for_deliverable(db_session, deliverable_id)
         
         if not trial_info:
             return ""
@@ -620,9 +616,34 @@ Write the section now."""
         
         if trial_info.get("conditions"):
             context_parts.append(f"\nConditions: {', '.join(trial_info['conditions'])}")
-                
-        if trial_info.get("trial_info"):
-            context_parts.append(f"\n{trial_info['trial_info']}")       
+        
+        return "\n".join(context_parts)
+    
+    async def _format_deliverable_context(self, deliverable_id: int, db_session: AsyncSession) -> str:
+        """Format deliverable-specific context entries for agent context."""
+        deliverable_info = await get_deliverable_context(db_session, deliverable_id)
+        
+        if not deliverable_info:
+            return ""
+        
+        context_parts = ["=== DELIVERABLE CONTEXT ==="]
+        for ctx in deliverable_info:
+            context_parts.append(f"\n[{ctx['type'].upper()}]")
+            context_parts.append(ctx['content'])
+        
+        return "\n".join(context_parts)
+    
+    async def _format_section_context(self, section_id: int, db_session: AsyncSession) -> str:
+        """Format section-specific context entries for agent context."""
+        section_info = await get_section_context(db_session, section_id)
+        
+        if not section_info:
+            return ""
+        
+        context_parts = ["=== SECTION SPECIFIC INSTRUCTIONS ==="]
+        for info in section_info:
+            context_parts.append(f"\n[{info['type'].upper()}]")
+            context_parts.append(info['content'])
         
         return "\n".join(context_parts)
     
@@ -655,9 +676,10 @@ Write the section now."""
         """
         logger.info(f"Generating contextual greeting for {self.agent_type}")
         
-        # Fetch background information
-        trial_info = await get_trial_background(db_session, deliverable_id)
-        section_info = await get_section_background(db_session, deliverable_id, section_id)
+        # Fetch background information at all hierarchy levels
+        trial_info = await get_trial_context_for_deliverable(db_session, deliverable_id)
+        deliverable_info = await get_deliverable_context(db_session, deliverable_id)
+        section_info = await get_section_context(db_session, section_id)
         
         # Build context string
         context_parts = []
@@ -668,11 +690,15 @@ Write the section now."""
                 context_parts.append(f"Trial Title: {trial_info['title']}")
             if trial_info.get("conditions"):
                 context_parts.append(f"Conditions: {', '.join(trial_info['conditions'])}")
-            if trial_info.get("trial_info"):
-                context_parts.append(f"Additional Info:\n{trial_info['trial_info']}")
+        
+        if deliverable_info:
+            context_parts.append("\n=== DELIVERABLE CONTEXT ===")
+            for ctx in deliverable_info:
+                context_parts.append(f"\n[{ctx['type'].upper()}]")
+                context_parts.append(ctx['content'])
         
         if section_info:
-            context_parts.append("\n=== SECTION BACKGROUND ===")
+            context_parts.append("\n=== SECTION CONTEXT ===")
             for info in section_info:
                 context_parts.append(f"\n[{info['type'].upper()}]")
                 context_parts.append(info['content'])
