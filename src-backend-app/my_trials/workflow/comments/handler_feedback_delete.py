@@ -10,7 +10,7 @@ from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment
 from common.sqlalchemy_models.my_trials._main.enum import CommentType
 
-from my_trials.approval.comments.section_comment_helpers import soft_delete_comment_and_replies
+from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
 
 
 logger = logging.getLogger(__name__)
