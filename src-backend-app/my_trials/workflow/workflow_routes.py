@@ -17,6 +17,7 @@ from my_trials.workflow.comments.handler_feedback_update      import handler as 
 from my_trials.workflow.comments.handler_feedback_delete      import handler as delete_feedback_handler, DeleteSectionFeedbackForm
 
 # Import content handlers
+from my_trials.workflow.contents.handler_content_details      import handler as get_content_detail_handler, GetContentForm
 from my_trials.workflow.contents.handler_content_update       import handler as update_content_handler, UpdateSectionContentForm
 from my_trials.workflow.contents.handler_lock_status_update   import handler as update_content_lock_status_handler, LockUnlockContentForm
 from my_trials.workflow.contents.handler_content_edit         import handler as content_edit_handler, StartEditContentForm
@@ -144,8 +145,35 @@ async def update_workflow_status(
 # CONTENT ROUTES
 # ================================================
 
-@workflow_router.get("/content/edit/{deliverable_id}/{section_id}/{content_version_id}")
-async def edit_check_content(
+@workflow_router.get("/content/detail/{deliverable_id}/{section_id}")
+async def get_content_details(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    content_version_id: Optional[int] = Query(None, description="Optional content version ID to filter by")
+):
+    """
+    Get content details for a section
+    
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID within the deliverable
+    - **content_version_id**: Content version ID within the section (optional)
+    """
+    request_data = GetContentForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        content_version_id=content_version_id
+    )
+
+    return await get_content_detail_handler(request_data, db_t)
+
+
+@workflow_router.post("/content/edit/{deliverable_id}/{section_id}/{content_version_id}")
+async def start_edit_content(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
@@ -154,7 +182,7 @@ async def edit_check_content(
     db_t: PortalDB
 ):
     """
-    Check if content is editable for a specific section
+    Start editing content for a specific section (locks content for the user)
 
     - **deliverable_id**: Deliverable ID
     - **section_id**: Section ID within the deliverable
@@ -306,7 +334,7 @@ async def add_reply_comment(
 @workflow_router.delete("/comments/delete/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
 async def delete_section_comment(
     user_context: CurrentUserContext,
-    deliverable_id: str,
+    deliverable_id: int,
     section_id: int,
     content_version_id: int,
     comment_id: int,
@@ -336,7 +364,7 @@ async def delete_section_comment(
 @workflow_router.get("/comments/detail/{deliverable_id}/{section_id}/{content_version_id}")
 async def get_content_comments(
     user_context: CurrentUserContext,
-    deliverable_id: str,
+    deliverable_id: int,
     section_id: int,
     content_version_id: int,
     db_m: WebsiteDB,
@@ -396,7 +424,7 @@ async def edit_section_comment(
 @workflow_router.get("/feedback/detail/{deliverable_id}/{section_id}")
 async def get_section_feedbacks(
     user_context: CurrentUserContext,
-    deliverable_id: str,
+    deliverable_id: int,
     section_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
@@ -446,7 +474,7 @@ async def updated_section_feedback(
 @workflow_router.delete("/feedback/delete/{deliverable_id}/{section_id}/{feedback_id}")
 async def delete_section_feedback(
     user_context: CurrentUserContext,
-    deliverable_id: str,
+    deliverable_id: int,
     section_id: int,
     feedback_id: int,
     db_m: WebsiteDB,

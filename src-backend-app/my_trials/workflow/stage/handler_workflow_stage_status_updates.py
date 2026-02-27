@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection, MyTrialStage
-from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUserStageAccess
 from common.sqlalchemy_models.my_trials._main.approval import (
     SectionContentVersion, 
     SectionEventLog,
@@ -20,8 +19,10 @@ from common.sqlalchemy_models.my_trials._main.enum import (
     WorkflowStageType,
     WorkflowType,
     SectionStatus,
-    CommentType
+    CommentType,
+    AccessLevel
 )
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -295,6 +296,7 @@ async def _update_workflow_stage_instances(
     stage_id: int,
     new_status: WorkflowStatus,
     user_id: Optional[int] = None,
+    org_id: Optional[int] = None,
     set_as_current: bool = False
 ):
     """
@@ -305,7 +307,8 @@ async def _update_workflow_stage_instances(
         section_id: Section ID
         stage_id: Stage ID to update
         new_status: New workflow status to set
-        user_id: Optional - check if user has access before updating
+        user_id: Optional - check if user has access before updating using PermissionChecker
+        org_id: Optional - required if user_id is provided
         set_as_current: Whether to set this stage as the current stage
     """
     # Get the stage
@@ -322,20 +325,27 @@ async def _update_workflow_stage_instances(
     if not stage:
         return None
     
-    # If user_id is provided, verify user has access to this stage
-    if user_id:
-        access_query = select(MyTrialUserStageAccess).where(
-            and_(
-                MyTrialUserStageAccess.stage_id == stage_id,
-                MyTrialUserStageAccess.user_id == user_id
-            )
-        )
-        access_result = await db.execute(access_query)
-        access = access_result.scalar_one_or_none()
+    # If user_id is provided, verify user has access to this stage using PermissionChecker
+    if user_id and org_id:
+        # Get section info for PermissionChecker
+        section_query = select(MyTrialSection).where(MyTrialSection.id == section_id)
+        section_result = await db.execute(section_query)
+        section = section_result.scalar_one_or_none()
         
-        if not access:
-            logger.warning(f"User {user_id} does not have access to stage {stage_id}")
-            return None
+        if section:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_stage_access(
+                user_id=user_id,
+                org_id=org_id,
+                trial_id=section.trial_id,
+                section_id=section_id,
+                stage_id=stage_id,
+                required_level=AccessLevel.MEMBER
+            )
+            
+            if not has_access:
+                logger.warning(f"User {user_id} does not have access to stage {stage_id}")
+                return None
     
     # Update stage status
     stage.status = new_status.value
@@ -377,43 +387,50 @@ async def _create_event_log(
     return log_entry
 
 
-async def _get_user_workflow_permissions(db: DBSession, user_id: int, section_id: int) -> Dict[str, Any]:
-    """Get user's workflow stage assignments and available actions"""
+async def _get_user_workflow_permissions(db: DBSession, user_id: int, org_id: int, section: MyTrialSection) -> Dict[str, Any]:
+    """Get user's workflow stage assignments and available actions using PermissionChecker"""
     try:
         # Get current workflow stage
-        current_stage = await _get_current_workflow_stage(db, section_id)
+        current_stage = await _get_current_workflow_stage(db, section.id)
         
         if not current_stage:
             return {"error": "No current workflow stage found"}
         
-        # Check if user has access to current stage
-        access_query = select(MyTrialUserStageAccess).where(
-            and_(
-                MyTrialUserStageAccess.stage_id == current_stage.id,
-                MyTrialUserStageAccess.user_id == user_id
-            )
+        # Use PermissionChecker to validate stage access
+        checker = PermissionChecker(db)
+        has_access, access_level = await checker.check_stage_access(
+            user_id=user_id,
+            org_id=org_id,
+            trial_id=section.trial_id,
+            section_id=section.id,
+            stage_id=current_stage.id,
+            required_level=AccessLevel.MEMBER
         )
         
-        access_result = await db.execute(access_query)
-        user_access = access_result.scalar_one_or_none()
-        
-        user_in_current_stage = user_access is not None
-        
-        if not user_in_current_stage:
+        if not has_access:
             return {"error": "User is not assigned to the current workflow stage"}
         
-        # Get all stages the user has access to for this section
-        user_stages_query = select(MyTrialStage).join(
-            MyTrialUserStageAccess, MyTrialStage.id == MyTrialUserStageAccess.stage_id
-        ).where(
-            and_(
-                MyTrialStage.section_id == section_id,
-                MyTrialUserStageAccess.user_id == user_id
-            )
+        # Get all stage permissions for this section using PermissionChecker
+        stage_perms = await checker.get_section_stage_permissions(
+            user_id=user_id,
+            org_id=org_id,
+            trial_id=section.trial_id,
+            section_id=section.id
         )
         
-        result = await db.execute(user_stages_query)
-        user_stage_assignments = result.scalars().all()
+        # Get stage details for stages user has access to
+        stage_ids = list(stage_perms.keys())
+        if stage_ids:
+            user_stages_query = select(MyTrialStage).where(
+                and_(
+                    MyTrialStage.section_id == section.id,
+                    MyTrialStage.id.in_(stage_ids)
+                )
+            )
+            result = await db.execute(user_stages_query)
+            user_stage_assignments = result.scalars().all()
+        else:
+            user_stage_assignments = []
         
         # Get available actions from current stage's workflow_actions
         available_actions = current_stage.workflow_actions or {}
@@ -422,7 +439,8 @@ async def _get_user_workflow_permissions(db: DBSession, user_id: int, section_id
             "current_stage": current_stage,
             "user_assignments": user_stage_assignments,
             "available_actions": available_actions,
-            "user_in_current_stage": user_in_current_stage
+            "user_in_current_stage": True,
+            "access_level": access_level
         }
         
     except Exception as e:
@@ -469,7 +487,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             )
         
         # Get user workflow permissions and validate
-        user_permissions = await _get_user_workflow_permissions(db, form.user_id, form.section_id)
+        user_permissions = await _get_user_workflow_permissions(db, form.user_id, form.org_id, section)
         if "error" in user_permissions:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
@@ -538,7 +556,8 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=current_stage.id,
                 new_status=WorkflowStatus.COMPLETED,
-                user_id=form.user_id
+                user_id=form.user_id,
+                org_id=form.org_id
             )
             
             # Update target stage to in progress and set as current
@@ -547,6 +566,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=target_stage.id,
                 new_status=WorkflowStatus.IN_PROGRESS,
+                org_id=form.org_id,
                 set_as_current=True
             )
             
@@ -600,7 +620,8 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=current_stage.id,
                 new_status=WorkflowStatus.PENDING,
-                user_id=form.user_id
+                user_id=form.user_id,
+                org_id=form.org_id
             )
             
             # Update target stage to in progress and set as current
@@ -609,6 +630,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=target_stage.id,
                 new_status=WorkflowStatus.IN_PROGRESS,
+                org_id=form.org_id,
                 set_as_current=True
             )
             
@@ -654,7 +676,8 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                         section_id=form.section_id,
                         stage_id=current_stage.id,
                         new_status=WorkflowStatus.COMPLETED,
-                        user_id=form.user_id
+                        user_id=form.user_id,
+                        org_id=form.org_id
                     )
                     
                     section.status = SectionStatus.APPROVED
