@@ -51,13 +51,18 @@ class KnowledgeBaseAgent(BaseSectionAgent):
         """
         from _agents._base import create_agent_with_config
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-        from my_trials._util.utils_conversation import get_trial_background, get_section_background
+        from my_trials._util.utils_conversation import (
+            get_trial_context_for_deliverable,
+            get_deliverable_context,
+            get_section_context
+        )
         
         logger.info(f"Generating contextual greeting for knowledge_base")
         
-        # Fetch background information
-        trial_info = await get_trial_background(db_session, deliverable_id)
-        section_info = await get_section_background(db_session, deliverable_id, section_id)
+        # Fetch background information at all hierarchy levels
+        trial_info = await get_trial_context_for_deliverable(db_session, deliverable_id)
+        deliverable_info = await get_deliverable_context(db_session, deliverable_id)
+        section_info = await get_section_context(db_session, section_id)
         
         # Build context string
         context_parts = []
@@ -68,11 +73,15 @@ class KnowledgeBaseAgent(BaseSectionAgent):
                 context_parts.append(f"Trial Title: {trial_info['title']}")
             if trial_info.get("conditions"):
                 context_parts.append(f"Conditions: {', '.join(trial_info['conditions'])}")
-            if trial_info.get("trial_info"):
-                context_parts.append(f"Additional Info:\n{trial_info['trial_info']}")
+        
+        if deliverable_info:
+            context_parts.append("\n=== DELIVERABLE CONTEXT ===")
+            for ctx in deliverable_info:
+                context_parts.append(f"\n[{ctx['type'].upper()}]")
+                context_parts.append(ctx['content'])
         
         if section_info:
-            context_parts.append("\n=== SECTION BACKGROUND ===")
+            context_parts.append("\n=== SECTION CONTEXT ===")
             for info in section_info:
                 context_parts.append(f"\n[{info['type'].upper()}]")
                 context_parts.append(info['content'])
