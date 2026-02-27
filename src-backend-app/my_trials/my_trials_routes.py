@@ -24,9 +24,6 @@ from my_trials.chat.handler_chat import (
     handler_delete_conversation
 )
 
-# Import the approval router
-from my_trials.approval.approval_routes import approval_router
-
 # Import models
 from common.models.my_trials.chat_models import (
     EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
@@ -42,6 +39,8 @@ from my_trials.data_hub.data_hub_routes import data_hub_router
 # Import the access router
 from my_trials.access.access_routes import access_router
 
+# Import the workflow router
+from my_trials.workflow.workflow_routes import workflow_router
 
 my_trials_router = APIRouter()
 
@@ -51,8 +50,8 @@ my_trials_router.include_router(component_router, prefix="/components")
 # Include the data hub router
 my_trials_router.include_router(data_hub_router, prefix="/data_hub")
 
-# Include the approval router
-my_trials_router.include_router(approval_router, prefix="/approval")
+# Include the workflow router
+my_trials_router.include_router(workflow_router, prefix="/workflow")
 
 # Include the access router
 my_trials_router.include_router(access_router, prefix="/access")
@@ -299,90 +298,3 @@ async def delete_conversation(
     )
     
     return await handler_delete_conversation(form, db_t)
-
-
-
-# ------------------------------------------------
-# Approval Workflow Management APIs (General - works for all deliverables)
-# ------------------------------------------------
-
-# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance
-# @my_trials_router.get("/workflow/detail/{deliverable_id}/{section_id}")
-# async def get_workflow_details(
-#     user_context: CurrentUserContext,
-#     deliverable_id: int,
-#     section_id: int,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Get workflow details for a section
-#
-#     - **deliverable_id**: Deliverable ID
-#     - **section_id**: Section ID within the deliverable
-#     """
-#     request_data = GetWorkflowDetailsForm(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         deliverable_id=deliverable_id,
-#         section_id=section_id
-#     )
-#
-#     return await get_workflow_detail_handler(request_data, db_t)
-
-
-# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStage
-# @my_trials_router.get("/workflow/event-logs/{deliverable_id}/{section_id}")
-# async def get_section_event_logs(
-#     user_context: CurrentUserContext,
-#     deliverable_id: int,
-#     section_id: int,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB,
-#     content_version_id: Optional[int] = Query(None, description="Search by content_version_id"),
-# ):
-#     """
-#     Get workflow event logs for a section
-#
-#     - **deliverable_id**: Deliverable ID
-#     - **section_id**: Section ID within the deliverable
-#     - **content_version_id**: Content version ID within the section
-#     """
-#     
-#     request_data = GetSectionEventLogs(
-#         user_id=user_context['user_id'],
-#         org_id=user_context['active_org_id'],
-#         deliverable_id=deliverable_id,
-#         section_id=section_id,
-#         content_version_id=content_version_id
-#     )
-#
-#     return await get_section_event_logs_handler(request_data, db_t)
-
-
-# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance, WorkflowDefinition, WorkflowStage
-# @my_trials_router.put("/workflow/status-update/{deliverable_id}/{section_id}/{content_version_id}")
-# async def update_workflow_status(
-#     user_context: CurrentUserContext,
-#     deliverable_id: int,
-#     section_id: int,
-#     content_version_id: int,
-#     request_data: WorkflowStatusUpdateForm,
-#     db_m: WebsiteDB,
-#     db_t: PortalDB
-# ):
-#     """
-#     Update workflow status for a section
-#
-#     - **deliverable_id**: Deliverable ID
-#     - **section_id**: Section ID within the deliverable
-#     - **content_version_id**: Content version ID to update status for
-#     """
-#     
-#     request_data.user_id = user_context['user_id']
-#     request_data.org_id = user_context['active_org_id']
-#     request_data.deliverable_id = deliverable_id
-#     request_data.section_id = section_id
-#     request_data.content_version_id = content_version_id
-#
-#     return await update_workflow_status_handler(request_data, db_t)
