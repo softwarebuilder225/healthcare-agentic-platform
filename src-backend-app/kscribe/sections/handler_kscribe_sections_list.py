@@ -4,9 +4,10 @@ KScribe – Section List Handler
 Returns all sections within a deliverable that the user can see.
 
 Visibility rules (checked in order, first match wins):
-  1. Kitsa admin / trial owner / module-level VIEW+  → sees ALL sections
-  2. Deliverable-level VIEW+                         → sees ALL sections
-  3. Section-level VIEW+                             → sees only that section
+  1. Kitsa admin               → sees ALL sections (no checks)
+  2. Section-level DENY        → blocked, even if deliverable/module/trial grants VIEW+
+  3. Section-level VIEW+       → sees that section
+  4. Deliverable/module/trial VIEW+ (inherited) → sees section
 
 Performance:
   • 1 DB query: all sections for the deliverable
@@ -46,22 +47,8 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
     has at least VIEW access to.
     """
     try:
-        # ── Step 1: Check deliverable-level access ────────────────────────
-        # If user has deliverable-level VIEW+, they see all sections.
-        # Otherwise, check each section individually.
+        # ── Step 1: Instantiate permission checker ────────────────────────
         checker = PermissionChecker(db)
-        broad_access = False
-        
-        if not form.is_kitsa_admin:
-            has_access, _ = await checker.check_deliverable_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                deliverable_id=form.deliverable_id,
-                required_level=AccessLevel.VIEW,
-            )
-            broad_access = has_access
 
         # ── Step 2: Fetch all sections for this deliverable ───────────────
         rows = (await db.execute(
@@ -89,9 +76,11 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
         visible: List[dict] = []
 
         for section in rows:
-            if form.is_kitsa_admin or broad_access:
+            if form.is_kitsa_admin:
                 can_see = True
             else:
+                # Always check section-level access — respects DENY even when
+                # broad_access is True (deliverable/module/trial-level DENY must propagate)
                 has_access, _ = await checker.check_section_access(
                     user_id=form.user_id,
                     org_id=form.org_id,
@@ -141,12 +130,12 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = KScribeSectionListForm(
-        trial_id=1,
-        module_id=1,
-        deliverable_id=17,
-        user_id=1,
-        org_id=1,
-        is_kitsa_admin=True,
+        trial_id=4,
+        module_id=15,
+        deliverable_id=18,
+        user_id=43,
+        org_id=159,
+        is_kitsa_admin=False,
     )
 
     result = test_handler(handler, request, stage='dev', db='t')
