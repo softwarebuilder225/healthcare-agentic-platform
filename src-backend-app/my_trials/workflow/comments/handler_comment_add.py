@@ -62,8 +62,7 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
 
         # First verify deliverable exists and belongs to organization
         deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id,
-            MyTrialDeliverable.org_id == form.org_id
+            MyTrialDeliverable.id == form.deliverable_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -76,9 +75,9 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
             )
         
         # Verify the section exists and belongs to the deliverable
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
