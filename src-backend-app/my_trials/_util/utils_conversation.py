@@ -320,29 +320,41 @@ async def delete_conversation_data(
     await db_session.execute(delete_conversation_stmt)
 
 
-async def get_trial_background(
+# =========================================================================
+# Background Context Retrieval - Hierarchy: Trial → Deliverable → Section
+# =========================================================================
+
+async def get_trial_context_for_deliverable(
     db_session: AsyncSession,
     deliverable_id: int
 ) -> Optional[Dict[str, Any]]:
-    """Fetch trial background information from MyTrial and MyTrialDeliverableContext"""
+    """
+    Fetch trial-level metadata for a given deliverable.
+    
+    Retrieves trial information (title, conditions) by traversing up from deliverable.
+    Use this when you have deliverable_id and need trial-level context.
+    
+    Args:
+        db_session: Database session
+        deliverable_id: The deliverable ID to get trial info for
+    
+    Returns:
+        Dict with 'title' and 'conditions', or None if not found
+        
+    Related functions:
+        - get_deliverable_context(): Get deliverable-specific context entries
+        - get_section_context(): Get section-specific context entries
+    """
     from common.sqlalchemy_models.my_trials._main.my_trial import (
         MyTrial,
-        MyTrialDeliverable, 
-        MyTrialDeliverableContext
+        MyTrialDeliverable
     )
     
-    # Single query with joins to get title, conditions, and all trial contexts
     stmt = (
-        select(
-            MyTrial.trial_title,
-            MyTrial.conditions,
-            func.array_agg(MyTrialDeliverableContext.context_value).label('trial_contexts')
-        )
+        select(MyTrial.trial_title, MyTrial.conditions)
         .select_from(MyTrialDeliverable)
-        .outerjoin(MyTrial, MyTrial.id == MyTrialDeliverable.trial_id)
-        .outerjoin(MyTrialDeliverableContext, MyTrialDeliverableContext.deliverable_id == MyTrialDeliverable.id)
+        .join(MyTrial, MyTrial.id == MyTrialDeliverable.trial_id)
         .where(MyTrialDeliverable.id == deliverable_id)
-        .group_by(MyTrial.trial_title, MyTrial.conditions)
     )
     
     result = await db_session.execute(stmt)
@@ -351,41 +363,91 @@ async def get_trial_background(
     if not row:
         return None
     
-    # Concatenate all context_value entries, filtering out nulls
-    concatenated_trial_info = "\n\n".join([
-        info for info in (row.trial_contexts or []) if info
-    ]) if row.trial_contexts and any(row.trial_contexts) else None
-    
     return {
         "title": row.trial_title,
-        "conditions": row.conditions,
-        "trial_info": concatenated_trial_info
+        "conditions": row.conditions
     }
 
 
-async def get_section_background(
+async def get_deliverable_context(
     db_session: AsyncSession,
-    deliverable_id: int,
-    section_id: int
-) -> Optional[list[Dict[str, str]]]:
-    """Fetch section-specific background information from MyTrialSectionContext"""
-    from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSectionContext
+    deliverable_id: int
+) -> Optional[list[Dict[str, Any]]]:
+    """
+    Fetch deliverable-specific context entries.
     
-    stmt = select(MyTrialSectionContext).where(
-        MyTrialSectionContext.deliverable_id == deliverable_id,
-        MyTrialSectionContext.section_id == section_id
+    Retrieves all context entries stored for this deliverable from MyTrialDeliverableContext.
+    Each entry has a type (e.g., "background", "rationale"), content, and metadata.
+    
+    Args:
+        db_session: Database session
+        deliverable_id: The deliverable ID to get context for
+    
+    Returns:
+        List of context dicts with 'type', 'content', 'metadata' keys, or None if no contexts
+        
+    Related functions:
+        - get_trial_context_for_deliverable(): Get trial-level info
+        - get_section_context(): Get section-specific context entries
+    """
+    from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverableContext
+    
+    stmt = select(MyTrialDeliverableContext).where(
+        MyTrialDeliverableContext.deliverable_id == deliverable_id
     )
     result = await db_session.execute(stmt)
-    section_contexts = result.scalars().all()
+    contexts = result.scalars().all()
     
-    if not section_contexts:
+    if not contexts:
         return None
     
     return [
         {
-            "type": ctx.context_type,
-            "content": ctx.context_value or "",
-            "metadata": ctx.metadata
+            "type": ctx.info_type,
+            "content": ctx.info_content or "",
+            "metadata": ctx.info_metadata
         }
-        for ctx in section_contexts
+        for ctx in contexts
+    ]
+
+
+async def get_section_context(
+    db_session: AsyncSession,
+    section_id: int
+) -> Optional[list[Dict[str, Any]]]:
+    """
+    Fetch section-specific context entries.
+    
+    Retrieves all context entries stored for this section from MyTrialSectionContext.
+    Each entry has a type (e.g., "background", "instructions"), content, and metadata.
+    
+    Args:
+        db_session: Database session
+        section_id: The section ID to get context for
+    
+    Returns:
+        List of context dicts with 'type', 'content', 'metadata' keys, or None if no contexts
+        
+    Related functions:
+        - get_trial_context_for_deliverable(): Get trial-level info
+        - get_deliverable_context(): Get deliverable-specific context entries
+    """
+    from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSectionContext
+    
+    stmt = select(MyTrialSectionContext).where(
+        MyTrialSectionContext.section_id == section_id
+    )
+    result = await db_session.execute(stmt)
+    contexts = result.scalars().all()
+    
+    if not contexts:
+        return None
+    
+    return [
+        {
+            "type": ctx.info_type,
+            "content": ctx.info_content or "",
+            "metadata": ctx.info_metadata
+        }
+        for ctx in contexts
     ]
