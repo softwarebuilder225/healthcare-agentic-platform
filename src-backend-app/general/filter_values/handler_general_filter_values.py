@@ -7,12 +7,11 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.models.deliverable_models import DeliverableSectionConfig
 from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial as MyProtocol
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
 from common.sqlalchemy_models.my_trials._agent.knowledge_base import KnowledgeBase
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
 
 logger = logging.getLogger(__name__)
@@ -42,44 +41,10 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
         
         # Initialize output
         output = {}
-        
-        if module == 'my_protocol_dashboard':
-            tags_query = select(
-                func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(MyProtocol.tags, ','), 
-                    ','
-                )))
-            ).where(MyProtocol.org_id == org_id).distinct()
-            
-            tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall()]
-            
-            output = {
-                 'tags': unique_tags,
-                'status' : [
-                    { 'value': 'draft'          , 'label': 'Draft' },
-                    { 'value': 'in_progress'    , 'label': 'In Progress'},
-                    { 'value': 'in_review'      , 'label': 'In Review'},
-                    { 'value': 'approved'       , 'label': 'Approved'},
-                    { 'value': 'finalized'      , 'label': 'Finalized'},
-                    { 'value': 'archived'       , 'label': 'Archived'}
-                ]
-            }
 
-        elif module == 'my_trials_dashboard':
-            # Get unique tags from trials for the organization
-            tags_query = select(
-                func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(MyTrial.tags, ','), 
-                    ','
-                )))
-            ).where(MyTrial.org_id == org_id).distinct()
-            
-            tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
-            
+        if module == 'my_trials_dashboard':
+            # We need to get all unique tags and return it in this reponse.
             output = {
-                'tags': sorted(unique_tags),  # Sort tags alphabetically
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in TrialStatus
@@ -187,22 +152,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     data=None
                 )
 
-            # Build the expression for flattening and lowering tags
-            flattened_tags = func.array_to_string(MyTrialSection.tags, ',', '')
-            unnested_tags = func.unnest(func.string_to_array(flattened_tags, ','))
-            lowered_tags = func.lower(unnested_tags)
-
-            # Build the query
-            stmt = select(lowered_tags).distinct().where(
-                MyTrialSection.deliverable_id == form.deliverable_id
-            )
-
-            # Execute the query asynchronously
-            result = await db.execute(stmt)
-            unique_tags = [row[0] for row in result.fetchall()]
-
             output = {
-                'tags': unique_tags,
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SectionStatus
@@ -291,86 +241,86 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
-    # Test my_protocol_dashboard
-    request_protocol = GeneralFilterValuesForm(
-        module="my_protocol_dashboard",
-        active_org_id=1,
-    )
+    # # Test my_trials_dashboard
+    # request_my_trials = GeneralFilterValuesForm(
+    #     module="my_trials_dashboard",
+    #     active_org_id=1,
+    # )
     
-    # Test my_trials_dashboard
-    request_my_trials = GeneralFilterValuesForm(
-        module="my_trials_dashboard",
-        active_org_id=1,
-    )
+    # # Test site_selection (for site selections)
+    # request_site_selection = GeneralFilterValuesForm(
+    #     module="site_selection",
+    #     active_org_id=1,
+    # )
     
-    # Test site_selection (for site selections)
-    request_site_selection = GeneralFilterValuesForm(
-        module="site_selection",
-        active_org_id=1,
-    )
-    
-    # Test site_selection_dashboard (for sites within site selections)
-    request_site_selection_dashboard = GeneralFilterValuesForm(
-        module="site_selection_dashboard",
-        active_org_id=1,
-    )
+    # # Test site_selection_dashboard (for sites within site selections)
+    # request_site_selection_dashboard = GeneralFilterValuesForm(
+    #     module="site_selection_dashboard",
+    #     active_org_id=1,
+    # )
 
-    # Test site_feasibility_dashboard (for sites within site selections)
-    request_site_feasibility_dashboard = GeneralFilterValuesForm(
-        module="site_feasibility_dashboard",
-        active_org_id=1,
-    )
+    # # Test site_feasibility_dashboard (for sites within site selections)
+    # request_site_feasibility_dashboard = GeneralFilterValuesForm(
+    #     module="site_feasibility_dashboard",
+    #     active_org_id=1,
+    # )
     
-    # Test knowledge_base_dashboard
-    request_knowledge_base_dashboard = GeneralFilterValuesForm(
-        module="knowledge_base_dashboard",
-        active_org_id=1,
+    # Test sections_dashboard (for sections within site selections)
+    request_sections_dashboard = GeneralFilterValuesForm(
+        module="sections_dashboard",
         deliverable_id=1,
     )
     
-    # Test content_sections for protocol
-    request_content_sections_protocol = GeneralFilterValuesForm(
-        module="content_sections",
-        active_org_id=1,
-        deliverable_id=3,  # protocol
-    )
+    # # Test knowledge_base_dashboard
+    # request_knowledge_base_dashboard = GeneralFilterValuesForm(
+    #     module="knowledge_base_dashboard",
+    #     active_org_id=1,
+    #     deliverable_id=1,
+    # )
     
-    # Test content_sections for CSR
-    request_content_sections_csr = GeneralFilterValuesForm(
-        module="content_sections",
-        active_org_id=1,
-        deliverable_id=10,  # CSR
-    )
+    # # Test content_sections for protocol
+    # request_content_sections_protocol = GeneralFilterValuesForm(
+    #     module="content_sections",
+    #     active_org_id=1,
+    #     deliverable_id=3,  # protocol
+    # )
     
-    
-    print("Testing my_protocol_dashboard:")
-    result = test_handler(handler, request_protocol, stage='dev')
-    print(result)
-    
-    print("\nTesting my_trials_dashboard:")
-    result = test_handler(handler, request_my_trials, stage='dev')
-    print(result)
-    
-    print("\nTesting site_selection:")
-    result = test_handler(handler, request_site_selection, stage='dev')
-    print(result)
-    
-    print("\nTesting site_selection_dashboard:")
-    result = test_handler(handler, request_site_selection_dashboard, stage='dev')
-    print(result)
+    # # Test content_sections for CSR
+    # request_content_sections_csr = GeneralFilterValuesForm(
+    #     module="content_sections",
+    #     active_org_id=1,
+    #     deliverable_id=10,  # CSR
+    # )
 
-    print("\nTesting site_feasibility_dashboard:")
-    result = test_handler(handler, request_site_feasibility_dashboard, stage='dev')
+    
+    # print("\nTesting my_trials_dashboard:")
+    # result = test_handler(handler, request_my_trials, stage='dev')
+    # print(result)
+    
+    # print("\nTesting site_selection:")
+    # result = test_handler(handler, request_site_selection, stage='dev')
+    # print(result)
+    
+    # print("\nTesting site_selection_dashboard:")
+    # result = test_handler(handler, request_site_selection_dashboard, stage='dev')
+    # print(result)
+
+    # print("\nTesting site_feasibility_dashboard:")
+    # result = test_handler(handler, request_site_feasibility_dashboard, stage='dev')
+    # print(result)
+    
+    print("\nTesting sections_dashboard:")
+    result = test_handler(handler, request_sections_dashboard, stage='dev')
     print(result)
     
-    print("\nTesting knowledge_base_dashboard:")
-    result = test_handler(handler, request_knowledge_base_dashboard, stage='dev')
-    print(result)
+    # print("\nTesting knowledge_base_dashboard:")
+    # result = test_handler(handler, request_knowledge_base_dashboard, stage='dev')
+    # print(result)
     
-    print("\nTesting content_sections (protocol):")
-    result = test_handler(handler, request_content_sections_protocol, stage='dev')
-    print(result)
+    # print("\nTesting content_sections (protocol):")
+    # result = test_handler(handler, request_content_sections_protocol, stage='dev')
+    # print(result)
     
-    print("\nTesting content_sections (CSR):")
-    result = test_handler(handler, request_content_sections_csr, stage='dev')
-    print(result)
+    # print("\nTesting content_sections (CSR):")
+    # result = test_handler(handler, request_content_sections_csr, stage='dev')
+    # print(result)
