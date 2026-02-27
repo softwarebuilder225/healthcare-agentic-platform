@@ -745,8 +745,8 @@ def upgrade() -> None:
         sa.Column('content_version_id', sa.BigInteger(), nullable=True),
         sa.Column('action', sa.String(200), nullable=False),
         sa.Column('user_id', sa.BigInteger(), nullable=True),
-        sa.Column('from_stage_uq_id', sa.String(100), nullable=True),
-        sa.Column('to_stage_uq_id', sa.String(100), nullable=True),
+        sa.Column('from_stage_id', sa.BigInteger(), nullable=True),
+        sa.Column('to_stage_id', sa.BigInteger(), nullable=True),
         sa.Column('from_status', workflow_status, nullable=True),
         sa.Column('to_status', workflow_status, nullable=True),
         sa.Column('comments', sa.Text(), nullable=True),
@@ -761,8 +761,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['content_version_id'], ['my_trials.section_content_versions.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['from_stage_uq_id'], ['my_trials.ref_stages.stage_uq_id']),
-        sa.ForeignKeyConstraint(['to_stage_uq_id'], ['my_trials.ref_stages.stage_uq_id']),
+        sa.ForeignKeyConstraint(['from_stage_id'], ['my_trials.my_trial_stages.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['to_stage_id'], ['my_trials.my_trial_stages.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
