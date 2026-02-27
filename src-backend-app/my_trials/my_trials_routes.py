@@ -193,6 +193,7 @@ async def get_conversations(
     """Get conversations for section"""
     form = GetConversationsForm(
         user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
         section_id=section_id
     )
@@ -236,6 +237,7 @@ async def send_message_post(
 ):
     """Send a message - MODERNIZED with simplified parameters"""
     request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
     request_data.conversation_id = conversation_id
     
     return await handler_send_message(request_data, db_t)
@@ -250,6 +252,7 @@ async def load_more_messages(
 ):
     """Load more messages for a conversation (timestamp-based pagination)"""
     request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
     
     return await handler_load_more_messages(request_data, db_t)
 
@@ -268,6 +271,7 @@ async def get_conversation_history(
     """Get conversation history with timestamp-based pagination support"""
     form = GetConversationHistoryForm(
         user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
         conversation_id=conversation_id,
         limit=limit,
@@ -289,6 +293,7 @@ async def delete_conversation(
     """Delete a conversation and all associated data"""
     form = DeleteConversationForm(
         user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
         conversation_id=conversation_id
     )
