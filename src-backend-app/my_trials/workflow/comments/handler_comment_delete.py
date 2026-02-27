@@ -9,7 +9,7 @@ from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.enum     import CommentType
 from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
 
-from my_trials.approval.comments.section_comment_helpers import soft_delete_comment_and_replies
+from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
 
 
 logger = logging.getLogger(__name__)
@@ -43,8 +43,7 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
     try:
         # Verify deliverable exists and belongs to organization
         deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id,
-            MyTrialDeliverable.org_id == form.org_id
+            MyTrialDeliverable.id == form.deliverable_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -57,9 +56,9 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             )
         
         # Verify the protocol section exists and belongs to the protocol
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
