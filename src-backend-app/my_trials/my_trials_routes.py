@@ -37,7 +37,7 @@ from my_trials.admin_components.component_routes import component_router
 from my_trials.data_hub.data_hub_routes import data_hub_router
 
 # Import the access router
-from my_trials.access.access_routes import access_router
+from my_trials.admin_access.access_routes import access_router
 
 # Import the workflow router
 from my_trials.workflow.workflow_routes import workflow_router
