@@ -75,8 +75,48 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             tags_result = await db.execute(tags_query)
             unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
 
+            # Get unique trial_identifiers
+            trial_identifiers_query = select(
+                func.unnest(MyTrial.trial_identifiers)
+            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
+            trial_identifiers_result = await db.execute(trial_identifiers_query)
+            unique_trial_identifiers = sorted([v[0] for v in trial_identifiers_result.fetchall() if v[0] and v[0].strip()])
+
+            # Get unique conditions
+            conditions_query = select(
+                func.lower(func.unnest(MyTrial.conditions))
+            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
+            conditions_result = await db.execute(conditions_query)
+            unique_conditions = sorted([v[0] for v in conditions_result.fetchall() if v[0] and v[0].strip()])
+
+            # Get unique interventions
+            interventions_query = select(
+                func.lower(func.unnest(MyTrial.interventions))
+            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
+            interventions_result = await db.execute(interventions_query)
+            unique_interventions = sorted([v[0] for v in interventions_result.fetchall() if v[0] and v[0].strip()])
+
+            # Get unique primary_sponsors
+            primary_sponsors_query = select(
+                func.lower(func.unnest(MyTrial.primary_sponsors))
+            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
+            primary_sponsors_result = await db.execute(primary_sponsors_query)
+            unique_primary_sponsors = sorted([v[0] for v in primary_sponsors_result.fetchall() if v[0] and v[0].strip()])
+
+            # Get unique all_sponsors
+            all_sponsors_query = select(
+                func.lower(func.unnest(MyTrial.all_sponsors))
+            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
+            all_sponsors_result = await db.execute(all_sponsors_query)
+            unique_all_sponsors = sorted([v[0] for v in all_sponsors_result.fetchall() if v[0] and v[0].strip()])
+
             output = {
-                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'tags': sorted(unique_tags),
+                'trial_identifiers': unique_trial_identifiers,
+                'conditions': unique_conditions,
+                'interventions': unique_interventions,
+                'primary_sponsors': unique_primary_sponsors,
+                'all_sponsors': unique_all_sponsors,
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in TrialStatus
