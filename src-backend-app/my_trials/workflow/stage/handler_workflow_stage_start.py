@@ -6,11 +6,10 @@ from datetime import datetime
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance and WorkflowStage
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentVersion  # , WorkflowStageInstance, WorkflowStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection, MyTrialStage
+from common.sqlalchemy_models.my_trials._main.approval import SectionContentVersion
 from common.sqlalchemy_models.my_trials._agent.chat import ConversationMessage, Conversation
-from common.sqlalchemy_models.my_trials._main.enum import ContentVersionStatus, WorkflowStageType
+from common.sqlalchemy_models.my_trials._main.enum import ContentVersionStatus, WorkflowStageType, WorkflowStatus
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -63,10 +62,9 @@ class ContentResponse(BaseModel):
 
 async def handler(form: StartApprovalWorkflowForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
+        # First verify protocol exists
         deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id       == form.deliverable_id,
-            MyTrialDeliverable.org_id   == form.org_id
+            MyTrialDeliverable.id == form.deliverable_id
         )
         deliverable_result = await db.execute(deliverable_query)
         deliverable = deliverable_result.scalar_one_or_none()
@@ -79,9 +77,9 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
             )
         
         # Find the section by ID and deliverable_id
-        section_query = select(SectionList).where(
-            SectionList.id == form.section_id,
-            SectionList.deliverable_id == form.deliverable_id
+        section_query = select(MyTrialSection).where(
+            MyTrialSection.id == form.section_id,
+            MyTrialSection.deliverable_id == form.deliverable_id
         )
         
         section_result = await db.execute(section_query)
@@ -210,46 +208,32 @@ async def handler(form: StartApprovalWorkflowForm, db: DBSession):
         # Refresh to get the ID
         await db.refresh(new_version)
 
-        # Update workflow stage instance to set author stage as current
+        # Update workflow stage to set author stage as current (in_progress) and others as not_started
         try:
-            # Find the workflow stage instance for AUTHOR stage type
-            author_stage_query = select(WorkflowStageInstance).join(
-                WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-            ).where(
-                WorkflowStageInstance.deliverable_id == form.deliverable_id,
-                WorkflowStageInstance.section_id == form.section_id,
-                WorkflowStage.stage_type == WorkflowStageType.AUTHOR
-            )
+            # Find all stages for this section
+            stages_query = select(MyTrialStage).where(
+                MyTrialStage.section_id == form.section_id
+            ).order_by(MyTrialStage.sequence_order)
             
-            author_stage_result = await db.execute(author_stage_query)
-            author_stage_instance = author_stage_result.scalar_one_or_none()
+            stages_result = await db.execute(stages_query)
+            stages = stages_result.scalars().all()
             
-            if author_stage_instance:
-                # First, set all workflow stage instances for this section to not current
-                all_stages_query = select(WorkflowStageInstance).where(
-                    WorkflowStageInstance.deliverable_id == form.deliverable_id,
-                    WorkflowStageInstance.section_id == form.section_id,
-                    WorkflowStageInstance.is_current == True
-                )
-                
-                all_stages_result = await db.execute(all_stages_query)
-                current_stages = all_stages_result.scalars().all()
-                
-                for stage_instance in current_stages:
-                    stage_instance.is_current = False
-                
-                # Set the author stage as current
-                author_stage_instance.is_current = True
+            if stages:
+                # Set first stage (author) as in_progress, others as not_started
+                for idx, stage in enumerate(stages):
+                    if idx == 0:
+                        stage.status = WorkflowStatus.IN_PROGRESS.value
+                        logger.info(f"Set stage {stage.id} ({stage.stage_name}) as in_progress for section {form.section_id}")
+                    else:
+                        stage.status = WorkflowStatus.NOT_STARTED.value
                 
                 # Commit the workflow stage changes
                 await db.commit()
-                
-                logger.info(f"Set author workflow stage as current for section {form.section_id}")
             else:
-                logger.warning(f"No author workflow stage found for section {form.section_id}")
+                logger.warning(f"No stages found for section {form.section_id}")
                 
         except Exception as workflow_error:
-            logger.error(f"Error updating workflow stage instance: {str(workflow_error)}")
+            logger.error(f"Error updating workflow stage: {str(workflow_error)}")
 
 
         # Prepare response - handle optional timestamp fields
@@ -306,9 +290,9 @@ if __name__ == "__main__":
     
     # Test copy message to section content
     request = StartApprovalWorkflowForm(
-        user_id=55,
+        user_id=1,
         org_id=1,
-        deliverable_id=1,
+        deliverable_id=17,
         section_id=1,
         # conversation_id=2,
         # message_id=57,
@@ -318,5 +302,5 @@ if __name__ == "__main__":
         # set_as_current=True
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print("Copy message to section content result:", result)
