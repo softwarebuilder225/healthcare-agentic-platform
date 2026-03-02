@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from common.utils.utils_websocket import websocket_manager, Message
 from common.auth.dependencies import decode_token
 from common.models.api_models import StandardResponse
+from common.db.multi_db_session import get_multi_db_session
 
 # Import WebSocket action forms and handlers (similar to REST API pattern)
 from _websocket.chat.handler_chat_websocket import handler as send_chat_message_handler, SendChatMessageForm
@@ -161,8 +162,9 @@ async def handle_send_chat_message(
     Handle send_chat_message action.
     
     Structured like REST API handlers:
-    1. Parse client message into Pydantic form
-    2. Call handler function with form
+    1. Get database sessions (db_m, db_t)
+    2. Parse client message into Pydantic form
+    3. Call handler function with form and DB sessions
     
     ✅ MULTI-TAB SUPPORT: Passes org_id and user_id to enable streaming to all user's tabs.
     Streams will continue even if user refreshes the page!
@@ -180,12 +182,15 @@ async def handle_send_chat_message(
     Streams: thinking_delta, tool_call, output, status messages
     """
     try:
-        # Parse and validate client message into Pydantic form (like REST APIs)
-        form = SendChatMessageForm(**message)
-        
-        # Call handler with validated form, connection_id, user context (similar to REST pattern)
-        await send_chat_message_handler(form, connection_id, user_id, org_id)
-        
+        # Get database sessions (like REST API pattern with db_m and db_t)
+        async with get_multi_db_session("website") as db_m:
+            async with get_multi_db_session("portal") as db_t:
+                # Parse and validate client message into Pydantic form (like REST APIs)
+                form = SendChatMessageForm(**message)
+                
+                # Call handler with validated form, DB sessions, connection_id, user context (REST API pattern)
+                await send_chat_message_handler(form, db_m, db_t, connection_id, user_id, org_id)
+                
     except ValidationError as e:
         # Pydantic validation failed
         logger.warning(f"Validation error for send_chat_message: {e}")
@@ -234,12 +239,15 @@ async def handle_get_conversation_status(
     }
     """
     try:
-        # Parse and validate client message into Pydantic form
-        form = GetConversationStatusForm(**message)
-        
-        # Call handler with validated form
-        await get_conversation_status_handler(form, connection_id, user_id, org_id)
-        
+        # Get database sessions (like REST API pattern with db_m and db_t)
+        async with get_multi_db_session("website") as db_m:
+            async with get_multi_db_session("portal") as db_t:
+                # Parse and validate client message into Pydantic form
+                form = GetConversationStatusForm(**message)
+                
+                # Call handler with validated form and DB sessions (REST API pattern)
+                await get_conversation_status_handler(form, db_m, db_t, connection_id, user_id, org_id)
+                
     except ValidationError as e:
         # Pydantic validation failed
         logger.warning(f"Validation error for get_conversation_status: {e}")

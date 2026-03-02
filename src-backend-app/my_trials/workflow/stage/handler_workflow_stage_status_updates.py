@@ -6,13 +6,10 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection, MyTrialStage
 from common.sqlalchemy_models.my_trials._main.approval import (
     SectionContentVersion, 
-    WorkflowStageInstance, 
     SectionEventLog,
-    WorkflowDefinition,
-    WorkflowStage,
     SectionCommentAnchor,
     SectionContentComment
 )
@@ -22,8 +19,10 @@ from common.sqlalchemy_models.my_trials._main.enum import (
     WorkflowStageType,
     WorkflowType,
     SectionStatus,
-    CommentType
+    CommentType,
+    AccessLevel
 )
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -71,10 +70,9 @@ class WorkflowStatusUpdateForm(BaseModel):
 
 # Helper Functions
 async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
-    """Validate that deliverable and section exist and belong to organization"""
+    """Validate that deliverable and section exist"""
     deliverable_query = select(MyTrialDeliverable).where(
-        MyTrialDeliverable.id == deliverable_id,
-        MyTrialDeliverable.org_id == org_id
+        MyTrialDeliverable.id == deliverable_id
     )
     deliverable_result = await db.execute(deliverable_query)
     deliverable = deliverable_result.scalar_one_or_none()
@@ -113,7 +111,7 @@ async def _validate_content_version(db: DBSession, content_version_id: int, sect
 async def _get_workflow_stage_by_id(db: DBSession, stage_id: int):
     """Get workflow stage by ID"""
     try:
-        query = select(WorkflowStage).where(WorkflowStage.id == stage_id)
+        query = select(MyTrialStage).where(MyTrialStage.id == stage_id)
         result = await db.execute(query)
         stage = result.scalar_one_or_none()
         return stage
@@ -125,25 +123,21 @@ async def _get_workflow_stage_by_id(db: DBSession, stage_id: int):
 async def _get_current_workflow_stage(db: DBSession, section_id: int):
     """Get the current active workflow stage for a section"""
     try:
-        query = select(WorkflowStageInstance, WorkflowStage).join(
-            WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
+        query = select(MyTrialStage).where(
             and_(
-                WorkflowStageInstance.section_id == section_id,
-                WorkflowStageInstance.is_current == True
+                MyTrialStage.section_id == section_id,
+                MyTrialStage.status == WorkflowStatus.IN_PROGRESS.value
             )
         )
         
         result = await db.execute(query)
-        current_instance_stage = result.first()
+        current_stage = result.scalar_one_or_none()
         
-        if current_instance_stage:
-            return current_instance_stage[0], current_instance_stage[1]  # instance, stage
-        return None, None
+        return current_stage
         
     except Exception as e:
         logger.error(f"Error getting current workflow stage for section {section_id}: {str(e)}")
-        return None, None
+        return None
 
 
 async def _create_new_content_version(
@@ -260,39 +254,39 @@ async def _update_workflow_stage_current_status(
     current_stage_id: int
 ):
     """
-    Update is_current status for workflow stage instances
-    Set the specified stage as current and all others as not current
+    Update status for workflow stages
+    Set the specified stage as in_progress and all others accordingly
     
     Args:
         db: Database session
         section_id: Section ID
-        current_stage_id: The stage ID to set as current
+        current_stage_id: The stage ID to set as current (in_progress)
     """
     try:
-        # Get all workflow stage instances for this section
-        query = select(WorkflowStageInstance).join(
-            WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
-            WorkflowStageInstance.section_id == section_id
-        )
+        # Get all workflow stages for this section ordered by sequence
+        query = select(MyTrialStage).where(
+            MyTrialStage.section_id == section_id
+        ).order_by(MyTrialStage.sequence_order)
         
         result = await db.execute(query)
-        instances = result.scalars().all()
+        stages = result.scalars().all()
         
-        for instance in instances:
-            stage_query = select(WorkflowStage).where(
-                WorkflowStage.id == instance.workflow_stage_id
-            )
-            stage_result = await db.execute(stage_query)
-            stage = stage_result.scalar_one()
-            
-            # Set is_current based on whether this is the current stage
-            instance.is_current = (stage.id == current_stage_id)
+        current_stage_found = False
+        for stage in stages:
+            if stage.id == current_stage_id:
+                stage.status = WorkflowStatus.IN_PROGRESS.value
+                current_stage_found = True
+            elif not current_stage_found:
+                # Stages before current should be completed
+                stage.status = WorkflowStatus.COMPLETED.value
+            else:
+                # Stages after current should be not_started
+                stage.status = WorkflowStatus.NOT_STARTED.value
 
-        logger.info(f"Updated workflow stage current status for section {section_id}, current stage: {current_stage_id}")
+        logger.info(f"Updated workflow stage statuses for section {section_id}, current stage: {current_stage_id}")
         
     except Exception as e:
-        logger.error(f"Error updating workflow stage current status: {str(e)}")
+        logger.error(f"Error updating workflow stage status: {str(e)}")
         raise
 
 
@@ -302,46 +296,65 @@ async def _update_workflow_stage_instances(
     stage_id: int,
     new_status: WorkflowStatus,
     user_id: Optional[int] = None,
+    org_id: Optional[int] = None,
     set_as_current: bool = False
 ):
     """
-    Update workflow stage instances for a specific stage type
+    Update workflow stage for a specific stage
     
     Args:
         db: Database session
         section_id: Section ID
-        stage_type: Workflow stage type to update (AUTHOR, REVIEW, APPROVE)
+        stage_id: Stage ID to update
         new_status: New workflow status to set
-        user_id: Optional - check if user is in member_ids before updating
+        user_id: Optional - check if user has access before updating using PermissionChecker
+        org_id: Optional - required if user_id is provided
         set_as_current: Whether to set this stage as the current stage
     """
-    # Query to get workflow stage instances for specific stage id
-    query = select(WorkflowStageInstance).join(
-        WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-    ).where(
+    # Get the stage
+    query = select(MyTrialStage).where(
         and_(
-            WorkflowStageInstance.section_id == section_id,
-            WorkflowStage.id == stage_id
+            MyTrialStage.section_id == section_id,
+            MyTrialStage.id == stage_id
         )
     )
     
-    # If user_id is provided, only update instances where user is a member
-    if user_id:
-        query = query.where(WorkflowStageInstance.member_ids.contains([user_id]))
-    
     result = await db.execute(query)
-    instances = result.scalars().all()
+    stage = result.scalar_one_or_none()
     
-    updated_instances = []
-    for instance in instances:
-        instance.status = new_status
-        updated_instances.append(instance)
+    if not stage:
+        return None
+    
+    # If user_id is provided, verify user has access to this stage using PermissionChecker
+    if user_id and org_id:
+        # Get section info for PermissionChecker
+        section_query = select(MyTrialSection).where(MyTrialSection.id == section_id)
+        section_result = await db.execute(section_query)
+        section = section_result.scalar_one_or_none()
+        
+        if section:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_stage_access(
+                user_id=user_id,
+                org_id=org_id,
+                trial_id=section.trial_id,
+                section_id=section_id,
+                stage_id=stage_id,
+                required_level=AccessLevel.MEMBER
+            )
+            
+            if not has_access:
+                logger.warning(f"User {user_id} does not have access to stage {stage_id}")
+                return None
+    
+    # Update stage status
+    stage.status = new_status.value
     
     # Update current stage status if requested
     if set_as_current:
         await _update_workflow_stage_current_status(db, section_id, stage_id)
 
-    return updated_instances
+    return [stage]  # Return list for consistency with old API
 
 
 async def _create_event_log(
@@ -374,46 +387,60 @@ async def _create_event_log(
     return log_entry
 
 
-async def _get_user_workflow_permissions(db: DBSession, user_id: int, section_id: int) -> Dict[str, Any]:
-    """Get user's workflow stage assignments and available actions"""
+async def _get_user_workflow_permissions(db: DBSession, user_id: int, org_id: int, section: MyTrialSection) -> Dict[str, Any]:
+    """Get user's workflow stage assignments and available actions using PermissionChecker"""
     try:
-        # Get current workflow stage and user's assigned stages
-        current_instance, current_stage = await _get_current_workflow_stage(db, section_id)
+        # Get current workflow stage
+        current_stage = await _get_current_workflow_stage(db, section.id)
         
         if not current_stage:
             return {"error": "No current workflow stage found"}
         
-        # Get user's assigned stages
-        user_stages_query = select(WorkflowStageInstance, WorkflowStage).join(
-            WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-        ).where(
-            and_(
-                WorkflowStageInstance.section_id == section_id,
-                WorkflowStageInstance.member_ids.contains([user_id])
-            )
+        # Use PermissionChecker to validate stage access
+        checker = PermissionChecker(db)
+        has_access, access_level = await checker.check_stage_access(
+            user_id=user_id,
+            org_id=org_id,
+            trial_id=section.trial_id,
+            section_id=section.id,
+            stage_id=current_stage.id,
+            required_level=AccessLevel.MEMBER
         )
         
-        result = await db.execute(user_stages_query)
-        user_stage_assignments = result.all()
-        
-        # Check if user is assigned to current stage
-        user_in_current_stage = any(
-            assignment[1].id == current_stage.id 
-            for assignment in user_stage_assignments
-        )
-        
-        if not user_in_current_stage:
+        if not has_access:
             return {"error": "User is not assigned to the current workflow stage"}
+        
+        # Get all stage permissions for this section using PermissionChecker
+        stage_perms = await checker.get_section_stage_permissions(
+            user_id=user_id,
+            org_id=org_id,
+            trial_id=section.trial_id,
+            section_id=section.id
+        )
+        
+        # Get stage details for stages user has access to
+        stage_ids = list(stage_perms.keys())
+        if stage_ids:
+            user_stages_query = select(MyTrialStage).where(
+                and_(
+                    MyTrialStage.section_id == section.id,
+                    MyTrialStage.id.in_(stage_ids)
+                )
+            )
+            result = await db.execute(user_stages_query)
+            user_stage_assignments = result.scalars().all()
+        else:
+            user_stage_assignments = []
         
         # Get available actions from current stage's workflow_actions
         available_actions = current_stage.workflow_actions or {}
         
         return {
             "current_stage": current_stage,
-            "current_instance": current_instance,
             "user_assignments": user_stage_assignments,
             "available_actions": available_actions,
-            "user_in_current_stage": user_in_current_stage
+            "user_in_current_stage": True,
+            "access_level": access_level
         }
         
     except Exception as e:
@@ -460,7 +487,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             )
         
         # Get user workflow permissions and validate
-        user_permissions = await _get_user_workflow_permissions(db, form.user_id, form.section_id)
+        user_permissions = await _get_user_workflow_permissions(db, form.user_id, form.org_id, section)
         if "error" in user_permissions:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
@@ -469,7 +496,6 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
             )
         
         current_stage = user_permissions["current_stage"]
-        current_instance = user_permissions["current_instance"]
         available_actions = user_permissions["available_actions"]
         
         # Determine workflow action type
@@ -530,7 +556,8 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=current_stage.id,
                 new_status=WorkflowStatus.COMPLETED,
-                user_id=form.user_id
+                user_id=form.user_id,
+                org_id=form.org_id
             )
             
             # Update target stage to in progress and set as current
@@ -539,6 +566,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=target_stage.id,
                 new_status=WorkflowStatus.IN_PROGRESS,
+                org_id=form.org_id,
                 set_as_current=True
             )
             
@@ -592,7 +620,8 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=current_stage.id,
                 new_status=WorkflowStatus.PENDING,
-                user_id=form.user_id
+                user_id=form.user_id,
+                org_id=form.org_id
             )
             
             # Update target stage to in progress and set as current
@@ -601,6 +630,7 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                 section_id=form.section_id,
                 stage_id=target_stage.id,
                 new_status=WorkflowStatus.IN_PROGRESS,
+                org_id=form.org_id,
                 set_as_current=True
             )
             
@@ -646,7 +676,8 @@ async def handler(form: WorkflowStatusUpdateForm, db: DBSession):
                         section_id=form.section_id,
                         stage_id=current_stage.id,
                         new_status=WorkflowStatus.COMPLETED,
-                        user_id=form.user_id
+                        user_id=form.user_id,
+                        org_id=form.org_id
                     )
                     
                     section.status = SectionStatus.APPROVED
@@ -724,10 +755,10 @@ if __name__ == "__main__":
     print("\n=== Test: Backward Stage Action ===")
     forward_request = WorkflowStatusUpdateForm(
         org_id=1,
-        deliverable_id=6,
-        section_id=14,
-        content_version_id=141,
-        user_id=43,
+        deliverable_id=17,
+        section_id=1,
+        content_version_id=1,
+        user_id=1,
         workflow_action={
             "backward_stage": {
                 "stage_id": 1,
@@ -737,7 +768,7 @@ if __name__ == "__main__":
         },
         comments="Requesting for revisions from author"
     )
-    result = test_handler(handler, forward_request, stage='dev')
+    result = test_handler(handler, forward_request, stage='dev',db='t')
     print("Backward stage result:", result)
 
 
