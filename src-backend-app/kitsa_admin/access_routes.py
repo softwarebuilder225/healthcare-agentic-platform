@@ -22,29 +22,29 @@ from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import KitsaAdminContext, KitsaMemberContext, KitsaViewerContext
 
 # ── User handlers ─────────────────────────────────────────────────────────────
-from my_trials.access.users.handler_user_list   import handler as list_users_handler,   ListUsersForm
-from my_trials.access.users.handler_user_add    import handler as add_user_handler,      AddUserForm
-from my_trials.access.users.handler_user_remove import handler as remove_user_handler,   RemoveUserForm
+from my_trials.admin_access.users.handler_user_list   import handler as list_users_handler,   ListUsersForm
+from my_trials.admin_access.users.handler_user_add    import handler as add_user_handler,      AddUserForm
+from my_trials.admin_access.users.handler_user_remove import handler as remove_user_handler,   RemoveUserForm
 
 # ── Team handlers ─────────────────────────────────────────────────────────────
-from my_trials.access.teams.handler_team_create import handler as create_team_handler,   CreateTeamForm
-from my_trials.access.teams.handler_team_list   import handler as list_teams_handler,    ListTeamsForm
-from my_trials.access.teams.handler_team_detail import handler as get_team_handler,      TeamDetailForm
-from my_trials.access.teams.handler_team_update import handler as update_team_handler,   UpdateTeamForm
-from my_trials.access.teams.handler_team_delete import handler as delete_team_handler,   DeleteTeamForm
+from my_trials.admin_access.teams.handler_team_create import handler as create_team_handler,   CreateTeamForm
+from my_trials.admin_access.teams.handler_team_list   import handler as list_teams_handler,    ListTeamsForm
+from my_trials.admin_access.teams.handler_team_detail import handler as get_team_handler,      TeamDetailForm
+from my_trials.admin_access.teams.handler_team_update import handler as update_team_handler,   UpdateTeamForm
+from my_trials.admin_access.teams.handler_team_delete import handler as delete_team_handler,   DeleteTeamForm
 
 # ── Team member handlers ──────────────────────────────────────────────────────
-from my_trials.access.team_members.handler_team_member_add    import handler as add_team_member_handler,    AddTeamMemberForm
-from my_trials.access.team_members.handler_team_member_remove import handler as remove_team_member_handler, RemoveTeamMemberForm
+from my_trials.admin_access.team_members.handler_team_member_add    import handler as add_team_member_handler,    AddTeamMemberForm
+from my_trials.admin_access.team_members.handler_team_member_remove import handler as remove_team_member_handler, RemoveTeamMemberForm
 
 # ── Permission handlers ───────────────────────────────────────────────────────
-from my_trials.access.components.handler_access_components_scope import handler as permissions_scope_handler, PermissionsScopeForm
-from my_trials.access.components.handler_access_components_set   import handler as set_permission_handler,    SetPermissionsForm
+from my_trials.admin_access.components.handler_access_components_scope_get import handler as permissions_scope_handler, PermissionsScopeForm
+from my_trials.admin_access.components.handler_access_components_scope_set import handler as set_permission_handler,    SetPermissionsForm
 
 # ── Workflow handlers ─────────────────────────────────────────────────────────
-from my_trials.access.workflows.handler_workflow_stages_scope        import handler as workflow_stages_scope_handler,        WorkflowStagesScopeForm
-from my_trials.access.workflows.handler_workflow_stage_member_add    import handler as workflow_stage_member_add_handler,    WorkflowStageMemberAddForm
-from my_trials.access.workflows.handler_workflow_stage_member_remove import handler as workflow_stage_member_remove_handler, WorkflowStageMemberRemoveForm
+from my_trials.admin_access.workflows.handler_workflow_stages_scope        import handler as workflow_stages_scope_handler,        WorkflowStagesScopeForm
+from my_trials.admin_access.workflows.handler_workflow_stage_member_add    import handler as workflow_stage_member_add_handler,    WorkflowStageMemberAddForm
+from my_trials.admin_access.workflows.handler_workflow_stage_member_remove import handler as workflow_stage_member_remove_handler, WorkflowStageMemberRemoveForm
 
 
 access_router = APIRouter()
