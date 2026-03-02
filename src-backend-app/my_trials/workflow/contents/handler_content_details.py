@@ -5,10 +5,10 @@ from sqlalchemy import select, and_, desc, func
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-# TODO: Refactor to use MyTrialStage instead of deleted WorkflowStageInstance and WorkflowStage
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentVersion  # , WorkflowStageInstance, WorkflowStage
-from common. sqlalchemy_models.my_trials._main.enum import ContentVersionStatus, WorkflowStageType
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection, MyTrialStage
+from common.sqlalchemy_models.my_trials._main.approval import SectionContentVersion
+from common.sqlalchemy_models.my_trials._main.enum import ContentVersionStatus, WorkflowStageType, WorkflowStatus, AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 
@@ -67,10 +67,9 @@ class ContentResponse(BaseModel):
 
 
 async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_id: int, section_id: int):
-    """Validate that deliverable and section exist and belong to organization"""
+    """Validate that deliverable and section exist"""
     deliverable_query = select(MyTrialDeliverable).where(
-        MyTrialDeliverable.id == deliverable_id,
-        MyTrialDeliverable.org_id == org_id
+        MyTrialDeliverable.id == deliverable_id
     )
     deliverable_result = await db.execute(deliverable_query)
     deliverable = deliverable_result.scalar_one_or_none()
@@ -78,9 +77,9 @@ async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_
     if not deliverable:
         return None, None, "Deliverable not found or access denied"
     
-    section_query = select(SectionList).where(
-        SectionList.id == section_id,
-        SectionList.deliverable_id == deliverable_id
+    section_query = select(MyTrialSection).where(
+        MyTrialSection.id == section_id,
+        MyTrialSection.deliverable_id == deliverable_id
     )
     section_result = await db.execute(section_query)
     section = section_result.scalar_one_or_none()
@@ -140,42 +139,29 @@ async def _create_initial_content_version(db: DBSession, deliverable_id: int, se
         await db.flush()  # To get the ID
         await db.refresh(new_content_version)
 
-        # Update workflow stage instance to set author stage as current (only if no current stage exists)
+        # Update workflow stage to set first stage as in_progress
         try:
-            # First check if there's already a current stage
-            current_stage_query = select(WorkflowStageInstance).where(
-                WorkflowStageInstance.deliverable_id == deliverable_id,
-                WorkflowStageInstance.section_id == section_id,
-                WorkflowStageInstance.is_current == True
-            )
+            # Get all stages for this section ordered by sequence
+            stages_query = select(MyTrialStage).where(
+                MyTrialStage.section_id == section_id
+            ).order_by(MyTrialStage.sequence_order)
             
-            current_stage_result = await db.execute(current_stage_query)
-            existing_current_stage = current_stage_result.scalar_one_or_none()
+            stages_result = await db.execute(stages_query)
+            stages = stages_result.scalars().all()
             
-            if not existing_current_stage:
-                # No current stage exists, so set author stage as current
-                author_stage_query = select(WorkflowStageInstance).join(
-                    WorkflowStage, WorkflowStageInstance.workflow_stage_id == WorkflowStage.id
-                ).where(
-                    WorkflowStageInstance.deliverable_id == deliverable_id,
-                    WorkflowStageInstance.section_id == section_id,
-                    WorkflowStage.stage_type == WorkflowStageType.AUTHOR
-                )
-                
-                author_stage_result = await db.execute(author_stage_query)
-                author_stage_instance = author_stage_result.scalar_one_or_none()
-                
-                if author_stage_instance:
-                    # Set the author stage as current
-                    author_stage_instance.is_current = True
-                    logger.info(f"Set author workflow stage as current for section {section_id}")
-                else:
-                    logger.warning(f"No author workflow stage found for section {section_id}")
+            if stages:
+                # Set first stage as in_progress, others as not_started
+                for idx, stage in enumerate(stages):
+                    if idx == 0:
+                        stage.status = WorkflowStatus.IN_PROGRESS.value
+                        logger.info(f"Set stage {stage.id} ({stage.stage_name}) as in_progress for section {section_id}")
+                    else:
+                        stage.status = WorkflowStatus.NOT_STARTED.value
             else:
-                logger.info(f"Current stage already exists for section {section_id}, keeping existing stage")
+                logger.warning(f"No stages found for section {section_id}")
 
         except Exception as workflow_error:
-            logger.error(f"Error updating workflow stage instance: {str(workflow_error)}")
+            logger.error(f"Error updating workflow stage: {str(workflow_error)}")
 
         return new_content_version, None
     
@@ -183,7 +169,7 @@ async def _create_initial_content_version(db: DBSession, deliverable_id: int, se
         logger.error(f"Error creating initial content version: {str(e)}")
         return None, f"Error creating initial content version: {str(e)}"
 
-async def _check_user_can_edit(db: DBSession, user_id: int, deliverable_id: int, section_id: int, content_version: SectionContentVersion):
+async def _check_user_can_edit(db: DBSession, user_id: int, org_id: int, section: MyTrialSection, content_version: SectionContentVersion):
     """
     Check if user can edit based on workflow stage and locking status
     
@@ -192,7 +178,7 @@ async def _check_user_can_edit(db: DBSession, user_id: int, deliverable_id: int,
       - can_edit = True if user_id == locked_by
       - can_edit = False if user_id != locked_by
     - If content is not locked:
-      - can_edit = True if user is in current stage member_ids AND stage is_editable = True
+      - can_edit = True if user has MEMBER+ access to current stage (status=in_progress)
       - can_edit = False otherwise
     """
     
@@ -202,11 +188,10 @@ async def _check_user_can_edit(db: DBSession, user_id: int, deliverable_id: int,
         return content_version.locked_by == user_id
     
     # If content is not locked, check workflow stage permissions
-    current_stage_query = select(WorkflowStageInstance).where(
+    current_stage_query = select(MyTrialStage).where(
         and_(
-            WorkflowStageInstance.deliverable_id == deliverable_id,
-            WorkflowStageInstance.section_id == section_id,
-            WorkflowStageInstance.is_current == True
+            MyTrialStage.section_id == section.id,
+            MyTrialStage.status == WorkflowStatus.IN_PROGRESS.value
         )
     )
     
@@ -215,18 +200,25 @@ async def _check_user_can_edit(db: DBSession, user_id: int, deliverable_id: int,
     
     if not current_stage:
         # No current stage found, default to not editable
-        logger.warning(f"No current workflow stage found for section {section_id}")
+        logger.warning(f"No current workflow stage found for section {section.id}")
         return False
     
-    # Check if stage is editable and user is in member_ids
-    if not current_stage.is_editable:
-        logger.debug(f"Current stage for section {section_id} is not editable")
+    # Use PermissionChecker to validate stage access
+    checker = PermissionChecker(db)
+    has_access, _ = await checker.check_stage_access(
+        user_id=user_id,
+        org_id=org_id,
+        trial_id=section.trial_id,
+        section_id=section.id,
+        stage_id=current_stage.id,
+        required_level=AccessLevel.MEMBER
+    )
+    
+    if not has_access:
+        logger.debug(f"User {user_id} does not have access to current stage {current_stage.id} for section {section.id}")
         return False
     
-    if user_id not in (current_stage.member_ids or []):
-        logger.debug(f"User {user_id} is not in current stage member_ids for section {section_id}")
-        return False
-    
+    # User has access to current stage
     return True
 
 def _format_content_response(content_version: SectionContentVersion, deliverable_id: int, can_edit: bool) -> ContentResponse:
@@ -320,7 +312,7 @@ async def handler(form: GetContentForm, db: DBSession):
 
             
         # Check if user can edit based on locking and workflow rules
-        can_edit = await _check_user_can_edit(db, form.user_id, form.deliverable_id, form.section_id, content_version)
+        can_edit = await _check_user_can_edit(db, form.user_id, form.org_id, section, content_version)
 
         # Format response
         response = _format_content_response(content_version, form.deliverable_id, can_edit)

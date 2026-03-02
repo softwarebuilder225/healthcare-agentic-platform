@@ -21,11 +21,12 @@ import logging
 from typing import List
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialDeliverable
+from common.sqlalchemy_models.my_trials._main.reference_tables import RefSections
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
@@ -52,7 +53,12 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
 
         # ── Step 2: Fetch all sections for this deliverable ───────────────
         rows = (await db.execute(
-            select(MyTrialSection)
+            select(MyTrialSection, RefSections.is_virtual)
+            .join(MyTrialDeliverable, MyTrialSection.deliverable_id == MyTrialDeliverable.id)
+            .outerjoin(RefSections, and_(
+                RefSections.section_type == MyTrialSection.section_type,
+                RefSections.deliverable_uq_id == MyTrialDeliverable.deliverable_type,
+            ))
             .where(
                 MyTrialSection.deliverable_id == form.deliverable_id,
                 MyTrialSection.module_id == form.module_id,
@@ -63,7 +69,7 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
                 MyTrialSection.sequence_order.nullslast(),
                 MyTrialSection.section_name,
             )
-        )).scalars().all()
+        )).all()
 
         if not rows:
             return StandardResponse(
@@ -74,13 +80,12 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
 
         # ── Step 3: Resolve visibility per section ────────────────────────
         visible: List[dict] = []
+        virtual: List[dict] = []
 
-        for section in rows:
-            if form.is_kitsa_admin:
-                can_see = True
-            else:
+        for section, is_virtual in rows:
+            if not form.is_kitsa_admin:
                 # Always check section-level access — respects DENY even when
-                # broad_access is True (deliverable/module/trial-level DENY must propagate)
+                # deliverable/module/trial grants VIEW+
                 has_access, _ = await checker.check_section_access(
                     user_id=form.user_id,
                     org_id=form.org_id,
@@ -90,12 +95,10 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
                     section_id=section.id,
                     required_level=AccessLevel.VIEW,
                 )
-                can_see = has_access
+                if not has_access:
+                    continue
 
-            if not can_see:
-                continue
-
-            visible.append({
+            entry = {
                 "id": section.id,
                 "section_name": section.section_name,
                 "section_type": section.section_type.value if section.section_type else None,
@@ -103,7 +106,9 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
                 "sequence_order": section.sequence_order,
                 "tags": section.tags or [],
                 "notes": section.notes,
-            })
+            }
+            (virtual if is_virtual else visible).append(entry)
+
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -113,6 +118,7 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
                 "module_id": form.module_id,
                 "deliverable_id": form.deliverable_id,
                 "sections": visible,
+                "virtual": virtual,
                 "total": len(visible),
             },
         )
