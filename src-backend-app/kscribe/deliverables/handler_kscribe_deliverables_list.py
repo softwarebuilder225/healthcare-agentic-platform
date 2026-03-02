@@ -54,21 +54,8 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
     section within the deliverable).
     """
     try:
-        # ── Step 1: Check module-level access ─────────────────────────────
-        # If user has module-level VIEW+, they see all deliverables.
-        # Otherwise, check each deliverable individually.
+        # ── Step 1: Instantiate permission checker ────────────────────────
         checker = PermissionChecker(db)
-        module_grants_access = False
-        
-        if not form.is_kitsa_admin:
-            has_access, _ = await checker.check_module_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                required_level=AccessLevel.VIEW,
-            )
-            module_grants_access = has_access
 
         # ── Step 2: Fetch all deliverables + sections in one query ────────
         Section = aliased(MyTrialSection, flat=True)
@@ -119,8 +106,8 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
         for deliv_id, deliverable in seen_deliverables.items():
             sections = sections_by_deliverable.get(deliv_id, [])
 
-            if form.is_kitsa_admin or module_grants_access:
-                # Kitsa admin or module-level grant — sees everything
+            if form.is_kitsa_admin:
+                # Kitsa admin — sees everything
                 can_see = True
             else:
                 # Check deliverable-level access
@@ -157,9 +144,11 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
             # Build section list (filter to sections user can see)
             visible_sections = []
             for s in sections:
-                if form.is_kitsa_admin or module_grants_access:
+                if form.is_kitsa_admin:
                     section_visible = True
                 else:
+                    # Always check section-level access — respects DENY even when
+                    # module_grants_access is True (deliverable/module/trial-level DENY must propagate)
                     has_section_access, _ = await checker.check_section_access(
                         user_id=form.user_id,
                         org_id=form.org_id,
@@ -219,11 +208,11 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = KScribeDeliverableListForm(
-        trial_id=1,
-        module_id=1,
-        user_id=1,
-        org_id=1,
-        is_kitsa_admin=True,
+        trial_id=4,
+        module_id=15,
+        user_id=43,
+        org_id=159,
+        is_kitsa_admin=False,
     )
 
     result = test_handler(handler, request, stage='dev', db='t')
