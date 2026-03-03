@@ -7,6 +7,8 @@ from common.auth.dependencies import CurrentUserContext
 
 # Import knowledge base handlers
 from my_trials.knowledge_base.operations.handler_knowledge_base_list import handler as list_knowledge_base_handler, GetKnowledgeBaseForm
+from my_trials.knowledge_base.operations.handler_knowledge_base_delete import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
+from my_trials.knowledge_base.operations.handler_knowledge_base_update import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
 
 
 knowledge_base_router = APIRouter()
@@ -67,3 +69,90 @@ async def list_knowledge_base(
     )
 
     return await list_knowledge_base_handler(request_data, db_t)
+
+
+@knowledge_base_router.delete("/delete/{trial_id}/{kb_id}")
+async def delete_knowledge_base(
+    user_context: CurrentUserContext,
+    trial_id: int,
+    kb_id: int,
+    db_t: PortalDB,
+    module_id: Optional[int] = Query(None, description="Module ID (if module-level)"),
+    deliverable_id: Optional[int] = Query(None, description="Deliverable ID (if deliverable-level)"),
+    section_id: Optional[int] = Query(None, description="Section ID (if section-level)")
+):
+    """
+    Delete a knowledge base association
+    
+    - **trial_id**: Trial ID (required)
+    - **kb_id**: Knowledge Base ID to delete (required)
+    - **module_id**: Module ID (optional, for module-level associations)
+    - **deliverable_id**: Deliverable ID (optional, for deliverable-level associations)
+    - **section_id**: Section ID (optional, for section-level associations)
+    
+    This removes the KB entry from the trial/module/deliverable/section context.
+    The actual KB content remains in the system and can be re-associated later.
+    
+    Permission required: MODIFY access to the hierarchy level where the association exists.
+    """
+    request_data = DeleteKnowledgeBaseForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        kb_id=kb_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        is_kitsa_admin=user_context.get('is_kitsa_admin', False)
+    )
+    
+    return await delete_knowledge_base_handler(request_data, db_t)
+
+
+@knowledge_base_router.patch("/update/{trial_id}/{kb_id}")
+async def update_knowledge_base(
+    user_context: CurrentUserContext,
+    trial_id: int,
+    kb_id: int,
+    db_t: PortalDB,
+    module_id: Optional[int] = Query(None, description="Module ID (if module-level)"),
+    deliverable_id: Optional[int] = Query(None, description="Deliverable ID (if deliverable-level)"),
+    section_id: Optional[int] = Query(None, description="Section ID (if section-level)"),
+    tags: Optional[str] = Query(None, description="Comma-separated tags (replaces existing)"),
+    notes: Optional[str] = Query(None, description="Notes to set (replaces existing)")
+):
+    """
+    Update tags and/or notes for a knowledge base association
+    
+    - **trial_id**: Trial ID (required)
+    - **kb_id**: Knowledge Base ID to update (required)
+    - **module_id**: Module ID (optional, for module-level associations)
+    - **deliverable_id**: Deliverable ID (optional, for deliverable-level associations)
+    - **section_id**: Section ID (optional, for section-level associations)
+    - **tags**: Comma-separated tags (optional, replaces existing)
+    - **notes**: Notes text (optional, replaces existing)
+    
+    This updates metadata at the association level (hierarchy-specific tags/notes).
+    The actual KB content remains unchanged.
+    
+    Permission required: MODIFY access to the hierarchy level where the association exists.
+    """
+    # Parse tags from comma-separated string
+    tags_list = None
+    if tags is not None:
+        tags_list = [tag.strip() for tag in tags.split(',') if tag.strip()]
+    
+    request_data = UpdateKnowledgeBaseForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        kb_id=kb_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        tags=tags_list,
+        notes=notes,
+        is_kitsa_admin=user_context.get('is_kitsa_admin', False)
+    )
+    
+    return await update_knowledge_base_handler(request_data, db_t)
