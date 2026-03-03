@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUserStageAccess
 
@@ -85,6 +86,13 @@ async def handler(form: WorkflowStageMemberAddForm, db: AsyncSession) -> Standar
                 added += 1
 
         await db.commit()
+
+        # Invalidate stage cache for each affected member
+        checker = PermissionChecker(db)
+        for member in form.members:
+            await checker.invalidate_stage_cache(
+                member.user_id, member.org_id, form.trial_id, section_id=stage.section_id
+            )
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
