@@ -293,6 +293,7 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
         checker = PermissionChecker(db)
         if form.target_user_id and form.target_org_id:
             await checker.invalidate_user_cache(form.target_user_id, form.target_org_id, trial_id=form.trial_id)
+            await checker.invalidate_org_cache(form.target_org_id)
         elif form.target_team_id:
             await checker.invalidate_team_cache(form.target_team_id, trial_id=form.trial_id)
 
@@ -376,7 +377,7 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         components=[
-            PermissionComponent(component_type="trial",       component_id=4,  parent_id=None, access_level="view"),
+            PermissionComponent(component_type="trial",       component_id=5,  parent_id=None, access_level="view"),
             PermissionComponent(component_type="module",      component_id=15, parent_id=4,    access_level=None),
             PermissionComponent(component_type="deliverable", component_id=19, parent_id=15,   access_level="deny"),
             # PermissionComponent(component_type="deliverable", component_id=18, parent_id=15,   access_level=None),
