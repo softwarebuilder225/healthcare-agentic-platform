@@ -26,9 +26,9 @@ def upgrade() -> None:
     # Create ENUM references for use in tables (enums already exist from schema file)
     conversation_status = ENUM('initializing', 'in_progress', 'active', 'closed', 'archived',
                                name='conversationstatus', schema='my_trials', create_type=False)
-    knowledge_base_type = ENUM('internal', 'external', 'clinical_trials_gov', 'research_agent', 'protocol_specific',
+    knowledge_base_type = ENUM('research_agent', 'ctgov', 'data_hub',
                                name='knowledgebasetype', schema='my_trials', create_type=False)
-    knowledge_base_scope = ENUM('global', 'protocol',
+    knowledge_base_scope = ENUM('protocol', 'trial', 'module', 'deliverable', 'section',
                                 name='knowledgebasescope', schema='my_trials', create_type=False)
     agent_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 
                       'schedule_activities', 'statistical_considerations',
@@ -440,16 +440,87 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
+    # Main Knowledge Base table - stores deduplicated content
     create_table_safely('knowledge_base',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
-        sa.Column('type', knowledge_base_type, nullable=False),
+        sa.Column('content_hash', sa.String(64), nullable=False),
+        sa.Column('content', sa.Text(), nullable=True),
+        sa.Column('summary', sa.Text(), nullable=True),
+        sa.Column('title', sa.String(512), nullable=False),
+        sa.Column('url', sa.Text(), nullable=True),
+        sa.Column('nct_id', sa.String(50), nullable=True),
+        sa.Column('file_name', sa.String(512), nullable=True),
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('content_hash', name='uq_kb_content_hash'),
+    ],
+        schema='my_trials'
+    )
+
+    # Knowledge Base embeddings
+    create_table_safely('knowledge_base_embeddings',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('knowledge_base_id', sa.BigInteger(), nullable=False),
+        sa.Column('embedding_type', sa.String(50), nullable=False, server_default='summary'),
+        sa.Column('chunk_index', sa.Integer(), nullable=True),
+        sa.Column('text_content', sa.Text(), nullable=False),
+        sa.Column('content_token_length', sa.Integer(), nullable=True),
+        sa.Column('embedding', Vector(1536), nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['knowledge_base_id'], ['my_trials.knowledge_base.id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
+    # Knowledge Base source tracking
+    create_table_safely('knowledge_base_sources',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('knowledge_base_id', sa.BigInteger(), nullable=False),
+        sa.Column('source_type', knowledge_base_type, nullable=False),
+        sa.Column('source_data_hub_id', sa.BigInteger(), nullable=True),
+        sa.Column('source_ctgov_content_id', sa.BigInteger(), nullable=True),
+        sa.Column('source_research_agent_id', sa.BigInteger(), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('knowledge_base_id', 'source_type', 'source_data_hub_id', 'source_ctgov_content_id', 'source_research_agent_id', name='uq_kb_source'),
+        sa.ForeignKeyConstraint(['knowledge_base_id'], ['my_trials.knowledge_base.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['source_data_hub_id'], ['my_trials.my_trial_data_hub.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['source_ctgov_content_id'], ['my_trials.ctgov_content.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['source_research_agent_id'], ['my_trials.kb_research_agent.id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
+    # Knowledge Base associations - junction table for hierarchy associations
+    create_table_safely('knowledge_base_associations',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('knowledge_base_id', sa.BigInteger(), nullable=False),
+        sa.Column('trial_id', sa.BigInteger(), nullable=False),
+        sa.Column('module_id', sa.BigInteger(), nullable=True),
+        sa.Column('deliverable_id', sa.BigInteger(), nullable=True),
+        sa.Column('section_id', sa.BigInteger(), nullable=True),
         sa.Column('scope', knowledge_base_scope, nullable=False, server_default='protocol'),
-        sa.Column('kb_research_agent_id', sa.BigInteger(), nullable=True),
-        sa.Column('ctgov_content_id', sa.BigInteger(), nullable=True),
-        sa.Column('my_trials_data_hub_id', sa.BigInteger(), nullable=True),
-        sa.Column('is_active', sa.Boolean(), nullable=False, server_default='true'),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=False),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -459,20 +530,20 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('deliverable_id', 'kb_research_agent_id', name='uq_kb_protocol_research_agent'),
-        sa.UniqueConstraint('deliverable_id', 'ctgov_content_id', name='uq_kb_protocol_ctgov'),
+        sa.UniqueConstraint('knowledge_base_id', 'trial_id', 'module_id', 'deliverable_id', 'section_id', name='uq_kb_assoc_hierarchy'),
+        sa.ForeignKeyConstraint(['knowledge_base_id'], ['my_trials.knowledge_base.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['kb_research_agent_id'], ['my_trials.kb_research_agent.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['ctgov_content_id'], ['my_trials.ctgov_content.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['my_trials_data_hub_id'], ['my_trials.my_trial_data_hub.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
 
+    # Research agent results tracking
     create_table_safely('kb_research_agent_results',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
         sa.Column('conversation_id', sa.BigInteger(), nullable=False),
         sa.Column('title', sa.String(512), nullable=False),
         sa.Column('url', sa.Text(), nullable=False),
@@ -480,6 +551,7 @@ def upgrade() -> None:
         sa.Column('date', sa.String(50), nullable=True),
         sa.Column('in_kb', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('kb_research_agent_id', sa.BigInteger(), nullable=True),
+        sa.Column('knowledge_base_id', sa.BigInteger(), nullable=True),
         sa.Column('search_query', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -488,9 +560,10 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('deliverable_id', 'conversation_id', 'url', name='uq_kb_research_agent_results'),
-        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('conversation_id', 'url', name='uq_kb_research_agent_results'),
+        sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.conversations.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['kb_research_agent_id'], ['my_trials.kb_research_agent.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['knowledge_base_id'], ['my_trials.knowledge_base.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )

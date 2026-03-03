@@ -65,9 +65,9 @@ def upgrade() -> None:
     
     create_enum_if_not_exists('conversationstatus', ['initializing', 'in_progress', 'active', 'closed', 'archived'], schema='my_trials')
     
-    create_enum_if_not_exists('knowledgebasetype', ['internal', 'external', 'clinical_trials_gov', 'research_agent', 'protocol_specific'], schema='my_trials')
+    create_enum_if_not_exists('knowledgebasetype', ['research_agent', 'ctgov', 'data_hub'], schema='my_trials')
     
-    create_enum_if_not_exists('knowledgebasescope', ['global', 'protocol'], schema='my_trials')
+    create_enum_if_not_exists('knowledgebasescope', ['protocol', 'trial', 'module', 'deliverable', 'section'], schema='my_trials')
     
     create_enum_if_not_exists('agenttype', [
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
