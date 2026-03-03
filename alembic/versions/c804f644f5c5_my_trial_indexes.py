@@ -550,28 +550,62 @@ def upgrade() -> None:
         WITH (m = 16, ef_construction = 64)
     """)
 
-    # knowledge_base table indexes
+    # knowledge_base table indexes (main content table)
     create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_deliverable_id', 'knowledge_base', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_type', 'knowledge_base', ['type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_scope', 'knowledge_base', ['scope'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_kb_research_agent_id', 'knowledge_base', ['kb_research_agent_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_ctgov_content_id', 'knowledge_base', ['ctgov_content_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_my_trials_data_hub_id', 'knowledge_base', ['my_trials_data_hub_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_is_active', 'knowledge_base', ['is_active'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_content_hash', 'knowledge_base', ['content_hash'], 'my_trials')
+    create_lower_index_if_not_exists('idx_my_trials_knowledge_base_title_lower', 'knowledge_base', 'title', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_nct_id', 'knowledge_base', ['nct_id'], 'my_trials')
+    create_lower_index_if_not_exists('idx_my_trials_knowledge_base_file_name_lower', 'knowledge_base', 'file_name', 'my_trials')
+    
+    # GIN index for additional_metadata JSONB
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_knowledge_base_additional_metadata_gin 
+        ON my_trials.knowledge_base USING GIN (additional_metadata)
+    """)
+
+    # knowledge_base_embeddings table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_embeddings', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_embeddings_kb_id', 'knowledge_base_embeddings', ['knowledge_base_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_embeddings_embedding_type', 'knowledge_base_embeddings', ['embedding_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_embeddings_chunk_index', 'knowledge_base_embeddings', ['chunk_index'], 'my_trials')
+    
+    # HNSW vector index for fast similarity search
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_knowledge_base_embeddings_embedding_hnsw 
+        ON my_trials.knowledge_base_embeddings 
+        USING hnsw (embedding vector_cosine_ops)
+        WITH (m = 16, ef_construction = 64)
+    """)
+
+    # knowledge_base_sources table indexes (source tracking)
+    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_sources', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_sources_kb_id', 'knowledge_base_sources', ['knowledge_base_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_sources_source_type', 'knowledge_base_sources', ['source_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_sources_data_hub_id', 'knowledge_base_sources', ['source_data_hub_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_sources_ctgov_id', 'knowledge_base_sources', ['source_ctgov_content_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_sources_research_agent_id', 'knowledge_base_sources', ['source_research_agent_id'], 'my_trials')
+
+    # knowledge_base_associations table indexes (junction table for hierarchy)
+    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_associations', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_kb_id', 'knowledge_base_associations', ['knowledge_base_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_trial_id', 'knowledge_base_associations', ['trial_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_module_id', 'knowledge_base_associations', ['module_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_deliverable_id', 'knowledge_base_associations', ['deliverable_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_section_id', 'knowledge_base_associations', ['section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_scope', 'knowledge_base_associations', ['scope'], 'my_trials')
     
     # GIN index for tags array
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_knowledge_base_tags_gin 
-        ON my_trials.knowledge_base USING GIN (tags)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_knowledge_base_associations_tags_gin 
+        ON my_trials.knowledge_base_associations USING GIN (tags)
     """)
 
     # kb_research_agent_results table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'kb_research_agent_results', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_research_agent_results_deliverable_id', 'kb_research_agent_results', ['deliverable_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_kb_research_agent_results_conversation_id', 'kb_research_agent_results', ['conversation_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_kb_research_agent_results_in_kb', 'kb_research_agent_results', ['in_kb'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_kb_research_agent_results_kb_research_agent_id', 'kb_research_agent_results', ['kb_research_agent_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_kb_research_agent_results_knowledge_base_id', 'kb_research_agent_results', ['knowledge_base_id'], 'my_trials')
 
     # --------------------------------------------
     # Indexes for Document Generation Tables

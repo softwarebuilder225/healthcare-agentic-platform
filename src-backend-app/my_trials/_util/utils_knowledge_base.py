@@ -20,7 +20,7 @@ from my_trials._util.util_openai_embed import OpenAIEmbedder, OpenAIConfig
 
 from common.models.my_trials.knowledge_base_models  import KnowledgeSearchResult
 from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
-    KnowledgeBase,
+    KnowledgeBaseAssociations,
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentEmbedding,
     KnowledgeBaseResearchAgentResults
@@ -141,11 +141,11 @@ class KnowledgeBaseService:
             
             research_query = (
                 select(
-                    KnowledgeBase.id.label("kb_id"),
-                    KnowledgeBase.scope,
-                    KnowledgeBase.type,
-                    KnowledgeBase.tags,
-                    KnowledgeBase.notes,
+                    KnowledgeBaseAssociations.id.label("kb_id"),
+                    KnowledgeBaseAssociations.scope,
+                    KnowledgeBaseAssociations.type,
+                    KnowledgeBaseAssociations.tags,
+                    KnowledgeBaseAssociations.notes,
                     KnowledgeBaseResearchAgent.title,
                     KnowledgeBaseResearchAgent.source_url.label("url"),
                     KnowledgeBaseResearchAgent.summary,
@@ -153,13 +153,13 @@ class KnowledgeBaseService:
                     literal(None).label("file_name"),
                     research_similarity
                 )
-                .select_from(KnowledgeBase)
-                .join(KnowledgeBaseResearchAgent, KnowledgeBase.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
+                .select_from(KnowledgeBaseAssociations)
+                .join(KnowledgeBaseResearchAgent, KnowledgeBaseAssociations.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
                 .join(KnowledgeBaseResearchAgentEmbedding, KnowledgeBaseResearchAgent.id == KnowledgeBaseResearchAgentEmbedding.kb_research_agent_id)
                 .where(
-                    KnowledgeBase.deliverable_id == self.deliverable_id,
-                    KnowledgeBase.is_active == True,
-                    KnowledgeBase.kb_research_agent_id != None,
+                    KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
+                    KnowledgeBaseAssociations.is_active == True,
+                    KnowledgeBaseAssociations.kb_research_agent_id != None,
                     research_similarity >= min_similarity_threshold
                 )
             )
@@ -172,11 +172,11 @@ class KnowledgeBaseService:
             
             ctgov_query = (
                 select(
-                    KnowledgeBase.id.label("kb_id"),
-                    KnowledgeBase.scope,
-                    KnowledgeBase.type,
-                    KnowledgeBase.tags,
-                    KnowledgeBase.notes,
+                    KnowledgeBaseAssociations.id.label("kb_id"),
+                    KnowledgeBaseAssociations.scope,
+                    KnowledgeBaseAssociations.type,
+                    KnowledgeBaseAssociations.tags,
+                    KnowledgeBaseAssociations.notes,
                     CtgovContent.trial_title.label("title"),
                     literal(None).label("url"),
                     CtgovContent.summary,
@@ -184,13 +184,13 @@ class KnowledgeBaseService:
                     literal(None).label("file_name"),
                     ctgov_similarity
                 )
-                .select_from(KnowledgeBase)
-                .join(CtgovContent, KnowledgeBase.ctgov_content_id == CtgovContent.id)
+                .select_from(KnowledgeBaseAssociations)
+                .join(CtgovContent, KnowledgeBaseAssociations.ctgov_content_id == CtgovContent.id)
                 .join(CtgovContentEmbedding, CtgovContent.id == CtgovContentEmbedding.ctgov_content_id)
                 .where(
-                    KnowledgeBase.deliverable_id == self.deliverable_id,
-                    KnowledgeBase.is_active == True,
-                    KnowledgeBase.ctgov_content_id != None,
+                    KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
+                    KnowledgeBaseAssociations.is_active == True,
+                    KnowledgeBaseAssociations.ctgov_content_id != None,
                     ctgov_similarity >= min_similarity_threshold
                 )
             )
@@ -203,11 +203,11 @@ class KnowledgeBaseService:
             
             private_query = (
                 select(
-                    KnowledgeBase.id.label("kb_id"),
-                    KnowledgeBase.scope,
-                    KnowledgeBase.type,
-                    KnowledgeBase.tags,
-                    KnowledgeBase.notes,
+                    KnowledgeBaseAssociations.id.label("kb_id"),
+                    KnowledgeBaseAssociations.scope,
+                    KnowledgeBaseAssociations.type,
+                    KnowledgeBaseAssociations.tags,
+                    KnowledgeBaseAssociations.notes,
                     MyTrialDataHub.title,
                     MyTrialDataHub.s3_url.label("url"),
                     MyTrialDataHub.summary,
@@ -215,13 +215,13 @@ class KnowledgeBaseService:
                     MyTrialDataHub.file_name,
                     private_similarity
                 )
-                .select_from(KnowledgeBase)
-                .join(MyTrialDataHub, KnowledgeBase.my_trials_data_hub_id == MyTrialDataHub.id)
+                .select_from(KnowledgeBaseAssociations)
+                .join(MyTrialDataHub, KnowledgeBaseAssociations.my_trials_data_hub_id == MyTrialDataHub.id)
                 .join(MyTrialDataHubEmbedding, MyTrialDataHub.id == MyTrialDataHubEmbedding.data_hub_id)
                 .where(
-                    KnowledgeBase.deliverable_id == self.deliverable_id,
-                    KnowledgeBase.is_active == True,
-                    KnowledgeBase.my_trials_data_hub_id != None,
+                    KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
+                    KnowledgeBaseAssociations.is_active == True,
+                    KnowledgeBaseAssociations.my_trials_data_hub_id != None,
                     private_similarity >= min_similarity_threshold
                 )
             )
