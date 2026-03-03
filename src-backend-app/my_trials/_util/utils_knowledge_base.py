@@ -19,8 +19,8 @@ from common.db.dependencies import DBSession
 from my_trials._util.util_openai_embed import OpenAIEmbedder, OpenAIConfig
 
 from common.models.my_trials.knowledge_base_models  import KnowledgeSearchResult
-from common.sqlalchemy_models.my_trials._agent.knowledge_base import (
-    KnowledgeBaseAssociations,
+from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseAssociations
+from common.sqlalchemy_models.my_trials._agent.kb_research_agent import (
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentEmbedding,
     KnowledgeBaseResearchAgentResults
