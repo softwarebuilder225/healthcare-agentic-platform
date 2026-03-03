@@ -8,6 +8,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from common.permissions.permission_checker import PermissionChecker
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUserStageAccess
 
@@ -34,6 +35,7 @@ async def handler(form: WorkflowStageMemberRemoveForm, db: AsyncSession) -> Stan
     """
     try:
         revoked = 0
+        revoked_members: list[tuple[int, int, int]] = []  # (user_id, org_id, section_id)
 
         for member in form.members:
             existing = (await db.execute(
@@ -47,9 +49,15 @@ async def handler(form: WorkflowStageMemberRemoveForm, db: AsyncSession) -> Stan
 
             if existing:
                 existing.is_active = False
+                revoked_members.append((member.user_id, member.org_id, existing.section_id))
                 revoked += 1
 
         await db.commit()
+
+        # Invalidate stage cache for each affected member (not the admin caller)
+        checker = PermissionChecker(db)
+        for uid, oid, section_id in revoked_members:
+            await checker.invalidate_stage_cache(uid, oid, form.trial_id, section_id=section_id)
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
