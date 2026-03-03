@@ -10,7 +10,7 @@ from common.models.deliverable_models import DeliverableSectionConfig
 from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from common.sqlalchemy_models.my_trials._agent.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
