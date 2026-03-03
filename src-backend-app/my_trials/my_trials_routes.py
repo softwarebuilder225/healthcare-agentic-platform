@@ -42,6 +42,9 @@ from my_trials.admin_access.access_routes import access_router
 # Import the workflow router
 from my_trials.workflow.workflow_routes import workflow_router
 
+# Import the knowledge base router
+from my_trials.knowledge_base.knowledge_base_routes import knowledge_base_router
+
 my_trials_router = APIRouter()
 
 # Include the components router
@@ -55,6 +58,9 @@ my_trials_router.include_router(workflow_router, prefix="/workflow")
 
 # Include the access router
 my_trials_router.include_router(access_router, prefix="/access")
+
+# Include the knowledge base router
+my_trials_router.include_router(knowledge_base_router, prefix="/kb")
 
 # ------------------------------------------------
 # My Trials APIs
