@@ -1,6 +1,6 @@
 from typing import Optional, List
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, BackgroundTasks
 
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext
@@ -10,6 +10,7 @@ from my_trials.knowledge_base.operations.handler_kb_operations_list     import h
 from my_trials.knowledge_base.operations.handler_kb_operations_delete   import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
 from my_trials.knowledge_base.operations.handler_kb_operations_update   import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
 from my_trials.knowledge_base.ctgov.handler_kb_ctgov_add                import handler as ctgov_add_handler, AddCtgovToKBForm
+from my_trials.knowledge_base.data_hub.handler_kb_datahub_add           import background_task as datahub_bg_task, AddDataHubToKBForm
 
 
 knowledge_base_router = APIRouter()
@@ -191,3 +192,46 @@ async def add_ctgov_to_knowledge_base(
         user_id=user_context['user_id']
     )
     return await ctgov_add_handler(request_data, db_t, db_m)
+
+
+@knowledge_base_router.post("/data-hub/add", status_code=202)
+async def add_datahub_to_knowledge_base(
+    background_tasks: BackgroundTasks,
+    user_context: CurrentUserContext,
+    data_hub_ids: List[int] = Query(..., description="List of MyTrialDataHub IDs to embed"),
+    trial_id: int           = Query(..., description="Trial ID to associate with"),
+    module_id: int          = Query(..., description="Module ID to associate with"),
+    deliverable_id: Optional[int] = Query(None, description="Deliverable ID (optional)"),
+    section_id:     Optional[int] = Query(None, description="Section ID (optional)")
+):
+    """
+    Queue Data Hub documents for knowledge base ingestion (returns 202 immediately).
+
+    Supports: plain text, HTML, PDF, Word (.docx), and image files.
+
+    - **data_hub_ids**: IDs from my_trial_data_hub (multiple allowed)
+    - **trial_id**: Trial hierarchy association (required)
+    - **module_id**: Module hierarchy association (required)
+    - **deliverable_id**: Deliverable-level association (optional)
+    - **section_id**: Section-level association (optional)
+
+    Processing runs in the background:
+    - Files are downloaded from S3
+    - Text is extracted and split into chunks (PDF image-only pages are rendered)
+    - All Bedrock embeddings are computed in parallel
+    - Results are stored in the knowledge base with deduplication
+    """
+    form = AddDataHubToKBForm(
+        data_hub_ids=data_hub_ids,
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        user_id=user_context['user_id']
+    )
+    background_tasks.add_task(datahub_bg_task, form)
+    return {
+        "status": "queued",
+        "message": f"Queued {len(data_hub_ids)} item(s) for knowledge base ingestion",
+        "data_hub_ids": data_hub_ids,
+    }
