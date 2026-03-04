@@ -245,8 +245,19 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                 for s in sources_result.fetchall() if s[0]
             ])
 
+            # Get unique tags from knowledge base associations for the deliverable
+            tags_query = select(
+                func.lower(func.unnest(KnowledgeBaseAssociations.tags))
+            ).where(
+                KnowledgeBaseAssociations.deliverable_id == form.deliverable_id
+            ).distinct()
+
+            tags_result = await db.execute(tags_query)
+            unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
+
             output = {
                 'sources': unique_sources,
+                'tags': unique_tags,
             }
 
         elif module == 'content_sections':
