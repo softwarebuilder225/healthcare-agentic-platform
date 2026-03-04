@@ -67,7 +67,6 @@ class KnowledgeBaseItemResponse(BaseModel):
     module_id: Optional[int] = None
     deliverable_id: Optional[int] = None
     section_id: Optional[int] = None
-    scope: str
     source_type: str
     title: Optional[str] = None
     url: Optional[str] = None
@@ -103,7 +102,6 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
                 KnowledgeBaseAssociations.module_id,
                 KnowledgeBaseAssociations.deliverable_id,
                 KnowledgeBaseAssociations.section_id,
-                KnowledgeBaseAssociations.scope,
                 KnowledgeBaseAssociations.tags,
                 KnowledgeBaseAssociations.notes,
                 KnowledgeBase.id.label('kb_id'),
@@ -253,7 +251,6 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
                 module_id=row.module_id,
                 deliverable_id=row.deliverable_id,
                 section_id=row.section_id,
-                scope=row.scope.value if hasattr(row.scope, 'value') else row.scope,
                 source_type=source_type_value,
                 title=row.title,
                 url=url,
