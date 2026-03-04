@@ -109,6 +109,7 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession) -> StandardRespo
                     user_id=form.user_id,
                     org_id=form.org_id,
                     trial_id=form.trial_id,
+                    module_id=association.module_id,
                     deliverable_id=association.deliverable_id,
                     section_id=association.section_id,
                     required_level=AccessLevel.MEMBER
