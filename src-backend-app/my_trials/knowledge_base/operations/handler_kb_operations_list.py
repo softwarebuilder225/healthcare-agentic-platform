@@ -1,7 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, and_, or_, desc, case
+from sqlalchemy import select, func, and_, or_, desc, case, String
 from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
@@ -67,7 +67,6 @@ class KnowledgeBaseItemResponse(BaseModel):
     module_id: Optional[int] = None
     deliverable_id: Optional[int] = None
     section_id: Optional[int] = None
-    scope: str
     source_type: str
     title: Optional[str] = None
     url: Optional[str] = None
@@ -103,7 +102,6 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
                 KnowledgeBaseAssociations.module_id,
                 KnowledgeBaseAssociations.deliverable_id,
                 KnowledgeBaseAssociations.section_id,
-                KnowledgeBaseAssociations.scope,
                 KnowledgeBaseAssociations.tags,
                 KnowledgeBaseAssociations.notes,
                 KnowledgeBase.id.label('kb_id'),
@@ -141,9 +139,9 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
         if form.document_name:
             filters.append(KnowledgeBase.title.ilike(f"%{form.document_name}%"))
 
-        # Source type filter
+        # Source type filter - cast enum to String before ILIKE (enum type has no ~~ operator)
         if form.source_type:
-            filters.append(KnowledgeBaseSource.source_type.ilike(f"%{form.source_type}%"))
+            filters.append(KnowledgeBaseSource.source_type.cast(String).ilike(f"%{form.source_type}%"))
 
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
@@ -253,7 +251,6 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
                 module_id=row.module_id,
                 deliverable_id=row.deliverable_id,
                 section_id=row.section_id,
-                scope=row.scope.value if hasattr(row.scope, 'value') else row.scope,
                 source_type=source_type_value,
                 title=row.title,
                 url=url,
