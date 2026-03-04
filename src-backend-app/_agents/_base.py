@@ -706,7 +706,7 @@ Write the section now."""
         background_context = "\n".join(context_parts) if context_parts else None
         
         # Create agent instance
-        kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id)
+        kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id, section_id=section_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=self,
             db_session=db_session,
@@ -854,7 +854,8 @@ async def create_agent_with_config(
         if knowledge_base_service is None:
             knowledge_base_service = KnowledgeBaseService(
                 db_session=db_session,
-                deliverable_id=deliverable_id
+                deliverable_id=deliverable_id,
+                section_id=section_id,
             )
         
         conversation_history = None

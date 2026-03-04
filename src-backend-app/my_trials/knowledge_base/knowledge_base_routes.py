@@ -95,7 +95,7 @@ async def delete_knowledge_base(
     This removes the KB entry from the trial/module/deliverable/section context.
     The actual KB content remains in the system and can be re-associated later.
     
-    Permission required: MODIFY access to the hierarchy level where the association exists.
+    Permission required: MEMBER access to the hierarchy level where the association exists.
     """
     request_data = DeleteKnowledgeBaseForm(
         user_id=user_context['user_id'],
@@ -137,7 +137,7 @@ async def update_knowledge_base(
     This updates metadata at the association level (hierarchy-specific tags/notes).
     The actual KB content remains unchanged.
     
-    Permission required: MODIFY access to the hierarchy level where the association exists.
+    Permission required: MEMBER access to the hierarchy level where the association exists.
     """
     # Parse tags from comma-separated string
     tags_list = None

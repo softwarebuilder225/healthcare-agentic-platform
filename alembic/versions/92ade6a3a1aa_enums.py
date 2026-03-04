@@ -33,7 +33,7 @@ def upgrade() -> None:
     create_enum_if_not_exists('sectiontype', [
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
         'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-        'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'
+        'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'
     ], schema='my_trials')
     
     create_enum_if_not_exists('sectionstatus', ['not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked'], schema='my_trials')
@@ -70,10 +70,10 @@ def upgrade() -> None:
     create_enum_if_not_exists('agenttype', [
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
         'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-        'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary'
+        'kb_research_agent', 'generate_protocol', 'general_assistance', 'conversation_summary'
     ], schema='my_trials')
     
-    create_enum_if_not_exists('agentsectiontype', ['section', 'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'], schema='my_trials')
+    create_enum_if_not_exists('agentsectiontype', ['section', 'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'], schema='my_trials')
 
 
 def downgrade() -> None:
