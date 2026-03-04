@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import APIRouter, Query
 
@@ -6,9 +6,10 @@ from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext
 
 # Import knowledge base handlers
-from my_trials.knowledge_base.operations.handler_knowledge_base_list import handler as list_knowledge_base_handler, GetKnowledgeBaseForm
-from my_trials.knowledge_base.operations.handler_knowledge_base_delete import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
-from my_trials.knowledge_base.operations.handler_knowledge_base_update import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
+from my_trials.knowledge_base.operations.handler_kb_operations_list     import handler as list_knowledge_base_handler, GetKnowledgeBaseForm
+from my_trials.knowledge_base.operations.handler_kb_operations_delete   import handler as delete_knowledge_base_handler, DeleteKnowledgeBaseForm
+from my_trials.knowledge_base.operations.handler_kb_operations_update   import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
+from my_trials.knowledge_base.ctgov.handler_kb_ctgov_add                import handler as ctgov_add_handler, AddCtgovToKBForm
 
 
 knowledge_base_router = APIRouter()
@@ -156,3 +157,37 @@ async def update_knowledge_base(
     )
     
     return await update_knowledge_base_handler(request_data, db_t)
+
+
+@knowledge_base_router.post("/ctgov/add")
+async def add_ctgov_to_knowledge_base(
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    nct_ids: List[str] = Query(..., description="List of NCT IDs to add"),
+    trial_id: int = Query(..., description="Trial ID to associate with"),
+    module_id: int = Query(..., description="Module ID to associate with"),
+    deliverable_id: Optional[int] = Query(None, description="Deliverable ID (optional)"),
+    section_id: Optional[int] = Query(None, description="Section ID (optional)")
+):
+    """
+    Add CTGov trials to the knowledge base.
+
+    - **nct_ids**: List of NCT IDs to process (e.g. NCT04280783)
+    - **trial_id**: Trial ID to associate the KB entries with (required)
+    - **module_id**: Module ID to associate the KB entries with (required)
+    - **deliverable_id**: Deliverable ID for more granular association (optional)
+    - **section_id**: Section ID for most granular association (optional)
+
+    Reads trial data from ClinicalTrials.gov database, generates Bedrock embeddings,
+    and stores in the knowledge base with deduplication.
+    """
+    request_data = AddCtgovToKBForm(
+        nct_ids=nct_ids,
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        user_id=user_context['user_id']
+    )
+    return await ctgov_add_handler(request_data, db_t, db_m)
