@@ -2,15 +2,13 @@ from typing     import Optional, List
 import json
 from fastapi    import APIRouter, Query, File, Form, UploadFile
 
-from common.db.dependencies     import DBSession
-from common.auth.dependencies   import CurrentUserContext
+from common.db.dependencies             import DBSession
+from common.db.multi_db_dependencies    import PortalDB
+from common.auth.dependencies           import CurrentUserContext
 
 
 # Import handlers
-from site_selection.dashboard.handler_my_site_selection_get                     import handler as get_site_selection_handler, SiteSelectionListForm
-from site_selection.dashboard.handler_my_site_selection_edit                    import handler as edit_site_selection_handler, EditSiteSelectionForm
-from site_selection.dashboard.handler_my_site_selection_update                  import handler as update_site_selection_handler, UpdateSiteSelectionForm
-from site_selection.dashboard.handler_my_site_selection_detail                  import handler as detail_site_selection_handler, SiteSelectionDetailForm
+from site_selection.dashboard.handler_site_selection_trial_list                 import handler as list_trials_handler, SiteSelectionTrialListForm
 
 from site_selection.my_site_selection_sites.handler_sites_get                           import handler as get_site_selection_sites_handler, SiteSelectionSitesListForm
 from site_selection.my_site_selection_sites.handler_sites_update                        import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
@@ -110,108 +108,54 @@ from site_selection.site_feasibility.form.response_form.handler_feasibility_form
 
 site_selection_router = APIRouter()
 
+
+def _is_kitsa_admin(user_context: dict) -> bool:
+    """Return True when the caller is a Kitsa platform admin."""
+    return (
+        user_context.get("org_type") == "kitsa"
+        and user_context.get("role") in ("admin", "superadmin")
+    )
+
+
 # ------------------------------------------------
-# Site Selection Management APIs
+# Dashboard
 # ------------------------------------------------
 
-@site_selection_router.get("/list")
-async def get_site_selections(
+@site_selection_router.get(
+    "/dashboard/trials",
+    summary="List Site Selection trials for current user",
+    description=(
+        "Returns all trials in which the authenticated user has at least VIEW access "
+        "to the Site Selection module (directly, via a team, or through any child resource). "
+        "Kitsa admins receive all trials that have a Site Selection module."
+    ),
+)
+async def get_site_selection_trial_list(
     user_context: CurrentUserContext,
-    db: DBSession,
-    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
-    trial_id: Optional[str] = Query(None, description="Filter by trial ID"),
-    status: Optional[List[str]] = Query(None, description="Filter by site selection statuses", alias="status[]"),
-    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
-    notes: Optional[str] = Query(None, description="Search in notes"),
-    page: int = Query(0, description="Page number (0-based)"),
-    limit: int = Query(20, description="Max number of results"),
-    sort_by: str = Query("created_at", description="Sort field"),
-    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
+    db: PortalDB,
+    search: Optional[str] = Query(None, description="Search in trial title or display ID"),
+    status: Optional[List[str]] = Query(None, alias="status[]", description="Filter by trial status"),
+    tags: Optional[List[str]] = Query(None, alias="tags[]", description="Filter by tags"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Results per page"),
+    sort_by: str = Query("updated_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction: asc | desc"),
 ):
-    """Get site selections with optional filtering and pagination"""
-    form = SiteSelectionListForm(
-        user_id=user_context['user_id'],
-        org_id=org_id or user_context['active_org_id'],
-        trial_id=trial_id,
+    form = SiteSelectionTrialListForm(
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        is_kitsa_admin=_is_kitsa_admin(user_context),
+        search=search,
         status=status,
         tags=tags,
-        notes=notes,
         pagination={
             "page": page,
             "limit": limit,
             "sort_by": sort_by,
-            "sort_dir": sort_dir
-        }
+            "sort_dir": sort_dir,
+        },
     )
-    return await get_site_selection_handler(form, db)
-
-
-@site_selection_router.get("/detail/{site_selection_id}")
-async def get_site_selection_detail(
-    site_selection_id: int,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """Get detailed information about a specific site selection"""
-    form = SiteSelectionDetailForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        site_selection_id=site_selection_id
-    )
-    return await detail_site_selection_handler(form, db)
-
-
-@site_selection_router.put("/edit/{site_selection_id}")
-async def edit_site_selection(
-    site_selection_id: int,
-    edit_data: EditSiteSelectionForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Edit a site selection with comprehensive updates including trial information
-
-    - **org_id**: Organization ID
-    - **site_selection_id**: Site Selection ID to edit
-    - **trial_id**: Optional trial ID to update
-    - **protocol_version_name**: Optional version name to update
-    - **status**: Optional status to update
-    - **tags**: Optional tags to update
-    - **notes**: Optional notes to update
-    - **trial_title**: Optional trial title to update
-    - **conditions**: Optional conditions to update
-    - **trial_info**: Optional trial information to update
-    """
-
-    edit_data.site_selection_id = site_selection_id
-    edit_data.org_id = user_context['active_org_id']
-
-    return await edit_site_selection_handler(edit_data, db)
-
-
-@site_selection_router.patch("/update/{site_selection_id}")
-async def update_site_selection(
-    site_selection_id: int,
-    update_data: UpdateSiteSelectionForm,
-    user_context: CurrentUserContext,
-    db: DBSession
-):
-    """
-    Update a site selection's tags, status, and/or notes
-    
-    - **org_id**: Organization ID
-    - **site_selection_id**: Site Selection ID to update
-    - **tags**: Optional list of tags to update
-    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
-    - **notes**: Optional notes to update
-    """
-    # Set the org_id in the form if not already set
-    update_data.site_selection_id = site_selection_id
-    update_data.org_id = user_context['active_org_id']
-
-    return await update_site_selection_handler(update_data, db)
-
-
+    return await list_trials_handler(form, db)
 
 # ------------------------------------------------
 # Site Selection Sites Management APIs
