@@ -78,53 +78,6 @@ async def create_conversation(
     return conversation
 
 
-async def get_latest_research_conversation(
-    db_session: AsyncSession,
-    deliverable_id: int,
-    user_id: int
-) -> Optional[Conversation]:
-    """Get the most recent research/KB conversation (knowledge_base section)"""
-    from common.sqlalchemy_models.my_trials._agent.sections import SectionList
-    from common.sqlalchemy_models.my_trials._main.enum import SectionType
-    
-    stmt = (
-        select(Conversation)
-        .join(SectionList, Conversation.section_id == SectionList.id)
-        .where(
-            Conversation.deliverable_id == deliverable_id,
-            Conversation.user_id == user_id,
-            SectionList.section_type == SectionType.KNOWLEDGE_BASE
-        )
-        .order_by(desc(Conversation.updated_at))
-        .limit(1)
-    )
-    result = await db_session.execute(stmt)
-    return result.scalar_one_or_none()
-
-
-async def get_all_research_conversations(
-    db_session: AsyncSession,
-    deliverable_id: int,
-    user_id: int
-) -> list[Conversation]:
-    """Get all research/KB conversations for a deliverable"""
-    from common.sqlalchemy_models.my_trials._agent.sections import SectionList
-    from common.sqlalchemy_models.my_trials._main.enum import SectionType
-    
-    stmt = (
-        select(Conversation)
-        .join(SectionList, Conversation.section_id == SectionList.id)
-        .where(
-            Conversation.deliverable_id == deliverable_id,
-            Conversation.user_id == user_id,
-            SectionList.section_type == SectionType.KNOWLEDGE_BASE
-        )
-        .order_by(desc(Conversation.updated_at))
-    )
-    result = await db_session.execute(stmt)
-    return result.scalars().all()
-
-
 async def initialize_agent_state(
     db_session: AsyncSession,
     conversation_id: int,

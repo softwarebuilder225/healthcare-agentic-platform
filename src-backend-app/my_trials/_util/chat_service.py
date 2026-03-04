@@ -274,8 +274,7 @@ class ChatService:
         from _agents._main import SectionAgentFactory
         from _agents._base import create_agent_with_config
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-        from common.models.my_trials.knowledge_base_models   import KnowledgeSearchResult
-        
+
         # Validate access
         conversation = await validate_conversation_access(
             self.db_session, conversation_id, self.user_id
@@ -297,7 +296,7 @@ class ChatService:
         agent_class = factory.get_agent_class(section_type)
         
         # Get configured agent with full context
-        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
+        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id, section_id=conversation.section_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=agent_class,
             db_session=self.db_session,
@@ -317,26 +316,17 @@ class ChatService:
             metadata=metadata
         )
         
-        # Set tool call limits based on agent type
-        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 4 tool calls per turn (e.g., 1 KB search + 1 draft_formal_section + 1 follow_up_questions + 1 buffer)
-        if section_type == "knowledge_base":
-            usage_limits = UsageLimits(tool_calls_limit=1)
-            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
-        else:
-            usage_limits = UsageLimits(tool_calls_limit=4)
-        
+        usage_limits = UsageLimits(tool_calls_limit=4)
+
         # Configure model settings with max_output_tokens from agent config
-        model_settings = {
-            "max_tokens": config.max_output_tokens
-        }
+        model_settings = {"max_tokens": config.max_output_tokens}
         logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
-        
+
         result = await agent.run(
-            message, 
+            message,
             deps=deps,
             usage_limits=usage_limits,
-            model_settings=model_settings  # Pass max_tokens here!
+            model_settings=model_settings,
         )
         
         # Log agent execution with tools and metrics
@@ -350,28 +340,12 @@ class ChatService:
             usage = result.usage()
             output_token_count = usage.output_tokens  # Output tokens from the LLM response
         
-        # Parse response based on output type
-        
-        perplexity_results_to_save = None
-        
-        if hasattr(result, 'output') and isinstance(result.output, KnowledgeSearchResult):
-            # Knowledge Base Agent response
-            kb_response = result.output
-            message_content = kb_response.message
-            metadata_dict = {
-                "follow_up_questions": kb_response.follow_up_questions or [],
-                "references_list": []
-            }
-            # Store Perplexity results for saving to DB
-            if kb_response.perplexity_results:
-                perplexity_results_to_save = kb_response.perplexity_results
-        else:
-            # All conversational agents use str output type for streaming
-            message_content = str(result.output) if hasattr(result, 'output') else str(result)
-            metadata_dict = {
-                "follow_up_questions": [],
-                "references_list": []
-            }
+        # All agents use str output type
+        message_content = str(result.output) if hasattr(result, 'output') else str(result)
+        metadata_dict = {
+            "follow_up_questions": [],
+            "references_list": [],
+        }
         
         # Save agent response with output token count
         await create_message(
@@ -384,14 +358,7 @@ class ChatService:
             token_count=output_token_count  # Use output tokens for context tracking
         )
         
-        # Save Knowledge Base Agent results if present (atomic with message save)
-        if perplexity_results_to_save and section_type == "knowledge_base":
-            await kb_service.save_agent_results(
-                perplexity_results_to_save,
-                conversation_id
-            )
-        
-        # Commit all changes atomically (message + KB results)
+        # Commit all changes atomically
         await self.db_session.commit()
         
         # Trigger background summarization check
@@ -473,7 +440,7 @@ class ChatService:
         agent_class = factory.get_agent_class(section_type)
         
         # Get configured agent
-        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id)
+        kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id, section_id=conversation.section_id)
         agent, deps, _ = await create_agent_with_config(
             agent_instance=agent_class,
             db_session=self.db_session,
@@ -495,20 +462,10 @@ class ChatService:
         # Note: No commit here - this starts streaming immediately without blocking on DB I/O
         # Both user and agent messages will be committed together at the end
         
-        # Set tool call limits based on agent type
-        # Knowledge Base Agent: max 1 Perplexity search (Perplexity synthesizes multiple sources internally)
-        # Other section agents: max 4 tool calls per turn (e.g., 1 KB search + 1 draft_formal_section + 1 follow_up_questions + 1 buffer)
-        if section_type == "knowledge_base":
-            usage_limits = UsageLimits(tool_calls_limit=1)
-            logger.info(f"Knowledge Base Agent: limiting to 1 tool call (Perplexity search)")
-        else:
-            usage_limits = UsageLimits(tool_calls_limit=4)
-        
+        usage_limits = UsageLimits(tool_calls_limit=4)
+
         # Configure model settings with max_output_tokens from agent config
-        # This is CRITICAL - Pydantic AI doesn't use Agent() max_tokens, it needs model_settings
-        model_settings = {
-            "max_tokens": config.max_output_tokens  # Use the configured max_output_tokens from database
-        }
+        model_settings = {"max_tokens": config.max_output_tokens}
         logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
         
         # ============================================================================

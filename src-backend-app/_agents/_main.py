@@ -21,7 +21,7 @@ from _agents.protocol.agent_study_design import StudyDesignAgent
 from _agents.protocol.agent_study_intervention import StudyInterventionAgent
 from _agents.protocol.agent_schedule_activities import ScheduleActivitiesAgent
 from _agents.protocol.agent_statistical_consideration import StatisticalConsiderationsAgent
-from _agents.knowledge_base.agent_knowledge_base import KnowledgeBaseAgent
+from _agents.kb_research_agent.agent_kb_research_agent import KBResearchAgent
 from _agents.protocol.agent_protocol_generation import ProtocolGenerationAgent
 
 # CSR agents
@@ -49,7 +49,7 @@ class SectionAgentFactory:
             "study_intervention": StudyInterventionAgent,
             "schedule_activities": ScheduleActivitiesAgent,
             "statistical_considerations": StatisticalConsiderationsAgent,
-            "knowledge_base": KnowledgeBaseAgent,
+            "kb_research_agent": KBResearchAgent,
             "conversation_summary": ConversationSummaryAgent,
             "generate_protocol": ProtocolGenerationAgent,
             
@@ -76,9 +76,9 @@ class SectionAgentFactory:
         return ConversationSummaryAgent()
     
     @staticmethod
-    def create_knowledge_agent() -> KnowledgeBaseAgent:
+    def create_knowledge_agent() -> KBResearchAgent:
         """Create a dedicated knowledge base agent"""
-        return KnowledgeBaseAgent()
+        return KBResearchAgent()
     
     @staticmethod
     def create_protocol_generation_agent() -> ProtocolGenerationAgent:
@@ -96,7 +96,7 @@ class SectionAgentFactory:
             "study_intervention",
             "schedule_activities",
             "statistical_considerations",
-            "knowledge_base",
+            "kb_research_agent",
             "conversation_summary",
             "generate_protocol",
             
