@@ -109,9 +109,10 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession) -> StandardRespo
                     user_id=form.user_id,
                     org_id=form.org_id,
                     trial_id=form.trial_id,
+                    module_id=association.module_id,
                     deliverable_id=association.deliverable_id,
                     section_id=association.section_id,
-                    required_level=AccessLevel.MODIFY
+                    required_level=AccessLevel.MEMBER
                 )
             elif association.deliverable_id:
                 # Deliverable-level association
@@ -120,7 +121,7 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession) -> StandardRespo
                     org_id=form.org_id,
                     trial_id=form.trial_id,
                     deliverable_id=association.deliverable_id,
-                    required_level=AccessLevel.MODIFY
+                    required_level=AccessLevel.MEMBER
                 )
             elif association.module_id:
                 # Module-level association
@@ -129,7 +130,7 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession) -> StandardRespo
                     org_id=form.org_id,
                     trial_id=form.trial_id,
                     module_id=association.module_id,
-                    required_level=AccessLevel.MODIFY
+                    required_level=AccessLevel.MEMBER
                 )
             else:
                 # Trial-level association
@@ -137,13 +138,13 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession) -> StandardRespo
                     user_id=form.user_id,
                     org_id=form.org_id,
                     trial_id=form.trial_id,
-                    required_level=AccessLevel.MODIFY
+                    required_level=AccessLevel.MEMBER
                 )
             
             if not has_access:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Insufficient permissions to update this knowledge base entry. Required: MODIFY, Current: {access_level.value}",
+                    message=f"Insufficient permissions to update this knowledge base entry. Required: MEMBER, Current: {access_level.value}",
                     data=None
                 )
         
