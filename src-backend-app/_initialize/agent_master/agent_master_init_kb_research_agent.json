@@ -1,7 +1,7 @@
 {
   "agent_masters": [
     {
-      "agent_type": "knowledge_base",
+      "agent_type": "kb_research_agent",
       "agent_name": "Knowledge Base Specialist",
       "agent_description": "Information specialist for clinical protocol development. Gathers and synthesizes regulatory guidance, literature, and precedents to support protocol decisions.",
       "default_model_name": "GPT-4o",
@@ -9,7 +9,7 @@
       "default_temperature": 0.0,
       "is_active": true,
       "agent_config": {
-        "section_type": "knowledge_base"
+        "section_type": "kb_research_agent"
       }
     }
   ]

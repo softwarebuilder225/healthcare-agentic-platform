@@ -29,17 +29,17 @@ class AgentMasterInitResponse(BaseModel):
 def load_agent_prompt_from_file(agent_type: str, base_dir: Path) -> str | None:
     """
     Load agent system prompt from text file.
-    Checks multiple directories: protocol/, csr/, knowledge_base/
+    Checks multiple directories: protocol/, csr/, kb_research_agent/
     
     Args:
-        agent_type: The agent type (e.g., 'objectives_endpoints', 'csr_synopsis', 'knowledge_base')
+        agent_type: The agent type (e.g., 'objectives_endpoints', 'csr_synopsis', 'kb_research_agent')
         base_dir: Base directory where prompt folders are located
     
     Returns:
         Prompt text if file exists, None otherwise
     """
     # Check all possible directories
-    directories = ["protocol", "csr", "knowledge_base"]
+    directories = ["protocol", "csr", "kb_research_agent"]
     
     for dir_name in directories:
         prompt_dir = base_dir / dir_name
@@ -77,10 +77,10 @@ async def load_agent_master_config() -> Dict[str, Any]:
         logger.info(f"Loaded CSR agent configuration from {csr_config_file}")
         
         # Load knowledge base agents
-        kb_config_file = current_dir / "agent_master_init_knowledge_base.json"
+        kb_config_file = current_dir / "agent_master_init_kb_research_agent.json"
         with open(kb_config_file, 'r', encoding='utf-8') as f:
             kb_config = json.load(f)
-        logger.info(f"Loaded knowledge base agent configuration from {kb_config_file}")
+        logger.info(f"Loaded KB research agent configuration from {kb_config_file}")
         
         # Combine all configurations
         combined_config = {
@@ -103,8 +103,8 @@ async def load_agent_master_config() -> Dict[str, Any]:
         
         logger.info(f"Combined {len(protocol_config.get('agent_masters', []))} protocol agents, "
                    f"{len(csr_config.get('agent_masters', []))} CSR agents, and "
-                   f"{len(kb_config.get('agent_masters', []))} knowledge base agents")
-        logger.info(f"Loaded {prompts_loaded} agent prompts from text files (protocol/, csr/, knowledge_base/)")
+                   f"{len(kb_config.get('agent_masters', []))} KB research agents")
+        logger.info(f"Loaded {prompts_loaded} agent prompts from text files (protocol/, csr/, kb_research_agent/)")
         return combined_config
     
     except FileNotFoundError as e:

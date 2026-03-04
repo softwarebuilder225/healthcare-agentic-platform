@@ -20,8 +20,10 @@ from common.llm.util_openai_embed import OpenAIEmbedder, OpenAIConfig
 from common.llm.util_bedrock_embed import BedrockEmbedder, BedrockEmbedderConfig
 from common.llm.prompts import RESEARCH_SUMMARY_SYSTEM_PROMPT
 
-from common.models.my_trials.knowledge_base_models  import KnowledgeSearchResult
-from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseAssociations
+from common.models.my_trials.kb_research_agent_models  import KnowledgeSearchResult
+from common.sqlalchemy_models.my_trials._main.knowledge_base import (
+    KnowledgeBase, KnowledgeBaseEmbedding, KnowledgeBaseAssociations,
+)
 from common.sqlalchemy_models.my_trials._agent.kb_research_agent import (
     KnowledgeBaseResearchAgent,
     KnowledgeBaseResearchAgentEmbedding,
@@ -101,168 +103,116 @@ def generate_source_id_from_url(url: str) -> str:
 
 
 class KnowledgeBaseService:
-    def __init__(self, db_session: DBSession, deliverable_id: int):
+    def __init__(self, db_session: DBSession, deliverable_id: int, section_id: int = None):
         """ Initialize the KnowledgeBaseService with database session and dependencies."""
         self.db_session = db_session
         self.deliverable_id = deliverable_id
+        self.section_id = section_id
         # Use TEXT_RETRIEVAL purpose for search queries against text index
         self.embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.QUERY_PURPOSE)
 
     async def get_knowledge_context(self, query: str, k: int = None, min_similarity: int = None) -> List[Dict[str, Any]]:
         """
-        Fetch relevant results from the knowledge base using a query.
-        Searches across all three content types (Research Agent, CTGov, Private Documents).
-        
+        Fetch relevant chunks from the knowledge base using vector similarity.
+
+        All sources (Research Agent, CTGov, Data Hub) share a single
+        KnowledgeBaseEmbedding table keyed to KnowledgeBase.  A single query
+        replaces the old UNION-of-three-tables approach.
+
         Args:
             query: Search query text
-            k: Number of results to return (default from config)
-            min_similarity: Minimum similarity threshold as a percentage (0-100, default from config)
-            
+            k: Number of top chunks to return (default from config)
+            min_similarity: Minimum similarity threshold as a percentage 0-100
+
         Returns:
-            List of relevant knowledge base entries with similarity scores
+            List of chunk-level dicts ordered by descending similarity.
         """
-        # Use config defaults if not specified
         k = k or KnowledgeBaseConfig.DEFAULT_TOP_K
         min_similarity = min_similarity or KnowledgeBaseConfig.DEFAULT_MIN_SIMILARITY_PERCENT
-        
-        try:
-            # Get the embedding for the query text
-            embedding = self.embedder.get_text_embeddings([query])[query]["embedding"]
 
-            # Convert min_similarity percentage to minimum similarity threshold (0-1 scale)
+        try:
+            # Embed the query with TEXT_RETRIEVAL purpose (matches indexing purpose)
+            embedding = self.embedder.get_text_embeddings([query])[query]["embedding"]
             min_similarity_threshold = min_similarity / 100
 
-            # Build queries for each content type and UNION them
-            # Each subquery gets embeddings from its respective table
-            
-            # Subquery 1: Research Agent content
-            research_similarity = func.coalesce(
-                literal(1) - KnowledgeBaseResearchAgentEmbedding.embedding.cosine_distance(embedding),
+            # Raw similarity expression (used in both WHERE and SELECT)
+            similarity_expr = func.coalesce(
+                literal(1) - KnowledgeBaseEmbedding.embedding.cosine_distance(embedding),
                 0
-            ).label("similarity")
-            
-            research_query = (
-                select(
-                    KnowledgeBaseAssociations.id.label("kb_id"),
-                    KnowledgeBaseAssociations.scope,
-                    KnowledgeBaseAssociations.type,
-                    KnowledgeBaseAssociations.tags,
-                    KnowledgeBaseAssociations.notes,
-                    KnowledgeBaseResearchAgent.title,
-                    KnowledgeBaseResearchAgent.source_url.label("url"),
-                    KnowledgeBaseResearchAgent.summary,
-                    literal(None).label("nct_id"),
-                    literal(None).label("file_name"),
-                    research_similarity
-                )
-                .select_from(KnowledgeBaseAssociations)
-                .join(KnowledgeBaseResearchAgent, KnowledgeBaseAssociations.kb_research_agent_id == KnowledgeBaseResearchAgent.id)
-                .join(KnowledgeBaseResearchAgentEmbedding, KnowledgeBaseResearchAgent.id == KnowledgeBaseResearchAgentEmbedding.kb_research_agent_id)
-                .where(
-                    KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
-                    KnowledgeBaseAssociations.is_active == True,
-                    KnowledgeBaseAssociations.kb_research_agent_id != None,
-                    research_similarity >= min_similarity_threshold
-                )
             )
-            
-            # Subquery 2: CTGov content
-            ctgov_similarity = func.coalesce(
-                literal(1) - CtgovContentEmbedding.embedding.cosine_distance(embedding),
-                0
-            ).label("similarity")
-            
-            ctgov_query = (
-                select(
-                    KnowledgeBaseAssociations.id.label("kb_id"),
-                    KnowledgeBaseAssociations.scope,
-                    KnowledgeBaseAssociations.type,
-                    KnowledgeBaseAssociations.tags,
-                    KnowledgeBaseAssociations.notes,
-                    CtgovContent.trial_title.label("title"),
-                    literal(None).label("url"),
-                    CtgovContent.summary,
-                    CtgovContent.nct_id,
-                    literal(None).label("file_name"),
-                    ctgov_similarity
+
+            # KB IDs associated with this deliverable, scoped to:
+            #   - the whole deliverable (section_id IS NULL), OR
+            #   - this specific section
+            # This excludes KB items pinned to a *different* section under the same deliverable.
+            assoc_filter = [
+                KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
+            ]
+            if self.section_id is not None:
+                from sqlalchemy import or_
+                assoc_filter.append(
+                    or_(
+                        KnowledgeBaseAssociations.section_id == None,
+                        KnowledgeBaseAssociations.section_id == self.section_id,
+                    )
                 )
-                .select_from(KnowledgeBaseAssociations)
-                .join(CtgovContent, KnowledgeBaseAssociations.ctgov_content_id == CtgovContent.id)
-                .join(CtgovContentEmbedding, CtgovContent.id == CtgovContentEmbedding.ctgov_content_id)
-                .where(
-                    KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
-                    KnowledgeBaseAssociations.is_active == True,
-                    KnowledgeBaseAssociations.ctgov_content_id != None,
-                    ctgov_similarity >= min_similarity_threshold
-                )
+            assoc_kb_ids = (
+                select(KnowledgeBaseAssociations.knowledge_base_id)
+                .where(*assoc_filter)
             )
-            
-            # Subquery 3: Private Documents content
-            private_similarity = func.coalesce(
-                literal(1) - MyTrialDataHubEmbedding.embedding.cosine_distance(embedding),
-                0
-            ).label("similarity")
-            
-            private_query = (
+
+            # Single query across the unified embeddings table.
+            # Starting from KnowledgeBaseEmbedding guarantees one row per chunk —
+            # no UNION, no duplicates from multiple association rows.
+            stmt = (
                 select(
-                    KnowledgeBaseAssociations.id.label("kb_id"),
-                    KnowledgeBaseAssociations.scope,
-                    KnowledgeBaseAssociations.type,
-                    KnowledgeBaseAssociations.tags,
-                    KnowledgeBaseAssociations.notes,
-                    MyTrialDataHub.title,
-                    MyTrialDataHub.s3_url.label("url"),
-                    MyTrialDataHub.summary,
-                    literal(None).label("nct_id"),
-                    MyTrialDataHub.file_name,
-                    private_similarity
+                    KnowledgeBase.id.label("kb_id"),
+                    KnowledgeBase.title,
+                    KnowledgeBase.url,
+                    KnowledgeBase.nct_id,
+                    KnowledgeBase.file_name,
+                    KnowledgeBase.summary,
+                    KnowledgeBase.additional_metadata,
+                    KnowledgeBaseEmbedding.embedding_type,
+                    KnowledgeBaseEmbedding.text_content,
+                    similarity_expr.label("similarity"),
                 )
-                .select_from(KnowledgeBaseAssociations)
-                .join(MyTrialDataHub, KnowledgeBaseAssociations.my_trials_data_hub_id == MyTrialDataHub.id)
-                .join(MyTrialDataHubEmbedding, MyTrialDataHub.id == MyTrialDataHubEmbedding.data_hub_id)
+                .select_from(KnowledgeBaseEmbedding)
+                .join(KnowledgeBase, KnowledgeBaseEmbedding.knowledge_base_id == KnowledgeBase.id)
                 .where(
-                    KnowledgeBaseAssociations.deliverable_id == self.deliverable_id,
-                    KnowledgeBaseAssociations.is_active == True,
-                    KnowledgeBaseAssociations.my_trials_data_hub_id != None,
-                    private_similarity >= min_similarity_threshold
+                    KnowledgeBase.id.in_(assoc_kb_ids),
+                    similarity_expr >= min_similarity_threshold,
                 )
-            )
-            
-            # UNION all three queries and sort by similarity
-            combined_query = union_all(research_query, ctgov_query, private_query)
-            final_query = (
-                select(combined_query.subquery())
                 .order_by(desc("similarity"))
                 .limit(k)
             )
-            
-            result = await self.db_session.execute(final_query)
+
+            result = await self.db_session.execute(stmt)
             rows = result.fetchall()
 
-            # Convert results to the expected format
             filtered_results = []
             for row in rows:
-                similarity_percent = int(row.similarity * 100)
-
+                meta = row.additional_metadata or {}
                 filtered_results.append({
-                    "id": row.kb_id,
-                    "scope": row.scope.value if row.scope else None,
-                    "type": row.type.value if row.type else None,
-                    "title": row.title,
-                    "url": row.url,
-                    "nct_id": row.nct_id,
-                    "file_name": row.file_name,
-                    "tags": row.tags if row.tags else None,
-                    "notes": row.notes,
-                    "summary": row.summary,
+                    "id":                row.kb_id,
+                    "title":            row.title,
+                    "url":              row.url,
+                    "nct_id":           row.nct_id,
+                    "file_name":        row.file_name,
+                    "summary":          row.summary,
+                    "text_content":     row.text_content,   # matched chunk text
+                    "embedding_type":   row.embedding_type, # 'text_chunk' | 'image_page'
+                    "source":           meta.get("source"), # 'research_agent' | 'ctgov' | 'data_hub'
                     "similarity_score": float(row.similarity),
-                    "similarity_percent": similarity_percent
+                    "similarity_percent": int(row.similarity * 100),
                 })
-                
-            logger.info(f"Found {len(filtered_results)} relevant results for query: {query} with min_similarity: {min_similarity}%")
-            
+
+            logger.info(
+                f"Found {len(filtered_results)} relevant chunk(s) for query: '{query}' "
+                f"(min_similarity={min_similarity}%, deliverable={self.deliverable_id})"
+            )
             return filtered_results
-            
+
         except Exception as e:
             logger.error(f"Error fetching relevant results: {e}")
             traceback.print_exc()

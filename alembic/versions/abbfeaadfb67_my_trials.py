@@ -34,7 +34,7 @@ def upgrade() -> None:
                         'schedule_activities', 'statistical_considerations',
                         'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
                         'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-                        'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', 
+                        'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', 
                         name='sectiontype', schema='my_trials', create_type=False)
     section_status = ENUM('not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 
                           'revision_requested', 'approved', 'locked', 

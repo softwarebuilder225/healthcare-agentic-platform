@@ -4,7 +4,7 @@
       "section_uq_id": "csr_knowledge_base",
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
-      "section_type": "knowledge_base",
+      "section_type": "kb_research_agent",
       "section_number": "KB",
       "title": "Knowledge Base Research",
       "description": "Research assistant workspace",

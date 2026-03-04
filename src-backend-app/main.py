@@ -87,10 +87,10 @@ async def lifespan(app: FastAPI):
         try:
             logger.info("Initializing agent configuration cache...")
             from my_trials._util.cached_agent_service import initialize_agent_cache
-            from common.db.multi_db_dependencies import get_website_db
+            from common.db.multi_db_dependencies import get_portal_db
             
-            # Use website database for agent cache
-            async for db in get_website_db():
+            # Use portal database for agent cache (agent_master lives in my_trials schema)
+            async for db in get_portal_db():
                 await initialize_agent_cache(db)
                 break
             logger.info("✅ Agent cache initialized successfully")
