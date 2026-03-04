@@ -120,85 +120,129 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
                 formatted_text = ctgov_reader.format_trial_as_text(trial_data)
                 content_hash = create_content_hash(formatted_text)
                 
-                # Step 2: Check if CtgovContent exists with same hash
-                existing_ctgov = await db_t.execute(
+                # Step 2: Check CtgovContent and KB embeddings for deduplication.
+                #    Skip re-embedding only when content hash matches AND KB embeddings exist.
+                #    If KB embeddings are missing (partial failure), copy from CtgovContentEmbedding
+                #    instead of calling Bedrock again.
+                existing_ctgov_row = (await db_t.execute(
                     select(CtgovContent).where(CtgovContent.nct_id == nct_id)
+                )).scalar_one_or_none()
+
+                content_unchanged = (
+                    existing_ctgov_row is not None and
+                    existing_ctgov_row.source_content_hash == content_hash
                 )
-                existing_ctgov_row = existing_ctgov.scalar_one_or_none()
-                
-                needs_update = True
-                if existing_ctgov_row and existing_ctgov_row.source_content_hash == content_hash:
-                    logger.info(f"{nct_id}: Content unchanged, skipping embedding generation")
-                    needs_update = False
-                    ctgov_content_id = existing_ctgov_row.id
-                
-                # Step 3: Generate embeddings if needed
+                ctgov_content_id = existing_ctgov_row.id if existing_ctgov_row else None
+
+                if content_unchanged:
+                    existing_kb = (await db_t.execute(
+                        select(KnowledgeBase).where(KnowledgeBase.content_hash == content_hash)
+                    )).scalar_one_or_none()
+                    kb_embeddings_exist = (
+                        existing_kb is not None and
+                        (await db_t.execute(
+                            select(KnowledgeBaseEmbedding.id)
+                            .where(KnowledgeBaseEmbedding.knowledge_base_id == existing_kb.id)
+                            .limit(1)
+                        )).scalar_one_or_none() is not None
+                    )
+                    needs_update = not kb_embeddings_exist
+                    logger.info(
+                        f"{nct_id}: Content unchanged, "
+                        f"{'KB embeddings missing — will copy from source' if needs_update else 'skipping'}"
+                    )
+                else:
+                    needs_update = True
+
+                # Step 3: Resolve embedding vector — copy from source or call Bedrock
+                embedding_vector = None
+                token_length = 0
+                source_was_created = False
+
                 if needs_update:
-                    logger.info(f"{nct_id}: Generating embeddings...")
-                    embedding_result = embedder.get_text_embeddings([formatted_text])
-                    
-                    if formatted_text not in embedding_result:
-                        errors.append({"nct_id": nct_id, "error": "Failed to generate embedding"})
-                        continue
-                    
-                    embedding_data = embedding_result[formatted_text]
-                    embedding_vector = embedding_data['embedding']
-                    token_length = embedding_data['token_length']
-                    
-                    # Step 4: Upsert CtgovContent
-                    ctgov_content_stmt = insert(CtgovContent).values(
-                        nct_id=nct_id,
-                        source_content_hash=content_hash,
-                        content=formatted_text,
-                        title=trial_data.get('brief_title'),
-                        trial_title=trial_data.get('official_title'),
-                        additional_metadata={
-                            'phase': trial_data.get('phase'),
-                            'study_type': trial_data.get('study_type'),
-                            'overall_status': trial_data.get('overall_status'),
-                            'conditions': trial_data.get('conditions', []),
-                            'interventions': [i.get('intervention_name') for i in trial_data.get('interventions', [])]
-                        },
-                        updated_by=form.user_id,
-                        created_by=form.user_id
-                    ).on_conflict_do_update(
-                        index_elements=['nct_id'],
-                        set_={
-                            'source_content_hash': content_hash,
-                            'content': formatted_text,
-                            'title': trial_data.get('brief_title'),
-                            'trial_title': trial_data.get('official_title'),
-                            'additional_metadata': {
+                    if content_unchanged and ctgov_content_id:
+                        # Content is current — try copying vector from CtgovContentEmbedding
+                        source_emb = (await db_t.execute(
+                            select(CtgovContentEmbedding)
+                            .where(CtgovContentEmbedding.ctgov_content_id == ctgov_content_id)
+                            .limit(1)
+                        )).scalar_one_or_none()
+
+                        if source_emb:
+                            logger.info(f"{nct_id}: Copying vector from CtgovContentEmbedding (no Bedrock call)")
+                            embedding_vector = source_emb.embedding
+                            token_length = source_emb.content_token_length or 0
+                        else:
+                            source_was_created = True  # source also empty — fall through to Bedrock
+                    else:
+                        source_was_created = True  # content changed or new trial
+
+                    if source_was_created:
+                        logger.info(f"{nct_id}: Generating embeddings...")
+                        embedding_result = embedder.get_text_embeddings([formatted_text])
+
+                        if formatted_text not in embedding_result:
+                            errors.append({"nct_id": nct_id, "error": "Failed to generate embedding"})
+                            continue
+
+                        embedding_data = embedding_result[formatted_text]
+                        embedding_vector = embedding_data['embedding']
+                        token_length = embedding_data['token_length']
+
+                        # Step 4: Upsert CtgovContent
+                        ctgov_content_stmt = insert(CtgovContent).values(
+                            nct_id=nct_id,
+                            source_content_hash=content_hash,
+                            content=formatted_text,
+                            title=trial_data.get('brief_title'),
+                            trial_title=trial_data.get('official_title'),
+                            additional_metadata={
                                 'phase': trial_data.get('phase'),
                                 'study_type': trial_data.get('study_type'),
                                 'overall_status': trial_data.get('overall_status'),
                                 'conditions': trial_data.get('conditions', []),
                                 'interventions': [i.get('intervention_name') for i in trial_data.get('interventions', [])]
                             },
-                            'updated_by': form.user_id
-                        }
-                    ).returning(CtgovContent.id)
-                    
-                    result = await db_t.execute(ctgov_content_stmt)
-                    ctgov_content_id = result.scalar_one()
-                    
-                    # Step 5: Delete old embeddings and insert new ones
-                    await db_t.execute(
-                        delete(CtgovContentEmbedding).where(
-                            CtgovContentEmbedding.ctgov_content_id == ctgov_content_id
+                            updated_by=form.user_id,
+                            created_by=form.user_id
+                        ).on_conflict_do_update(
+                            index_elements=['nct_id'],
+                            set_={
+                                'source_content_hash': content_hash,
+                                'content': formatted_text,
+                                'title': trial_data.get('brief_title'),
+                                'trial_title': trial_data.get('official_title'),
+                                'additional_metadata': {
+                                    'phase': trial_data.get('phase'),
+                                    'study_type': trial_data.get('study_type'),
+                                    'overall_status': trial_data.get('overall_status'),
+                                    'conditions': trial_data.get('conditions', []),
+                                    'interventions': [i.get('intervention_name') for i in trial_data.get('interventions', [])]
+                                },
+                                'updated_by': form.user_id
+                            }
+                        ).returning(CtgovContent.id)
+
+                        result = await db_t.execute(ctgov_content_stmt)
+                        ctgov_content_id = result.scalar_one()
+
+                        # Step 5: Delete old embeddings and insert new ones
+                        await db_t.execute(
+                            delete(CtgovContentEmbedding).where(
+                                CtgovContentEmbedding.ctgov_content_id == ctgov_content_id
+                            )
                         )
-                    )
-                    
-                    embedding_stmt = insert(CtgovContentEmbedding).values(
-                        ctgov_content_id=ctgov_content_id,
-                        embedding_type='full_text',
-                        text_content=formatted_text,
-                        content_token_length=token_length,
-                        embedding=embedding_vector,
-                        created_by=form.user_id,
-                        updated_by=form.user_id
-                    )
-                    await db_t.execute(embedding_stmt)
+                        await db_t.execute(
+                            insert(CtgovContentEmbedding).values(
+                                ctgov_content_id=ctgov_content_id,
+                                embedding_type='full_text',
+                                text_content=formatted_text,
+                                content_token_length=token_length,
+                                embedding=embedding_vector,
+                                created_by=form.user_id,
+                                updated_by=form.user_id
+                            )
+                        )
                 
                 # Step 6: Upsert KnowledgeBase entry
                 ctgov_url = f"https://clinicaltrials.gov/study/{nct_id}"
@@ -273,7 +317,8 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
                 processed.append({
                     "nct_id": nct_id,
                     "title": trial_data.get('brief_title'),
-                    "updated": needs_update
+                    "updated": needs_update,
+                    "embedding_source": "generated" if source_was_created else ("copied" if needs_update else "skipped"),
                 })
                 logger.info(f"{nct_id}: Successfully processed")
                 
