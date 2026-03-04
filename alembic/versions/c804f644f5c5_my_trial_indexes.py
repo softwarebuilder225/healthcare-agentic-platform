@@ -528,6 +528,7 @@ def upgrade() -> None:
     # kb_research_agent table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'kb_research_agent', 'my_trials')
     create_index_if_not_exists('idx_my_trials_kb_research_agent_source_id_hash', 'kb_research_agent', ['source_id_hash'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_kb_research_agent_s3_key', 'kb_research_agent', ['s3_key'], 'my_trials')
     create_lower_index_if_not_exists('idx_my_trials_kb_research_agent_title_lower', 'kb_research_agent', 'title', 'my_trials')
     
     # GIN index for additional_metadata JSONB

@@ -404,6 +404,7 @@ def upgrade() -> None:
         sa.Column('content', sa.Text(), nullable=True),
         sa.Column('summary', sa.Text(), nullable=True),
         sa.Column('title', sa.String(512), nullable=True),
+        sa.Column('s3_key', sa.Text(), nullable=True),
         sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
