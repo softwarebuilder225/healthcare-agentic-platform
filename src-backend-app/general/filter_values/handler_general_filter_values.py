@@ -10,7 +10,7 @@ from common.models.deliverable_models import DeliverableSectionConfig
 from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase
+from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase, KnowledgeBaseSource, KnowledgeBaseAssociations
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, ActivityType, PriorityType
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
@@ -44,7 +44,7 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         module = form.module
 
         # Use portal DB for my_trials modules, website DB for all others
-        _portal_modules = {'my_trials_dashboard', 'content_sections'}
+        _portal_modules = {'my_trials_dashboard', 'content_sections', 'knowledge_base_dashboard'}
         db = db_t if module in _portal_modules else db_m
         
         # Initialize output
@@ -224,22 +224,40 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                     data=None
                 )
 
-            # Get unique tags from knowledge base for the protocol
-            tags_query = select(
-                func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(KnowledgeBase.tags, ','), 
-                    ','
-                )))
+            # Get unique source types from knowledge base for the deliverable
+            sources_query = select(
+                KnowledgeBaseSource.source_type
+            ).select_from(
+                KnowledgeBaseAssociations.__table__.join(
+                    KnowledgeBase.__table__,
+                    KnowledgeBaseAssociations.knowledge_base_id == KnowledgeBase.id
+                ).join(
+                    KnowledgeBaseSource.__table__,
+                    KnowledgeBase.id == KnowledgeBaseSource.knowledge_base_id
+                )
             ).where(
-                KnowledgeBase.deliverable_id == form.deliverable_id,
-                KnowledgeBase.is_active == True
+                KnowledgeBaseAssociations.deliverable_id == form.deliverable_id
             ).distinct()
-            
+
+            sources_result = await db.execute(sources_query)
+            unique_sources = sorted([
+                s[0].value if hasattr(s[0], 'value') else s[0]
+                for s in sources_result.fetchall() if s[0]
+            ])
+
+            # Get unique tags from knowledge base associations for the deliverable
+            tags_query = select(
+                func.lower(func.unnest(KnowledgeBaseAssociations.tags))
+            ).where(
+                KnowledgeBaseAssociations.deliverable_id == form.deliverable_id
+            ).distinct()
+
             tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+            unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
 
             output = {
-                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'sources': unique_sources,
+                'tags': unique_tags,
             }
 
         elif module == 'content_sections':

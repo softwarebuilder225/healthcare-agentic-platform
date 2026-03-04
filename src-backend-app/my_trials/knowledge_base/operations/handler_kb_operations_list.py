@@ -1,7 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, and_, or_, desc, case
+from sqlalchemy import select, func, and_, or_, desc, case, String
 from fastapi import HTTPException
 
 from common.db.dependencies import DBSession
@@ -139,9 +139,9 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
         if form.document_name:
             filters.append(KnowledgeBase.title.ilike(f"%{form.document_name}%"))
 
-        # Source type filter
+        # Source type filter - cast enum to String before ILIKE (enum type has no ~~ operator)
         if form.source_type:
-            filters.append(KnowledgeBaseSource.source_type.ilike(f"%{form.source_type}%"))
+            filters.append(KnowledgeBaseSource.source_type.cast(String).ilike(f"%{form.source_type}%"))
 
         # Tags filter (any tag matches) - case insensitive
         if form.tags:
