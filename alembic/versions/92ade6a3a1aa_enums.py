@@ -66,9 +66,7 @@ def upgrade() -> None:
     create_enum_if_not_exists('conversationstatus', ['initializing', 'in_progress', 'active', 'closed', 'archived'], schema='my_trials')
     
     create_enum_if_not_exists('knowledgebasetype', ['research_agent', 'ctgov', 'data_hub'], schema='my_trials')
-    
-    create_enum_if_not_exists('knowledgebasescope', ['protocol', 'trial', 'module', 'deliverable', 'section'], schema='my_trials')
-    
+        
     create_enum_if_not_exists('agenttype', [
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
         'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
@@ -82,7 +80,6 @@ def downgrade() -> None:
     # Drop Agent enums
     op.execute('DROP TYPE IF EXISTS my_trials.agentsectiontype')
     op.execute('DROP TYPE IF EXISTS my_trials.agenttype')
-    op.execute('DROP TYPE IF EXISTS my_trials.knowledgebasescope')
     op.execute('DROP TYPE IF EXISTS my_trials.knowledgebasetype')
     op.execute('DROP TYPE IF EXISTS my_trials.conversationstatus')
     

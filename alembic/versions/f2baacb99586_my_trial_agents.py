@@ -28,8 +28,6 @@ def upgrade() -> None:
                                name='conversationstatus', schema='my_trials', create_type=False)
     knowledge_base_type = ENUM('research_agent', 'ctgov', 'data_hub',
                                name='knowledgebasetype', schema='my_trials', create_type=False)
-    knowledge_base_scope = ENUM('protocol', 'trial', 'module', 'deliverable', 'section',
-                                name='knowledgebasescope', schema='my_trials', create_type=False)
     agent_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 
                       'schedule_activities', 'statistical_considerations',
                       'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
@@ -384,7 +382,7 @@ def upgrade() -> None:
         sa.Column('chunk_index', sa.Integer(), nullable=True),
         sa.Column('text_content', sa.Text(), nullable=False),
         sa.Column('content_token_length', sa.Integer(), nullable=True),
-        sa.Column('embedding', Vector(1536), nullable=False),
+        sa.Column('embedding', Vector(1024), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -427,7 +425,7 @@ def upgrade() -> None:
         sa.Column('chunk_index', sa.Integer(), nullable=True),
         sa.Column('text_content', sa.Text(), nullable=False),
         sa.Column('content_token_length', sa.Integer(), nullable=True),
-        sa.Column('embedding', Vector(1536), nullable=False),
+        sa.Column('embedding', Vector(1024), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -473,7 +471,7 @@ def upgrade() -> None:
         sa.Column('chunk_index', sa.Integer(), nullable=True),
         sa.Column('text_content', sa.Text(), nullable=False),
         sa.Column('content_token_length', sa.Integer(), nullable=True),
-        sa.Column('embedding', Vector(1536), nullable=False),
+        sa.Column('embedding', Vector(1024), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -520,7 +518,6 @@ def upgrade() -> None:
         sa.Column('module_id', sa.BigInteger(), nullable=True),
         sa.Column('deliverable_id', sa.BigInteger(), nullable=True),
         sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('scope', knowledge_base_scope, nullable=False, server_default='protocol'),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=False),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

@@ -16,7 +16,9 @@ from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModel
 from openai.types.responses import WebSearchToolParam
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
-from my_trials._util.util_openai_embed import OpenAIEmbedder, OpenAIConfig
+from common.llm.util_openai_embed import OpenAIEmbedder, OpenAIConfig
+from common.llm.util_bedrock_embed import BedrockEmbedder, BedrockEmbedderConfig
+from common.llm.prompts import RESEARCH_SUMMARY_SYSTEM_PROMPT
 
 from common.models.my_trials.knowledge_base_models  import KnowledgeSearchResult
 from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseAssociations
@@ -29,7 +31,7 @@ from common.sqlalchemy_models.my_trials._main.data_hub import (
     MyTrialDataHub,
     MyTrialDataHubEmbedding,
 )
-from common.sqlalchemy_models.my_trials._agent.ctgov_embeddings import CtgovContent, CtgovContentEmbedding
+from common.sqlalchemy_models.ctgov.ctgov_content import CtgovContent, CtgovContentEmbedding
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +105,8 @@ class KnowledgeBaseService:
         """ Initialize the KnowledgeBaseService with database session and dependencies."""
         self.db_session = db_session
         self.deliverable_id = deliverable_id
-        self.embedder = OpenAIEmbedder()
-        
+        # Use TEXT_RETRIEVAL purpose for search queries against text index
+        self.embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.QUERY_PURPOSE)
 
     async def get_knowledge_context(self, query: str, k: int = None, min_similarity: int = None) -> List[Dict[str, Any]]:
         """
@@ -375,7 +377,8 @@ class KnowledgeBaseHelper:
             openai_builtin_tools=[WebSearchToolParam(type='web_search_preview')]
         )
         self.openai_model = OpenAIResponsesModel(model or OpenAIConfig.DEFAULT_CHAT_MODEL)
-        self.embedder = OpenAIEmbedder()
+        # Use TEXT_RETRIEVAL purpose for search queries against text index
+        self.embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.QUERY_PURPOSE)
 
     def batch_summary(self, urls: List[str]) -> Dict[str, str]:
         """Convert a list of URLs to summaries using parallel processing."""
@@ -403,7 +406,7 @@ class KnowledgeBaseHelper:
             model=self.openai_model,
             model_settings=self.openai_model_settings,
             output_type=str,
-            system_prompt=OpenAIConfig.SUMMARY_SYSTEM_PROMPT
+            system_prompt=RESEARCH_SUMMARY_SYSTEM_PROMPT
         )
 
         result = summary_agent.run_sync(

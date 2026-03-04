@@ -14,7 +14,7 @@ from common.sqlalchemy_models.my_trials._main.knowledge_base import (
 )
 from common.sqlalchemy_models.my_trials._agent.kb_research_agent import KnowledgeBaseResearchAgent
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
-from common.sqlalchemy_models.my_trials._agent.ctgov_embeddings import CtgovContent
+from common.sqlalchemy_models.ctgov.ctgov_content import CtgovContent
 from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
