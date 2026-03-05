@@ -45,6 +45,15 @@ from my_trials.workflow.workflow_routes import workflow_router
 # Import the knowledge base router
 from my_trials.knowledge_base.knowledge_base_routes import knowledge_base_router
 
+def _is_kitsa_admin(user_context: dict) -> bool:
+    """Return True when the caller is a Kitsa platform admin."""
+    return (
+        user_context.get("org_type") == "kitsa"
+        and user_context.get("role") in ("admin", "superadmin")
+    )
+
+
+
 my_trials_router = APIRouter()
 
 # Include the components router
@@ -181,7 +190,8 @@ async def enter_section_chat(
         user_id=user_context['user_id'],
         active_org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
-        section_id=section_id
+        section_id=section_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context)
     )
     
     return await handler_enter_chat(form, db_t)
@@ -200,7 +210,8 @@ async def get_conversations(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
-        section_id=section_id
+        section_id=section_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context)
     )
     
     return await handler_get_conversations(form, db_t)
@@ -225,7 +236,8 @@ async def start_conversation(
         section_id=section_id,
         message_limit=message_limit,
         force_new=force_new,
-        title=title
+        title=title,
+        is_kitsa_admin=_is_kitsa_admin(user_context)
     )
     
     return await handler_enter_chat(form, db_t)
@@ -244,6 +256,7 @@ async def send_message_post(
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
     request_data.conversation_id = conversation_id
+    request_data.is_kitsa_admin = _is_kitsa_admin(user_context)
     
     return await handler_send_message(request_data, db_t)
 
@@ -258,7 +271,7 @@ async def load_more_messages(
     """Load more messages for a conversation (timestamp-based pagination)"""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    
+    request_data.is_kitsa_admin = _is_kitsa_admin(user_context)
     return await handler_load_more_messages(request_data, db_t)
 
 
@@ -281,7 +294,8 @@ async def get_conversation_history(
         conversation_id=conversation_id,
         limit=limit,
         before_timestamp=before_timestamp,
-        include_metadata=include_metadata
+        include_metadata=include_metadata,
+        is_kitsa_admin=_is_kitsa_admin(user_context)
     )
     
     return await handler_get_conversation_history(form, db_t)
@@ -300,7 +314,8 @@ async def delete_conversation(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
-        conversation_id=conversation_id
+        conversation_id=conversation_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context)
     )
     
     return await handler_delete_conversation(form, db_t)
