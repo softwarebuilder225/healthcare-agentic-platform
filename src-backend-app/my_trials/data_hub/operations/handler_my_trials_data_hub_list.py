@@ -8,6 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseSource
 from common.permissions.permission_checker import PermissionChecker
 from common.utils.config_settings import get_settings
 
@@ -164,6 +165,7 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 		assoc_trial_map = {}
 		assoc_deliverable_map = {}
 		assoc_module_map = {}
+		kb_source_map = {}
 		if item_ids:
 			assoc_q = select(MyTrialDataHubAssociations).where(MyTrialDataHubAssociations.data_hub_id.in_(item_ids))
 			assocs = (await db.execute(assoc_q)).scalars().all()
@@ -174,6 +176,13 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 					assoc_deliverable_map.setdefault(a.data_hub_id, []).append(a.deliverable_id)
 				if a.module_id is not None:
 					assoc_module_map.setdefault(a.data_hub_id, []).append(a.module_id)
+			
+			# Query for knowledge base sources
+			kb_q = select(KnowledgeBaseSource.source_data_hub_id).where(
+				KnowledgeBaseSource.source_data_hub_id.in_(item_ids)
+			).distinct()
+			kb_sources = (await db.execute(kb_q)).scalars().all()
+			kb_source_map = {kb_id: True for kb_id in kb_sources}
 
 		responses: List[DataHubItemResponse] = [
 			DataHubItemResponse(
@@ -207,7 +216,8 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 						"tags": items[idx].tags or [],
 						"associated_trials": assoc_trial_map.get(items[idx].id, []),
 						"associated_deliverables": assoc_deliverable_map.get(items[idx].id, []),
-						"associated_modules": assoc_module_map.get(items[idx].id, [])
+						"associated_modules": assoc_module_map.get(items[idx].id, []),
+						"in_kb": kb_source_map.get(items[idx].id, False)
 					}
 					for idx, r in enumerate(responses)
 				],
@@ -227,9 +237,9 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
-	req = ListDataHubItemsForm(user_id=33, 
+	req = ListDataHubItemsForm(user_id=1, 
 							org_id=1, 
-							my_trials_id=8, 
+							my_trials_id=1, 
 							page=1, 
 							page_size=10, 
 							associated_deliverable_id=None)
