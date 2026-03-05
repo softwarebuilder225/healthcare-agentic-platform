@@ -178,7 +178,8 @@ async def _check_section_access(
     user_id: int,
     org_id: int,
     section_id: int,
-    required_level: AccessLevel
+    required_level: AccessLevel,
+    is_kitsa_admin: bool = False
 ) -> MyTrialSection:
     """
     Check user has required access to section and return section.
@@ -204,6 +205,9 @@ async def _check_section_access(
     
     if not section:
         raise HTTPException(status_code=404, detail="Section not found")
+    
+    if is_kitsa_admin:
+        return section
     
     # Check permission
     checker = PermissionChecker(db)
@@ -231,7 +235,8 @@ async def _check_conversation_access(
     user_id: int,
     org_id: int,
     conversation_id: int,
-    required_level: AccessLevel
+    required_level: AccessLevel,
+    is_kitsa_admin: bool = False
 ):
     """
     Check user has required access to conversation's section (OPTIMIZED).
@@ -251,6 +256,9 @@ async def _check_conversation_access(
     Raises:
         HTTPException: If conversation not found, not owned by user, or access denied
     """
+    if is_kitsa_admin:
+        return
+
     # Get cached section hierarchy + ownership (optimized hottest path)
     owner_id, section_id, trial_id, module_id, deliverable_id = await _get_conversation_section_info(
         db=db,
@@ -342,7 +350,8 @@ async def handler_enter_chat(
             user_id=form.user_id,
             org_id=form.active_org_id,
             section_id=form.section_id,
-            required_level=AccessLevel.VIEW
+            required_level=AccessLevel.VIEW,
+            is_kitsa_admin=form.is_kitsa_admin
         )
         
         # Only check for existing conversation if NOT force_new
@@ -488,9 +497,10 @@ async def handler_get_conversations(
             user_id=form.user_id,
             org_id=form.org_id,
             section_id=form.section_id,
-            required_level=AccessLevel.VIEW
+            required_level=AccessLevel.VIEW,
+            is_kitsa_admin=form.is_kitsa_admin
         )
-        
+            
         chat_service = ChatService(
             db_session=db, 
             user_id=form.user_id, 
@@ -551,7 +561,8 @@ async def handler_get_conversation_history(
             user_id=form.user_id,
             org_id=form.org_id,
             conversation_id=form.conversation_id,
-            required_level=AccessLevel.VIEW
+            required_level=AccessLevel.VIEW,
+            is_kitsa_admin=form.is_kitsa_admin
         )
         
         chat_service = ChatService(
@@ -611,7 +622,8 @@ async def handler_load_more_messages(
             user_id=form.user_id,
             org_id=form.org_id,
             conversation_id=form.conversation_id,
-            required_level=AccessLevel.VIEW
+            required_level=AccessLevel.VIEW,
+            is_kitsa_admin=form.is_kitsa_admin
         )
         
         chat_service = ChatService(
@@ -665,7 +677,8 @@ async def handler_delete_conversation(
             user_id=form.user_id,
             org_id=form.org_id,
             conversation_id=form.conversation_id,
-            required_level=AccessLevel.EDIT
+            required_level=AccessLevel.MEMBER,
+            is_kitsa_admin=form.is_kitsa_admin
         )
         
         chat_service = ChatService(
@@ -748,7 +761,8 @@ async def handler_send_message(
             user_id=form.user_id,
             org_id=form.org_id,
             conversation_id=form.conversation_id,
-            required_level=AccessLevel.EDIT
+            required_level=AccessLevel.EDIT,
+            is_kitsa_admin=form.is_kitsa_admin
         )
         
         chat_service = ChatService(
