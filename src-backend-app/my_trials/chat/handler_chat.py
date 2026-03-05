@@ -665,7 +665,7 @@ async def handler_delete_conversation(
             user_id=form.user_id,
             org_id=form.org_id,
             conversation_id=form.conversation_id,
-            required_level=AccessLevel.EDIT
+            required_level=AccessLevel.MEMBER
         )
         
         chat_service = ChatService(
@@ -748,7 +748,7 @@ async def handler_send_message(
             user_id=form.user_id,
             org_id=form.org_id,
             conversation_id=form.conversation_id,
-            required_level=AccessLevel.EDIT
+            required_level=AccessLevel.MEMBER
         )
         
         chat_service = ChatService(
