@@ -14,8 +14,10 @@ from common.db.multi_db_dependencies import PortalDB
 from common.models.api_models import StandardResponse
 
 from kscribe.dashboard.handler_kscribe_trials_list          import handler as list_trials_handler, KScribeTrialListForm
-from kscribe.deliverables.handler_kscribe_deliverables_list import handler as list_deliverables_handler, KScribeDeliverableListForm
-from kscribe.sections.handler_kscribe_sections_list         import handler as list_sections_handler, KScribeSectionListForm
+from kscribe.deliverables.handler_kscribe_deliverables_list   import handler as list_deliverables_handler, KScribeDeliverableListForm
+from kscribe.deliverables.handler_kscribe_deliverables_update import handler as update_deliverables_handler, KScribeDeliverableUpdateForm
+from kscribe.sections.handler_kscribe_sections_list           import handler as list_sections_handler, KScribeSectionListForm
+from kscribe.sections.handler_kscribe_sections_update         import handler as update_sections_handler, KScribeSectionUpdateForm
 
 
 kscribe_router = APIRouter()
@@ -99,6 +101,32 @@ async def get_kscribe_deliverable_list(
     return await list_deliverables_handler(form, db)
 
 
+@kscribe_router.patch(
+    "/trials/{trial_id}/modules/{module_id}/deliverables/{deliverable_id}",
+    summary="Update a KScribe deliverable",
+    description=(
+        "Partially updates the status, tags, and/or notes of a deliverable. "
+        "Only fields included in the request body are modified. "
+        "Requires MEMBER access at the deliverable level or above."
+    ),
+)
+async def patch_kscribe_deliverable(
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
+    update_data: KScribeDeliverableUpdateForm,
+    user_context: CurrentUserContext,
+    db: PortalDB,
+) -> StandardResponse:
+    update_data.trial_id = trial_id
+    update_data.module_id = module_id
+    update_data.deliverable_id = deliverable_id
+    update_data.user_id = user_context["user_id"]
+    update_data.org_id = user_context["active_org_id"]
+    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
+    return await update_deliverables_handler(update_data, db)
+
+
 @kscribe_router.get(
     "/trials/{trial_id}/modules/{module_id}/deliverables/{deliverable_id}/sections",
     summary="List sections for a KScribe deliverable",
@@ -123,3 +151,31 @@ async def get_kscribe_section_list(
         is_kitsa_admin=_is_kitsa_admin(user_context),
     )
     return await list_sections_handler(form, db)
+
+
+@kscribe_router.patch(
+    "/trials/{trial_id}/modules/{module_id}/deliverables/{deliverable_id}/sections/{section_id}",
+    summary="Update a KScribe section",
+    description=(
+        "Partially updates the status, tags, and/or notes of a section. "
+        "Only fields included in the request body are modified. "
+        "Requires MEMBER access at the section level or above."
+    ),
+)
+async def patch_kscribe_section(
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
+    section_id: int,
+    update_data: KScribeSectionUpdateForm,
+    user_context: CurrentUserContext,
+    db: PortalDB,
+) -> StandardResponse:
+    update_data.trial_id = trial_id
+    update_data.module_id = module_id
+    update_data.deliverable_id = deliverable_id
+    update_data.section_id = section_id
+    update_data.user_id = user_context["user_id"]
+    update_data.org_id = user_context["active_org_id"]
+    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
+    return await update_sections_handler(update_data, db)
