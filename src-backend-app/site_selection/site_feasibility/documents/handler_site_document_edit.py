@@ -7,6 +7,8 @@ from fastapi import UploadFile
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
 from common.utils.utils_documents import (
@@ -31,6 +33,9 @@ class EditSiteSelectionDocumentForm(BaseModel):
 
     user_id                         : Optional[int] = Field(None, description="ID of the user editing the document")
     org_id                          : Optional[int] = Field(None, description="Organization ID")
+    trial_id    : Optional[int] = Field(None, description="Trial ID (for permission check)")
+    module_id   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     title                           : Optional[str] = Field(None, description="Document title")
@@ -117,7 +122,24 @@ async def handler(
                 message="Organization ID is required",
                 data=None
             )
-        
+
+        # ── Permission check ─────────────────────────────────────────────
+        if not form.is_kitsa_admin and form.trial_id and form.module_id:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.MEMBER,
+            )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to perform this action",
+                    data=None,
+                )
+
         # Verify the site selection exists
         site_selection_query = (
             select(MySiteSelection)

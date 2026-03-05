@@ -3,7 +3,7 @@ import json
 from fastapi    import APIRouter, Query, File, Form, UploadFile
 
 from common.db.dependencies             import DBSession
-from common.db.multi_db_dependencies    import PortalDB
+from common.db.multi_db_dependencies    import WebsiteDB, PortalDB
 from common.auth.dependencies           import CurrentUserContext
 
 
@@ -131,7 +131,8 @@ def _is_kitsa_admin(user_context: dict) -> bool:
 )
 async def get_site_selection_trial_list(
     user_context: CurrentUserContext,
-    db: PortalDB,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     search: Optional[str] = Query(None, description="Search in trial title or display ID"),
     status: Optional[List[str]] = Query(None, alias="status[]", description="Filter by trial status"),
     tags: Optional[List[str]] = Query(None, alias="tags[]", description="Filter by tags"),
@@ -154,7 +155,7 @@ async def get_site_selection_trial_list(
             "sort_dir": sort_dir,
         },
     )
-    return await list_trials_handler(form, db)
+    return await list_trials_handler(form, db_t)
 
 # ------------------------------------------------
 # Site Selection Sites Management APIs
@@ -164,7 +165,8 @@ async def add_site_to_site_selection(
     site_selection_id: int,
     add_data: AddSiteToSiteSelectionForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """
     Add a site to a site selection
@@ -180,15 +182,19 @@ async def add_site_to_site_selection(
     add_data.site_selection_id = site_selection_id
     add_data.org_id = user_context['active_org_id']
     add_data.user_id = user_context['user_id']
+    add_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
-    return await add_site_selection_sites_handler(add_data, db)
+    return await add_site_selection_sites_handler(add_data, db_t)
 
 
 @site_selection_router.get("/sites/list/{site_selection_id}")
 async def get_site_selection_sites(
     site_selection_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
     status: Optional[List[str]] = Query(None, description="Filter by site statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     notes: Optional[str] = Query(None, description="Search in notes"),
@@ -207,6 +213,9 @@ async def get_site_selection_sites(
     form = SiteSelectionSitesListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context),
         site_selection_id=site_selection_id,
         status=status,
         tags=tags,
@@ -224,7 +233,7 @@ async def get_site_selection_sites(
             "sort_dir": sort_dir
         }
     )
-    return await get_site_selection_sites_handler(form, db)
+    return await get_site_selection_sites_handler(form, db_t)
 
 
 @site_selection_router.patch("/sites/update/{site_selection_id}/{site_selection_site_id}")
@@ -233,7 +242,8 @@ async def update_site_selection_site(
     site_selection_site_id: int,
     update_data: UpdateSiteSelectionSiteForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """
     Update a site's tags, status, and/or notes
@@ -249,8 +259,9 @@ async def update_site_selection_site(
     update_data.site_selection_site_id = site_selection_site_id
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
+    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
-    return await update_site_selection_sites_handler(update_data, db)
+    return await update_site_selection_sites_handler(update_data, db_t)
 
 
 @site_selection_router.post("/delete/{site_selection_id}")
@@ -258,7 +269,8 @@ async def delete_sites_from_site_selection(
     site_selection_id: int,
     delete_data: DeleteSiteSelectionSitesForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """
     Delete a site from a site selection
@@ -271,15 +283,19 @@ async def delete_sites_from_site_selection(
     delete_data.org_id = user_context['active_org_id']
     delete_data.user_id = user_context['user_id']
     delete_data.site_selection_id = site_selection_id
+    delete_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
-    return await delete_site_selection_sites_handler(delete_data, db)
+    return await delete_site_selection_sites_handler(delete_data, db_t)
 
 
 @site_selection_router.get("/statistics/{site_selection_id}")
 async def get_site_selection_statistics(
     site_selection_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
 ):
     """
     Get statistics for a specific site selection.
@@ -287,9 +303,12 @@ async def get_site_selection_statistics(
     form = SiteSelectionStatisticsForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context),
         site_selection_id=site_selection_id
     )
-    return await site_selection_statistics_handler(form, db)
+    return await site_selection_statistics_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -298,7 +317,8 @@ async def get_site_selection_statistics(
 @site_selection_router.post("/activity/add")
 async def add_site_selection_activity(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     site_selection_site_id: int = Form(...),
     activity_type: str = Form(...),
     activity_detail: Optional[str] = Form(None),
@@ -376,7 +396,7 @@ async def add_site_selection_activity(
         if parse_error:
             return await add_site_selection_activity_handler(
                 form=None,
-                db=db,
+                db=db_t,
                 error=parse_error
             )
         
@@ -394,12 +414,12 @@ async def add_site_selection_activity(
             documents=documents
         )
         
-        return await add_site_selection_activity_handler(activity_data, db)
+        return await add_site_selection_activity_handler(activity_data, db_t)
         
     except Exception as e:
         return await add_site_selection_activity_handler(
             form=None,
-            db=db,
+            db=db_t,
             error=f"Error processing request: {str(e)}"
         )
 
@@ -409,7 +429,8 @@ async def delete_site_selection_activity(
     site_selection_site_id: int,
     activity_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """
     Delete an activity from a site within a site selection
@@ -426,14 +447,15 @@ async def delete_site_selection_activity(
         user_id=user_context['user_id']
     )
 
-    return await delete_site_selection_activity_handler(delete_data, db)
+    return await delete_site_selection_activity_handler(delete_data, db_t)
 
 
 @site_selection_router.get("/activity/list/{site_selection_site_id}")
 async def list_site_selection_activities(
     site_selection_site_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     # Pagination parameters
     page: int = 0,
     page_size: int = 25,
@@ -476,7 +498,7 @@ async def list_site_selection_activities(
         )
     )
 
-    return await list_site_selection_activities_handler(form, db)
+    return await list_site_selection_activities_handler(form, db_t)
 
 
 @site_selection_router.patch("/activity/update/{site_selection_site_id}/{activity_id}")
@@ -485,7 +507,8 @@ async def update_site_selection_activity(
     activity_id: int,
     update_data: UpdateSiteSelectionActivityForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """
     Update an activity for a site within a site selection
@@ -500,14 +523,15 @@ async def update_site_selection_activity(
     update_data.site_selection_site_id = site_selection_site_id
     update_data.activity_id = activity_id
 
-    return await update_site_selection_activity_handler(update_data, db)
+    return await update_site_selection_activity_handler(update_data, db_t)
 
 @site_selection_router.put("/activity/edit/{site_selection_site_id}/{activity_id}")
 async def edit_site_selection_activity(
     site_selection_site_id: int,
     activity_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     activity_detail: Optional[str] = Form(None),
     activity_info: Optional[str] = Form(None),
     priority: Optional[str] = Form(None),
@@ -596,7 +620,7 @@ async def edit_site_selection_activity(
         if parse_error:
             return await edit_site_selection_activity_handler(
                 form=None,
-                db=db,
+                db=db_t,
                 error=parse_error
             )
         
@@ -615,12 +639,12 @@ async def edit_site_selection_activity(
             delete_document_ids=parsed_delete_document_ids
         )
         
-        return await edit_site_selection_activity_handler(activity_data, db)
+        return await edit_site_selection_activity_handler(activity_data, db_t)
         
     except Exception as e:
         return await edit_site_selection_activity_handler(
             form=None,
-            db=db,
+            db=db_t,
             error=f"Error processing request: {str(e)}"
         )
 
@@ -632,7 +656,8 @@ async def edit_site_selection_activity(
 @site_selection_router.get("/feasibility/form/questions/list")
 async def list_feasibility_form_questions(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     search: Optional[str] = Query(None, description="Search in id/question_text/helper_text"),
     category: Optional[str] = Query(None, description="Filter by category"),
     question_type: Optional[List[str]] = Query(None, description="Filter by question types"),
@@ -659,19 +684,20 @@ async def list_feasibility_form_questions(
             "sort_dir": sort_dir,
         },
     )
-    return await get_feasibility_form_questions_handler(form, db)
+    return await get_feasibility_form_questions_handler(form, db_t)
 
 
 @site_selection_router.post("/feasibility/form/questions/add")
 async def add_feasibility_form_question(
     question_data: AddFeasibilityFormQuestionForm,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Add a new question to the global feasibility form question bank."""
     question_data.user_id = user_context["user_id"]
     question_data.org_id = user_context.get("active_org_id")
-    return await add_feasibility_form_question_handler(question_data, db)
+    return await add_feasibility_form_question_handler(question_data, db_t)
 
 
 @site_selection_router.patch("/feasibility/form/questions/update/{question_id}")
@@ -679,13 +705,14 @@ async def update_feasibility_form_question(
     question_id: str,
     question_data: UpdateFeasibilityFormQuestionForm,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Partially update a question in the global feasibility form question bank."""
     question_data.question_id = question_id
     question_data.user_id = user_context["user_id"]
     question_data.org_id = user_context.get("active_org_id")
-    return await update_feasibility_form_question_handler(question_data, db)
+    return await update_feasibility_form_question_handler(question_data, db_t)
 
 
 # ------------------------------------------------
@@ -695,7 +722,8 @@ async def update_feasibility_form_question(
 @site_selection_router.get("/feasibility/form/org/list")
 async def list_feasibility_form_org(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     site_selection_id: Optional[int] = Query(None, description="Filter by site selection id"),
     status: Optional[List[str]] = Query(None, description="Filter by status", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
@@ -720,27 +748,29 @@ async def list_feasibility_form_org(
             "sort_dir": sort_dir,
         },
     )
-    return await list_feasibility_form_org_handler(form, db)
+    return await list_feasibility_form_org_handler(form, db_t)
 
 
 @site_selection_router.get("/feasibility/form/org/get/{form_uq_id}")
 async def get_feasibility_form_org(
     form_uq_id: str,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Get a single feasibility form for the active organization."""
     form = GetFeasibilityFormOrgForm(
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
     )
-    return await get_feasibility_form_org_handler(form, db)
+    return await get_feasibility_form_org_handler(form, db_t)
 
 @site_selection_router.post("/feasibility/form/org/add")
 async def add_feasibility_form_org(
     form_data: AddFeasibilityFormOrgRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Create a feasibility form for the active organization."""
     validated_form = AddFeasibilityFormOrgForm(
@@ -748,7 +778,7 @@ async def add_feasibility_form_org(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await add_feasibility_form_org_handler(validated_form, db)
+    return await add_feasibility_form_org_handler(validated_form, db_t)
 
 
 @site_selection_router.patch("/feasibility/form/org/update/{form_uq_id}")
@@ -756,7 +786,8 @@ async def update_feasibility_form_org(
     form_uq_id: str,
     form_data: UpdateFeasibilityFormOrgRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Partially update a feasibility form for the active organization."""
     validated_form = UpdateFeasibilityFormOrgForm(
@@ -765,7 +796,7 @@ async def update_feasibility_form_org(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await update_feasibility_form_org_handler(validated_form, db)
+    return await update_feasibility_form_org_handler(validated_form, db_t)
 
 
 @site_selection_router.put("/feasibility/form/org/edit/{form_uq_id}")
@@ -773,7 +804,8 @@ async def edit_feasibility_form_org(
     form_uq_id: str,
     form_data: EditFeasibilityFormOrgRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Edit a feasibility form for the active organization."""
     validated_form = EditFeasibilityFormOrgForm(
@@ -782,14 +814,15 @@ async def edit_feasibility_form_org(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await edit_feasibility_form_org_handler(validated_form, db)
+    return await edit_feasibility_form_org_handler(validated_form, db_t)
 
 
 @site_selection_router.delete("/feasibility/form/org/delete/{form_uq_id}")
 async def delete_feasibility_form_org(
     form_uq_id: str,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Delete a feasibility form for the active organization."""
     form = DeleteFeasibilityFormOrgForm(
@@ -797,14 +830,15 @@ async def delete_feasibility_form_org(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await delete_feasibility_form_org_handler(form, db)
+    return await delete_feasibility_form_org_handler(form, db_t)
 
 
 @site_selection_router.post("/feasibility/form/org/publish/{form_uq_id}")
 async def publish_feasibility_form_org(
     form_uq_id: str,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Publish a feasibility form for the active organization (sets status to active)."""
     form = PublishFeasibilityFormOrgForm(
@@ -812,7 +846,7 @@ async def publish_feasibility_form_org(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await publish_feasibility_form_org_handler(form, db)
+    return await publish_feasibility_form_org_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -823,7 +857,8 @@ async def publish_feasibility_form_org(
 @site_selection_router.get("/feasibility/form/sent/list")
 async def list_feasibility_form_sent(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     form_uq_id: Optional[str] = Query(None, description="Filter by form unique id"),
     site_selection_id: Optional[int] = Query(None, description="Filter by site selection id"),
     status: Optional[List[str]] = Query(None, description="Filter by response status", alias="status[]"),
@@ -850,14 +885,15 @@ async def list_feasibility_form_sent(
             "sort_dir": sort_dir,
         },
     )
-    return await list_feasibility_form_sent_handler(form, db)
+    return await list_feasibility_form_sent_handler(form, db_t)
 
 
 @site_selection_router.post("/feasibility/form/sent/add")
 async def add_feasibility_form_sent(
     form_data: AddFeasibilityFormSentRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Send a feasibility form from the active org to another org."""
     validated_form = AddFeasibilityFormSentForm(
@@ -865,7 +901,7 @@ async def add_feasibility_form_sent(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await add_feasibility_form_sent_handler(validated_form, db)
+    return await add_feasibility_form_sent_handler(validated_form, db_t)
 
 
 @site_selection_router.patch("/feasibility/form/sent/update/{sent_id}")
@@ -873,7 +909,8 @@ async def update_feasibility_form_sent(
     sent_id: int,
     form_data: UpdateFeasibilityFormSentRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Partially update a feasibility sent record for the active organization."""
     validated_form = UpdateFeasibilityFormSentForm(
@@ -882,7 +919,7 @@ async def update_feasibility_form_sent(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await update_feasibility_form_sent_handler(validated_form, db)
+    return await update_feasibility_form_sent_handler(validated_form, db_t)
 
 
 @site_selection_router.put("/feasibility/form/sent/edit/{sent_id}")
@@ -890,7 +927,8 @@ async def edit_feasibility_form_sent(
     sent_id: int,
     form_data: EditFeasibilityFormSentRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Edit a feasibility sent record for the active organization."""
     validated_form = EditFeasibilityFormSentForm(
@@ -899,14 +937,15 @@ async def edit_feasibility_form_sent(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await edit_feasibility_form_sent_handler(validated_form, db)
+    return await edit_feasibility_form_sent_handler(validated_form, db_t)
 
 
 @site_selection_router.delete("/feasibility/form/sent/delete/{sent_id}")
 async def delete_feasibility_form_sent(
     sent_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Delete a feasibility sent record (sender org only)."""
     form = DeleteFeasibilityFormSentForm(
@@ -914,7 +953,7 @@ async def delete_feasibility_form_sent(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await delete_feasibility_form_sent_handler(form, db)
+    return await delete_feasibility_form_sent_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -926,7 +965,8 @@ async def delete_feasibility_form_sent(
 async def get_feasibility_form_response(
     sent_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     include_questions: bool = Query(False, description="Include question metadata"),
 ):
     """Get all responses for a sent feasibility form."""
@@ -936,14 +976,15 @@ async def get_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await get_feasibility_form_response_handler(form, db)
+    return await get_feasibility_form_response_handler(form, db_t)
 
 
 @site_selection_router.post("/feasibility/form/response/add")
 async def add_feasibility_form_response(
     payload: AddFeasibilityFormResponseRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Bulk save (upsert) responses for a sent feasibility form (typically on Submit)."""
     validated_form = AddFeasibilityFormResponseForm(
@@ -951,7 +992,7 @@ async def add_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await add_feasibility_form_response_handler(validated_form, db)
+    return await add_feasibility_form_response_handler(validated_form, db_t)
 
 
 @site_selection_router.patch("/feasibility/form/response/update/{sent_id}")
@@ -959,7 +1000,8 @@ async def update_feasibility_form_response(
     sent_id: int,
     payload: UpdateFeasibilityFormResponseRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Bulk PATCH upsert for a subset of responses."""
     validated_form = UpdateFeasibilityFormResponseForm(
@@ -968,7 +1010,7 @@ async def update_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await update_feasibility_form_response_handler(validated_form, db)
+    return await update_feasibility_form_response_handler(validated_form, db_t)
 
 
 @site_selection_router.put("/feasibility/form/response/edit/{sent_id}")
@@ -976,7 +1018,8 @@ async def edit_feasibility_form_response(
     sent_id: int,
     payload: EditFeasibilityFormResponseRequest,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Replace all responses for a sent feasibility form."""
     validated_form = EditFeasibilityFormResponseForm(
@@ -985,14 +1028,15 @@ async def edit_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await edit_feasibility_form_response_handler(validated_form, db)
+    return await edit_feasibility_form_response_handler(validated_form, db_t)
 
 
 @site_selection_router.delete("/feasibility/form/response/delete/{sent_id}")
 async def delete_feasibility_form_response(
     sent_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """Delete all responses for a sent feasibility form (response org only)."""
     form = DeleteFeasibilityFormResponseForm(
@@ -1000,7 +1044,7 @@ async def delete_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await delete_feasibility_form_response_handler(form, db)
+    return await delete_feasibility_form_response_handler(form, db_t)
 
 
 # ------------------------------------------------
@@ -1009,7 +1053,8 @@ async def delete_feasibility_form_response(
 @site_selection_router.post("/documents/add")
 async def add_site_selection_documents(
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     site_selection_id: int = Form(...),
     documents: List[UploadFile] = File(...),
     titles: Optional[str] = Form(None),
@@ -1056,7 +1101,7 @@ async def add_site_selection_documents(
             )
 
         if parse_error:
-            return await add_site_selection_document_handler(form=None, db=db, error=parse_error)
+            return await add_site_selection_document_handler(form=None, db=db_t, error=parse_error)
 
         # Build document info list
         document_items = []
@@ -1084,12 +1129,12 @@ async def add_site_selection_documents(
             documents=document_items,
         )
 
-        return await add_site_selection_document_handler(form_data, db)
+        return await add_site_selection_document_handler(form_data, db_t)
 
     except Exception as e:
         return await add_site_selection_document_handler(
             form=None,
-            db=db,
+            db=db_t,
             error=f"Error processing request: {str(e)}",
         )
     
@@ -1099,7 +1144,8 @@ async def delete_site_selection_document(
     site_selection_id: int,
     document_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB,
 ):
     """
     Delete a document from a site within a site selection
@@ -1116,14 +1162,15 @@ async def delete_site_selection_document(
         user_id=user_context['user_id']
     )
 
-    return await delete_site_selection_document_handler(delete_data, db)
+    return await delete_site_selection_document_handler(delete_data, db_t)
 
 
 @site_selection_router.get("/document/list/{site_selection_id}")
 async def list_site_selection_documents(
     site_selection_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     # Pagination parameters
     page: int = 0,
     page_size: int = 25,
@@ -1163,7 +1210,7 @@ async def list_site_selection_documents(
         )
     )
 
-    return await list_site_selection_documents_handler(form, db)
+    return await list_site_selection_documents_handler(form, db_t)
 
 
 @site_selection_router.put("/document/edit/{site_selection_id}/{document_id}")
@@ -1171,7 +1218,8 @@ async def edit_site_selection_document(
     site_selection_id: int,
     document_id: int,
     user_context: CurrentUserContext,
-    db: DBSession,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
     title: Optional[str] = Form(None),
     version_number: Optional[float] = Form(None),
     document_type: Optional[str] = Form(None),
@@ -1201,7 +1249,7 @@ async def edit_site_selection_document(
         if parse_error:
             return await edit_site_selection_document_handler(
                 form=None,
-                db=db,
+                db=db_t,
                 error=parse_error
             )
         
@@ -1217,11 +1265,11 @@ async def edit_site_selection_document(
             replace_file=file
         )
 
-        return await edit_site_selection_document_handler(activity_data, db)
+        return await edit_site_selection_document_handler(activity_data, db_t)
 
     except Exception as e:
         return await edit_site_selection_document_handler(
             form=None,
-            db=db,
+            db=db_t,
             error=f"Error processing request: {str(e)}"
         )

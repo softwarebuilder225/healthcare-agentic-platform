@@ -7,6 +7,8 @@ from sympy import O
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 from common.utils.pagination import get_pagination_dict
 
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionDocument
@@ -52,6 +54,9 @@ class GetSiteSelectionDocumentsForm(BaseModel):
 
     user_id                 : Optional[int] = Field(None, description="ID of the user requesting the documents")
     org_id                  : Optional[int] = Field(None, description="Organization ID")
+    trial_id    : Optional[int] = Field(None, description="Trial ID (for permission check)")
+    module_id   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Optional filters
     document_type           : Optional[List[str]] = Field(None, description="List of document types to filter by")
@@ -77,6 +82,23 @@ class GetSiteSelectionDocumentsForm(BaseModel):
 async def handler(form: GetSiteSelectionDocumentsForm, db: DBSession = None):
     """Main handler for getting site selection documents"""
     try:
+        # ── Permission check ─────────────────────────────────────────────
+        if not form.is_kitsa_admin and form.trial_id and form.module_id and form.user_id and form.org_id:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.VIEW,
+            )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to view this resource",
+                    data=None,
+                )
+
         # Verify the site selection exists
         site_selection_query = (
             select(MySiteSelection)

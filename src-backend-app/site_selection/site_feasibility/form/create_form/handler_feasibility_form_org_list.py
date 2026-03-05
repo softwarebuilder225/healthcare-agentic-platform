@@ -6,6 +6,8 @@ from sqlalchemy import and_, desc, func, or_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import strip_optional_string, clean_string_list
@@ -27,6 +29,9 @@ class ListFeasibilityFormOrgForm(BaseModel):
 
 	user_id: int = Field(..., description="User id performing the action")
 	org_id: int = Field(..., description="Organization id owning the forms")
+	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
+	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 	_normalize_search = field_validator("search")(strip_optional_string)
 	_normalize_lists = field_validator("tags", "status")(clean_string_list)
@@ -46,6 +51,23 @@ class FeasibilityFormOrgListItem(BaseModel):
 async def handler(form: ListFeasibilityFormOrgForm, db: DBSession):
 	"""List feasibility form definitions for an organization."""
 	try:
+		# ── Permission check ─────────────────────────────────────────────
+		if not form.is_kitsa_admin and form.trial_id and form.module_id:
+			checker = PermissionChecker(db)
+			has_access, _ = await checker.check_module_access(
+				user_id=form.user_id,
+				org_id=form.org_id,
+				trial_id=form.trial_id,
+				module_id=form.module_id,
+				required_level=AccessLevel.VIEW,
+			)
+			if not has_access:
+				return StandardResponse(
+					status=ResponseStatus.ERROR,
+					message="Access denied: insufficient permissions to view this resource",
+					data=None,
+				)
+
 		filters = [FeasibilityFormOrg.org_id == form.org_id]
 
 		if form.site_selection_id is not None:
