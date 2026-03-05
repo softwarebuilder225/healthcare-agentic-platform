@@ -15,7 +15,6 @@ from site_selection.my_site_selection_sites.handler_sites_update                
 from site_selection.my_site_selection_sites.handler_sites_delete                        import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSitesForm
 from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
-from site_selection.my_site_selection_sites.handler_sites_search                        import handler as search_sites_handler, SearchSitesForm
 
 from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo as ActivityDocumentUploadInfo
 from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
@@ -160,50 +159,6 @@ async def get_site_selection_trial_list(
 # ------------------------------------------------
 # Site Selection Sites Management APIs
 # ------------------------------------------------
-
-@site_selection_router.get("/sites/search")
-async def search_sites(
-    user_context: CurrentUserContext,
-    db: DBSession,
-    site_name: Optional[str] = Query(None, description="Filter by site name"),
-    kitsa_id: Optional[str] = Query(None, description="Filter by Kitsa ID"),
-    profile_id: Optional[str] = Query(None, description="Filter by Profile ID"),
-    city: Optional[str] = Query(None, description="Filter by city"),
-    state: Optional[str] = Query(None, description="Filter by state"),
-    country: Optional[str] = Query(None, description="Filter by country"),
-    zip: Optional[str] = Query(None, description="Filter by zip code"),
-    is_verified: Optional[bool] = Query(None, description="Filter by verification status"),
-    is_ehr_connected: Optional[bool] = Query(None, description="Filter by EHR connection status"),
-    is_parent: Optional[bool] = Query(None, description="Filter by parent status"),
-    page: int = Query(0, description="Page number (0-based)"),
-    limit: int = Query(100, description="Max number of results"),
-    sort_by: str = Query("site_name", description="Sort field"),
-    sort_dir: str = Query("asc", description="Sort direction (asc/desc)")
-):
-    """Search for sites with filtering and pagination"""
-    form = SearchSitesForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        site_name=site_name,
-        kitsa_id=kitsa_id,
-        profile_id=profile_id,
-        city=city,
-        state=state,
-        country=country,
-        zip=zip,
-        is_verified=is_verified,
-        is_ehr_connected=is_ehr_connected,
-        is_parent=is_parent,
-        pagination={
-            "page": page,
-            "limit": limit,
-            "sort_by": sort_by,
-            "sort_dir": sort_dir
-        }
-    )
-    return await search_sites_handler(form, db)
-
-
 @site_selection_router.post("/sites/add/{site_selection_id}")
 async def add_site_to_site_selection(
     site_selection_id: int,
