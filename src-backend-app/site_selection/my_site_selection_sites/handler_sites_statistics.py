@@ -2,9 +2,11 @@ import logging
 from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, case
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus
 
@@ -16,6 +18,9 @@ class SiteSelectionStatisticsForm(BaseModel):
     """Request model for retrieving site selection statistics"""
     user_id: int = Field(..., description="User ID")
     org_id: int = Field(..., description="Organization ID")
+    trial_id: int = Field(..., description="Trial ID (for permission check)")
+    module_id: int = Field(..., description="Site Selection module ID (for permission check)")
+    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
     site_selection_id: int = Field(..., description="Site Selection ID")
 
     model_config = {
@@ -39,12 +44,29 @@ class SiteSelectionStatisticsResponse(BaseModel):
     archived_sites: int = 0
 
 
-async def handler(form: SiteSelectionStatisticsForm, db: DBSession):
+async def handler(form: SiteSelectionStatisticsForm, db: AsyncSession):
     """
     Handler to get real-time statistics for a site selection.
     This endpoint is optimized for quick statistics retrieval without fetching full site data.
     """
     try:
+        # ── Permission check ─────────────────────────────────────────────
+        if not form.is_kitsa_admin:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.VIEW,
+            )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to view site statistics",
+                    data=None,
+                )
+
         # First verify site selection exists and belongs to organization
         site_selection_query = select(MySiteSelection).where(
             MySiteSelection.id == form.site_selection_id,

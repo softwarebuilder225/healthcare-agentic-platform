@@ -2,9 +2,11 @@ import logging
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus
@@ -19,6 +21,9 @@ class AddSiteToSiteSelectionForm(BaseModel):
     """Request model for adding sites to a site selection"""
     user_id                 : int = Field(..., description="ID of the user making the request")
     org_id                  : int = Field(..., description="Organization ID")
+    trial_id                : int = Field(..., description="Trial ID (for permission check)")
+    module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
+    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
     site_selection_id       : int = Field(..., description="Site Selection ID")
     site_ids                : List[int] = Field(..., description="List of Site IDs to add")
     status                  : Optional[str] = Field("shortlisted", description="Initial status for the sites")
@@ -52,8 +57,25 @@ class AddedSiteResponse(BaseModel):
     site_profile_id: str
 
 
-async def handler(form: AddSiteToSiteSelectionForm, db: DBSession):
+async def handler(form: AddSiteToSiteSelectionForm, db: AsyncSession):
     try:
+        # ── Permission check ─────────────────────────────────────────────
+        if not form.is_kitsa_admin:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.MEMBER,
+            )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to add sites",
+                    data=None,
+                )
+
         # First, verify the site selection exists and belongs to the organization
         site_selection_query = select(MySiteSelection).where(
             MySiteSelection.id == form.site_selection_id,
