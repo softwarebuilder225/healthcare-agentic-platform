@@ -75,6 +75,11 @@ from common.models.my_trials.chat_models     import (
     GetConversationHistoryForm, LoadMoreMessagesForm, DeleteConversationForm
 )
 from common.permissions.permission_checker   import PermissionChecker
+from common.permissions.conversation_access  import (
+    get_conversation_section_info  as _get_conversation_section_info,
+    check_section_access           as _check_section_access,
+    check_conversation_access      as _check_conversation_access,
+)
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
 from common.sqlalchemy_models.my_trials._agent.chat import Conversation
@@ -88,199 +93,10 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 # PERMISSION HELPERS
 # ============================================================================
-
-async def _get_conversation_section_info(
-    db: DBSession,
-    conversation_id: int
-) -> tuple[int, int, int, int, int]:
-    """
-    Get conversation's section hierarchy info with Redis caching.
-    
-    This is THE HOTTEST PATH optimization - caches conversation→section mapping
-    to avoid DB query on every message send.
-    
-    Cache hit: ~1ms (Redis lookup)
-    Cache miss: ~10-50ms (DB query) → cached for 3 days
-    
-    Args:
-        db: Database session
-        conversation_id: Conversation ID
-        
-    Returns:
-        Tuple of (user_id, section_id, trial_id, module_id, deliverable_id)
-        
-    Raises:
-        HTTPException: If conversation not found
-    """
-    from common.cache.redis_config import get_redis_client
-    import json
-    
-    # Try Redis cache first
-    cache_key = f"access:conversation:{conversation_id}"
-    redis = await get_redis_client()
-    
-    if redis:
-        try:
-            cached = await redis.get(cache_key)
-            if cached:
-                data = json.loads(cached.decode())
-                return (
-                    data["user_id"],
-                    data["section_id"],
-                    data["trial_id"],
-                    data["module_id"],
-                    data["deliverable_id"]
-                )
-        except Exception:
-            pass  # Cache miss, fall through to DB
-    
-    # Cache miss - fetch from DB
-    result = await db.execute(
-        select(Conversation).where(Conversation.id == conversation_id)
-    )
-    conversation = result.scalar_one_or_none()
-    
-    if not conversation:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    
-    if not conversation.section_id:
-        raise HTTPException(status_code=400, detail="Conversation has no section")
-    
-    # Get section to extract hierarchy info
-    section_result = await db.execute(
-        select(MyTrialSection).where(MyTrialSection.id == conversation.section_id)
-    )
-    section = section_result.scalar_one_or_none()
-    
-    if not section:
-        raise HTTPException(status_code=404, detail="Section not found")
-    
-    # Cache the result (3 day TTL - conversation hierarchy is immutable)
-    hierarchy_data = {
-        "user_id": conversation.user_id,
-        "section_id": section.id,
-        "trial_id": section.trial_id,
-        "module_id": section.module_id,
-        "deliverable_id": section.deliverable_id
-    }
-    
-    if redis:
-        try:
-            await redis.setex(cache_key, 259200, json.dumps(hierarchy_data))  # 3 days
-        except Exception:
-            pass  # Cache write failure is non-fatal
-    
-    return (conversation.user_id, section.id, section.trial_id, section.module_id, section.deliverable_id)
-
-
-async def _check_section_access(
-    db: DBSession,
-    user_id: int,
-    org_id: int,
-    section_id: int,
-    required_level: AccessLevel
-) -> MyTrialSection:
-    """
-    Check user has required access to section and return section.
-    
-    Args:
-        db: Database session
-        user_id: User ID
-        org_id: Organization ID
-        section_id: Section ID
-        required_level: Required access level (VIEW, EDIT, ADMIN)
-        
-    Returns:
-        MyTrialSection object if access granted
-        
-    Raises:
-        HTTPException: If section not found or access denied
-    """
-    # Get section with relationships
-    result = await db.execute(
-        select(MyTrialSection).where(MyTrialSection.id == section_id)
-    )
-    section = result.scalar_one_or_none()
-    
-    if not section:
-        raise HTTPException(status_code=404, detail="Section not found")
-    
-    # Check permission
-    checker = PermissionChecker(db)
-    has_access, actual_level = await checker.check_section_access(
-        user_id=user_id,
-        org_id=org_id,
-        trial_id=section.trial_id,
-        module_id=section.module_id,
-        deliverable_id=section.deliverable_id,
-        section_id=section_id,
-        required_level=required_level
-    )
-    
-    if not has_access:
-        raise HTTPException(
-            status_code=403, 
-            detail=f"Access denied. Required: {required_level.value}, actual: {actual_level.value}"
-        )
-    
-    return section
-
-
-async def _check_conversation_access(
-    db: DBSession,
-    user_id: int,
-    org_id: int,
-    conversation_id: int,
-    required_level: AccessLevel
-):
-    """
-    Check user has required access to conversation's section (OPTIMIZED).
-    
-    Performance: Uses Redis-cached conversation→section mapping with ownership validation.
-    - Cache hit: ~2ms (Redis conversation lookup + ownership check + Redis permission check)
-    - Cache miss: ~10-50ms (DB query + ownership check + Redis permission check)
-    - Early exit: Rejects non-owners immediately without section permission check
-    
-    Args:
-        db: Database session
-        user_id: User ID
-        org_id: Organization ID
-        conversation_id: Conversation ID
-        required_level: Required access level (VIEW, EDIT, ADMIN)
-        
-    Raises:
-        HTTPException: If conversation not found, not owned by user, or access denied
-    """
-    # Get cached section hierarchy + ownership (optimized hottest path)
-    owner_id, section_id, trial_id, module_id, deliverable_id = await _get_conversation_section_info(
-        db=db,
-        conversation_id=conversation_id
-    )
-    
-    # SECURITY: Validate conversation ownership (conversations are private to users)
-    if owner_id != user_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Access denied. You do not own this conversation."
-        )
-    
-    # Check section permission (Redis-cached)
-    checker = PermissionChecker(db)
-    has_access, actual_level = await checker.check_section_access(
-        user_id=user_id,
-        org_id=org_id,
-        trial_id=trial_id,
-        module_id=module_id,
-        deliverable_id=deliverable_id,
-        section_id=section_id,
-        required_level=required_level
-    )
-    
-    if not has_access:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Access denied. Required: {required_level.value}, actual: {actual_level.value}"
-        )
+# _get_conversation_section_info, _check_section_access, and
+# _check_conversation_access are imported from
+# common.permissions.conversation_access and aliased above so that existing
+# call-sites in this file continue to work without modification.
 
 
 # ============================================================================

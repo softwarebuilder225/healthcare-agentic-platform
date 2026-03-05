@@ -11,6 +11,8 @@ from my_trials.knowledge_base.operations.handler_kb_operations_delete   import h
 from my_trials.knowledge_base.operations.handler_kb_operations_update   import handler as update_knowledge_base_handler, UpdateKnowledgeBaseForm
 from my_trials.knowledge_base.ctgov.handler_kb_ctgov_add                import handler as ctgov_add_handler, AddCtgovToKBForm
 from my_trials.knowledge_base.data_hub.handler_kb_datahub_add           import background_task as datahub_bg_task, AddDataHubToKBForm
+from my_trials.knowledge_base.research_agent.handler_kb_research_agent_list import handler as research_agent_list_handler, GetResearchAgentResultsForm
+from my_trials.knowledge_base.research_agent.handler_kb_research_agent_add  import background_task as research_agent_bg_task, AddResearchAgentToKBForm
 
 
 knowledge_base_router = APIRouter()
@@ -234,4 +236,64 @@ async def add_datahub_to_knowledge_base(
         "status": "queued",
         "message": f"Queued {len(data_hub_ids)} item(s) for knowledge base ingestion",
         "data_hub_ids": data_hub_ids,
+    }
+
+
+@knowledge_base_router.get("/research-agent/list")
+async def list_research_agent_results(
+    user_context: CurrentUserContext,
+    db_t: PortalDB,
+    conversation_id: int = Query(..., description="Conversation ID to fetch results for"),
+    deliverable_id:  int = Query(..., description="Deliverable ID — must match the conversation; mismatches silently return no results"),
+    section_id:      int = Query(..., description="Section ID — must match the conversation; mismatches silently return no results"),
+):
+    """
+    List research agent results for a conversation.
+
+    - **conversation_id**: Required
+    - **deliverable_id**: Required — if it doesn't match the conversation, returns empty
+    - **section_id**: Required — if it doesn't match the conversation, returns empty
+    """
+    request_data = GetResearchAgentResultsForm(
+        conversation_id=conversation_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+    )
+    return await research_agent_list_handler(request_data, db_t)
+
+
+@knowledge_base_router.post("/research-agent/add", status_code=202)
+async def add_research_agent_to_knowledge_base(
+    background_tasks: BackgroundTasks,
+    user_context: CurrentUserContext,
+    result_ids:      List[int]     = Query(..., description="List of KnowledgeBaseResearchAgentResults IDs to add"),
+    trial_id:        int           = Query(..., description="Trial ID to associate with"),
+    module_id:       int           = Query(..., description="Module ID to associate with"),
+    deliverable_id:  Optional[int] = Query(None, description="Deliverable ID (optional)"),
+    section_id:      Optional[int] = Query(None, description="Section ID (optional)"),
+):
+    """
+    Queue research agent results for knowledge base ingestion (returns 202 immediately).
+
+    - **result_ids**: IDs from kb_research_agent_results (multiple allowed)
+    - **trial_id**: Trial hierarchy association (required)
+    - **module_id**: Module hierarchy association (required)
+    - **deliverable_id**: Deliverable-level association (optional)
+    - **section_id**: Section-level association (optional)
+    """
+    form = AddResearchAgentToKBForm(
+        result_ids=result_ids,
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        user_id=user_context['user_id'],
+    )
+    background_tasks.add_task(research_agent_bg_task, form)
+    return {
+        "status": "queued",
+        "message": f"Queued {len(result_ids)} research agent result(s) for knowledge base ingestion",
+        "result_ids": result_ids,
     }
