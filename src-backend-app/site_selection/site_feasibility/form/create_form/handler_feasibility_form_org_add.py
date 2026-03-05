@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormStatus
 from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
 from common.utils.pydantic_validators import strip_required_string, strip_optional_string, clean_string_list, deduplicate_string_list
@@ -27,6 +29,9 @@ class AddFeasibilityFormOrgForm(BaseModel):
 
 	user_id: int = Field(..., description="User id creating the form")
 	org_id: int = Field(..., description="Organization id owning the form")
+	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
+	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 	_normalize_strings = field_validator("title")(strip_required_string)
 	_normalize_optional_strings = field_validator("description", "notes")(strip_optional_string)
@@ -70,6 +75,23 @@ class FeasibilityFormOrgResponse(BaseModel):
 async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 	"""Create a feasibility form definition for an organization."""
 	try:
+		# ── Permission check ─────────────────────────────────────────────
+		if not form.is_kitsa_admin and form.trial_id and form.module_id:
+			checker = PermissionChecker(db)
+			has_access, _ = await checker.check_module_access(
+				user_id=form.user_id,
+				org_id=form.org_id,
+				trial_id=form.trial_id,
+				module_id=form.module_id,
+				required_level=AccessLevel.MEMBER,
+			)
+			if not has_access:
+				return StandardResponse(
+					status=ResponseStatus.ERROR,
+					message="Access denied: insufficient permissions to perform this action",
+					data=None,
+				)
+
 		# Always create in draft. Publishing is handled via a separate API.
 		new_form = FeasibilityFormOrg(
 			form_uq_id=FeasibilityFormOrg.generate_form_id(),

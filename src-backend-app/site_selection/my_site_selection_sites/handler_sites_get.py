@@ -3,10 +3,12 @@ from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, and_, or_, desc, case
 from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus
@@ -23,6 +25,9 @@ class SiteSelectionSitesListForm(BaseModel):
     """Request model for retrieving sites for a site selection"""
     user_id                 : int                           = Field(..., description="User ID")
     org_id                  : int                           = Field(..., description="Organization ID")
+    trial_id                : int                           = Field(..., description="Trial ID (for permission check)")
+    module_id               : int                           = Field(..., description="Site Selection module ID (for permission check)")
+    is_kitsa_admin          : bool                          = Field(False, description="Whether the user is a Kitsa admin")
     site_selection_id       : int                           = Field(..., description="Site Selection ID")
     status                  : Optional[List[str]]           = Field(None, description="List of site statuses to filter by")
     tags                    : Optional[List[str]]           = Field(None, description="List of tags to filter by")
@@ -125,8 +130,25 @@ class SiteSelectionStatisticsResponse(BaseModel):
     archived_sites: int = 0
 
 
-async def handler(form: SiteSelectionSitesListForm, db: DBSession):
+async def handler(form: SiteSelectionSitesListForm, db: AsyncSession):
     try:
+        # ── Permission check ─────────────────────────────────────────────
+        if not form.is_kitsa_admin:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.VIEW,
+            )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to view sites",
+                    data=None,
+                )
+
         # First verify site selection exists and belongs to organization
         site_selection_query = select(MySiteSelection).where(
             MySiteSelection.id == form.site_selection_id,

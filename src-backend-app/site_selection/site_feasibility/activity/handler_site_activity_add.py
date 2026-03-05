@@ -6,6 +6,8 @@ from fastapi import UploadFile
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import (
     MySiteSelectionSites,
     SiteSelectionActivity,
@@ -42,6 +44,9 @@ class AddSiteSelectionActivityForm(BaseModel):
     site_selection_site_id: int
     user_id: Optional[int] = None
     org_id: Optional[int] = None
+    trial_id: Optional[int] = None
+    module_id: Optional[int] = None
+    is_kitsa_admin: bool = False
     activity_type: str
     activity_detail: Optional[str] = None
     activity_info: Optional[Dict[str, Any]] = None
@@ -115,6 +120,23 @@ async def handler(
                 data=None
             )
         
+        # ── Permission check ─────────────────────────────────────────────
+        if not form.is_kitsa_admin and form.trial_id and form.module_id:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.MEMBER,
+            )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to add site activities",
+                    data=None,
+                )
+
         # Verify site exists
         site_query = select(
             MySiteSelectionSites,
