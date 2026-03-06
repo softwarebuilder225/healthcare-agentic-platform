@@ -54,20 +54,21 @@ class DeleteSiteSelectionSitesResponse(BaseModel):
 async def handler(form: DeleteSiteSelectionSitesForm, db: AsyncSession):
     try:
         # ── Permission check ─────────────────────────────────────────────
-        checker = PermissionChecker(db)
-        has_access, _ = await checker.check_module_access(
-            user_id=form.user_id,
-            org_id=form.org_id,
-            trial_id=form.trial_id,
-            module_id=form.module_id,
-            required_level=AccessLevel.MEMBER,
-        )
-        if not has_access:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Access denied: insufficient permissions to delete sites",
-                data=None,
+        if not form.is_kitsa_admin:
+            checker = PermissionChecker(db)
+            has_access, _ = await checker.check_module_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                required_level=AccessLevel.MEMBER,
             )
+            if not has_access:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Access denied: insufficient permissions to delete sites",
+                    data=None,
+                )
 
         # Find all site selection sites by IDs, scoped to trial + module
         site_selection_sites_query = select(MySiteSelectionSites).where(
