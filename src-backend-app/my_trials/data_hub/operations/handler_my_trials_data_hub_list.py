@@ -105,7 +105,8 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 					item_assoc_map.setdefault(a.data_hub_id, []).append(a)
 
 				# Filter: include item if it has no associations (trial-wide doc)
-				# or if ANY association is accessible to the user
+				# or if ANY association is accessible to the user.
+				# A trial-only association (trial_id set, module/deliverable null) is also trial-wide.
 				filtered = []
 				for item in items:
 					assocs = item_assoc_map.get(item.id, [])
@@ -117,7 +118,11 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 					# Check if user has access to any of the associated modules/deliverables
 					accessible = False
 					for a in assocs:
-						if a.module_id is not None:
+						if a.module_id is None and a.deliverable_id is None:
+							# Trial-only association = trial-wide doc, always accessible
+							accessible = True
+							break
+						elif a.module_id is not None:
 							if a.module_id in accessible_modules:
 								accessible = True
 								break
@@ -239,7 +244,8 @@ if __name__ == "__main__":
 
 	req = ListDataHubItemsForm(user_id=1, 
 							org_id=1, 
-							my_trials_id=1, 
+							my_trials_id=5,
+							is_kitsa_admin=True,
 							page=1, 
 							page_size=10, 
 							associated_deliverable_id=None)
