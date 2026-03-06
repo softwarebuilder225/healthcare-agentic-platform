@@ -8,13 +8,13 @@ from common.auth.dependencies           import CurrentUserContext
 
 
 # Import handlers
-from site_selection.dashboard.handler_site_selection_trial_list                 import handler as list_trials_handler, SiteSelectionTrialListForm
+from site_selection.dashboard.handler_site_selection_trial_list                         import handler as list_trials_handler, SiteSelectionTrialListForm
 
-from site_selection.my_site_selection_sites.handler_sites_get                           import handler as get_site_selection_sites_handler, SiteSelectionSitesListForm
-from site_selection.my_site_selection_sites.handler_sites_update                        import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
-from site_selection.my_site_selection_sites.handler_sites_delete                        import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSitesForm
-from site_selection.my_site_selection_sites.handler_sites_add                           import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
-from site_selection.my_site_selection_sites.handler_sites_statistics                    import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
+from site_selection.my_site_selection.handler_my_site_selection_get                     import handler as get_site_selection_sites_handler, SiteSelectionSitesListForm
+from site_selection.my_site_selection.handler_my_site_selection_update                  import handler as update_site_selection_sites_handler, UpdateSiteSelectionSiteForm
+from site_selection.my_site_selection.handler_my_site_selection_delete                  import handler as delete_site_selection_sites_handler, DeleteSiteSelectionSitesForm
+from site_selection.my_site_selection.handler_my_site_selection_add                     import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
+from site_selection.my_site_selection.handler_my_site_selection_statistics              import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
 from site_selection.site_feasibility.activity.handler_site_activity_add                 import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo as ActivityDocumentUploadInfo
 from site_selection.site_feasibility.activity.handler_site_activity_delete              import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
@@ -233,7 +233,7 @@ async def get_site_selection_sites(
             "sort_dir": sort_dir
         }
     )
-    return await get_site_selection_sites_handler(form, db_t)
+    return await get_site_selection_sites_handler(form, db_t, db_m)
 
 
 @site_selection_router.patch("/sites/update/{site_selection_id}/{site_selection_site_id}")
