@@ -2,10 +2,9 @@ import logging
 from typing import List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, or_, func, and_, desc
-from sqlalchemy.orm import selectinload
-from sympy import O
 
 from common.db.dependencies import DBSession
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialModule
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
@@ -30,7 +29,8 @@ class UserDetail(BaseModel):
 class DocumentResponse(BaseModel):
     """Response model for a single document"""
     id                      : int
-    site_selection_id       : int
+    trial_id                : int
+    module_id               : int
     title                   : str
     version_number          : float
     document_type           : str
@@ -50,13 +50,11 @@ class DocumentResponse(BaseModel):
 
 class GetSiteSelectionDocumentsForm(BaseModel):
     """Request model for getting documents for a site selection"""
-    site_selection_id       : int = Field(..., description="Site Selection ID")
-
-    user_id                 : Optional[int] = Field(None, description="ID of the user requesting the documents")
-    org_id                  : Optional[int] = Field(None, description="Organization ID")
-    trial_id    : Optional[int] = Field(None, description="Trial ID (for permission check)")
-    module_id   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
+    user_id                 : int = Field(None, description="ID of the user requesting the documents")
+    org_id                  : int = Field(None, description="Organization ID")
+    trial_id                : int = Field(None, description="Trial ID (for permission check)")
+    module_id               : int = Field(None, description="Site Selection module ID (for permission check)")
+    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Optional filters
     document_type           : Optional[List[str]] = Field(None, description="List of document types to filter by")
@@ -70,7 +68,9 @@ class GetSiteSelectionDocumentsForm(BaseModel):
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "site_selection_id": 789,
+                "trial_id": 789,
+                "module_id": 101,
+                "is_kitsa_admin": False,
                 "document_type": ["protocol", "ICF"],
                 "version_number": 1.0,
                 "search_query": "consent"
@@ -99,21 +99,16 @@ async def handler(form: GetSiteSelectionDocumentsForm, db: DBSession = None):
                     data=None,
                 )
 
-        # Verify the site selection exists
-        site_selection_query = (
-            select(MySiteSelection)
-            .where(MySiteSelection.id == form.site_selection_id)
+        # Verify the site selection module exists
+        module_query = (
+            select(MyTrialModule)
+            .where(MyTrialModule.trial_id == form.trial_id, MyTrialModule.id == form.module_id)
         )
-        
-        if form.org_id:
-            site_selection_query = site_selection_query.where(
-                MySiteSelection.org_id == form.org_id
-            )
-        
-        site_selection_result = await db.execute(site_selection_query)
-        site_selection = site_selection_result.scalar_one_or_none()
-        
-        if not site_selection:
+
+        module_result = await db.execute(module_query)
+        module = module_result.scalar_one_or_none()
+
+        if not module:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Site selection not found",
@@ -122,7 +117,8 @@ async def handler(form: GetSiteSelectionDocumentsForm, db: DBSession = None):
         
         # Build query for documents
         documents_query = select(SiteSelectionDocument).where(
-            SiteSelectionDocument.site_selection_id == form.site_selection_id
+            SiteSelectionDocument.trial_id == form.trial_id,
+            SiteSelectionDocument.module_id == form.module_id
         )
         
         # Apply filters
@@ -150,7 +146,8 @@ async def handler(form: GetSiteSelectionDocumentsForm, db: DBSession = None):
         
         # Get total count for pagination
         count_query = select(func.count(SiteSelectionDocument.id)).where(
-            SiteSelectionDocument.site_selection_id == form.site_selection_id
+            SiteSelectionDocument.module_id == form.module_id,
+            SiteSelectionDocument.trial_id == form.trial_id
         )
         if filters:
             count_query = count_query.where(and_(*filters))
@@ -206,7 +203,8 @@ async def handler(form: GetSiteSelectionDocumentsForm, db: DBSession = None):
         for doc in documents:
             document_response = DocumentResponse(
                 id=doc.id,
-                site_selection_id=doc.site_selection_id,
+                trial_id=doc.trial_id,
+                module_id=doc.module_id,
                 title=doc.title,
                 version_number=doc.version_number,
                 document_type=doc.document_type,
@@ -235,8 +233,8 @@ async def handler(form: GetSiteSelectionDocumentsForm, db: DBSession = None):
             status=ResponseStatus.SUCCESS,
             message="Site selection documents retrieved successfully",
             data={
-                "site_selection_id": site_selection.id,
-                "site_selection_uq_id": site_selection.site_selection_uq_id,
+                "trial_id": module.trial_id,
+                "module_id": module.id,
                 "documents": documents_list,
                 "pagination": pagination
             }
@@ -257,12 +255,13 @@ if __name__ == "__main__":
     # Test 1: Get all documents for a site selection
     print("\n=== Test 1: Get All Documents ===")
     request_all = GetSiteSelectionDocumentsForm(
-        user_id=55,
+        user_id=33,
         org_id=1,
-        site_selection_id=2
+        trial_id=5,
+        module_id=19
     )
     
-    result1 = test_handler(handler, request_all, stage='dev')
+    result1 = test_handler(handler, request_all, stage='dev', db = 't')
     print(result1)
     
     # Test 2: Get documents filtered by type
