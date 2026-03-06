@@ -3,9 +3,9 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from fastapi import UploadFile
-from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialModule
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
@@ -38,12 +38,11 @@ class DocumentUploadInfo(BaseModel):
 
 class AddSiteSelectionDocumentsForm(BaseModel):
     """Request model for adding documents to site selection"""
-    site_selection_id           : int
-    user_id                     : Optional[int] = None
-    org_id                      : Optional[int] = None
-    trial_id    : Optional[int] = Field(None, description="Trial ID (for permission check)")
-    module_id   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
+    user_id                     : int = None
+    org_id                      : int = None
+    trial_id                    : int = Field(None, description="Trial ID (for permission check)")
+    module_id                   : int = Field(None, description="Site Selection module ID (for permission check)")
+    is_kitsa_admin              : bool = Field(False, description="Whether the user is a Kitsa admin")
     documents                   : List[DocumentUploadInfo]
 
     model_config = {
@@ -79,7 +78,7 @@ class DocumentInfo(BaseModel):
 class AddedDocumentsResponse(BaseModel):
     """Response model for added documents"""
     site_selection_id           : int
-    site_selection_uq_id        : str
+    trial_id                    : int
     uploaded_documents          : List[DocumentInfo] = []
 
 
@@ -137,42 +136,29 @@ async def handler(
                 data=None
             )
         
-        # Verify site selection exists
-        site_selection_query = (
-            select(MySiteSelection)
-            .where(
-                MySiteSelection.id == form.site_selection_id,
-                MySiteSelection.org_id == form.org_id
-            )
-            .options(selectinload(MySiteSelection.team_members))
+        # Verify site selection module exists
+        module_query = (
+            select(MyTrialModule)
+            .where(MyTrialModule.trial_id == form.trial_id, MyTrialModule.id == form.module_id)
         )
-        
-        result = await db.execute(site_selection_query)
-        site_selection = result.scalar_one_or_none()
-        
-        if not site_selection:
+
+        result = await db.execute(module_query)
+        module = result.scalar_one_or_none()
+
+        if not module:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Site selection not found",
                 data=None
             )
 
-        # verify user details
+        # Verify user ID is provided
         if not form.user_id:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="User ID is required",
                 data=None
             )
-        else:
-            # check if user is part of the site selection team
-            team_member_ids = [member.user_id for member in site_selection.team_members]
-            if form.user_id not in team_member_ids:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="User is not a member of the site selection team",
-                    data=None
-                )
 
         # Validate all documents before processing
         for doc in form.documents:
@@ -202,7 +188,7 @@ async def handler(
         for document in form.documents:
             try:
                 file = document.file
-                
+
                 # Read file data
                 file_data = await file.read()
                 file_size = len(file_data)
@@ -218,8 +204,8 @@ async def handler(
                 # Generate S3 key
                 upload_key = generate_random_key()
                 s3_prefix = get_site_selection_document_prefix(
-                    org_id=form.org_id,
-                    site_selection_id=site_selection.id
+                    trial_id=form.trial_id,
+                    module_id=form.module_id
                 )
                 s3_key = f"{s3_prefix}{upload_key}_{file.filename}"
                 
@@ -235,7 +221,8 @@ async def handler(
                 
                 # Create database record
                 new_document = SiteSelectionDocument(
-                    site_selection_id=site_selection.id,
+                    trial_id=module.trial_id,
+                    module_id=module.id,
                     title=document.title,
                     version_number=document.version_number,
                     document_type=document.document_type,
@@ -281,8 +268,8 @@ async def handler(
         await db.commit()
         
         response = AddedDocumentsResponse(
-            site_selection_id=site_selection.id,
-            site_selection_uq_id=site_selection.site_selection_uq_id,
+            site_selection_id=module.id,
+            trial_id=module.trial_id,
             uploaded_documents=uploaded_documents
         )
         
@@ -308,7 +295,6 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     from fastapi import UploadFile as FastAPIUploadFile
     from io import BytesIO
-    from PIL import Image
 
     class MockUploadFile(FastAPIUploadFile):
         """Mock UploadFile for testing"""
@@ -343,16 +329,17 @@ if __name__ == "__main__":
             return self._content
     
     # Create test files
-    mock_protocol = MockUploadFile("study_protocol_v2.0.pdf")
-    mock_icf = MockUploadFile("informed_consent_v1.5.pdf")
-    mock_brochure = MockUploadFile("investigator_brochure.pdf")
+    mock_protocol = MockUploadFile("test_1.pdf")
+    mock_icf = MockUploadFile("test_2.pdf")
+    # mock_brochure = MockUploadFile("investigator_brochure.pdf")
     
     # Test 1: Upload multiple documents
     print("\n=== Test 1: Upload Multiple Documents ===")
     request_multiple = AddSiteSelectionDocumentsForm(
-        user_id=55,
+        user_id=33,
         org_id=1,
-        site_selection_id=2,
+        trial_id=5,
+        module_id=19,
         documents=[
             DocumentUploadInfo(
                 file=mock_protocol,
@@ -367,18 +354,11 @@ if __name__ == "__main__":
                 version_number=1.1,
                 document_type="ICF",
                 description="Patient informed consent form"
-            ),
-            DocumentUploadInfo(
-                file=mock_brochure,
-                title="Investigator Brochure",
-                version_number=1.2,
-                document_type="brochure",
-                description="Investigator's brochure for study drug"
             )
         ]
     )
     
-    result1 = test_handler(handler, request_multiple, stage='dev')
+    result1 = test_handler(handler, request_multiple, stage='dev', db = 't')
     print(result1)
     
   

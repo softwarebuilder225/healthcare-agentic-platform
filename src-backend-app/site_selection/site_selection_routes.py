@@ -1055,7 +1055,8 @@ async def add_site_selection_documents(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    site_selection_id: int = Form(...),
+    trial_id: int = Form(...),
+    module_id: int = Form(...),
     documents: List[UploadFile] = File(...),
     titles: Optional[str] = Form(None),
     version_numbers: Optional[str] = Form(None),
@@ -1065,7 +1066,8 @@ async def add_site_selection_documents(
     """
     Add one or more documents to a site selection.
 
-    - **site_selection_id**: ID of the site selection
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
     - **documents**: Files to upload (multiple allowed)
     - **titles**: JSON array or comma-separated list of titles
     - **version_numbers**: JSON array or comma-separated list of version numbers
@@ -1123,7 +1125,8 @@ async def add_site_selection_documents(
 
         # Construct form object
         form_data = AddSiteSelectionDocumentsForm(
-            site_selection_id=site_selection_id,
+            trial_id=trial_id,
+            module_id=module_id,
             user_id=user_context["user_id"],
             org_id=user_context["active_org_id"],
             documents=document_items,
@@ -1139,24 +1142,25 @@ async def add_site_selection_documents(
         )
     
 
-@site_selection_router.delete("/document/delete/{site_selection_id}/{document_id}")
+@site_selection_router.delete("/document/delete/{trial_id}/{module_id}/{document_id}")
 async def delete_site_selection_document(
-    site_selection_id: int,
+    trial_id: int,
+    module_id: int,
     document_id: int,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
 ):
     """
-    Delete a document from a site within a site selection
+    Delete a document from a site selection.
 
-    - **org_id**: Organization ID
-    - **user_id**: User ID performing the deletion
-    - **site_selection_id**: Site Selection ID
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
     - **document_id**: Document ID to delete
     """
     delete_data = DeleteSiteSelectionDocumentForm(
-        site_selection_id=site_selection_id,
+        trial_id=trial_id,
+        module_id=module_id,
         document_id=document_id,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id']
@@ -1165,9 +1169,10 @@ async def delete_site_selection_document(
     return await delete_site_selection_document_handler(delete_data, db_t)
 
 
-@site_selection_router.get("/document/list/{site_selection_id}")
+@site_selection_router.get("/document/list/{trial_id}/{module_id}")
 async def list_site_selection_documents(
-    site_selection_id: int,
+    trial_id: int,
+    module_id: int,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
@@ -1182,21 +1187,23 @@ async def list_site_selection_documents(
     search_query: Optional[str] = None
 ):
     """
-    List all documents for a site within a site selection
+    List all documents for a site selection.
 
-    - **site_selection_id**: Site Selection ID
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
     - **page**: Page number (0-indexed)
     - **page_size**: Number of items per page
-    - **sort_by**: Sort field (created_at, updated_at, priority)
+    - **sort_by**: Sort field (created_at, updated_at, version_number, document_type, title)
     - **sort_dir**: Sort direction (asc, desc)
     - **document_type**: Filter by document types (repeated: ?document_type=val1&document_type=val2)
-    - **version_number**: Filter by version numbers (repeated: ?version_number=val1&version_number=val2)
-    - **search_query**: Search in document content
+    - **version_number**: Filter by specific version number
+    - **search_query**: Search in title and description
     """
     from common.models.api_models import PaginationRequest
 
     form = GetSiteSelectionDocumentsForm(
-        site_selection_id=site_selection_id,
+        trial_id=trial_id,
+        module_id=module_id,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
         document_type=document_type,
@@ -1213,9 +1220,10 @@ async def list_site_selection_documents(
     return await list_site_selection_documents_handler(form, db_t)
 
 
-@site_selection_router.put("/document/edit/{site_selection_id}/{document_id}")
+@site_selection_router.put("/document/edit/{trial_id}/{module_id}/{document_id}")
 async def edit_site_selection_document(
-    site_selection_id: int,
+    trial_id: int,
+    module_id: int,
     document_id: int,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
@@ -1227,14 +1235,15 @@ async def edit_site_selection_document(
     description: Optional[str] = Form(None)
 ):
     """
-    Edit a document for a site within a site selection.
+    Edit a document for a site selection.
 
-    - **site_selection_id**: Site Selection ID
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
     - **document_id**: Document ID to edit
     - **title**: Document title
     - **version_number**: Document version number
     - **document_type**: Document type
-    - **file**: Document file
+    - **file**: Replacement file (optional)
     - **description**: Document description
     """
     # Parse JSON fields
@@ -1254,7 +1263,8 @@ async def edit_site_selection_document(
             )
         
         activity_data = EditSiteSelectionDocumentForm(
-            site_selection_id=site_selection_id,
+            trial_id=trial_id,
+            module_id=module_id,
             document_id=document_id,
             user_id=user_context['user_id'],
             org_id=user_context['active_org_id'],
