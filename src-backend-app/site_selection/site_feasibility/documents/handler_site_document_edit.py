@@ -2,10 +2,10 @@ import logging
 from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from fastapi import UploadFile
 
 from common.db.dependencies import DBSession
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialModule
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
@@ -28,14 +28,13 @@ settings = get_settings()
 class EditSiteSelectionDocumentForm(BaseModel):
     """Request model for editing a site selection document"""
     
-    site_selection_id               : int = Field(..., description="Site Selection ID")
     document_id                     : int = Field(..., description="Document ID to edit")
 
-    user_id                         : Optional[int] = Field(None, description="ID of the user editing the document")
-    org_id                          : Optional[int] = Field(None, description="Organization ID")
-    trial_id    : Optional[int] = Field(None, description="Trial ID (for permission check)")
-    module_id   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
+    user_id                         : int = Field(None, description="ID of the user editing the document")
+    org_id                          : int = Field(None, description="Organization ID")
+    trial_id                        : int = Field(None, description="Trial ID (for permission check)")
+    module_id                       : int = Field(None, description="Site Selection module ID (for permission check)")
+    is_kitsa_admin                  : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     title                           : Optional[str] = Field(None, description="Document title")
@@ -52,7 +51,8 @@ class EditSiteSelectionDocumentForm(BaseModel):
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "site_selection_id": 789,
+                "trial_id": 5,
+                "module_id": 19,
                 "document_id": 101,
                 "title": "Updated Study Protocol",
                 "version_number": 2.1,
@@ -72,7 +72,8 @@ class UserDetail(BaseModel):
 class EditedDocumentResponse(BaseModel):
     """Response model for edited document"""
     id                  : int
-    site_selection_id   : int
+    trial_id            : int
+    module_id           : int
     title               : str
     version_number      : float
     document_type       : str
@@ -140,46 +141,35 @@ async def handler(
                     data=None,
                 )
 
-        # Verify the site selection exists
-        site_selection_query = (
-            select(MySiteSelection)
-            .where(
-                MySiteSelection.id == form.site_selection_id,
-                MySiteSelection.org_id == form.org_id
-            )
-            .options(selectinload(MySiteSelection.team_members))
+        # Verify the site selection module exists
+        module_query = (
+            select(MyTrialModule)
+            .where(MyTrialModule.trial_id == form.trial_id, MyTrialModule.id == form.module_id)
         )
-        
-        site_selection_result = await db.execute(site_selection_query)
-        site_selection = site_selection_result.scalar_one_or_none()
-        
-        if not site_selection:
+
+        module_result = await db.execute(module_query)
+        module = module_result.scalar_one_or_none()
+
+        if not module:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Site selection not found",
                 data=None
             )
-        
-        # Verify user is part of the team
+
+        # Verify user ID is provided
         if not form.user_id:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="User ID is required",
                 data=None
             )
-        else:
-            team_member_ids = [member.user_id for member in site_selection.team_members]
-            if form.user_id not in team_member_ids:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="User is not a member of the site selection team",
-                    data=None
-                )
         
         # Find the document by ID and verify it belongs to this site selection
         document_query = select(SiteSelectionDocument).where(
             SiteSelectionDocument.id == form.document_id,
-            SiteSelectionDocument.site_selection_id == form.site_selection_id
+            SiteSelectionDocument.trial_id == form.trial_id,
+            SiteSelectionDocument.module_id == form.module_id
         )
         
         document_result = await db.execute(document_query)
@@ -260,8 +250,8 @@ async def handler(
             # Generate new S3 key
             upload_key = generate_random_key()
             s3_prefix = get_site_selection_document_prefix(
-                org_id=form.org_id,
-                site_selection_id=site_selection.id
+                    trial_id=form.trial_id,
+                    module_id=form.module_id
             )
             s3_key = f"{s3_prefix}{upload_key}_{file.filename}"
             
@@ -319,7 +309,8 @@ async def handler(
         # Prepare response
         response = EditedDocumentResponse(
             id=document.id,
-            site_selection_id=document.site_selection_id,
+            trial_id=document.trial_id,
+            module_id=document.module_id,
             title=document.title,
             version_number=document.version_number,
             document_type=document.document_type,
@@ -342,7 +333,7 @@ async def handler(
         if file_replaced:
             success_message += " (file replaced)"
         
-        logger.info(f"Successfully updated document {document.id} for site selection {form.site_selection_id}")
+        logger.info(f"Successfully updated document {document.id} for site selection trial {form.trial_id} module {form.module_id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -429,19 +420,20 @@ if __name__ == "__main__":
     
     # Test 3: Update both metadata and file
     print("\n=== Test 3: Update Metadata and Replace File ===")
-    mock_file_new = MockUploadFile("investigator_brochure_v3.0.pdf")
+    mock_file_new = MockUploadFile("test_2.pdf")
     
     request_full_update = EditSiteSelectionDocumentForm(
-        user_id=55,
+        user_id=33,
         org_id=1,
-        site_selection_id=2,
-        document_id=3,
-        title="Investigator Brochure v3.0",
+        trial_id=5,
+        module_id=19,
+        document_id=2,
+        title="Investigator Brochure v3.5",
         version_number=3.0,
         document_type="brochure",
         description="Major brochure update version 3.0",
         replace_file=mock_file_new
     )
     
-    result3 = test_handler(handler, request_full_update, stage='dev')
+    result3 = test_handler(handler, request_full_update, stage='dev', db = 't')
     print(result3)
