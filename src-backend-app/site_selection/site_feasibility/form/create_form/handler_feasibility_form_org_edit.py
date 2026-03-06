@@ -61,21 +61,20 @@ async def handler(form: EditFeasibilityFormOrgForm, db: DBSession):
 	"""Edit a feasibility form definition for an organization."""
 	try:
 		# ── Permission check ─────────────────────────────────────────────
-		if not form.is_kitsa_admin and form.trial_id and form.module_id:
-			checker = PermissionChecker(db)
-			has_access, _ = await checker.check_module_access(
-				user_id=form.user_id,
-				org_id=form.org_id,
-				trial_id=form.trial_id,
-				module_id=form.module_id,
-				required_level=AccessLevel.MEMBER,
+		checker = PermissionChecker(db)
+		has_access, _ = await checker.check_module_access(
+			user_id=form.user_id,
+			org_id=form.org_id,
+			trial_id=form.trial_id,
+			module_id=form.module_id,
+			required_level=AccessLevel.MEMBER,
+		)
+		if not has_access:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Access denied: insufficient permissions to perform this action",
+				data=None,
 			)
-			if not has_access:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="Access denied: insufficient permissions to perform this action",
-					data=None,
-				)
 
 		query = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,

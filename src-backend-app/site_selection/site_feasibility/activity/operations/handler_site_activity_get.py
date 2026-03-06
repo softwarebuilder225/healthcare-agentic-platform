@@ -12,6 +12,7 @@ from common.utils.pagination import get_pagination_dict
 
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity, SiteSelectionActivityDocument
 from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -54,9 +55,6 @@ class GetSiteSelectionActivitiesForm(BaseModel):
 
     user_id                 : Optional[int] = Field(None, description="ID of the user requesting the activities")
     org_id                  : Optional[int] = Field(None, description="Organization ID")
-    trial_id                : int = Field(..., description="Trial ID (for permission check)")
-    module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
-    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Optional filters
     activity_detail         : Optional[str] = Field(None, description="Search activity detail field (case-insensitive partial match)")
@@ -86,31 +84,37 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
     """Main handler for getting site selection activities"""
     try:
         # ── Permission check ─────────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db)
-            has_access, _ = await checker.check_module_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                required_level=AccessLevel.VIEW,
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_module_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            required_level=AccessLevel.VIEW,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Access denied: insufficient permissions to view site activities",
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Access denied: insufficient permissions to view site activities",
-                    data=None,
-                )
 
-        # Verify the site selection site exists
-        site_selection_site_query = select(MySiteSelectionSites).where(
-            MySiteSelectionSites.id == form.site_selection_site_id,
-            MySiteSelectionSites.trial_id == form.trial_id,
-            MySiteSelectionSites.module_id == form.module_id,
+        # Verify the site selection site exists and get site details
+        site_selection_site_query = select(
+            MySiteSelectionSites,
+            KitsaSite,
+            KitsaSiteNameLocation.name
+        ).join(
+            KitsaSite, MySiteSelectionSites.site_id == KitsaSite.id
+        ).join(
+            KitsaSiteNameLocation, 
+            KitsaSite.id == KitsaSiteNameLocation.site_id
+        ).where(
+            MySiteSelectionSites.id == form.site_selection_site_id
         )
         
         site_selection_result = await db.execute(site_selection_site_query)
-        site_data = site_selection_result.scalar_one_or_none()
+        site_data = site_selection_result.first()
         
         if not site_data:
             return StandardResponse(
@@ -119,7 +123,7 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
                 data=None
             )
         
-        site_selection_site = site_data
+        site_selection_site, kitsa_site, site_name = site_data
         
         # Build query for activities with eager loading of documents
         activities_query = select(SiteSelectionActivity).where(
@@ -286,46 +290,40 @@ if __name__ == "__main__":
     
     # # Test 2: Get activities filtered by type and priority
     # request_filtered = GetSiteSelectionActivitiesForm(
-    #     user_id=61,
+    #     user_id=55,
     #     org_id=1,
-    #     trial_id=5,
-    #     module_id=18,
-    #     site_selection_site_id=3,
+    #     site_selection_site_id=5,
     #     activity_type=["document_upload"],
     #     priority=["medium"]
     # )
     
     # print("\nTesting filtered activities:")
-    # result2 = test_handler(handler, request_filtered, stage='dev', db="t")
+    # result2 = test_handler(handler, request_filtered, stage='dev')
     # print(result2)
     
     # # Test 3: Get activities filtered by tags
     # request_tags = GetSiteSelectionActivitiesForm(
-    #     user_id=61,
+    #     user_id=1,
     #     org_id=1,
-    #     trial_id=5,
-    #     module_id=18,
-    #     site_selection_site_id=3,
-    #     tags=["qualification", "important"]
+    #     site_selection_site_id=2,
+    #     tags=["qualification", "assessment"]
     # )
     
     # print("\nTesting activities filtered by tags:")
-    # result3 = test_handler(handler, request_tags, stage='dev', db="t")
+    # result3 = test_handler(handler, request_tags, stage='dev')
     # print(result3)
     
     # Test 4: Get activities filtered by notes search
-    # request_notes = GetSiteSelectionActivitiesForm(
-    #     user_id=61,
-    #     org_id=1,
-    #     trial_id=5,
-    #     module_id=18,
-    #     site_selection_site_id=3,
-    #     activity_detail="assessment"
-    # )
+    request_notes = GetSiteSelectionActivitiesForm(
+        user_id=55,
+        org_id=1,
+        site_selection_site_id=5,
+        activity_detail="assessment"
+    )
     
-    # print("\nTesting activities filtered by notes:")
-    # result4 = test_handler(handler, request_notes, stage='dev', db="t")
-    # print(result4)
+    print("\nTesting activities filtered by notes:")
+    result4 = test_handler(handler, request_notes, stage='dev')
+    print(result4)
     
     # # Test 5: Combined filters
     # request_combined = GetSiteSelectionActivitiesForm(
@@ -338,5 +336,5 @@ if __name__ == "__main__":
     # )
     
     # print("\nTesting combined filters:")
-    # result5 = test_handler(handler, request_combined, stage='dev', db="t")
+    # result5 = test_handler(handler, request_combined, stage='dev')
     # print(result5)
