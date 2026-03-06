@@ -2,9 +2,9 @@ import logging
 from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
-from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialModule
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
@@ -20,22 +20,21 @@ logging.basicConfig(level=logging.INFO)
 class DeleteSiteSelectionDocumentForm(BaseModel):
     """Request model for deleting a site selection document"""
     
-    site_selection_id               : int = Field(..., description="Site Selection ID")
     document_id                     : int = Field(..., description="Document ID to delete")
-
-    user_id                         : Optional[int] = Field(None, description="ID of the user requesting the deletion")
-    org_id                          : Optional[int] = Field(None, description="Organization ID")
-    trial_id    : Optional[int] = Field(None, description="Trial ID (for permission check)")
-    module_id   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
+    user_id                         : int = Field(None, description="ID of the user requesting the deletion")
+    org_id                          : int = Field(None, description="Organization ID")
+    trial_id                        : int = Field(None, description="Trial ID")
+    module_id                       : int = Field(None, description="Site Selection module ID")
+    is_kitsa_admin                  : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "site_selection_id": 789,
-                "document_id": 101
+                "trial_id": 789,
+                "module_id": 101,
+                "document_id": 102  
             }
         }
     }
@@ -68,40 +67,27 @@ async def handler(form: DeleteSiteSelectionDocumentForm, db: DBSession = None):
                     data=None,
                 )
 
-        # Verify the site selection exists
-        site_selection_query = (
-            select(MySiteSelection)
-            .where(
-                MySiteSelection.id == form.site_selection_id,
-                MySiteSelection.org_id == form.org_id
-            )
-            .options(selectinload(MySiteSelection.team_members))
+        # Verify the site selection module exists
+        module_query = (
+            select(MyTrialModule)
+            .where(MyTrialModule.trial_id == form.trial_id, MyTrialModule.id == form.module_id)
         )
-        
-        site_selection_result = await db.execute(site_selection_query)
-        site_selection = site_selection_result.scalar_one_or_none()
-        
-        if not site_selection:
+
+        module_result = await db.execute(module_query)
+        module = module_result.scalar_one_or_none()
+
+        if not module:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Site selection not found",
                 data=None
             )
         
-        # Verify user is part of the team
-        if form.user_id:
-            team_member_ids = [member.user_id for member in site_selection.team_members]
-            if form.user_id not in team_member_ids:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="User is not a member of the site selection team. Thus, denied permission to delete document.",
-                    data=None
-                )
-        
         # Find the document by ID and verify it belongs to this site selection
         document_query = select(SiteSelectionDocument).where(
             SiteSelectionDocument.id == form.document_id,
-            SiteSelectionDocument.site_selection_id == form.site_selection_id
+            SiteSelectionDocument.module_id == form.module_id,
+            SiteSelectionDocument.trial_id == form.trial_id
         )
         
         document_result = await db.execute(document_query)
@@ -140,7 +126,8 @@ async def handler(form: DeleteSiteSelectionDocumentForm, db: DBSession = None):
         # Delete the document from database
         delete_stmt = delete(SiteSelectionDocument).where(
             SiteSelectionDocument.id == form.document_id,
-            SiteSelectionDocument.site_selection_id == form.site_selection_id
+            SiteSelectionDocument.module_id == form.module_id,
+            SiteSelectionDocument.trial_id == form.trial_id
         )
         
         await db.execute(delete_stmt)
@@ -178,37 +165,40 @@ if __name__ == "__main__":
     # Test 1: Delete a document
     print("\n=== Test 1: Delete Document ===")
     request = DeleteSiteSelectionDocumentForm(
-        user_id=55,
+        user_id=33,
         org_id=1,
-        site_selection_id=2,
+        trial_id=5,
+        module_id=19,
         document_id=1
     )
     
-    result1 = test_handler(handler, request, stage='dev')
+    result1 = test_handler(handler, request, stage='dev', db = 't')
     print(result1)
     
     # # Test 2: Try to delete non-existent document
     # print("\n=== Test 2: Delete Non-existent Document ===")
     # request_nonexistent = DeleteSiteSelectionDocumentForm(
-    #     user_id=55,
+    #     user_id=33,
     #     org_id=1,
-    #     site_selection_id=2,
+    #     trial_id=5,
+    #     module_id=19,
     #     document_id=99999
     # )
     
-    # result2 = test_handler(handler, request_nonexistent, stage='dev')
+    # result2 = test_handler(handler, request_nonexistent, stage='dev', db='t')
     # print(result2)
     
-    # # Test 3: Try to delete document from wrong site selection
-    # print("\n=== Test 3: Delete Document from Wrong Site Selection ===")
-    # request_wrong_site = DeleteSiteSelectionDocumentForm(
-    #     user_id=55,
+    # # Test 3: Try to delete document from wrong module
+    # print("\n=== Test 3: Delete Document from Wrong Module ===")
+    # request_wrong_module = DeleteSiteSelectionDocumentForm(
+    #     user_id=33,
     #     org_id=1,
-    #     site_selection_id=99999,
+    #     trial_id=5,
+    #     module_id=99999,
     #     document_id=1
     # )
     
-    # result3 = test_handler(handler, request_wrong_site, stage='dev')
+    # result3 = test_handler(handler, request_wrong_module, stage='dev', db='t')
     # print(result3)
     
     # # Test 4: Try to delete without org_id
