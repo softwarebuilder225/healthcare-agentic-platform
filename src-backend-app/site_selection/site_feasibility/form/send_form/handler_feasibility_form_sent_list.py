@@ -10,7 +10,6 @@ from common.models.api_models import PaginationRequest, ResponseStatus, Standard
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormSent
-from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import clean_string_list, strip_optional_string
