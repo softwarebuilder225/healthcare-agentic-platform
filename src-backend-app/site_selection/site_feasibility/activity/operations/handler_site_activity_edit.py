@@ -15,6 +15,7 @@ from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import 
     SiteSelectionActivityDocument
 )
 from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.utils.utils_documents import (
     validate_document_file, upload_document_to_s3, 
     list_document_objects, delete_s3_objects, generate_random_key,
@@ -44,9 +45,6 @@ class EditSiteSelectionActivityForm(BaseModel):
 
     user_id                 : Optional[int] = Field(None, description="ID of the user editing the activity")
     org_id                  : Optional[int] = Field(None, description="Organization ID")
-    trial_id                : int = Field(..., description="Trial ID (for permission check)")
-    module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
-    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     activity_type           : Optional[str] = Field(None, description="Type of activity")
@@ -171,31 +169,33 @@ async def handler(
             )
 
         # ── Permission check ─────────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db)
-            has_access, _ = await checker.check_module_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                required_level=AccessLevel.MEMBER,
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_module_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            required_level=AccessLevel.MEMBER,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Access denied: insufficient permissions to edit site activities",
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Access denied: insufficient permissions to edit site activities",
-                    data=None,
-                )
 
-        # Verify the site selection site exists
-        site_selection_site_query = select(MySiteSelectionSites).where(
-            MySiteSelectionSites.id == form.site_selection_site_id,
-            MySiteSelectionSites.trial_id == form.trial_id,
-            MySiteSelectionSites.module_id == form.module_id,
+        # Verify the site selection site exists and get site details
+        site_selection_site_query = select(
+            MySiteSelectionSites,
+            KitsaSite
+        ).join(
+            KitsaSite, MySiteSelectionSites.site_id == KitsaSite.id
+        ).where(
+            MySiteSelectionSites.id == form.site_selection_site_id
         )
         
         site_selection_result = await db.execute(site_selection_site_query)
-        site_data = site_selection_result.scalar_one_or_none()
+        site_data = site_selection_result.first()
 
         if not site_data:
             return StandardResponse(
@@ -204,7 +204,7 @@ async def handler(
                 data=None
             )
 
-        site_selection_site = site_data
+        site_selection_site, kitsa_site = site_data
 
         # Find the activity by ID and site_selection_site_id
         activity_query = select(SiteSelectionActivity).where(
@@ -310,8 +310,8 @@ async def handler(
                 try:
                     # upload the file to s3 and add an entry in the documents table
                     s3_prefix = get_site_activity_prefix(
-                        trial_id=site_selection_site.trial_id,
-                        module_id=site_selection_site.module_id,
+                        org_id=form.org_id,
+                        site_selection=site_selection_site.site_selection_id,
                         site_id=site_selection_site.site_id,
                         activity_id=activity.id
                     )
@@ -443,48 +443,46 @@ if __name__ == "__main__":
             return self._content
 
     # # Test 1: Edit activity with document additions
-    mock_file_new = MockUploadFile("additional_doc.jpg")
+    # mock_file_new = MockUploadFile("additional_doc.jpg")
     
-    request_add_docs = EditSiteSelectionActivityForm(
+    # request_add_docs = EditSiteSelectionActivityForm(
+    #     user_id=55,
+    #     org_id=1,
+    #     site_selection_site_id=5,
+    #     activity_id=41,
+    #     activity_detail="Updated preliminary site assessment documents",
+    #     priority="high",
+    #     tags=["assessment", "comprehensive", "updated"],
+    #     notes="updated regulatory documents",
+    #     documents=[
+    #         DocumentUploadInfo(
+    #             file=mock_file_new,
+    #             description="Updated regulatory compliance document"
+    #         )
+    #     ],
+    #     delete_document_ids=[55]  # Example document IDs to delete
+
+    # )
+
+    # print("Testing edit activity with document updates:")
+    # result1 = test_handler(handler, request_add_docs, stage='dev')
+    # print(result1)
+    
+    # Test 2: Edit activity without document additions (just updates)
+    request_remove_docs = EditSiteSelectionActivityForm(
         user_id=55,
         org_id=1,
         site_selection_site_id=5,
         activity_id=41,
-        activity_detail="Updated preliminary site assessment documents",
-        priority="high",
-        tags=["assessment", "comprehensive", "updated"],
-        notes="updated regulatory documents",
-        documents=[
-            DocumentUploadInfo(
-                file=mock_file_new,
-                description="Updated regulatory compliance document"
-            )
-        ],
-        delete_document_ids=[55]  # Example document IDs to delete
-
+        activity_type="document_upload",
+        activity_detail="Updated preliminary site assessment documents - testing",
+        activity_info={
+            "date": "2025-10-23",
+            "reviewer": "Dr. Smith"
+        },
+        notes="updated notes for testing"
     )
 
-    print("Testing edit activity with document updates:")
-    result1 = test_handler(handler, request_add_docs, stage='dev', db="t")
-    print(result1)
-    
-    # Test 2: Edit activity without document additions (just updates)
-    # request_remove_docs = EditSiteSelectionActivityForm(
-    #     user_id=61,
-    #     org_id=1,
-    #     trial_id=5,
-    #     module_id=18,
-    #     site_selection_site_id=3,
-    #     activity_id=1,
-    #     activity_type="document_upload",
-    #     activity_detail="Updated preliminary site assessment documents - testing",
-    #     activity_info={
-    #         "date": "2025-10-23",
-    #         "reviewer": "Dr. Smith"
-    #     },
-    #     notes="updated notes for testing"
-    # )
-
-    # print("\nTesting edit activity without document updates:")
-    # result2 = test_handler(handler, request_remove_docs, stage='dev', db="t")
-    # print(result2)
+    print("\nTesting edit activity without document updates:")
+    result2 = test_handler(handler, request_remove_docs, stage='dev')
+    print(result2)
