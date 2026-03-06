@@ -14,7 +14,7 @@ from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import 
     SiteSelectionActivity,
     SiteSelectionActivityDocument
 )
-from common.sqlalchemy_models.my_trials.site_selection.enum import ActivityType, PriorityType
+from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.utils.utils_documents import (
     validate_document_file, upload_document_to_s3, 

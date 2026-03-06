@@ -9,7 +9,7 @@ from common.models.api_models import ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormStatus
-from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormTrial
 
 
 logger = logging.getLogger(__name__)
@@ -46,12 +46,12 @@ async def handler(form: PublishFeasibilityFormOrgForm, db: DBSession):
 					data=None,
 				)
 
-		stmt = select(FeasibilityFormOrg).where(
-			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
-			FeasibilityFormOrg.org_id == form.org_id,
+		stmt = select(FeasibilityFormTrial).where(
+			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
+			FeasibilityFormTrial.org_id == form.org_id,
 		)
 		res = await db.execute(stmt)
-		row: Optional[FeasibilityFormOrg] = res.scalar_one_or_none()
+		row: Optional[FeasibilityFormTrial] = res.scalar_one_or_none()
 		if row is None:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,

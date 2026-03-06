@@ -9,7 +9,7 @@ from common.models.api_models import ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormStatus
-from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormTrial
 from common.utils.pydantic_validators import strip_required_string, strip_optional_string, clean_string_list, deduplicate_string_list
 
 
@@ -85,9 +85,9 @@ async def handler(form: UpdateFeasibilityFormOrgForm, db: DBSession):
 					data=None,
 				)
 
-		query = select(FeasibilityFormOrg).where(
-			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
-			FeasibilityFormOrg.org_id == form.org_id,
+		query = select(FeasibilityFormTrial).where(
+			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
+			FeasibilityFormTrial.org_id == form.org_id,
 		)
 		result = await db.execute(query)
 		row = result.scalar_one_or_none()

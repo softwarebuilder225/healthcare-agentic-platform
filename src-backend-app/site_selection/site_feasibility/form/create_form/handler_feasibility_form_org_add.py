@@ -8,7 +8,7 @@ from common.models.api_models import ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormStatus
-from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormTrial
 from common.utils.pydantic_validators import strip_required_string, strip_optional_string, clean_string_list, deduplicate_string_list
 
 
@@ -93,8 +93,8 @@ async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 				)
 
 		# Always create in draft. Publishing is handled via a separate API.
-		new_form = FeasibilityFormOrg(
-			form_uq_id=FeasibilityFormOrg.generate_form_id(),
+		new_form = FeasibilityFormTrial(
+			form_uq_id=FeasibilityFormTrial.generate_form_id(),
 			org_id=form.org_id,
 			site_selection_id=form.site_selection_id,
 			title=form.title,

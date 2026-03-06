@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import PaginationRequest, ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
-from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormTrial
 from common.utils.pagination import get_pagination_dict
 from common.utils.pydantic_validators import strip_optional_string, clean_string_list
 
@@ -68,19 +68,19 @@ async def handler(form: ListFeasibilityFormOrgForm, db: DBSession):
 					data=None,
 				)
 
-		filters = [FeasibilityFormOrg.org_id == form.org_id]
+		filters = [FeasibilityFormTrial.org_id == form.org_id]
 
 		if form.site_selection_id is not None:
-			filters.append(FeasibilityFormOrg.site_selection_id == form.site_selection_id)
+			filters.append(FeasibilityFormTrial.site_selection_id == form.site_selection_id)
 
 		if form.status:
-			filters.append(FeasibilityFormOrg.status.in_(form.status))
+			filters.append(FeasibilityFormTrial.status.in_(form.status))
 
 		if form.tags is not None:
 			filters.append(
 				or_(
 					*(
-						func.array_to_string(FeasibilityFormOrg.tags, ",").ilike(f"%{tag}%")
+						func.array_to_string(FeasibilityFormTrial.tags, ",").ilike(f"%{tag}%")
 						for tag in form.tags
 					)
 				)
@@ -89,16 +89,16 @@ async def handler(form: ListFeasibilityFormOrgForm, db: DBSession):
 		if form.search is not None:
 			filters.append(
 				or_(
-					FeasibilityFormOrg.title.ilike(f"%{form.search}%"),
-					FeasibilityFormOrg.description.ilike(f"%{form.search}%"),
-					FeasibilityFormOrg.notes.ilike(f"%{form.search}%"),
+					FeasibilityFormTrial.title.ilike(f"%{form.search}%"),
+					FeasibilityFormTrial.description.ilike(f"%{form.search}%"),
+					FeasibilityFormTrial.notes.ilike(f"%{form.search}%"),
 				)
 			)
 
-		base_query = select(FeasibilityFormOrg).where(and_(*filters))
+		base_query = select(FeasibilityFormTrial).where(and_(*filters))
 
 		# Total count
-		count_query = select(func.count(FeasibilityFormOrg.id)).where(and_(*filters))
+		count_query = select(func.count(FeasibilityFormTrial.id)).where(and_(*filters))
 		total_result = await db.execute(count_query)
 		total_count = total_result.scalar() or 0
 
@@ -107,12 +107,12 @@ async def handler(form: ListFeasibilityFormOrgForm, db: DBSession):
 		sort_dir = (form.pagination.sort_dir or "desc").lower()
 
 		sort_map = {
-			"created_at": FeasibilityFormOrg.created_at,
-			"updated_at": FeasibilityFormOrg.updated_at,
-			"title": FeasibilityFormOrg.title,
-			"status": FeasibilityFormOrg.status,
+			"created_at": FeasibilityFormTrial.created_at,
+			"updated_at": FeasibilityFormTrial.updated_at,
+			"title": FeasibilityFormTrial.title,
+			"status": FeasibilityFormTrial.status,
 		}
-		sort_column = sort_map.get(sort_by, FeasibilityFormOrg.created_at)
+		sort_column = sort_map.get(sort_by, FeasibilityFormTrial.created_at)
 		if sort_dir == "desc":
 			sort_column = desc(sort_column)
 
