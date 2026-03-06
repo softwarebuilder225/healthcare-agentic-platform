@@ -25,7 +25,6 @@ class DeleteSiteSelectionDocumentForm(BaseModel):
     org_id                          : int = Field(None, description="Organization ID")
     trial_id                        : int = Field(None, description="Trial ID")
     module_id                       : int = Field(None, description="Site Selection module ID")
-    is_kitsa_admin                  : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     model_config = {
         "json_schema_extra": {
