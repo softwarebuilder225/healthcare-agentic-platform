@@ -272,16 +272,18 @@ if __name__ == "__main__":
     # os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
     
-    # # Test 1: Get all activities for a site
-    # request_all = GetSiteSelectionActivitiesForm(
-    #     user_id=55,
-    #     org_id=1,
-    #     site_selection_site_id=5
-    # )
+    # Test 1: Get all activities for a site
+    request_all = GetSiteSelectionActivitiesForm(
+        user_id=41,
+        org_id=1,
+        trial_id=5,
+        module_id=19,
+        site_selection_site_id=5
+    )
     
-    # print("Testing get all activities:")
-    # result1 = test_handler(handler, request_all, stage='dev')
-    # print(result1)
+    print("Testing get all activities:")
+    result1 = test_handler(handler, request_all, stage='dev')
+    print(result1)
     
     # # Test 2: Get activities filtered by type and priority
     # request_filtered = GetSiteSelectionActivitiesForm(

@@ -145,8 +145,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = TrialComponentsForm(
-        trial_id=1,
-        user_id=1,
+        trial_id=5,
+        user_id=41,
         org_id=1
     )
     
