@@ -56,7 +56,6 @@ class GetSiteSelectionActivitiesForm(BaseModel):
     org_id                  : Optional[int] = Field(None, description="Organization ID")
     trial_id                : int = Field(..., description="Trial ID (for permission check)")
     module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
-    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Optional filters
     activity_detail         : Optional[str] = Field(None, description="Search activity detail field (case-insensitive partial match)")
