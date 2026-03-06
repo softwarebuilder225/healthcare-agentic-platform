@@ -86,21 +86,20 @@ async def handler(form: GetSiteSelectionActivitiesForm, db: DBSession = None):
     """Main handler for getting site selection activities"""
     try:
         # ── Permission check ─────────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db)
-            has_access, _ = await checker.check_module_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                required_level=AccessLevel.VIEW,
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_module_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            required_level=AccessLevel.VIEW,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Access denied: insufficient permissions to view site activities",
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Access denied: insufficient permissions to view site activities",
-                    data=None,
-                )
 
         # Verify the site selection site exists
         site_selection_site_query = select(MySiteSelectionSites).where(
