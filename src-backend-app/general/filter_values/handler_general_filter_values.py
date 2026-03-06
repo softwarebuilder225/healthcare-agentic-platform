@@ -43,8 +43,15 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         org_id = form.active_org_id
         module = form.module
 
-        # Use portal DB for my_trials modules, website DB for all others
-        _portal_modules = {'my_trials_dashboard', 'content_sections', 'knowledge_base_dashboard'}
+        # Use portal DB for my_trials / site_selection modules, website DB for all others
+        _portal_modules = {
+            'my_trials_dashboard',
+            'content_sections',
+            'knowledge_base_dashboard',
+            'site_selection',
+            'site_selection_dashboard',
+            'site_feasibility_dashboard',
+        }
         db = db_t if module in _portal_modules else db_m
         
         # Initialize output
@@ -124,19 +131,27 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             }
 
         elif module == 'site_selection':
-            # Get unique tags from site selections for the organization
+            # Get accessible trial IDs for this org/user
+            checker = PermissionChecker(db)
+            accessible_trial_ids = await checker.get_accessible_trial_ids(
+                user_id=form.user_id,
+                org_id=org_id,
+                is_kitsa_admin=form.is_kitsa_admin,
+            )
+
+            # Get unique tags from accessible trials
             tags_query = select(
                 func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(MySiteSelection.tags, ','), 
+                    func.array_to_string(MyTrial.tags, ','),
                     ','
                 )))
-            ).where(MySiteSelection.org_id == org_id).distinct()
-            
+            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
+
             tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
-            
+            unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
+
             output = {
-                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'tags': unique_tags,
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SiteSelectionStatus
@@ -144,25 +159,32 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             }
 
         elif module == 'site_selection_dashboard':
-            # Get unique tags from site selection sites for the organization
-            # Join with MySiteSelection to filter by org_id
+            # Get accessible trial IDs for this org/user
+            checker = PermissionChecker(db)
+            accessible_trial_ids = await checker.get_accessible_trial_ids(
+                user_id=form.user_id,
+                org_id=org_id,
+                is_kitsa_admin=form.is_kitsa_admin,
+            )
+
+            # Get unique tags from MySiteSelectionSites scoped to accessible trials
             tags_query = select(
                 func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(MySiteSelectionSites.tags, ','), 
+                    func.array_to_string(MySiteSelectionSites.tags, ','),
                     ','
                 )))
-            ).select_from(
-                MySiteSelectionSites.__table__.join(
-                    MySiteSelection.__table__, 
-                    MySiteSelectionSites.site_selection_id == MySiteSelection.id
-                )
-            ).where(MySiteSelection.org_id == org_id).distinct()
-            
+            ).where(MySiteSelectionSites.trial_id.in_(accessible_trial_ids))
+
+            if form.trial_id:
+                tags_query = tags_query.where(MySiteSelectionSites.trial_id == form.trial_id)
+
+            tags_query = tags_query.distinct()
+
             tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
-            
+            unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
+
             output = {
-                'tags': sorted(unique_tags),  # Sort tags alphabetically
+                'tags': unique_tags,
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SiteStatus
@@ -170,46 +192,48 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             }
 
         elif module == 'site_feasibility_dashboard':
-            # Get unique tags from site feasibility for the organization
-            # Join with MySiteSelection to filter by org_id
-            tags_query = select(
-                func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(SiteSelectionActivity.tags, ','), 
-                    ','
-                )))
-            ).select_from(
-                SiteSelectionActivity.__table__.join(
-                    MySiteSelectionSites.__table__, 
-                    SiteSelectionActivity.site_selection_site_id == MySiteSelectionSites.id
-                    ).join(
-                    MySiteSelection.__table__, 
-                    MySiteSelectionSites.site_selection_id == MySiteSelection.id
-                )
-            ).where(MySiteSelection.org_id == org_id).distinct()
-            
-            tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+            # Get accessible trial IDs for this org/user
+            checker = PermissionChecker(db)
+            accessible_trial_ids = await checker.get_accessible_trial_ids(
+                user_id=form.user_id,
+                org_id=org_id,
+                is_kitsa_admin=form.is_kitsa_admin,
+            )
 
-            # Get unique activity types from site activity table for the organization
-            # Join with MySiteSelection to filter by org_id
-            activity_query = select(
-                func.lower(SiteSelectionActivity.activity_type),
-            ).select_from(
+            # Shared join: SiteSelectionActivity → MySiteSelectionSites
+            activity_site_join = (
                 SiteSelectionActivity.__table__.join(
                     MySiteSelectionSites.__table__,
                     SiteSelectionActivity.site_selection_site_id == MySiteSelectionSites.id
-                ).join(
-                    MySiteSelection.__table__,
-                    MySiteSelectionSites.site_selection_id == MySiteSelection.id
                 )
-            ).where(MySiteSelection.org_id == org_id).distinct()
+            )
+            if form.trial_id:
+                trial_filter = MySiteSelectionSites.trial_id == form.trial_id
+            else:
+                trial_filter = MySiteSelectionSites.trial_id.in_(accessible_trial_ids)
+
+            # Get unique tags
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(SiteSelectionActivity.tags, ','),
+                    ','
+                )))
+            ).select_from(activity_site_join).where(trial_filter).distinct()
+
+            tags_result = await db.execute(tags_query)
+            unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
+
+            # Get unique activity types
+            activity_query = select(
+                func.lower(SiteSelectionActivity.activity_type),
+            ).select_from(activity_site_join).where(trial_filter).distinct()
 
             activity_result = await db.execute(activity_query)
-            unique_activity_types = [activity[0] for activity in activity_result.fetchall() if activity[0] and activity[0].strip()]
+            unique_activity_types = sorted([a[0] for a in activity_result.fetchall() if a[0] and a[0].strip()])
 
             output = {
-                'tags': sorted(unique_tags),  # Sort tags alphabetically
-                'activity_type': sorted(unique_activity_types),  # Sort activity types alphabetically
+                'tags': unique_tags,
+                'activity_type': unique_activity_types,
                 'priority': [
                     {'value': priority.value, 'label': priority.value.replace('_', ' ').title()}
                     for priority in PriorityType
