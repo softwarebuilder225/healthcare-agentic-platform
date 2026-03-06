@@ -17,6 +17,14 @@ from my_trials.data_hub.operations.handler_my_trials_data_hub_delete import hand
 data_hub_router = APIRouter()
 
 
+def _is_kitsa_admin(user_context: dict) -> bool:
+    """Determine if the user is a Kitsa admin based on org_type and role."""
+    return (
+        user_context.get("org_type") == "kitsa"
+        and user_context.get("role") in ("admin", "superadmin")
+    )
+
+
 # ------------------------------------------------
 # Data Hub APIs
 # ------------------------------------------------
@@ -26,7 +34,7 @@ async def list_data_hub_items(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    my_trials_id: int = int,
+    my_trials_id: int,
     category: Optional[str] = Query(None),
     source: Optional[str] = Query(None),
     file_type: Optional[str] = Query(None),
@@ -40,6 +48,7 @@ async def list_data_hub_items(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         my_trials_id=my_trials_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context),
         category=category,
         source=source,
         file_type=file_type,
