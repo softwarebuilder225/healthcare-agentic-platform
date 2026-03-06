@@ -27,8 +27,8 @@ class DeleteSiteSelectionActivityForm(BaseModel):
 
     user_id                     : Optional[int] = Field(None, description="ID of the user requesting the deletion")
     org_id                      : Optional[int] = Field(None, description="Organization ID")
-    trial_id                    : Optional[int] = Field(None, description="Trial ID (for permission check)")
-    module_id                   : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+    trial_id                    : int = Field(..., description="Trial ID (for permission check)")
+    module_id                   : int = Field(..., description="Site Selection module ID (for permission check)")
     is_kitsa_admin              : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     model_config = {
@@ -53,7 +53,7 @@ async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
             )
         
         # ── Permission check ─────────────────────────────────────────────
-        if not form.is_kitsa_admin and form.trial_id and form.module_id:
+        if not form.is_kitsa_admin:
             checker = PermissionChecker(db)
             has_access, _ = await checker.check_module_access(
                 user_id=form.user_id,
@@ -71,7 +71,9 @@ async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
 
         # Verify the site selection site exists
         site_query = select(MySiteSelectionSites).where(
-            MySiteSelectionSites.id == form.site_selection_site_id
+            MySiteSelectionSites.id == form.site_selection_site_id,
+            MySiteSelectionSites.trial_id == form.trial_id,
+            MySiteSelectionSites.module_id == form.module_id,
         )
         
         site_result = await db.execute(site_query)
@@ -113,8 +115,8 @@ async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
             
             # Get S3 prefix for this activity
             s3_prefix = get_site_activity_prefix(
-                org_id=form.org_id,
-                site_selection=site_selection_site.site_selection_id,
+                trial_id=site_selection_site.trial_id,
+                module_id=site_selection_site.module_id,
                 site_id=site_selection_site.site_id,
                 activity_id=form.activity_id
             )
@@ -166,24 +168,28 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     # Test 1: Delete an activity
-    request = DeleteSiteSelectionActivityForm(
-        user_id=55,
-        org_id=1,
-        site_selection_site_id=9,
-        activity_id=38
-    )
-    
-    result = test_handler(handler, request, stage='dev')
-    print(result)
-
-    # # Test 2: Try to delete non-existent activity
-    # request_nonexistent = DeleteSiteSelectionActivityForm(
-    #     user_id=55,
+    # request = DeleteSiteSelectionActivityForm(
+    #     user_id=61,
     #     org_id=1,
-    #     site_selection_site_id=1,
-    #     activity_id=99999
+    #     trial_id=5,
+    #     module_id=18,
+    #     site_selection_site_id=3,
+    #     activity_id=4
     # )
     
-    # print("\nTesting non-existent activity:")
-    # result2 = test_handler(handler, request_nonexistent, stage='dev')
-    # print(result2)
+    # result = test_handler(handler, request, stage='dev',db="t")
+    # print(result)
+
+    # # Test 2: Try to delete non-existent activity
+    request_nonexistent = DeleteSiteSelectionActivityForm(
+        user_id=61,
+        org_id=1,
+        trial_id=5,
+        module_id=18,
+        site_selection_site_id=3,
+        activity_id=99999
+    )
+    
+    print("\nTesting non-existent activity:")
+    result2 = test_handler(handler, request_nonexistent, stage='dev', db="t")
+    print(result2)

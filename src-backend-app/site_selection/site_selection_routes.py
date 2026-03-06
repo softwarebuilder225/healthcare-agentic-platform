@@ -319,6 +319,8 @@ async def add_site_selection_activity(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
     site_selection_site_id: int = Form(...),
     activity_type: str = Form(...),
     activity_detail: Optional[str] = Form(None),
@@ -332,6 +334,8 @@ async def add_site_selection_activity(
     """
     Add an activity to a site within a site selection.
     
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
     - **site_selection_site_id**: Site Selection Site ID
     - **activity_type**: Type of activity
     - **activity_detail**: Brief description
@@ -403,8 +407,11 @@ async def add_site_selection_activity(
         # Create form object
         activity_data = AddSiteSelectionActivityForm(
             site_selection_site_id=site_selection_site_id,
+            trial_id=trial_id,
+            module_id=module_id,
             user_id=user_context['user_id'],
             org_id=user_context['active_org_id'],
+            is_kitsa_admin=_is_kitsa_admin(user_context),
             activity_type=activity_type,
             activity_detail=activity_detail,
             activity_info=parsed_activity_info,
@@ -431,6 +438,8 @@ async def delete_site_selection_activity(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
 ):
     """
     Delete an activity from a site within a site selection
@@ -443,8 +452,11 @@ async def delete_site_selection_activity(
     delete_data = DeleteSiteSelectionActivityForm(
         site_selection_site_id=site_selection_site_id,
         activity_id=activity_id,
+        trial_id=trial_id,
+        module_id=module_id,
         org_id=user_context['active_org_id'],
-        user_id=user_context['user_id']
+        user_id=user_context['user_id'],
+        is_kitsa_admin=_is_kitsa_admin(user_context),
     )
 
     return await delete_site_selection_activity_handler(delete_data, db_t)
@@ -456,6 +468,8 @@ async def list_site_selection_activities(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
     # Pagination parameters
     page: int = 0,
     page_size: int = 25,
@@ -484,6 +498,9 @@ async def list_site_selection_activities(
     
     form = GetSiteSelectionActivitiesForm(
         site_selection_site_id=site_selection_site_id,
+        trial_id=trial_id,
+        module_id=module_id,
+        is_kitsa_admin=_is_kitsa_admin(user_context),
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
         activity_type=activity_type,
@@ -509,6 +526,8 @@ async def update_site_selection_activity(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
 ):
     """
     Update an activity for a site within a site selection
@@ -520,6 +539,9 @@ async def update_site_selection_activity(
     """
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
+    update_data.trial_id = trial_id
+    update_data.module_id = module_id
+    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
     update_data.site_selection_site_id = site_selection_site_id
     update_data.activity_id = activity_id
 
@@ -532,6 +554,8 @@ async def edit_site_selection_activity(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
     activity_detail: Optional[str] = Form(None),
     activity_info: Optional[str] = Form(None),
     priority: Optional[str] = Form(None),
@@ -628,6 +652,9 @@ async def edit_site_selection_activity(
         activity_data = EditSiteSelectionActivityForm(
             site_selection_site_id=site_selection_site_id,
             activity_id=activity_id,
+            trial_id=trial_id,
+            module_id=module_id,
+            is_kitsa_admin=_is_kitsa_admin(user_context),
             user_id=user_context['user_id'],
             org_id=user_context['active_org_id'],
             activity_detail=activity_detail,
