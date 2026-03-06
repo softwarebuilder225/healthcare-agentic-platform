@@ -194,7 +194,6 @@ async def get_site_selection_sites(
     db_m: WebsiteDB,
     db_t: PortalDB,
     trial_id: int = Query(..., description="Trial ID"),
-    module_id: int = Query(..., description="Site Selection module ID"),
     status: Optional[List[str]] = Query(None, description="Filter by site statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     notes: Optional[str] = Query(None, description="Search in notes"),
@@ -214,9 +213,8 @@ async def get_site_selection_sites(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         trial_id=trial_id,
-        module_id=module_id,
+        module_id=site_selection_id,
         is_kitsa_admin=_is_kitsa_admin(user_context),
-        site_selection_id=site_selection_id,
         status=status,
         tags=tags,
         notes=notes,
@@ -295,7 +293,6 @@ async def get_site_selection_statistics(
     db_m: WebsiteDB,
     db_t: PortalDB,
     trial_id: int = Query(..., description="Trial ID"),
-    module_id: int = Query(..., description="Site Selection module ID"),
 ):
     """
     Get statistics for a specific site selection.
@@ -304,9 +301,8 @@ async def get_site_selection_statistics(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         trial_id=trial_id,
-        module_id=module_id,
+        module_id=site_selection_id,
         is_kitsa_admin=_is_kitsa_admin(user_context),
-        site_selection_id=site_selection_id
     )
     return await site_selection_statistics_handler(form, db_t)
 
