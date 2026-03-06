@@ -42,10 +42,10 @@ class DocumentUploadInfo(BaseModel):
 class AddSiteSelectionActivityForm(BaseModel):
     """Request model for adding an activity"""
     site_selection_site_id: int
+    trial_id: int
+    module_id: int
     user_id: Optional[int] = None
     org_id: Optional[int] = None
-    trial_id: Optional[int] = None
-    module_id: Optional[int] = None
     is_kitsa_admin: bool = False
     activity_type: str
     activity_detail: Optional[str] = None
@@ -138,16 +138,15 @@ async def handler(
 
         # Verify site exists
         site_query = select(
-            MySiteSelectionSites,
-            KitsaSite
-        ).join(
-            KitsaSite, MySiteSelectionSites.site_id == KitsaSite.id
+            MySiteSelectionSites
         ).where(
-            MySiteSelectionSites.id == form.site_selection_site_id
+            MySiteSelectionSites.id == form.site_selection_site_id,
+            MySiteSelectionSites.trial_id == form.trial_id,
+            MySiteSelectionSites.module_id == form.module_id,
         )
         
         result = await db.execute(site_query)
-        site_data = result.first()
+        site_data = result.scalar_one_or_none()
         
         if not site_data:
             return StandardResponse(
@@ -156,7 +155,7 @@ async def handler(
                 data=None
             )
         
-        site_selection_site, kitsa_site = site_data
+        site_selection_site = site_data
         
         # Validate priority
         priority_enum = PriorityType.MEDIUM
@@ -223,8 +222,8 @@ async def handler(
                     
                     upload_key = generate_random_key()
                     s3_prefix = get_site_activity_prefix(
-                        org_id=form.org_id,
-                        site_selection=site_selection_site.site_selection_id,
+                        trial_id=form.trial_id,
+                        module_id=form.module_id,
                         site_id=site_selection_site.site_id,
                         activity_id=new_activity.id
                     )
@@ -350,45 +349,49 @@ if __name__ == "__main__":
     mock_file_3 = MockUploadFile("test_3.jpg")
     
     # # Test 1: Activity with document uploads
-    # print("\n=== Test 1: Document Upload Activity ===")
-    # request_with_docs = AddSiteSelectionActivityForm(
-    #     user_id=55,
-    #     org_id=1,
-    #     site_selection_site_id=5,
-    #     activity_type="preliminary site assessment",
-    #     activity_detail="Uploading preliminary site assessment documents",
-    #     activity_info={
-    #         "date": "2024-10-01",
-    #         "reviewer": "Dr. Smith"
-    #     },
-    #     priority="high",
-    #     tags=["assessment", "preliminary"],
-    #     notes="Site shows good potential for the study",
-    #     documents=[
-    #         DocumentUploadInfo(
-    #             file=mock_file_1,
-    #             description="Site CV"
-    #         ),
-    #         DocumentUploadInfo(
-    #             file=mock_file_2,
-    #             description="Facility Overview"
-    #         ),
-    #         DocumentUploadInfo(
-    #             file=mock_file_3,
-    #             description="Regulatory Documents"
-    #         )
-    #     ]
-    # )
+    print("\n=== Test 1: Document Upload Activity ===")
+    request_with_docs = AddSiteSelectionActivityForm(
+        user_id=61,
+        org_id=1,
+        trial_id=5,
+        module_id=18,
+        site_selection_site_id=3,
+        activity_type="preliminary site assessment",
+        activity_detail="Uploading preliminary site assessment documents",
+        activity_info={
+            "date": "2024-10-01",
+            "reviewer": "Dr. Smith"
+        },
+        priority="high",
+        tags=["assessment", "preliminary"],
+        notes="Site shows good potential for the study",
+        documents=[
+            DocumentUploadInfo(
+                file=mock_file_1,
+                description="Site CV"
+            ),
+            DocumentUploadInfo(
+                file=mock_file_2,
+                description="Facility Overview"
+            ),
+            DocumentUploadInfo(
+                file=mock_file_3,
+                description="Regulatory Documents"
+            )
+        ]
+    )
     
-    # result1 = test_handler(handler, request_with_docs, stage='dev')
-    # print(result1)
+    result1 = test_handler(handler, request_with_docs, stage='dev', db="t")
+    print(result1)
     
     # # Test 2: Activity without documents (note type)
     # print("\n=== Test 2: Note Activity (No Documents) ===")
     # request_note = AddSiteSelectionActivityForm(
-    #     user_id=55,
+    #     user_id=61,
     #     org_id=1,
-    #     site_selection_site_id=5,
+    #     trial_id=5,
+    #     module_id=18,
+    #     site_selection_site_id=3,
     #     activity_type="note",
     #     activity_detail="Initial site screening call completed",
     #     activity_info={
@@ -401,18 +404,20 @@ if __name__ == "__main__":
     #     notes="Site is interested and meets basic criteria"
     # )
     
-    # result2 = test_handler(handler, request_note, stage='dev')
+    # result2 = test_handler(handler, request_note, stage='dev', db="t")
     # print(result2)
     
     # Test 3: Activity with minimal fields
-    print("\n=== Test 3: Minimal Activity ===")
-    request_minimal = AddSiteSelectionActivityForm(
-        user_id=55,
-        org_id=1,
-        site_selection_site_id=5,
-        activity_type="custom activity",
-        activity_detail="Status changed to under review"
-    )
+    # print("\n=== Test 3: Minimal Activity ===")
+    # request_minimal = AddSiteSelectionActivityForm(
+    #     user_id=61,
+    #     org_id=1,
+    #     trial_id=5,
+    #     module_id=18,
+    #     site_selection_site_id=3,
+    #     activity_type="custom activity",
+    #     activity_detail="Status changed to under review"
+    # )
     
-    result3 = test_handler(handler, request_minimal, stage='dev')
-    print(result3)
+    # result3 = test_handler(handler, request_minimal, stage='dev',db="t")
+    # print(result3)
