@@ -20,14 +20,6 @@ from site_selection.site_feasibility.activity.documents.handler_site_document_ge
 site_feasibility_activity_router = APIRouter()
 
 
-def _is_kitsa_admin(user_context: dict) -> bool:
-    """Return True when the caller is a Kitsa platform admin."""
-    return (
-        user_context.get("org_type") == "kitsa"
-        and user_context.get("role") in ("admin", "superadmin")
-    )
-
-
 # ------------------------------------------------
 # Site Feasibility Activity APIs
 # ------------------------------------------------
