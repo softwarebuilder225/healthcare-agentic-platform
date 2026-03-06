@@ -59,22 +59,20 @@ async def handler(form: GetFeasibilityFormResponseForm, db: DBSession):
 	"""Get all feasibility form responses for the given sent record."""
 	try:
 		# ── Permission check ─────────────────────────────────────────────
-		if not form.is_kitsa_admin and form.trial_id and form.module_id:
-			checker = PermissionChecker(db)
-			has_access, _ = await checker.check_module_access(
-				user_id=form.user_id,
-				org_id=form.org_id,
-				trial_id=form.trial_id,
-				module_id=form.module_id,
-				required_level=AccessLevel.VIEW,
+		checker = PermissionChecker(db)
+		has_access, _ = await checker.check_module_access(
+			user_id=form.user_id,
+			org_id=form.org_id,
+			trial_id=form.trial_id,
+			module_id=form.module_id,
+			required_level=AccessLevel.VIEW,
+		)
+		if not has_access:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Access denied: insufficient permissions to view this resource",
+				data=None,
 			)
-			if not has_access:
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="Access denied: insufficient permissions to view this resource",
-					data=None,
-				)
-
 		sent_stmt = select(FeasibilityFormSent).where(
 			FeasibilityFormSent.id == form.sent_id,
 			or_(
