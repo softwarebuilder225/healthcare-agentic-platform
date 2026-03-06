@@ -21,14 +21,15 @@ class SiteSelectionStatisticsForm(BaseModel):
     trial_id: int = Field(..., description="Trial ID (for permission check)")
     module_id: int = Field(..., description="Site Selection module ID (for permission check)")
     is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
-    site_selection_id: int = Field(..., description="Site Selection ID")
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 123,
                 "org_id": 456,
-                "site_selection_id": 789
+                "trial_id": 789,
+                "module_id": 1,
+                "is_kitsa_admin": False
             }
         }
     }
@@ -67,21 +68,6 @@ async def handler(form: SiteSelectionStatisticsForm, db: AsyncSession):
                     data=None,
                 )
 
-        # First verify site selection exists and belongs to organization
-        site_selection_query = select(MySiteSelection).where(
-            MySiteSelection.id == form.site_selection_id,
-            MySiteSelection.org_id == form.org_id
-        )
-        site_selection_result = await db.execute(site_selection_query)
-        site_selection = site_selection_result.scalar_one_or_none()
-
-        if not site_selection:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Site selection not found or access denied",
-                data=None
-            )
-
         # Build optimized statistics query
         stats_query = select(
             func.count(MySiteSelectionSites.id).label('total_sites'),
@@ -116,7 +102,8 @@ async def handler(form: SiteSelectionStatisticsForm, db: AsyncSession):
                 )
             ).label('archived_sites')
         ).where(
-            MySiteSelectionSites.site_selection_id == form.site_selection_id
+            MySiteSelectionSites.trial_id == form.trial_id,
+            MySiteSelectionSites.module_id == form.module_id
         )
 
         # Execute query
@@ -155,10 +142,11 @@ if __name__ == "__main__":
 
     # Test handler
     request = SiteSelectionStatisticsForm(
-        user_id=19,
+        user_id=1,
         org_id=1,
-        site_selection_id=2
+        trial_id=1,
+        module_id=1,        
     )
 
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print("Site selection statistics result:", result)

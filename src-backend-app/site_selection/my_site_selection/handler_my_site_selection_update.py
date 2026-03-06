@@ -8,8 +8,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
-from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import  MySiteSelectionSites
-from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites
+from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus
 
 
 logger = logging.getLogger(__name__)
@@ -17,12 +17,11 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSiteSelectionSiteForm(BaseModel):
     """Request model for updating a site selection site"""
-    site_selection_id               : int = Field(..., description="Site Selection ID")
     site_selection_site_id          : int = Field(..., description="Site Selection Site ID to update")
+    trial_id                        : int = Field(..., description="Trial ID")
+    module_id                       : int = Field(..., description="Site Selection module ID")
     org_id                          : Optional[int] = Field(None, description="Organization ID")
     user_id                         : Optional[int] = Field(None, description="User ID of the requester")
-    trial_id                        : Optional[int] = Field(None, description="Trial ID (for permission check)")
-    module_id                       : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
     is_kitsa_admin                  : bool = Field(False, description="Whether the user is a Kitsa admin")
     tags                            : Optional[List[str]] = Field(None, description="Tags to update")
     status                          : Optional[str] = Field(None, description="Site status to update")
@@ -33,7 +32,8 @@ class UpdateSiteSelectionSiteForm(BaseModel):
             "example": {
                 "org_id": 1,
                 "user_id": 1,
-                "site_selection_id": 789,
+                "trial_id": 789,
+                "module_id": 1,
                 "site_selection_site_id": 101,
                 "tags": ["oncology", "phase-3", "updated"],
                 "status": "active",
@@ -46,7 +46,7 @@ class UpdateSiteSelectionSiteForm(BaseModel):
 async def handler(form: UpdateSiteSelectionSiteForm, db: AsyncSession):
     try:
         # ── Permission check ─────────────────────────────────────────────
-        if not form.is_kitsa_admin and form.trial_id and form.module_id:
+        if not form.is_kitsa_admin:
             checker = PermissionChecker(db)
             has_access, _ = await checker.check_module_access(
                 user_id=form.user_id,
@@ -62,25 +62,11 @@ async def handler(form: UpdateSiteSelectionSiteForm, db: AsyncSession):
                     data=None,
                 )
 
-        # First verify site selection exists and belongs to organization
-        site_selection_query = select(MySiteSelection).where(
-            MySiteSelection.id == form.site_selection_id,
-            MySiteSelection.org_id == form.org_id
-        )
-        site_selection_result = await db.execute(site_selection_query)
-        site_selection = site_selection_result.scalar_one_or_none()
-
-        if not site_selection:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Site selection not found or access denied",
-                data=None
-            )
-
-        # Find the site selection site by ID and site_selection_id
+        # Find the site by ID scoped to trial + module
         site_selection_site_query = select(MySiteSelectionSites).where(
             MySiteSelectionSites.id == form.site_selection_site_id,
-            MySiteSelectionSites.site_selection_id == form.site_selection_id
+            MySiteSelectionSites.trial_id == form.trial_id,
+            MySiteSelectionSites.module_id == form.module_id,
         )
 
         site_selection_site_result = await db.execute(site_selection_site_query)
@@ -142,12 +128,12 @@ if __name__ == "__main__":
     request = UpdateSiteSelectionSiteForm(
         org_id=1,
         user_id=1,
-        site_selection_id=2,
+        trial_id=1,
+        module_id=1,
         site_selection_site_id=1,
         tags=["oncology", "phase-3", "updated"],
-        status="active",
         notes="Updated site with additional requirements"
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='t')
     print("Update site selection site result:", result)
