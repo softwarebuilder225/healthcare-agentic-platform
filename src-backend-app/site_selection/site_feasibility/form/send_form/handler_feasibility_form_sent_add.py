@@ -10,7 +10,7 @@ from common.models.api_models import ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.enum import FeasibilityFormResponseStatus
-from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg, FeasibilityFormSent
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormTrial, FeasibilityFormSent
 from common.utils.pydantic_validators import (
 	clean_string_list,
 	deduplicate_string_list,
@@ -118,9 +118,9 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 			)
 
 		# Ensure form exists and is owned by sender org
-		form_stmt = select(FeasibilityFormOrg).where(
-			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
-			FeasibilityFormOrg.org_id == form.org_id,
+		form_stmt = select(FeasibilityFormTrial).where(
+			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
+			FeasibilityFormTrial.org_id == form.org_id,
 		)
 		form_res = await db.execute(form_stmt)
 		form_row = form_res.scalar_one_or_none()

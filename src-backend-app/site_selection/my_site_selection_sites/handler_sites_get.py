@@ -10,7 +10,7 @@ from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
-from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, SiteSelectionTrialInfo, MySiteSelectionSites
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation

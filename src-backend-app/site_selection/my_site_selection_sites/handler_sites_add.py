@@ -8,7 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
-from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelection, MySiteSelectionSites
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation

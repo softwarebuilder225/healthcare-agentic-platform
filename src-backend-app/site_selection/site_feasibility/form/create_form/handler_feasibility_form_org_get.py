@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
-from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormOrg
+from common.sqlalchemy_models.my_trials.site_selection.feasibility import FeasibilityFormTrial
 from common.utils.pydantic_validators import strip_optional_string
 
 
@@ -62,8 +62,8 @@ async def handler(form: GetFeasibilityFormOrgForm, db: DBSession):
 					data=None,
 				)
 
-		query = select(FeasibilityFormOrg).where(
-			FeasibilityFormOrg.form_uq_id == form.form_uq_id,
+		query = select(FeasibilityFormTrial).where(
+			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
 		)
 		result = await db.execute(query)
 		row = result.scalar_one_or_none()
