@@ -1,8 +1,9 @@
 import logging
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any, Dict
 from datetime import datetime
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 class GetStageActivityForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
+    module_id       : int = Field(..., description="Module ID")
+    trial_id        : int = Field(..., description="Trial ID")
     user_id         : int = Field(..., description="User ID of the requester")
     org_id          : int = Field(..., description="Organization ID")
 
@@ -39,24 +42,13 @@ class ActivityEntry(BaseModel):
 async def handler(form: GetStageActivityForm, db: DBSession):
     """Return the full workflow activity log for a section."""
     try:
-        # Load any stage to get trial/module context for permission check
-        stage_result = await db.execute(
-            select(MyTrialStage).where(
-                MyTrialStage.section_id == form.section_id,
-                MyTrialStage.deliverable_id == form.deliverable_id
-            ).limit(1)
-        )
-        any_stage = stage_result.scalars().first()
-        if not any_stage:
-            return StandardResponse(status=ResponseStatus.ERROR, message="No stages found for this section", data=None)
-
         # Permission check
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_section_access(
             user_id=form.user_id,
             org_id=form.org_id,
-            trial_id=any_stage.trial_id,
-            module_id=any_stage.module_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
             deliverable_id=form.deliverable_id,
             section_id=form.section_id,
             required_level=AccessLevel.VIEW
@@ -64,34 +56,31 @@ async def handler(form: GetStageActivityForm, db: DBSession):
         if not has_access:
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this section", data=None)
 
-        # Load all activity associations ordered newest first
-        assoc_result = await db.execute(
-            select(StageContentAssociation).where(
-                StageContentAssociation.section_id == form.section_id
-            ).order_by(StageContentAssociation.created_at.desc())
-        )
-        associations = assoc_result.scalars().all()
+        # Single query: associations + stage names via LEFT OUTER JOINs
+        StageAlias    = aliased(MyTrialStage)
+        FromStageAlias = aliased(MyTrialStage)
 
-        # Build a stage name lookup
-        all_stage_ids = set()
-        for a in associations:
-            all_stage_ids.add(a.stage_id)
-            if a.from_stage_id:
-                all_stage_ids.add(a.from_stage_id)
-
-        stages_result = await db.execute(
-            select(MyTrialStage.id, MyTrialStage.stage_name).where(MyTrialStage.id.in_(all_stage_ids))
+        rows_result = await db.execute(
+            select(
+                StageContentAssociation,
+                StageAlias.stage_name.label('stage_name'),
+                FromStageAlias.stage_name.label('from_stage_name')
+            )
+            .outerjoin(StageAlias, StageAlias.id == StageContentAssociation.stage_id)
+            .outerjoin(FromStageAlias, FromStageAlias.id == StageContentAssociation.from_stage_id)
+            .where(StageContentAssociation.section_id == form.section_id)
+            .order_by(StageContentAssociation.created_at.desc())
         )
-        stage_name_map: Dict[int, str] = {row.id: row.stage_name for row in stages_result.all()}
+        rows = rows_result.all()
 
         activity = [
             ActivityEntry(
                 association_id=a.id,
                 action=a.action,
                 stage_id=a.stage_id,
-                stage_name=stage_name_map.get(a.stage_id),
+                stage_name=stage_name,
                 from_stage_id=a.from_stage_id,
-                from_stage_name=stage_name_map.get(a.from_stage_id) if a.from_stage_id else None,
+                from_stage_name=from_stage_name,
                 content_id=a.content_id,
                 user_id=a.user_id,
                 is_current=a.is_current,
@@ -99,7 +88,7 @@ async def handler(form: GetStageActivityForm, db: DBSession):
                 action_metadata=a.action_metadata,
                 created_at=a.created_at
             )
-            for a in associations
+            for a, stage_name, from_stage_name in rows
         ]
 
         return StandardResponse(
@@ -114,3 +103,19 @@ async def handler(form: GetStageActivityForm, db: DBSession):
     except Exception as e:
         logger.error(f"Error retrieving stage activity: {str(e)}")
         return StandardResponse(status=ResponseStatus.ERROR, message=f"Error retrieving stage activity: {str(e)}", data=None)
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = GetStageActivityForm(
+        deliverable_id=17,
+        section_id=22,
+        module_id=1,
+        trial_id=1,
+        user_id=1,
+        org_id=1
+    )
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

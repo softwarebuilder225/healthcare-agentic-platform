@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 class EditFinishForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
+    stage_id        : int = Field(..., description="Stage ID to unlock")
     user_id         : int = Field(..., description="User ID of the requester")
     org_id          : int = Field(..., description="Organization ID")
 
@@ -23,13 +24,13 @@ async def handler(form: EditFinishForm, db: DBSession):
     try:
         stage_result = await db.execute(
             select(MyTrialStage).where(
-                MyTrialStage.section_id == form.section_id,
-                MyTrialStage.is_current == True
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
         )
         stage = stage_result.scalars().first()
         if not stage:
-            return StandardResponse(status=ResponseStatus.ERROR, message="No current stage found for this section", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
 
         if not stage.is_locked:
             return StandardResponse(status=ResponseStatus.ERROR, message="Stage is not currently locked", data=None)
@@ -43,17 +44,16 @@ async def handler(form: EditFinishForm, db: DBSession):
 
         # Permission check
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_section_access(
+        has_access, _ = await checker.check_stage_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=stage.trial_id,
-            module_id=stage.module_id,
-            deliverable_id=form.deliverable_id,
             section_id=form.section_id,
-            required_level=AccessLevel.EDIT
+            stage_id=form.stage_id,
+            required_level=AccessLevel.MEMBER
         )
         if not has_access:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this section", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         stage.is_locked = False
         stage.locked_by = None
@@ -74,3 +74,18 @@ async def handler(form: EditFinishForm, db: DBSession):
         await db.rollback()
         logger.error(f"Error finishing stage edit: {str(e)}")
         return StandardResponse(status=ResponseStatus.ERROR, message=f"Error finishing stage edit: {str(e)}", data=None)
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = EditFinishForm(
+        deliverable_id=17,
+        section_id=22,
+        stage_id=1,
+        user_id=1,
+        org_id=1
+    )
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

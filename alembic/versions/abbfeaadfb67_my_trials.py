@@ -662,7 +662,6 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('version_name', sa.String(100), nullable=True),
         sa.Column('content', sa.Text(), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),

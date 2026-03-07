@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 class SaveContentForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
+    stage_id        : int = Field(..., description="Stage ID")
     content_id      : int = Field(..., description="ID of the StageContent to update")
     content_text    : str = Field(..., description="Updated content text")
     user_id         : int = Field(..., description="User ID of the requester")
@@ -24,16 +25,16 @@ class SaveContentForm(BaseModel):
 async def handler(form: SaveContentForm, db: DBSession):
     """Save updated content text. Stage must be locked by the requesting user."""
     try:
-        # Verify stage is locked by this user
+        # Load stage
         stage_result = await db.execute(
             select(MyTrialStage).where(
-                MyTrialStage.section_id == form.section_id,
-                MyTrialStage.is_current == True
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
         )
         stage = stage_result.scalars().first()
         if not stage:
-            return StandardResponse(status=ResponseStatus.ERROR, message="No current stage found for this section", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
 
         if not stage.is_editable:
             return StandardResponse(status=ResponseStatus.ERROR, message="Current stage is not editable", data=None)
@@ -50,17 +51,16 @@ async def handler(form: SaveContentForm, db: DBSession):
 
         # Permission check
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_section_access(
+        has_access, _ = await checker.check_stage_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=stage.trial_id,
-            module_id=stage.module_id,
-            deliverable_id=form.deliverable_id,
             section_id=form.section_id,
-            required_level=AccessLevel.EDIT
+            stage_id=stage.id,
+            required_level=AccessLevel.MEMBER
         )
         if not has_access:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this section", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Load and update content
         content_result = await db.execute(
@@ -84,7 +84,6 @@ async def handler(form: SaveContentForm, db: DBSession):
             data={
                 "content_id": content.id,
                 "section_id": form.section_id,
-                "version_name": content.version_name,
                 "updated_at": content.updated_at.isoformat() if content.updated_at else None
             }
         )
@@ -93,3 +92,20 @@ async def handler(form: SaveContentForm, db: DBSession):
         await db.rollback()
         logger.error(f"Error saving content: {str(e)}")
         return StandardResponse(status=ResponseStatus.ERROR, message=f"Error saving content: {str(e)}", data=None)
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = SaveContentForm(
+        deliverable_id=17,
+        section_id=22,
+        stage_id=1,
+        content_id=1,
+        content_text='Test content',
+        user_id=1,
+        org_id=1
+    )
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

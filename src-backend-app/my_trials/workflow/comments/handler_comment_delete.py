@@ -5,9 +5,10 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.enum     import CommentType
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
+from common.sqlalchemy_models.my_trials._main.enum     import CommentType, AccessLevel
 from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
+from common.permissions.permission_checker import PermissionChecker
 
 from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
 
@@ -21,6 +22,7 @@ class DeleteSectionCommentForm(BaseModel):
     org_id              : int = Field(..., description="Organization ID")
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
+    stage_id            : int = Field(..., description="Stage ID")
     association_id      : int = Field(..., description="Association ID (StageContentAssociation) for this comment")
     user_id             : int = Field(..., description="User ID")
     comment_id          : int = Field(..., description="Comment ID to delete")
@@ -41,51 +43,39 @@ class DeleteSectionCommentForm(BaseModel):
 
 async def handler(form: DeleteSectionCommentForm, db: DBSession):
     try:
-        # Verify deliverable exists and belongs to organization
-        deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id
-        )
-        deliverable_result = await db.execute(deliverable_query)
-        deliverable = deliverable_result.scalar_one_or_none()
-        
-        if not deliverable:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Deliverable not found or access denied",
-                data=None
+        # Load stage and check permission
+        stage_result = await db.execute(
+            select(MyTrialStage).where(
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
-        
-        # Verify the protocol section exists and belongs to the protocol
-        section_query = select(MyTrialSection).where(
-            MyTrialSection.id == form.section_id,
-            MyTrialSection.deliverable_id == form.deliverable_id
         )
-        
-        section_result = await db.execute(section_query)
-        section = section_result.scalar_one_or_none()
-        
-        if not section:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Section not found or access denied",
-                data=None
+        stage = stage_result.scalars().first()
+        if not stage:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
+
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=stage.trial_id,
+            section_id=form.section_id,
+            stage_id=stage.id,
+            required_level=AccessLevel.VIEW
+        )
+        if not has_access:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
+
+        # Verify the association belongs to this stage
+        association_result = await db.execute(
+            select(StageContentAssociation).where(
+                StageContentAssociation.id == form.association_id,
+                StageContentAssociation.stage_id == form.stage_id
             )
-        
-        # Verify the association exists and belongs to the section
-        association_query = select(StageContentAssociation).where(
-            StageContentAssociation.id == form.association_id,
-            StageContentAssociation.section_id == form.section_id
         )
-        
-        association_result = await db.execute(association_query)
         association = association_result.scalar_one_or_none()
-        
         if not association:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Association not found or access denied",
-                data=None
-            )
+            return StandardResponse(status=ResponseStatus.ERROR, message="Association not found for this stage", data=None)
 
         # Find the comment to delete through anchor table
         comment_query = select(StageContentComment, StageContentCommentAnchor).join(
