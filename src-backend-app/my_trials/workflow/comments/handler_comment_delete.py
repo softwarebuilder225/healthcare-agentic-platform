@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.enum     import CommentType
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
 
 from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
 
@@ -21,7 +21,7 @@ class DeleteSectionCommentForm(BaseModel):
     org_id              : int = Field(..., description="Organization ID")
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
-    content_version_id  : int = Field(..., description="Content version ID to comment on")
+    association_id      : int = Field(..., description="Association ID (StageContentAssociation) for this comment")
     user_id             : int = Field(..., description="User ID")
     comment_id          : int = Field(..., description="Comment ID to delete")
 
@@ -31,7 +31,7 @@ class DeleteSectionCommentForm(BaseModel):
                 "org_id": 1,
                 "deliverable_id": 789,
                 "section_id": 101,
-                "content_version_id": 15,
+                "association_id": 15,
                 "user_id": 42,
                 "comment_id": 123
             }
@@ -71,29 +71,29 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
                 data=None
             )
         
-        # Verify the content version exists and belongs to the section
-        content_version_query = select(SectionContentVersion).where(
-            SectionContentVersion.id == form.content_version_id,
-            SectionContentVersion.section_id == form.section_id
+        # Verify the association exists and belongs to the section
+        association_query = select(StageContentAssociation).where(
+            StageContentAssociation.id == form.association_id,
+            StageContentAssociation.section_id == form.section_id
         )
         
-        content_version_result = await db.execute(content_version_query)
-        content_version = content_version_result.scalar_one_or_none()
+        association_result = await db.execute(association_query)
+        association = association_result.scalar_one_or_none()
         
-        if not content_version:
+        if not association:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Content version not found or access denied",
+                message="Association not found or access denied",
                 data=None
             )
 
         # Find the comment to delete through anchor table
-        comment_query = select(SectionContentComment, SectionCommentAnchor).join(
-            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
+        comment_query = select(StageContentComment, StageContentCommentAnchor).join(
+            StageContentCommentAnchor, StageContentComment.id == StageContentCommentAnchor.comment_id
         ).where(
-            SectionContentComment.id == form.comment_id,
-            SectionContentComment.comment_type == CommentType.COMMENT.value,
-            SectionCommentAnchor.content_version_id == form.content_version_id
+            StageContentComment.id == form.comment_id,
+            StageContentComment.comment_type == CommentType.COMMENT.value,
+            StageContentComment.association_id == form.association_id
         )
         
         comment_result = await db.execute(comment_query)
@@ -133,13 +133,14 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
             "root_comment_id": comment.root_comment_id,
             "depth_level": comment.depth_level,
             "thread_position": comment.thread_position,
-            "commenter_id": comment.commenter_id,
+            "commenter_id": comment.created_by,
             "comment_text": comment.comment_text,
             "reply_count": comment.reply_count,
             "is_resolved": comment.is_resolved,
             "resolution_note": comment.resolution_note,
             "anchor_data": {
-                "content_version_id": anchor.content_version_id,
+                "association_id": comment.association_id,
+                "content_id": anchor.content_id,
                 "absolute_start": anchor.absolute_start,
                 "absolute_end": anchor.absolute_end,
                 "highlighted_text": anchor.highlighted_text,
@@ -159,9 +160,9 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
         else:
             # For reply comments: Delete single comment only
             # Check for replies to this comment
-            replies_query = select(SectionContentComment).where(
-                SectionContentComment.parent_comment_id == comment.id,
-                SectionContentComment.is_deleted == False
+            replies_query = select(StageContentComment).where(
+                StageContentComment.parent_comment_id == comment.id,
+                StageContentComment.is_deleted == False
             )
             replies_result = await db.execute(replies_query)
             has_replies = replies_result.first() is not None
@@ -178,8 +179,8 @@ async def handler(form: DeleteSectionCommentForm, db: DBSession):
 
             # Update parent's reply count
             if comment.parent_comment_id:
-                parent_query = select(SectionContentComment).where(
-                    SectionContentComment.id == comment.parent_comment_id
+                parent_query = select(StageContentComment).where(
+                    StageContentComment.id == comment.parent_comment_id
                 )
                 parent_result = await db.execute(parent_query)
                 parent_comment = parent_result.scalar_one_or_none()

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContent, StageContentAssociation, StageContentCommentAnchor
 from common.sqlalchemy_models.my_trials._main.enum import CommentType
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ class AddSectionCommentForm(BaseModel):
     """Request model for adding a new root-level section content comment"""
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
-    content_version_id  : int = Field(..., description="Content version ID to comment on")
+    association_id      : int = Field(..., description="Association ID (StageContentAssociation) for this comment")
     comment_text        : str = Field(..., description="Comment text content")
     comment_type        : str = Field(default="comment", description="Type of comment: 'comment' for inline, 'feedback' for general")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Reference to specific content position for inline comments")
@@ -31,7 +31,7 @@ class AddSectionCommentForm(BaseModel):
                 "org_id": 1,
                 "deliverable_id": 789,
                 "section_id": 101,
-                "content_version_id": 15,
+                "association_id": 15,
                 "user_id": 42,
                 "comment_text": "This section needs more detail on the primary endpoint measurement.",
                 "comment_type": "comment",
@@ -90,19 +90,19 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 data=None
             )
 
-        # Verify the content version exists and belongs to the section
-        content_version_query = select(SectionContentVersion).where(
-            SectionContentVersion.id == form.content_version_id,
-            SectionContentVersion.section_id == form.section_id
+        # Verify the association exists and belongs to the section
+        association_query = select(StageContentAssociation).where(
+            StageContentAssociation.id == form.association_id,
+            StageContentAssociation.section_id == form.section_id
         )
         
-        content_version_result = await db.execute(content_version_query)
-        content_version = content_version_result.scalar_one_or_none()
+        association_result = await db.execute(association_query)
+        association = association_result.scalar_one_or_none()
         
-        if not content_version:
+        if not association:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Content version not found or access denied",
+                message="Association not found or access denied",
                 data=None
             )
 
@@ -118,8 +118,8 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
                 )
 
         # Create new ROOT comment with threading support
-        new_comment = SectionContentComment(
-            commenter_id=form.user_id,
+        new_comment = StageContentComment(
+            association_id=form.association_id,
             comment_text=form.comment_text,
             comment_type=comment_type_enum,  # Use enum instead of string
             
@@ -136,18 +136,16 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
             resolved_by=None,
             resolved_at=None,
             
-            # Engagement/Edit tracking fields
-            is_edited=False,             # Not edited initially
-            edited_by=None,              # No editor initially
-            edited_at=None,
-            
             # Soft delete fields
             is_deleted=False,            # Not deleted
             deleted_by=None,
             deleted_at=None,
             
             # Metadata for future extensibility
-            additional_metadata={}       # Empty metadata initially
+            additional_metadata={},      # Empty metadata initially
+
+            created_by=form.user_id,
+            updated_by=form.user_id
         )
         
         db.add(new_comment)
@@ -159,9 +157,9 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
         # Create anchor entry to link comment to content version
         if comment_type_enum == CommentType.COMMENT and form.content_reference:
             # Inline comment with position data
-            new_anchor = SectionCommentAnchor(
+            new_anchor = StageContentCommentAnchor(
                 comment_id=new_comment.id,
-                content_version_id=form.content_version_id,
+                content_id=association.content_id,
                 absolute_start=form.content_reference['start_pos'],
                 absolute_end=form.content_reference['end_pos'],
                 highlighted_text=form.content_reference['highlighted_text'],
@@ -171,9 +169,9 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
             )
         else:
             # General feedback without position data
-            new_anchor = SectionCommentAnchor(
+            new_anchor = StageContentCommentAnchor(
                 comment_id=new_comment.id,
-                content_version_id=form.content_version_id,
+                content_id=association.content_id,
                 absolute_start=None,  # No specific position
                 absolute_end=None,    # No specific position
                 highlighted_text=None,  # No highlighted text
@@ -197,24 +195,25 @@ async def handler(form: AddSectionCommentForm, db: DBSession):
             data={
                 "comment_id": new_comment.id,
                 "comment_type": new_comment.comment_type.value,
-                "content_version_id": new_anchor.content_version_id,
+                "association_id": new_comment.association_id,
                 "parent_comment_id": new_comment.parent_comment_id,
                 "root_comment_id": new_comment.root_comment_id,
                 "depth_level": new_comment.depth_level,
                 "thread_position": new_comment.thread_position,
-                "commenter_id": new_comment.commenter_id,
+                "commenter_id": new_comment.created_by,
                 "comment_text": new_comment.comment_text,
                 "reply_count": new_comment.reply_count,
                 "is_resolved": new_comment.is_resolved,
                 "resolution_note": new_comment.resolution_note,
                 "resolved_by": new_comment.resolved_by,
                 "resolved_at": new_comment.resolved_at.isoformat() if new_comment.resolved_at else None,
-                "is_edited": new_comment.is_edited,
-                "edited_by": new_comment.edited_by,
-                "edited_at": new_comment.edited_at.isoformat() if new_comment.edited_at else None,
+                "is_edited": False,
+                "edited_by": None,
+                "edited_at": None,
                 "is_deleted": new_comment.is_deleted,
                 "anchor_data": {
                     "anchor_id": new_anchor.id,
+                    "content_id": new_anchor.content_id,
                     "absolute_start": new_anchor.absolute_start,
                     "absolute_end": new_anchor.absolute_end,
                     "highlighted_text": new_anchor.highlighted_text,

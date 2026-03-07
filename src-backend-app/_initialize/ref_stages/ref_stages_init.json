@@ -1,71 +1,37 @@
 {
   "reference_stages": [
     {
-      "stage_uq_id": "author",
       "workflow_id": 1,
       "sequence_order": 1,
-      "stage_name": "Author",
+      "is_editable": true,
       "stage_type": "author",
+      "stage_name": "Author",
       "description": "Initial authoring stage",
-      "is_required": true,
-      "can_skip": false,
-      "min_approvers": 1,
-      "max_approvers": 1,
-      "workflow_actions": {
-        "submit_for_review": {
-          "label": "Submit for Review",
-          "stage_name": "reviewer",
-          "requires_comment": false
-        }
-      }
+      "workflow_actions": [
+        {"stage_type": "review", "action_label": "Submit for Review"}
+      ]
     },
     {
-      "stage_uq_id": "reviewer",
       "workflow_id": 1,
       "sequence_order": 2,
-      "stage_name": "Reviewer",
       "stage_type": "review",
+      "stage_name": "Reviewer",
       "description": "Review stage",
-      "is_required": true,
-      "can_skip": false,
-      "min_approvers": 1,
-      "max_approvers": 1,
-      "workflow_actions": {
-        "submit_for_approval": {
-          "label": "Submit for Approval",
-          "stage_name": "approver",
-          "requires_comment": false
-        },
-        "request_changes": {
-          "label": "Request Changes",
-          "stage_name": "author",
-          "requires_comment": true
-        }
-      }
-    },
+      "workflow_actions": [
+        {"stage_type": "approve", "action_label": "Submit for Approval"},
+        {"stage_type": "author", "action_label": "Request Changes"}
+      ]
+      },
     {
-      "stage_uq_id": "approver",
       "workflow_id": 1,
       "sequence_order": 3,
-      "stage_name": "Approver",
       "stage_type": "approve",
+      "stage_name": "Approver",
       "description": "Final approval stage",
-      "is_required": true,
-      "can_skip": false,
-      "min_approvers": 1,
-      "max_approvers": 1,
-      "workflow_actions": {
-        "approve": {
-          "label": "Approve",
-          "stage_name": null,
-          "requires_comment": false
-        },
-        "reject": {
-          "label": "Reject",
-          "stage_name": "author",
-          "requires_comment": true
-        }
-      }
-    }
+      "workflow_actions": [
+        {"stage_type": "review", "action_label": "Send Back to Review"},
+        {"stage_type": "approve", "action_label": "Approve"}
   ]
+  }
+]
 }

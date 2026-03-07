@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -17,7 +17,7 @@ class EditSectionCommentForm(BaseModel):
     """Request model for editing an existing section content comment"""
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
-    content_version_id  : int = Field(..., description="Content version ID to comment on")
+    association_id      : int = Field(..., description="Association ID (StageContentAssociation) for this comment")
     comment_id          : int = Field(..., description="Comment ID to edit")
     comment_text        : Optional[str] = Field(None, description="Updated comment text")
     content_reference   : Optional[Dict[str, Any]] = Field(None, description="Updated content position reference")
@@ -34,7 +34,7 @@ class EditSectionCommentForm(BaseModel):
                 "org_id": 1,
                 "deliverable_id": 789,
                 "section_id": 101,
-                "content_version_id": 15,
+                "association_id": 15,
                 "user_id": 42,
                 "comment_id": 123,
                 "comment_text": "Updated: This section needs more detail on the primary endpoint measurement and statistical analysis.",
@@ -81,28 +81,28 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 data=None
             )
         
-        # Verify the content version exists and belongs to the section
-        content_version_query = select(SectionContentVersion).where(
-            SectionContentVersion.id == form.content_version_id,
-            SectionContentVersion.section_id == form.section_id
+        # Verify the association exists and belongs to the section
+        association_query = select(StageContentAssociation).where(
+            StageContentAssociation.id == form.association_id,
+            StageContentAssociation.section_id == form.section_id
         )
         
-        content_version_result = await db.execute(content_version_query)
-        content_version = content_version_result.scalar_one_or_none()
+        association_result = await db.execute(association_query)
+        association = association_result.scalar_one_or_none()
         
-        if not content_version:
+        if not association:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Content version not found or access denied",
+                message="Association not found or access denied",
                 data=None
             )
 
         # Find the comment through the anchor table (since content_version_id is no longer in comment table)
-        comment_query = select(SectionContentComment, SectionCommentAnchor).join(
-            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
+        comment_query = select(StageContentComment, StageContentCommentAnchor).join(
+            StageContentCommentAnchor, StageContentComment.id == StageContentCommentAnchor.comment_id
         ).where(
-            SectionContentComment.id == form.comment_id,
-            SectionCommentAnchor.content_version_id == form.content_version_id
+            StageContentComment.id == form.comment_id,
+            StageContentComment.association_id == form.association_id
         )
         
         comment_result = await db.execute(comment_query)
@@ -132,7 +132,7 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
         editing_content = (form.comment_text is not None or form.content_reference is not None)
         resolving_comment = (form.is_resolved is not None or form.resolution_note is not None or form.resolved_by is not None)
         
-        if editing_content and comment.commenter_id != form.user_id:
+        if editing_content and comment.created_by != form.user_id:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="Only the original commenter can edit comment text and content reference",
@@ -142,12 +142,10 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
         # Track if any changes were made
         changes_made = []
 
-        # Update comment text and mark as edited
+        # Update comment text
         if form.comment_text is not None:
             comment.comment_text = form.comment_text
-            comment.is_edited = True
-            comment.edited_by = form.user_id
-            comment.edited_at = datetime.now(timezone.utc)
+            comment.updated_by = form.user_id
             changes_made.append("comment text")
         
         # Update content reference in anchor table (not comment table)
@@ -162,12 +160,7 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
             
             # Update the full content_reference in anchor
             anchor.content_reference = form.content_reference
-            
-            # Mark comment as edited if not already marked
-            if not comment.is_edited:
-                comment.is_edited = True
-                comment.edited_by = form.user_id
-                comment.edited_at = datetime.now(timezone.utc)
+            comment.updated_by = form.user_id
             changes_made.append("content reference")
         
         # Update resolution status
@@ -220,7 +213,7 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 # Basic comment info
                 "comment_id": comment.id,
                 "comment_type": comment.comment_type.value if hasattr(comment, 'comment_type') else None,
-                "commenter_id": comment.commenter_id,
+                "commenter_id": comment.created_by,
                 "comment_text": comment.comment_text,
                 
                 # Threading information
@@ -237,16 +230,16 @@ async def handler(form: EditSectionCommentForm, db: DBSession):
                 "resolved_at": comment.resolved_at.isoformat() if comment.resolved_at else None,
                 
                 # Edit tracking
-                "is_edited": comment.is_edited,
-                "edited_by": comment.edited_by,
-                "edited_at": comment.edited_at.isoformat() if comment.edited_at else None,
+                "is_edited": comment.updated_at is not None and comment.updated_at > comment.created_at,
+                "edited_by": comment.updated_by,
+                "edited_at": comment.updated_at.isoformat() if comment.updated_at else None,
                 
                 # Soft delete status
                 "is_deleted": comment.is_deleted,
                 
                 # Anchor data (content reference, positioning)
                 "anchor_data": {
-                    "content_version_id": anchor.content_version_id,
+                    "content_id": anchor.content_id,
                     "absolute_start": anchor.absolute_start,
                     "absolute_end": anchor.absolute_end,
                     "highlighted_text": anchor.highlighted_text,
