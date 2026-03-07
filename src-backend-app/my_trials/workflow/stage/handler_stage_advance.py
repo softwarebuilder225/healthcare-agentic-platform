@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 class AdvanceStageForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
+    current_stage_id: int = Field(..., description="ID of the current stage being transitioned from")
     target_stage_id : int = Field(..., description="ID of the stage to move to")
     action          : str = Field(..., description="Transition action label (e.g. advance, retreat, approve, reject)")
     comments        : Optional[str] = Field(default=None, description="Optional comments for this transition")
@@ -26,46 +27,40 @@ class AdvanceStageForm(BaseModel):
 async def handler(form: AdvanceStageForm, db: DBSession):
     """Move the workflow to a target stage, copying content when the target is editable."""
     try:
-        # Load current stage
-        current_stage_result = await db.execute(
+        # Load current and target stages in one query
+        stages_result = await db.execute(
             select(MyTrialStage).where(
-                MyTrialStage.section_id == form.section_id,
-                MyTrialStage.is_current == True
+                MyTrialStage.id.in_([form.current_stage_id, form.target_stage_id]),
+                MyTrialStage.section_id == form.section_id
             )
         )
-        current_stage = current_stage_result.scalars().first()
+        stages = {s.id: s for s in stages_result.scalars().all()}
+
+        current_stage = stages.get(form.current_stage_id)
         if not current_stage:
-            return StandardResponse(status=ResponseStatus.ERROR, message="No current stage found for this section", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Current stage not found for this section", data=None)
 
-        # Load target stage
-        target_stage_result = await db.execute(
-            select(MyTrialStage).where(MyTrialStage.id == form.target_stage_id)
-        )
-        target_stage = target_stage_result.scalars().first()
+        target_stage = stages.get(form.target_stage_id)
         if not target_stage:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Target stage not found", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Target stage not found for this section", data=None)
 
-        if target_stage.section_id != form.section_id:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Target stage does not belong to this section", data=None)
-
-        # Permission check
+        # Permission check on current stage
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_section_access(
+        has_access, _ = await checker.check_stage_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=current_stage.trial_id,
-            module_id=current_stage.module_id,
-            deliverable_id=form.deliverable_id,
             section_id=form.section_id,
-            required_level=AccessLevel.EDIT
+            stage_id=form.current_stage_id,
+            required_level=AccessLevel.MEMBER
         )
         if not has_access:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this section", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Find current association
         current_assoc_result = await db.execute(
             select(StageContentAssociation).where(
-                StageContentAssociation.section_id == form.section_id,
+                StageContentAssociation.stage_id == form.current_stage_id,
                 StageContentAssociation.is_current == True
             )
         )
@@ -78,11 +73,9 @@ async def handler(form: AdvanceStageForm, db: DBSession):
                 select(StageContent).where(StageContent.id == current_assoc.content_id)
             )
             existing_content = existing_content_result.scalars().first()
-            base_content_text = existing_content.content if existing_content else ""
             new_content = StageContent(
                 section_id=form.section_id,
-                content=base_content_text,
-                version_name=f"v{target_stage.sequence_order}",
+                content=existing_content.content if existing_content else "",
                 created_by=form.user_id,
                 updated_by=form.user_id
             )
@@ -140,3 +133,20 @@ async def handler(form: AdvanceStageForm, db: DBSession):
         await db.rollback()
         logger.error(f"Error advancing workflow stage: {str(e)}")
         return StandardResponse(status=ResponseStatus.ERROR, message=f"Error advancing workflow stage: {str(e)}", data=None)
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = AdvanceStageForm(
+        deliverable_id=17,
+        section_id=22,
+        current_stage_id=1,
+        target_stage_id=2,
+        action='advance',
+        user_id=1,
+        org_id=1
+    )
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

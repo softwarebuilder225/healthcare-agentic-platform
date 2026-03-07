@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
 from common.sqlalchemy_models.my_trials._main.approval import StageContentComment
-from common.sqlalchemy_models.my_trials._main.enum import CommentType
+from common.sqlalchemy_models.my_trials._main.enum import CommentType, AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
 
@@ -19,12 +20,13 @@ logger = logging.getLogger(__name__)
 # Request Model
 class DeleteSectionFeedbackForm(BaseModel):
     """Get all feedbacks for a protocol section across all conversations"""
-    deliverable_id  : Optional[int] = Field(None, description="Deliverable ID")
-    section_id      : Optional[int] = Field(None, description="Section ID")
-    feedback_id     : Optional[int] = Field(None, description="Feedback(comment) ID")
+    deliverable_id  : int           = Field(..., description="Deliverable ID")
+    section_id      : int           = Field(..., description="Section ID")
+    stage_id        : int           = Field(..., description="Stage ID")
+    feedback_id     : int           = Field(..., description="Feedback(comment) ID")
 
-    org_id          : Optional[int] = Field(None, description="Organization ID")
-    user_id         : Optional[int] = Field(None, description="User ID for context")
+    org_id          : int           = Field(..., description="Organization ID")
+    user_id         : int           = Field(..., description="User ID for context")
 
     model_config = {
         "json_schema_extra": {
@@ -65,16 +67,28 @@ async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_
 async def handler(form: DeleteSectionFeedbackForm, db: DBSession):
     """Get all feedbacks for a protocol section across all conversations"""
     try:
-        # Validate protocol and section
-        protocol, section, error = await _validate_deliverable_section(
-            db, form.org_id, form.deliverable_id, form.section_id
-        )
-        if error:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=error,
-                data=None
+        # Load stage and check permission
+        stage_result = await db.execute(
+            select(MyTrialStage).where(
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
+        )
+        stage = stage_result.scalars().first()
+        if not stage:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
+
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=stage.trial_id,
+            section_id=form.section_id,
+            stage_id=stage.id,
+            required_level=AccessLevel.VIEW
+        )
+        if not has_access:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Build query for feedbacks only across all content versions for this section
         query = select(

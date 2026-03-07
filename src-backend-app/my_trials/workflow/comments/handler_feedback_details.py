@@ -6,14 +6,15 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
 from common.sqlalchemy_models.my_trials._main.approval import (
     StageContentAssociation,
     StageContentComment,
     StageContentCommentAnchor
 )
-from common.sqlalchemy_models.my_trials._main.enum import CommentType
+from common.sqlalchemy_models.my_trials._main.enum import CommentType, AccessLevel
 from common.utils.utils_user_details import _get_user_details
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class GetSectionFeedbacksForm(BaseModel):
     """Get all feedbacks for a protocol section across all conversations"""
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
+    stage_id        : int = Field(..., description="Stage ID")
     include_deleted : bool = Field(default=False, description="Whether to include soft-deleted feedbacks")
 
     org_id          : Optional[int] = Field(None, description="Organization ID")
@@ -334,16 +336,28 @@ def _calculate_conversation_statistics(feedbacks_data: List[Dict], association_i
 async def handler(form: GetSectionFeedbacksForm, db: DBSession):
     """Get all feedbacks for a protocol section across all conversations"""
     try:
-        # Validate protocol and section
-        protocol, section, error = await _validate_deliverable_section(
-            db, form.org_id, form.deliverable_id, form.section_id
-        )
-        if error:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=error,
-                data=None
+        # Load stage and check permission
+        stage_result = await db.execute(
+            select(MyTrialStage).where(
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
+        )
+        stage = stage_result.scalars().first()
+        if not stage:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
+
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=stage.trial_id,
+            section_id=form.section_id,
+            stage_id=stage.id,
+            required_level=AccessLevel.VIEW
+        )
+        if not has_access:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Get all associations for this section
         associations = await _get_section_associations(db, form.section_id)
