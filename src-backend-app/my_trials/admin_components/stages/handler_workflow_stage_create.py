@@ -38,7 +38,7 @@ async def handler(form: CreateWorkflowStageForm, db: AsyncSession) -> StandardRe
                 MyTrialStage.workflow_id == form.workflow_id
             )
         )
-        if existing.scalar_one_or_none():
+        if existing.scalars().first():
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message=f"Workflow {form.workflow_id} is already assigned to this section",
@@ -60,21 +60,25 @@ async def handler(form: CreateWorkflowStageForm, db: AsyncSession) -> StandardRe
                 data=None
             )
 
-        # Bulk-create all stages for the workflow
+        # Bulk-create all stages for the workflow; mark the first as current
         created_stages = []
-        for ref in ref_stages:
+        for idx, ref in enumerate(ref_stages):
             stage = MyTrialStage(
                 trial_id=form.trial_id,
                 module_id=form.module_id,
                 deliverable_id=form.deliverable_id,
-                workflow_id=form.workflow_id,
                 section_id=form.section_id,
-                stage_type=ref.stage_type.value if ref.stage_type else None,
+                workflow_id=form.workflow_id,
+                stage_type=ref.stage_type,
                 stage_name=ref.stage_name,
                 stage_description=ref.description,
                 sequence_order=ref.sequence_order,
-                is_required=ref.is_required,
-                can_skip=ref.can_skip,
+                is_current=(idx == 0),
+                is_editable=ref.is_editable,
+                needs_feedback=ref.needs_feedback,
+                needs_comment=ref.needs_comment,
+                needs_content=ref.needs_content,
+                is_skippable=ref.is_skippable,
                 min_approvers=ref.min_approvers,
                 max_approvers=ref.max_approvers,
                 workflow_actions=ref.workflow_actions or {},
@@ -86,11 +90,15 @@ async def handler(form: CreateWorkflowStageForm, db: AsyncSession) -> StandardRe
             created_stages.append({
                 "id": stage.id,
                 "workflow_id": stage.workflow_id,
-                "stage_type": stage.stage_type,
+                "stage_type": stage.stage_type.value if stage.stage_type else None,
                 "stage_name": stage.stage_name,
                 "sequence_order": stage.sequence_order,
-                "is_required": stage.is_required,
-                "can_skip": stage.can_skip,
+                "is_current": stage.is_current,
+                "is_editable": stage.is_editable,
+                "needs_feedback": stage.needs_feedback,
+                "needs_comment": stage.needs_comment,
+                "needs_content": stage.needs_content,
+                "is_skippable": stage.is_skippable,
                 "min_approvers": stage.min_approvers,
                 "max_approvers": stage.max_approvers,
                 "workflow_actions": stage.workflow_actions or {},
@@ -122,10 +130,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = CreateWorkflowStageForm(
-        section_id=1,
+        section_id=22,
         trial_id=1,
         module_id=1,
-        deliverable_id=1,
+        deliverable_id=17,
         workflow_id=1,
         user_id=1,
         org_id=1

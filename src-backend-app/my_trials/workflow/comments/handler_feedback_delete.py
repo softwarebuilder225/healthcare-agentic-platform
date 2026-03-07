@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment
 from common.sqlalchemy_models.my_trials._main.enum import CommentType
 
 from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
@@ -78,11 +78,11 @@ async def handler(form: DeleteSectionFeedbackForm, db: DBSession):
 
         # Build query for feedbacks only across all content versions for this section
         query = select(
-            SectionContentComment,
+            StageContentComment,
         ).where(
             and_(
-                SectionContentComment.id == form.feedback_id,
-                SectionContentComment.comment_type == CommentType.FEEDBACK  # Only feedback, not comments
+                StageContentComment.id == form.feedback_id,
+                StageContentComment.comment_type == CommentType.FEEDBACK  # Only feedback, not comments
             )
         )
 
@@ -96,7 +96,7 @@ async def handler(form: DeleteSectionFeedbackForm, db: DBSession):
                 message="No feedbacks found for the specified section"
             )
         
-        if feedback.commenter_id != form.user_id:
+        if feedback.created_by != form.user_id:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="You are not the author of the feedback."
@@ -114,9 +114,9 @@ async def handler(form: DeleteSectionFeedbackForm, db: DBSession):
         else:
             # For reply feedbacks: Delete single feedback only
             # Check for replies to this feedback
-            replies_query = select(SectionContentComment).where(
-                SectionContentComment.parent_comment_id == feedback.id,
-                SectionContentComment.is_deleted == False
+            replies_query = select(StageContentComment).where(
+                StageContentComment.parent_comment_id == feedback.id,
+                StageContentComment.is_deleted == False
             )
             replies_result = await db.execute(replies_query)
             has_replies = replies_result.first() is not None
@@ -130,8 +130,8 @@ async def handler(form: DeleteSectionFeedbackForm, db: DBSession):
 
             # Update parent's reply count
             if feedback.parent_comment_id:
-                parent_query = select(SectionContentComment).where(
-                    SectionContentComment.id == feedback.parent_comment_id
+                parent_query = select(StageContentComment).where(
+                    StageContentComment.id == feedback.parent_comment_id
                 )
                 parent_result = await db.execute(parent_query)
                 parent_comment = parent_result.scalar_one_or_none()

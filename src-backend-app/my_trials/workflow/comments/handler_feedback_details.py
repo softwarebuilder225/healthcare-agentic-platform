@@ -8,9 +8,9 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.approval import (
-    SectionContentVersion, 
-    SectionContentComment,
-    SectionCommentAnchor
+    StageContentAssociation,
+    StageContentComment,
+    StageContentCommentAnchor
 )
 from common.sqlalchemy_models.my_trials._main.enum import CommentType
 from common.utils.utils_user_details import _get_user_details
@@ -49,9 +49,8 @@ class FeedbackEntry(BaseModel):
     depth_level: int
     thread_position: int
     
-    # Content version context
-    content_version_id: int
-    content_version_name: Optional[str] = None
+    # Association context
+    association_id: int
     
     commenter_id: int
     commenter_details: Optional[Dict[str, Any]] = None
@@ -89,10 +88,10 @@ class FeedbackEntry(BaseModel):
 
 
 class ConversationFeedbacks(BaseModel):
-    """Feedbacks grouped by conversation (content version)"""
-    content_version_id: int
-    content_version_name: Optional[str] = None
-    version_number: Optional[float] = None
+    """Feedbacks grouped by association (stage event)"""
+    association_id: int
+    stage_id: Optional[int] = None
+    action: Optional[str] = None
     
     # Statistics for this conversation
     total_feedbacks: int
@@ -154,24 +153,23 @@ async def _validate_deliverable_section(db: DBSession, org_id: int, deliverable_
     return deliverable, section, None
 
 
-async def _get_section_content_versions(db: DBSession, section_id: int):
-    """Get all content version IDs for a section"""
-    query = select(SectionContentVersion).where(
-        SectionContentVersion.section_id == section_id
-    ).order_by(SectionContentVersion.version_number.desc())
+async def _get_section_associations(db: DBSession, section_id: int):
+    """Get all association IDs for a section"""
+    query = select(StageContentAssociation).where(
+        StageContentAssociation.section_id == section_id
+    ).order_by(StageContentAssociation.created_at.desc())
     
     result = await db.execute(query)
-    content_versions = result.scalars().all()
+    associations = result.scalars().all()
     
     return {
-        cv.id: {
-            "id": cv.id,
-            "version_name": cv.version_name,
-            "version_number": cv.version_number,
-            "is_current": cv.is_current,
-            "status": cv.status.value if hasattr(cv.status, 'value') else str(cv.status)
+        assoc.id: {
+            "id": assoc.id,
+            "stage_id": assoc.stage_id,
+            "action": assoc.action,
+            "is_current": assoc.is_current
         } 
-        for cv in content_versions
+        for assoc in associations
     }
 
 
@@ -184,7 +182,7 @@ def _format_timestamp(timestamp: datetime) -> str:
     return timestamp.strftime("%d %b, %Y")
 
 
-def _build_feedback_tree(feedbacks: List[Dict], user_details: Dict, content_versions_info: Dict) -> List[FeedbackEntry]:
+def _build_feedback_tree(feedbacks: List[Dict], user_details: Dict, associations_info: Dict) -> List[FeedbackEntry]:
     """Build threaded feedback structure from flat list"""
     feedbacks_by_id = {feedback['id']: feedback for feedback in feedbacks}
     root_feedbacks = []
@@ -192,7 +190,7 @@ def _build_feedback_tree(feedbacks: List[Dict], user_details: Dict, content_vers
     # First pass: build feedback entries and identify root feedbacks
     feedback_entries = {}
     for feedback in feedbacks:
-        feedback_entry = _build_feedback_entry(feedback, user_details, content_versions_info)
+        feedback_entry = _build_feedback_entry(feedback, user_details, associations_info)
         feedback_entries[feedback['id']] = feedback_entry
         
         if feedback['depth_level'] == 0:  # Root feedback
@@ -225,7 +223,7 @@ def _build_feedback_tree(feedbacks: List[Dict], user_details: Dict, content_vers
     return root_feedbacks
 
 
-def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_info: Dict) -> FeedbackEntry:
+def _build_feedback_entry(feedback: Dict, user_details: Dict, associations_info: Dict) -> FeedbackEntry:
     """Build a single feedback entry with user details"""
     # Get commenter info
     commenter_details = user_details.get(feedback['commenter_id'], {
@@ -261,10 +259,6 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
             "profile_photo_thumbnail_url": None
         })
 
-    # Get content version info
-    content_version_info = content_versions_info.get(feedback['content_version_id'], {})
-    content_version_name = content_version_info.get('version_name')
-
     # Build anchor data
     anchor_data = None
     if feedback.get('anchor_id'):
@@ -286,8 +280,7 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
         depth_level=feedback['depth_level'],
         thread_position=feedback['thread_position'],
         
-        content_version_id=feedback['content_version_id'],
-        content_version_name=content_version_name,
+        association_id=feedback['association_id'],
         
         commenter_id=feedback['commenter_id'],
         commenter_details=commenter_details,
@@ -322,9 +315,9 @@ def _build_feedback_entry(feedback: Dict, user_details: Dict, content_versions_i
     )
 
 
-def _calculate_conversation_statistics(feedbacks_data: List[Dict], content_version_id: int) -> Dict[str, int]:
-    """Calculate statistics for a specific conversation"""
-    conversation_feedbacks = [f for f in feedbacks_data if f['content_version_id'] == content_version_id]
+def _calculate_conversation_statistics(feedbacks_data: List[Dict], association_id: int) -> Dict[str, int]:
+    """Calculate statistics for a specific association"""
+    conversation_feedbacks = [f for f in feedbacks_data if f['association_id'] == association_id]
     
     return {
         'total': len(conversation_feedbacks),
@@ -352,10 +345,10 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
                 data=None
             )
 
-        # Get all content version IDs for this section
-        content_versions = await _get_section_content_versions(db, form.section_id)
+        # Get all associations for this section
+        associations = await _get_section_associations(db, form.section_id)
         
-        if not content_versions:
+        if not associations:
             response = SectionFeedbacksResponse(
                 section_id=form.section_id,
                 deliverable_id=form.deliverable_id,
@@ -371,45 +364,44 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
             )
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
-                message="No content versions found for the specified section",
+                message="No associations found for the specified section",
                 data=response.model_dump()
             )
 
-        content_version_ids = list(content_versions.keys())
+        association_ids = list(associations.keys())
 
-        # Build query for feedbacks only across all content versions for this section
+        # Build query for feedbacks joined with anchors
         query = select(
-            SectionContentComment,
-            SectionCommentAnchor.id.label('anchor_id'),
-            SectionCommentAnchor.content_version_id,
-            SectionCommentAnchor.absolute_start,
-            SectionCommentAnchor.absolute_end,
-            SectionCommentAnchor.highlighted_text,
-            SectionCommentAnchor.content_reference,
-            SectionCommentAnchor.status.label('anchor_status'),
-            SectionCommentAnchor.confidence_score
+            StageContentComment,
+            StageContentCommentAnchor.id.label('anchor_id'),
+            StageContentCommentAnchor.absolute_start,
+            StageContentCommentAnchor.absolute_end,
+            StageContentCommentAnchor.highlighted_text,
+            StageContentCommentAnchor.content_reference,
+            StageContentCommentAnchor.status.label('anchor_status'),
+            StageContentCommentAnchor.confidence_score
         ).select_from(
-            SectionContentComment
-        ).join(
-            SectionCommentAnchor,
-            SectionContentComment.id == SectionCommentAnchor.comment_id
+            StageContentComment
+        ).outerjoin(
+            StageContentCommentAnchor,
+            StageContentComment.id == StageContentCommentAnchor.comment_id
         ).where(
             and_(
-                SectionCommentAnchor.content_version_id.in_(content_version_ids),
-                SectionContentComment.comment_type == CommentType.FEEDBACK  # Only feedback, not comments
+                StageContentComment.association_id.in_(association_ids),
+                StageContentComment.comment_type == CommentType.FEEDBACK
             )
         )
         
         # Filter deleted feedbacks unless explicitly requested
         if not form.include_deleted:
-            query = query.where(SectionContentComment.is_deleted == False)
+            query = query.where(StageContentComment.is_deleted == False)
         
-        # Order by conversation, then by root feedback, then by thread position
+        # Order by association, then by root feedback, then by thread position
         query = query.order_by(
-            SectionCommentAnchor.content_version_id,
-            SectionContentComment.root_comment_id.nulls_first(),
-            SectionContentComment.thread_position,
-            SectionContentComment.created_at
+            StageContentComment.association_id,
+            StageContentComment.root_comment_id.nulls_first(),
+            StageContentComment.thread_position,
+            StageContentComment.created_at
         )
 
         # Execute query
@@ -421,7 +413,7 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
                 section_id=form.section_id,
                 deliverable_id=form.deliverable_id,
                 org_id=form.org_id,
-                total_content_versions=len(content_versions),
+                total_content_versions=len(associations),
                 total_feedbacks=0,
                 active_feedbacks=0,
                 deleted_feedbacks=0,
@@ -439,7 +431,8 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
         # Convert result rows to dictionaries for easier processing
         feedbacks_data = []
         for row in feedback_rows:
-            feedback = row.SectionContentComment
+            feedback = row.StageContentComment
+            is_edited = feedback.updated_at is not None and feedback.updated_at > feedback.created_at
             feedbacks_data.append({
                 'id': feedback.id,
                 'comment_type': feedback.comment_type.value if hasattr(feedback.comment_type, 'value') else str(feedback.comment_type),
@@ -447,27 +440,25 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
                 'root_comment_id': feedback.root_comment_id,
                 'depth_level': feedback.depth_level,
                 'thread_position': feedback.thread_position,
-                'commenter_id': feedback.commenter_id,
+                'association_id': feedback.association_id,
+                'commenter_id': feedback.created_by,
                 'comment_text': feedback.comment_text,
                 'reply_count': feedback.reply_count,
                 'is_resolved': feedback.is_resolved,
                 'resolution_note': feedback.resolution_note,
                 'resolved_by': feedback.resolved_by,
                 'resolved_at': feedback.resolved_at,
-                'is_edited': feedback.is_edited,
-                'edited_by': feedback.edited_by,
-                'edited_at': feedback.edited_at,
+                'is_edited': is_edited,
+                'edited_by': feedback.updated_by if is_edited else None,
+                'edited_at': feedback.updated_at if is_edited else None,
                 'is_deleted': feedback.is_deleted,
                 'deleted_by': feedback.deleted_by,
                 'deleted_at': feedback.deleted_at,
                 'additional_metadata': feedback.additional_metadata,
                 'created_at': feedback.created_at,
-                'created_by': feedback.created_by,
                 'updated_at': feedback.updated_at,
-                'updated_by': feedback.updated_by,
                 # Anchor data
                 'anchor_id': row.anchor_id,
-                'content_version_id': row.content_version_id,
                 'absolute_start': row.absolute_start,
                 'absolute_end': row.absolute_end,
                 'highlighted_text': row.highlighted_text,
@@ -490,25 +481,25 @@ async def handler(form: GetSectionFeedbacksForm, db: DBSession):
         
         user_details = await _get_user_details(db, list(all_user_ids))
 
-        # Group feedbacks by content version and build conversation responses
+        # Group feedbacks by association and build conversation responses
         content_versions_feedbacks = []
-        content_versions_with_feedback = set([f['content_version_id'] for f in feedbacks_data])
+        associations_with_feedback = set([f['association_id'] for f in feedbacks_data])
 
-        for content_version_id, content_version_info in content_versions.items():
-            if content_version_id in content_versions_with_feedback:
-                # Get feedbacks for this content version
-                content_version_feedbacks = [f for f in feedbacks_data if f['content_version_id'] == content_version_id]
+        for association_id, association_info in associations.items():
+            if association_id in associations_with_feedback:
+                # Get feedbacks for this association
+                association_feedbacks = [f for f in feedbacks_data if f['association_id'] == association_id]
 
-                # Build threaded feedback structure for this content version
-                threaded_feedbacks = _build_feedback_tree(content_version_feedbacks, user_details, content_versions)
+                # Build threaded feedback structure for this association
+                threaded_feedbacks = _build_feedback_tree(association_feedbacks, user_details, associations)
 
-                # Calculate statistics for this content version
-                stats = _calculate_conversation_statistics(feedbacks_data, content_version_id)
+                # Calculate statistics for this association
+                stats = _calculate_conversation_statistics(feedbacks_data, association_id)
 
                 content_feedback = ConversationFeedbacks(
-                    content_version_id=content_version_id,
-                    content_version_name=content_version_info.get('version_name'),
-                    version_number=content_version_info.get('version_number'),
+                    association_id=association_id,
+                    stage_id=association_info.get('stage_id'),
+                    action=association_info.get('action'),
                     total_feedbacks=stats['total'],
                     active_feedbacks=stats['active'],
                     deleted_feedbacks=stats['deleted'],
