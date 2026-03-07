@@ -7,7 +7,7 @@ from sqlalchemy.orm import joinedload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
-from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.sqlalchemy_models.my_trials._main.approval import StageContentAssociation
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.user.user import User
 
@@ -46,6 +46,8 @@ class StageDetail(BaseModel):
     min_approvers       : Optional[int] = None
     max_approvers       : Optional[int] = None
     workflow_actions    : Optional[List[Dict[str, Any]]] = None
+    content_id          : Optional[int] = None
+    association_id      : Optional[int] = None
 
 
 class StageListResponse(BaseModel):
@@ -76,20 +78,16 @@ async def handler(form: GetStageListForm, db: DBSession):
 
         first = stages[0]
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_section_access(
+        stage_perms = await checker.get_section_stage_permissions(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=first.trial_id,
-            module_id=first.module_id,
-            deliverable_id=first.deliverable_id,
-            section_id=form.section_id,
-            required_level=AccessLevel.VIEW
+            section_id=form.section_id
         )
-
-        if not has_access:
+        if not stage_perms:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Access denied to this section",
+                message="Access denied: you are not assigned to any stage in this section",
                 data=None
             )
 
@@ -108,6 +106,18 @@ async def handler(form: GetStageListForm, db: DBSession):
 
         stage_type_to_id: Dict[str, int] = {
             s.stage_type.value: s.id for s in stages if s.stage_type
+        }
+
+        # Fetch current content associations for all stages in one query
+        stage_ids = [s.id for s in stages]
+        assoc_result = await db.execute(
+            select(StageContentAssociation).where(
+                StageContentAssociation.stage_id.in_(stage_ids),
+                StageContentAssociation.is_current == True
+            )
+        )
+        assoc_map: Dict[int, StageContentAssociation] = {
+            a.stage_id: a for a in assoc_result.scalars().all()
         }
 
         stage_details = []
@@ -142,7 +152,9 @@ async def handler(form: GetStageListForm, db: DBSession):
                 members=members,
                 min_approvers=stage.min_approvers,
                 max_approvers=stage.max_approvers,
-                workflow_actions=enriched_actions
+                workflow_actions=enriched_actions,
+                content_id=assoc_map[stage.id].content_id if stage.id in assoc_map else None,
+                association_id=assoc_map[stage.id].id if stage.id in assoc_map else None
             ))
 
         return StandardResponse(
@@ -162,3 +174,17 @@ async def handler(form: GetStageListForm, db: DBSession):
             message=f"Error retrieving workflow stages: {str(e)}",
             data=None
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = GetStageListForm(
+        deliverable_id=17,
+        section_id=22,
+        user_id=1,
+        org_id=1
+    )
+
+    result = test_handler(handler, request, stage='dev', db='t')
+    print(result)

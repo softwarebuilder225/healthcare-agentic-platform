@@ -5,8 +5,10 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
 from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -16,6 +18,7 @@ class AddReplyCommentForm(BaseModel):
     """Request model for adding a reply to an existing comment"""
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
+    stage_id            : int = Field(..., description="Stage ID")
     parent_comment_id   : int = Field(..., description="ID of the comment being replied to")
     comment_text        : str = Field(..., description="Reply text content")
 
@@ -38,35 +41,28 @@ class AddReplyCommentForm(BaseModel):
 
 async def handler(form: AddReplyCommentForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id
-        )
-        deliverable_result = await db.execute(deliverable_query)
-        deliverable = deliverable_result.scalar_one_or_none()
-        
-        if not deliverable:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Deliverable not found or access denied",
-                data=None
+        # Load stage and check permission
+        stage_result = await db.execute(
+            select(MyTrialStage).where(
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
-        
-        # Verify the protocol section exists and belongs to the protocol
-        section_query = select(MyTrialSection).where(
-            MyTrialSection.id == form.section_id,
-            MyTrialSection.deliverable_id == form.deliverable_id
         )
-        
-        section_result = await db.execute(section_query)
-        section = section_result.scalar_one_or_none()
-        
-        if not section:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
-                data=None
-            )
+        stage = stage_result.scalars().first()
+        if not stage:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
+
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=stage.trial_id,
+            section_id=form.section_id,
+            stage_id=stage.id,
+            required_level=AccessLevel.VIEW
+        )
+        if not has_access:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Get the parent comment and its anchor data
         parent_query = select(StageContentComment, StageContentCommentAnchor).join(
@@ -94,19 +90,16 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 data=None
             )
 
-        # Verify the parent comment's association belongs to this section
-        association_query = select(StageContentAssociation).where(
-            StageContentAssociation.id == parent_comment.association_id,
-            StageContentAssociation.section_id == form.section_id
+        # Verify the parent comment's association belongs to this stage
+        association_result = await db.execute(
+            select(StageContentAssociation).where(
+                StageContentAssociation.id == parent_comment.association_id,
+                StageContentAssociation.stage_id == form.stage_id
+            )
         )
-        association_result = await db.execute(association_query)
         association = association_result.scalar_one_or_none()
         if not association:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Parent comment does not belong to this section",
-                data=None
-            )
+            return StandardResponse(status=ResponseStatus.ERROR, message="Parent comment does not belong to this stage", data=None)
     
         # Create new REPLY comment
         reply_comment = StageContentComment(
