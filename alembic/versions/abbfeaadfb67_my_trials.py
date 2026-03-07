@@ -289,14 +289,16 @@ def upgrade() -> None:
     # Reference Stages
     create_table_safely('ref_stages',
     [
-        sa.Column('stage_uq_id', sa.String(100), nullable=False),
         sa.Column('workflow_id', sa.Integer(), nullable=False),
+        sa.Column('stage_type', workflow_stage_type, nullable=False),
         sa.Column('sequence_order', sa.Integer(), nullable=True),
         sa.Column('stage_name', sa.String(255), nullable=False),
-        sa.Column('stage_type', workflow_stage_type, nullable=False),
         sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('is_required', sa.Boolean(), nullable=False, server_default='true'),
-        sa.Column('can_skip', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('is_editable', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_feedback', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_comment', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_content', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('is_skippable', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('min_approvers', sa.Integer(), nullable=False, server_default='1'),
         sa.Column('max_approvers', sa.Integer(), nullable=False, server_default='1'),
         sa.Column('workflow_actions', postgresql.JSONB(), server_default='{}', nullable=True),
@@ -306,7 +308,7 @@ def upgrade() -> None:
         sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
-        sa.PrimaryKeyConstraint('stage_uq_id'),
+        sa.PrimaryKeyConstraint('workflow_id', 'stage_type'),
     ],
         schema='my_trials'
     )
@@ -504,11 +506,17 @@ def upgrade() -> None:
         sa.Column('stage_type', sa.String(100), nullable=False),
         sa.Column('stage_name', sa.String(255), nullable=False),
         sa.Column('stage_description', sa.Text(), nullable=True),
-        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('status', sa.String(50), nullable=True),
         sa.Column('sequence_order', sa.Integer(), nullable=True),
-        sa.Column('is_required', sa.Boolean(), nullable=False, server_default='true'),
-        sa.Column('can_skip', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
+        sa.Column('is_current', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('is_locked', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('locked_by', sa.BigInteger(), nullable=True),
+        sa.Column('status', sa.String(50), nullable=True),
+        sa.Column('is_editable', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_feedback', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_comment', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_content', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('is_skippable', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('min_approvers', sa.Integer(), nullable=False, server_default='1'),
         sa.Column('max_approvers', sa.Integer(), nullable=False, server_default='1'),
         sa.Column('workflow_actions', postgresql.JSONB(), server_default='{}', nullable=True),
@@ -525,6 +533,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['locked_by'], ['users.users.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
@@ -648,18 +657,13 @@ def upgrade() -> None:
     # =============================================================================
     # Content Management Tables
     # =============================================================================
-    
-    create_table_safely('section_content_versions',
+
+    create_table_safely('stage_content',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('version_number', sa.Float(), nullable=False),
         sa.Column('version_name', sa.String(100), nullable=True),
         sa.Column('content', sa.Text(), nullable=False),
-        sa.Column('is_current', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('status', content_version_status, nullable=False),
-        sa.Column('is_locked', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('locked_by', sa.BigInteger(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -668,19 +672,46 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['locked_by'], ['users.users.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
 
-    create_table_safely('section_content_comments',
+    create_table_safely('stage_content_associations',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('section_id', sa.BigInteger(), nullable=True),
+        sa.Column('stage_id', sa.BigInteger(), nullable=True),
+        sa.Column('content_id', sa.BigInteger(), nullable=True),
+        sa.Column('from_stage_id', sa.BigInteger(), nullable=True),
+        sa.Column('action', sa.String(200), nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=True),
+        sa.Column('is_current', sa.Boolean(), nullable=True, server_default='false'),
+        sa.Column('comments', sa.Text(), nullable=True),
+        sa.Column('action_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['stage_id'], ['my_trials.my_trial_stages.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['content_id'], ['my_trials.stage_content.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['from_stage_id'], ['my_trials.my_trial_stages.id'], ondelete='SET NULL'),
+    ],
+        schema='my_trials'
+    )
+
+    create_table_safely('stage_content_comments',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('association_id', sa.BigInteger(), nullable=True),
         sa.Column('parent_comment_id', sa.BigInteger(), nullable=True),
         sa.Column('root_comment_id', sa.BigInteger(), nullable=True),
         sa.Column('depth_level', sa.Integer(), nullable=True, server_default='0'),
         sa.Column('comment_type', comment_type, nullable=False),
-        sa.Column('commenter_id', sa.BigInteger(), nullable=False),
         sa.Column('comment_text', sa.Text(), nullable=False),
         sa.Column('thread_position', sa.Integer(), nullable=True, server_default='0'),
         sa.Column('reply_count', sa.Integer(), nullable=True, server_default='0'),
@@ -688,9 +719,6 @@ def upgrade() -> None:
         sa.Column('resolution_note', sa.Text(), nullable=True),
         sa.Column('resolved_by', sa.BigInteger(), nullable=True),
         sa.Column('resolved_at', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('is_edited', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('edited_by', sa.BigInteger(), nullable=True),
-        sa.Column('edited_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('is_deleted', sa.Boolean(), nullable=True, server_default='false'),
         sa.Column('deleted_by', sa.BigInteger(), nullable=True),
         sa.Column('deleted_at', sa.DateTime(timezone=True), nullable=True),
@@ -702,21 +730,20 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['parent_comment_id'], ['my_trials.section_content_comments.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['root_comment_id'], ['my_trials.section_content_comments.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['commenter_id'], ['users.users.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['association_id'], ['my_trials.stage_content_associations.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['parent_comment_id'], ['my_trials.stage_content_comments.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['root_comment_id'], ['my_trials.stage_content_comments.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['resolved_by'], ['users.users.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['edited_by'], ['users.users.id'], ondelete='SET NULL'),
         sa.ForeignKeyConstraint(['deleted_by'], ['users.users.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
 
-    create_table_safely('section_comment_anchors',
+    create_table_safely('stage_content_comment_anchors',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('comment_id', sa.BigInteger(), nullable=False),
-        sa.Column('content_version_id', sa.BigInteger(), nullable=False),
+        sa.Column('content_id', sa.BigInteger(), nullable=False),
         sa.Column('absolute_start', sa.Integer(), nullable=True),
         sa.Column('absolute_end', sa.Integer(), nullable=True),
         sa.Column('highlighted_text', sa.Text(), nullable=True),
@@ -732,37 +759,8 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['comment_id'], ['my_trials.section_content_comments.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['content_version_id'], ['my_trials.section_content_versions.id'], ondelete='CASCADE'),
-    ],
-        schema='my_trials'
-    )
-
-    create_table_safely('section_event_log',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('content_version_id', sa.BigInteger(), nullable=True),
-        sa.Column('action', sa.String(200), nullable=False),
-        sa.Column('user_id', sa.BigInteger(), nullable=True),
-        sa.Column('from_stage_id', sa.BigInteger(), nullable=True),
-        sa.Column('to_stage_id', sa.BigInteger(), nullable=True),
-        sa.Column('from_status', workflow_status, nullable=True),
-        sa.Column('to_status', workflow_status, nullable=True),
-        sa.Column('comments', sa.Text(), nullable=True),
-        sa.Column('action_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['content_version_id'], ['my_trials.section_content_versions.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['from_stage_id'], ['my_trials.my_trial_stages.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['to_stage_id'], ['my_trials.my_trial_stages.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['comment_id'], ['my_trials.stage_content_comments.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['content_id'], ['my_trials.stage_content.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
@@ -770,10 +768,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Drop tables in reverse dependency order
-    op.drop_table('section_event_log', schema='my_trials')
-    op.drop_table('section_comment_anchors', schema='my_trials')
-    op.drop_table('section_content_comments', schema='my_trials')
-    op.drop_table('section_content_versions', schema='my_trials')
+    op.drop_table('stage_content_comment_anchors', schema='my_trials')
+    op.drop_table('stage_content_comments', schema='my_trials')
+    op.drop_table('stage_content_associations', schema='my_trials')
+    op.drop_table('stage_content', schema='my_trials')
     op.drop_table('my_trial_data_hub_associations', schema='my_trials')
     op.drop_table('my_trial_data_hub_embeddings', schema='my_trials')
     op.drop_table('my_trial_data_hub', schema='my_trials')

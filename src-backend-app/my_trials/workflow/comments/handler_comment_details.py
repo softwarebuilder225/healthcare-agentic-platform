@@ -8,9 +8,9 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.approval import (
-    SectionContentVersion, 
-    SectionContentComment,
-    SectionCommentAnchor
+    StageContentAssociation, 
+    StageContentComment,
+    StageContentCommentAnchor
 )
 from common.sqlalchemy_models.my_trials._main.enum import CommentType
 from common.utils.utils_user_details import _get_user_details
@@ -22,7 +22,7 @@ class GetContentCommentsForm(BaseModel):
     """Get comments for a content version"""
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
-    content_version_id  : int = Field(..., description="Content version ID")
+    association_id       : int = Field(..., description="Association ID (StageContentAssociation)")
     include_deleted     : bool = Field(default=False, description="Whether to include soft-deleted comments")
 
     org_id              : Optional[int] = Field(None, description="Organization ID")
@@ -34,7 +34,7 @@ class GetContentCommentsForm(BaseModel):
                 "org_id": 1,
                 "deliverable_id": 4,
                 "section_id": 1,
-                "content_version_id": 1,
+                "association_id": 1,
                 "include_deleted": False
             }
         }
@@ -88,7 +88,7 @@ class ContentCommentEntry(BaseModel):
 
 class ContentCommentsResponse(BaseModel):
     """Response model for content version comments - comments only"""
-    content_version_id: int
+    association_id: int
     section_id: int
     
     # Overall statistics
@@ -108,8 +108,8 @@ class ContentCommentsResponse(BaseModel):
 ContentCommentEntry.model_rebuild()
 
 
-async def _validate_deliverable_section_content(db: DBSession, org_id: int, deliverable_id: int, section_id: int, content_version_id: int):
-    """Validate that deliverable, section, and content version exist and belong to organization"""
+async def _validate_deliverable_section_content(db: DBSession, org_id: int, deliverable_id: int, section_id: int, association_id: int):
+    """Validate that deliverable, section, and association exist and belong to organization"""
     deliverable_query = select(MyTrialDeliverable).where(
         MyTrialDeliverable.id == deliverable_id
     )
@@ -129,17 +129,17 @@ async def _validate_deliverable_section_content(db: DBSession, org_id: int, deli
     if not section:
         return deliverable, None, None, "Section not found or access denied"
     
-    content_version_query = select(SectionContentVersion).where(
-        SectionContentVersion.id == content_version_id,
-        SectionContentVersion.section_id == section_id
+    association_query = select(StageContentAssociation).where(
+        StageContentAssociation.id == association_id,
+        StageContentAssociation.section_id == section_id
     )
-    content_version_result = await db.execute(content_version_query)
-    content_version = content_version_result.scalar_one_or_none()
+    association_result = await db.execute(association_query)
+    association = association_result.scalar_one_or_none()
     
-    if not content_version:
-        return deliverable, section, None, "Content version not found or access denied"
+    if not association:
+        return deliverable, section, None, "Association not found or access denied"
     
-    return deliverable, section, content_version, None
+    return deliverable, section, association, None
 
 
 def _format_timestamp(timestamp: datetime) -> str:
@@ -287,8 +287,8 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
     """Get only comments (not feedback) for a content version with threaded structure"""
     try:
         # Validate deliverable, section, and content version
-        deliverable, section, content_version, error_msg = await _validate_deliverable_section_content(
-            db, form.org_id, form.deliverable_id, form.section_id, form.content_version_id
+        deliverable, section, association, error_msg = await _validate_deliverable_section_content(
+            db, form.org_id, form.deliverable_id, form.section_id, form.association_id
         )
         if error_msg:
             return StandardResponse(
@@ -299,35 +299,35 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
 
         # Build query for comments only (filter out feedback)
         query = select(
-            SectionContentComment,
-            SectionCommentAnchor.id.label('anchor_id'),
-            SectionCommentAnchor.absolute_start,
-            SectionCommentAnchor.absolute_end,
-            SectionCommentAnchor.highlighted_text,
-            SectionCommentAnchor.content_reference,
-            SectionCommentAnchor.status.label('anchor_status'),
-            SectionCommentAnchor.confidence_score
+            StageContentComment,
+            StageContentCommentAnchor.id.label('anchor_id'),
+            StageContentCommentAnchor.absolute_start,
+            StageContentCommentAnchor.absolute_end,
+            StageContentCommentAnchor.highlighted_text,
+            StageContentCommentAnchor.content_reference,
+            StageContentCommentAnchor.status.label('anchor_status'),
+            StageContentCommentAnchor.confidence_score
         ).select_from(
-            SectionContentComment
+            StageContentComment
         ).join(
-            SectionCommentAnchor,
-            SectionContentComment.id == SectionCommentAnchor.comment_id
+            StageContentCommentAnchor,
+            StageContentComment.id == StageContentCommentAnchor.comment_id
         ).where(
             and_(
-                SectionCommentAnchor.content_version_id == form.content_version_id,
-                SectionContentComment.comment_type == CommentType.COMMENT  # Only comments, not feedback
+                StageContentComment.association_id == form.association_id,
+                StageContentComment.comment_type == CommentType.COMMENT  # Only comments, not feedback
             )
         )
         
         # Filter deleted comments unless explicitly requested
         if not form.include_deleted:
-            query = query.where(SectionContentComment.is_deleted == False)
+            query = query.where(StageContentComment.is_deleted == False)
         
         # Order by root comment first, then by thread position
         query = query.order_by(
-            SectionContentComment.root_comment_id.nulls_first(),
-            SectionContentComment.thread_position,
-            SectionContentComment.created_at
+            StageContentComment.root_comment_id.nulls_first(),
+            StageContentComment.thread_position,
+            StageContentComment.created_at
         )
 
         # Execute query
@@ -336,7 +336,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
 
         if not comment_rows:
             response = ContentCommentsResponse(
-                content_version_id=form.content_version_id,
+                association_id=form.association_id,
                 section_id=form.section_id,
                 total_comments=0,
                 active_comments=0,
@@ -356,7 +356,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
         # Convert result rows to dictionaries for easier processing
         comments_data = []
         for row in comment_rows:
-            comment = row.SectionContentComment
+            comment = row.StageContentComment
             comments_data.append({
                 'id': comment.id,
                 'comment_type': comment.comment_type.value if hasattr(comment.comment_type, 'value') else str(comment.comment_type),
@@ -364,16 +364,16 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
                 'root_comment_id': comment.root_comment_id,
                 'depth_level': comment.depth_level,
                 'thread_position': comment.thread_position,
-                'commenter_id': comment.commenter_id,
+                'commenter_id': comment.created_by,
                 'comment_text': comment.comment_text,
                 'reply_count': comment.reply_count,
                 'is_resolved': comment.is_resolved,
                 'resolution_note': comment.resolution_note,
                 'resolved_by': comment.resolved_by,
                 'resolved_at': comment.resolved_at,
-                'is_edited': comment.is_edited,
-                'edited_by': comment.edited_by,
-                'edited_at': comment.edited_at,
+                'is_edited': comment.updated_at is not None and comment.updated_at > comment.created_at,
+                'edited_by': comment.updated_by,
+                'edited_at': comment.updated_at,
                 'is_deleted': comment.is_deleted,
                 'deleted_by': comment.deleted_by,
                 'deleted_at': comment.deleted_at,
@@ -420,7 +420,7 @@ async def handler(form: GetContentCommentsForm, db: DBSession):
 
         # Create response
         response = ContentCommentsResponse(
-            content_version_id=form.content_version_id,
+            association_id=form.association_id,
             section_id=form.section_id,
             total_comments=total_comments,
             active_comments=active_comments,

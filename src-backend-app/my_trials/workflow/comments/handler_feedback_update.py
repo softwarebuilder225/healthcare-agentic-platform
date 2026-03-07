@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation
 from common.sqlalchemy_models.my_trials._main.enum import CommentType
 
 
@@ -81,11 +81,11 @@ async def handler(form: UpdateSectionFeedbackForm, db: DBSession):
 
         # Build query for feedbacks only across all content versions for this section
         query = select(
-            SectionContentComment,
+            StageContentComment,
         ).where(
             and_(
-                SectionContentComment.id == form.feedback_id,
-                SectionContentComment.comment_type == CommentType.FEEDBACK  # Only feedback, not comments
+                StageContentComment.id == form.feedback_id,
+                StageContentComment.comment_type == CommentType.FEEDBACK  # Only feedback, not comments
             )
         )
 
@@ -102,10 +102,8 @@ async def handler(form: UpdateSectionFeedbackForm, db: DBSession):
         changes_made = []
 
         if form.comment_text:
-            feedback.is_edited = True
             feedback.comment_text = form.comment_text
-            feedback.edited_by = form.user_id
-            feedback.edited_at = datetime.now(timezone.utc)
+            feedback.updated_by = form.user_id
             changes_made.append("text")
 
         if form.is_resolved is not None and isinstance(form.is_resolved, bool):
