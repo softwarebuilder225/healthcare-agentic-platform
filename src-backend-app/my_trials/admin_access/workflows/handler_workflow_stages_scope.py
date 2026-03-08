@@ -119,18 +119,14 @@ async def handler(form: WorkflowStagesScopeForm, db: AsyncSession) -> StandardRe
         for stage, section_name, deliverable_name, module_name in rows:
             assigned_members = stage_members_map.get(stage.id, [])
             stage_list.append({
+                "workflow_id": stage.workflow_id,
+
                 "stage_id": stage.id,
-                "stage_name": stage.stage_name,
                 "stage_type": stage.stage_type,
+                "stage_name": stage.stage_name,
                 "stage_description": stage.stage_description,
                 "sequence_order": stage.sequence_order,
-                "workflow_id": stage.workflow_id,
-                "is_active": stage.is_active,
-                "status": stage.status,
-                "is_required": stage.is_required,
-                "can_skip": stage.can_skip,
-                "min_approvers": stage.min_approvers,
-                "max_approvers": stage.max_approvers,
+
                 # Hierarchy context
                 "section_id": stage.section_id,
                 "section_name": section_name,
@@ -138,6 +134,7 @@ async def handler(form: WorkflowStagesScopeForm, db: AsyncSession) -> StandardRe
                 "deliverable_name": deliverable_name,
                 "module_id": stage.module_id,
                 "module_name": module_name,
+
                 # Assigned members
                 "assigned_members": assigned_members,
                 "member_count": len(assigned_members),
