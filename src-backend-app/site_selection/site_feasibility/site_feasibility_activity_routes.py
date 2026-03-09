@@ -168,6 +168,8 @@ async def list_site_selection_activities(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
     page: int = 0,
     page_size: int = 25,
     sort_by: str = "created_at",
@@ -181,6 +183,8 @@ async def list_site_selection_activities(
     List all activities for a site within a site selection
 
     - **site_selection_site_id**: Site Selection Site ID
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
     - **page**: Page number (0-indexed)
     - **page_size**: Number of items per page
     - **sort_by**: Sort field (created_at, updated_at, priority)
@@ -196,6 +200,8 @@ async def list_site_selection_activities(
         site_selection_site_id=site_selection_site_id,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
+        trial_id=trial_id,
+        module_id=module_id,
         activity_type=activity_type,
         priority=priority,
         tags=tags,

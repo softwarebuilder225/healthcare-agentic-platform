@@ -89,21 +89,19 @@ async def add_site_to_site_selection(
     site_selection_id: int,
     add_data: AddSiteToSiteSelectionForm,
     user_context: CurrentUserContext,
-    db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
 ):
     """
-    Add a site to a site selection
+    Add one or more sites to a site selection.
 
-    - **org_id**: Organization ID
-    - **site_selection_id**: Site Selection ID to add the site to
-    - **site_id**: Site ID to add
-    - **status**: Optional initial status for the site (default: active)
-    - **tags**: Optional tags for the site
-    - **notes**: Optional notes for the site
+    - **site_selection_id**: Site Selection module ID (path)
+    - **trial_id**: Trial ID (query)
+    - **site_ids**: List of Site IDs to add (body)
+    - **status**: Optional initial status for the sites (default: shortlisted)
     """
-
-    add_data.site_selection_id = site_selection_id
+    add_data.trial_id = trial_id
+    add_data.module_id = site_selection_id
     add_data.org_id = user_context['active_org_id']
     add_data.user_id = user_context['user_id']
     add_data.is_kitsa_admin = _is_kitsa_admin(user_context)
@@ -118,7 +116,6 @@ async def get_site_selection_sites(
     db_m: WebsiteDB,
     db_t: PortalDB,
     trial_id: int = Query(..., description="Trial ID"),
-    module_id: int = Query(..., description="Site Selection module ID"),
     status: Optional[List[str]] = Query(None, description="Filter by site statuses", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     notes: Optional[str] = Query(None, description="Search in notes"),
@@ -138,9 +135,8 @@ async def get_site_selection_sites(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         trial_id=trial_id,
-        module_id=module_id,
+        module_id=site_selection_id,
         is_kitsa_admin=_is_kitsa_admin(user_context),
-        site_selection_id=site_selection_id,
         status=status,
         tags=tags,
         notes=notes,
@@ -166,20 +162,21 @@ async def update_site_selection_site(
     site_selection_site_id: int,
     update_data: UpdateSiteSelectionSiteForm,
     user_context: CurrentUserContext,
-    db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
 ):
     """
-    Update a site's tags, status, and/or notes
+    Update a site's tags, status, and/or notes.
 
-    - **org_id**: Organization ID
-    - **site_selection_id**: Unique site selection ID to update
+    - **site_selection_id**: Site Selection module ID (path)
+    - **site_selection_site_id**: MySiteSelectionSites row ID to update (path)
+    - **trial_id**: Trial ID (query)
     - **tags**: Optional list of tags to update
-    - **status**: Optional status to update (draft, in_progress, in_review, approved, finalized, archived)
+    - **status**: Optional site status to update (shortlisted, qualified, disqualified, in_progress, archived)
     - **notes**: Optional notes to update
     """
-
-    update_data.site_selection_id = site_selection_id
+    update_data.trial_id = trial_id
+    update_data.module_id = site_selection_id
     update_data.site_selection_site_id = site_selection_site_id
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
@@ -188,25 +185,25 @@ async def update_site_selection_site(
     return await update_site_selection_sites_handler(update_data, db_t)
 
 
-@site_selection_router.post("/delete/{site_selection_id}")
+@site_selection_router.delete("/sites/delete/{site_selection_id}")
 async def delete_sites_from_site_selection(
     site_selection_id: int,
     delete_data: DeleteSiteSelectionSitesForm,
     user_context: CurrentUserContext,
-    db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
 ):
     """
-    Delete a site from a site selection
-    
-    - **org_id**: Organization ID
-    - **site_selection_id**: Site Selection ID
-    - **site_selection_site_ids**: Site Selection Site IDs to delete
-    """
+    Delete one or more sites from a site selection.
 
+    - **site_selection_id**: Site Selection module ID (path)
+    - **trial_id**: Trial ID (query)
+    - **site_selection_site_ids**: List of MySiteSelectionSites row IDs to delete (body)
+    """
+    delete_data.trial_id = trial_id
+    delete_data.module_id = site_selection_id
     delete_data.org_id = user_context['active_org_id']
     delete_data.user_id = user_context['user_id']
-    delete_data.site_selection_id = site_selection_id
     delete_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
     return await delete_site_selection_sites_handler(delete_data, db_t)
@@ -219,7 +216,6 @@ async def get_site_selection_statistics(
     db_m: WebsiteDB,
     db_t: PortalDB,
     trial_id: int = Query(..., description="Trial ID"),
-    module_id: int = Query(..., description="Site Selection module ID"),
 ):
     """
     Get statistics for a specific site selection.
@@ -228,9 +224,8 @@ async def get_site_selection_statistics(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         trial_id=trial_id,
-        module_id=module_id,
+        module_id=site_selection_id,
         is_kitsa_admin=_is_kitsa_admin(user_context),
-        site_selection_id=site_selection_id
     )
     return await site_selection_statistics_handler(form, db_t)
 
