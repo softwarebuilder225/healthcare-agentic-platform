@@ -20,7 +20,6 @@ class ListFeasibilityFormOrgForm(BaseModel):
 	"""Request model for listing feasibility forms for an organization."""
 
 	# Filters
-	site_selection_id: Optional[int] = Field(None, description="Filter by site selection id")
 	status: Optional[List[str]] = Field(None, description="Filter by status")
 	tags: Optional[List[str]] = Field(None, description="Filter by tags (any match)")
 	search: Optional[str] = Field(None, description="Search in title/description/notes")
@@ -39,7 +38,7 @@ class ListFeasibilityFormOrgForm(BaseModel):
 
 class FeasibilityFormOrgListItem(BaseModel):
 	form_uq_id: str
-	site_selection_id: int
+	module_id: int
 	title: str
 	description: Optional[str] = None
 	status: str
@@ -67,10 +66,10 @@ async def handler(form: ListFeasibilityFormOrgForm, db: DBSession):
 				data=None,
 			)
 
-		filters = [FeasibilityFormTrial.org_id == form.org_id]
+		filters = []
 
-		if form.site_selection_id is not None:
-			filters.append(FeasibilityFormTrial.site_selection_id == form.site_selection_id)
+		if form.module_id is not None:
+			filters.append(FeasibilityFormTrial.module_id == form.module_id)
 
 		if form.status:
 			filters.append(FeasibilityFormTrial.status.in_(form.status))
@@ -128,7 +127,7 @@ async def handler(form: ListFeasibilityFormOrgForm, db: DBSession):
 		items: List[Dict[str, Any]] = [
 			FeasibilityFormOrgListItem(
 				form_uq_id=r.form_uq_id,
-				site_selection_id=r.site_selection_id,
+				module_id=r.module_id,
 				title=r.title,
 				description=r.description,
 				status=r.status.value if hasattr(r.status, "value") else str(r.status),
@@ -161,8 +160,9 @@ if __name__ == "__main__":
 
 	request = ListFeasibilityFormOrgForm(
 		org_id=1,
-		user_id=41,
-		site_selection_id=4,
+		user_id=69,
+		module_id=22,
+		trial_id=1,
 		status=None,
 		tags=None,
 		search=None,
@@ -170,5 +170,5 @@ if __name__ == "__main__":
 	)
 
 	print("Testing list feasibility form org:")
-	result = test_handler(handler, request, stage="dev")
+	result = test_handler(handler, request, stage="dev", db='t')
 	print(result)
