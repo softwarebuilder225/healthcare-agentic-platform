@@ -130,7 +130,7 @@ python src-backend-app/streamlit/generate_token.py
 
 # Start Main App
 cd src-backend-app
-uvicorn main:app --reload
+uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 
 
 
