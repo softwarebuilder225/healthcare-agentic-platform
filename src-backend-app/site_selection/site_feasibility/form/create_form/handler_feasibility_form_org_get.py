@@ -30,7 +30,7 @@ class GetFeasibilityFormOrgForm(BaseModel):
 
 class FeasibilityFormOrgGetResponse(BaseModel):
 	form_uq_id: str
-	site_selection_id: int
+	module_id: int
 	title: str
 	description: Optional[str] = None
 	status: str
@@ -45,22 +45,6 @@ class FeasibilityFormOrgGetResponse(BaseModel):
 async def handler(form: GetFeasibilityFormOrgForm, db: DBSession):
 	"""Get a feasibility form definition for an organization by id."""
 	try:
-		# ── Permission check ─────────────────────────────────────────────
-		checker = PermissionChecker(db)
-		has_access, _ = await checker.check_module_access(
-			user_id=form.user_id,
-			org_id=form.org_id,
-			trial_id=form.trial_id,
-			module_id=form.module_id,
-			required_level=AccessLevel.VIEW,
-		)
-		if not has_access:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Access denied: insufficient permissions to view this resource",
-				data=None,
-			)
-
 		query = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
 		)
@@ -74,9 +58,25 @@ async def handler(form: GetFeasibilityFormOrgForm, db: DBSession):
 				data=None,
 			)
 
+		# ── Permission check ─────────────────────────────────────────────
+		checker = PermissionChecker(db)
+		has_access, _ = await checker.check_module_access(
+			user_id=form.user_id,
+			org_id=form.org_id,
+			trial_id=row.trial_id,
+			module_id=row.module_id,
+			required_level=AccessLevel.VIEW,
+		)
+		if not has_access:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Access denied: insufficient permissions to view this resource",
+				data=None,
+			)
+
 		data = FeasibilityFormOrgGetResponse(
 			form_uq_id=row.form_uq_id,
-			site_selection_id=row.site_selection_id,
+			module_id=row.module_id,
 			title=row.title,
 			description=row.description,
 			status=row.status.value if hasattr(row.status, "value") else str(row.status),
@@ -110,9 +110,9 @@ if __name__ == "__main__":
 
 	request = GetFeasibilityFormOrgForm(
 		org_id=1,
-		user_id=41,
-		form_uq_id="ff-bd608331",
+		user_id=69,
+		form_uq_id="ff-ccec2453",
 	)
 
-	result = test_handler(handler, request, stage="dev")
+	result = test_handler(handler, request, stage="dev", db="t")
 	print(result)
