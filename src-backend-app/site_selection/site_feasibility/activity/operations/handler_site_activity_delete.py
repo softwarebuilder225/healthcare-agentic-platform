@@ -44,14 +44,7 @@ class DeleteSiteSelectionActivityForm(BaseModel):
 
 async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
     try:
-        if not form.org_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Organization ID is required",
-                data=None
-            )
-        
-        # ── Permission check ─────────────────────────────────────────────
+        # Permission check
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(
             user_id=form.user_id,
