@@ -18,7 +18,6 @@ logger = logging.getLogger(__name__)
 class AddFeasibilityFormOrgForm(BaseModel):
 	"""Request model for creating an organization feasibility form."""
 
-	site_selection_id: int = Field(..., description="Site selection id this form belongs to")
 	title: str = Field(..., description="Form title", min_length=1, max_length=255)
 	description: Optional[str] = Field(None, description="Form description")
 	status: Optional[str] = Field(None, description="Form status (draft, active, completed, archived)")
@@ -41,7 +40,8 @@ class AddFeasibilityFormOrgForm(BaseModel):
 class AddFeasibilityFormOrgRequest(BaseModel):
 	"""API request model (frontend payload). org_id/user_id are set from user_context."""
 
-	site_selection_id: int = Field(..., description="Site selection id this form belongs to")
+	trial_id: int = Field(..., description="Trial ID this form belongs to")
+	module_id: int = Field(..., description="Module ID this form belongs to")
 	title: str = Field(..., description="Form title", min_length=1, max_length=255)
 	description: Optional[str] = Field(None, description="Form description")
 	status: Optional[str] = Field(None, description="Form status (draft, active, completed, archived)")
@@ -59,7 +59,8 @@ class AddFeasibilityFormOrgRequest(BaseModel):
 class FeasibilityFormOrgResponse(BaseModel):
 	form_uq_id: str
 	org_id: int
-	site_selection_id: int
+	trial_id: int
+	module_id: int
 	title: str
 	description: Optional[str] = None
 	status: str
@@ -93,8 +94,8 @@ async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 		# Always create in draft. Publishing is handled via a separate API.
 		new_form = FeasibilityFormTrial(
 			form_uq_id=FeasibilityFormTrial.generate_form_id(),
-			org_id=form.org_id,
-			site_selection_id=form.site_selection_id,
+			trial_id=form.trial_id,
+			module_id=form.module_id,
 			title=form.title,
 			description=form.description,
 			status=FeasibilityFormStatus.DRAFT.value,
@@ -112,8 +113,9 @@ async def handler(form: AddFeasibilityFormOrgForm, db: DBSession):
 
 		response = FeasibilityFormOrgResponse(
 			form_uq_id=new_form.form_uq_id,
-			org_id=new_form.org_id,
-			site_selection_id=new_form.site_selection_id,
+			org_id=form.org_id,
+			trial_id=new_form.trial_id,
+			module_id=new_form.module_id,
 			title=new_form.title,
 			description=new_form.description,
 			status=new_form.status.value if hasattr(new_form.status, "value") else str(new_form.status),
@@ -147,7 +149,7 @@ if __name__ == "__main__":
 	# request = AddFeasibilityFormOrgForm(
 	# 	org_id=1,
 	# 	user_id=41,
-	# 	site_selection_id=4,
+	# 	module_id=4,
 	# 	title="Site Feasibility Form",
 	# 	description="Feasibility form for site selection",
 	# 	status="draft",

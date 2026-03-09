@@ -48,7 +48,6 @@ async def handler(form: DeleteFeasibilityFormOrgForm, db: DBSession):
 
 		query = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
-			FeasibilityFormTrial.org_id == form.org_id,
 		)
 		result = await db.execute(query)
 		row = result.scalar_one_or_none()
