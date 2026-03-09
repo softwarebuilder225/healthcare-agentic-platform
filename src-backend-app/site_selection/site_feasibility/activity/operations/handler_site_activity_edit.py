@@ -143,32 +143,9 @@ class EditedActivityResponse(BaseModel):
 async def handler(
     form: Optional[EditSiteSelectionActivityForm], 
     db: DBSession,
-    error: Optional[str] = None
 ):
     """Main handler for editing site selection activities"""
     try:
-        if error:
-            logger.error(f"Request parsing error: {error}")
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=error,
-                data=None
-            )
-        
-        if form is None:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Invalid request data",
-                data=None
-            )
-        
-        if not form.org_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Organization ID is required",
-                data=None
-            )
-
         # ── Permission check ─────────────────────────────────────────────
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(

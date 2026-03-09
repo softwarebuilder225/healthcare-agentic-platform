@@ -87,7 +87,7 @@ class TeamMemberListItem(BaseModel):
 async def handler(form: ListSiteTeamMembersForm, db: DBSession):
     """Handler for listing team members for a site selection site"""
     try:
-        # ── Permission check ─────────────────────────────────────────────
+        # Permission check
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(
             user_id=form.user_id,

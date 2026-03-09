@@ -69,7 +69,7 @@ class TeamMemberDetailResponse(BaseModel):
 async def handler(form: GetSiteTeamMemberForm, db: DBSession):
     """Handler for getting a single team member by ID"""
     try:
-        # ── Permission check ─────────────────────────────────────────────
+        # Permission check
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(
             user_id=form.user_id,
