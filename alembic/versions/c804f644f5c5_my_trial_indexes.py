@@ -166,13 +166,20 @@ def upgrade() -> None:
     """)
 
     # my_trial_stages table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_stages', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stages_section_id', 'my_trial_stages', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_stages_status', 'my_trial_stages', ['status'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_stages_workflow_id', 'my_trial_stages', ['workflow_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_stages_stage_type', 'my_trial_stages', ['stage_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_stages_workflow_id_stage_type', 'my_trial_stages', ['workflow_id', 'stage_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stages_sequence_order', 'my_trial_stages', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_stages_is_active', 'my_trial_stages', ['is_active'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_stages_is_current', 'my_trial_stages', ['is_current'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_stages_status', 'my_trial_stages', ['status'], 'my_trials')
     
     # GIN indexes for JSONB and array fields
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_my_trial_stages_workflow_actions_gin 
+        ON my_trials.my_trial_stages USING GIN (workflow_actions)
+    """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_my_trial_stages_tags_gin 
         ON my_trials.my_trial_stages USING GIN (tags)
@@ -256,10 +263,9 @@ def upgrade() -> None:
     # --------------------------------------------
 
     # ref_stages table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'ref_stages', 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_stages_workflow_id', 'ref_stages', ['workflow_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_ref_stages_sequence_order', 'ref_stages', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_stages_stage_type', 'ref_stages', ['stage_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_stages_sequence_order', 'ref_stages', ['sequence_order'], 'my_trials')
     
     # GIN index for workflow_actions JSONB
     op.execute("""
@@ -268,59 +274,51 @@ def upgrade() -> None:
     """)
 
     # --------------------------------------------
-    # Indexes for My Trials Schema - Content Version Tables
+    # Indexes for My Trials Schema - Content Tables
     # --------------------------------------------
 
-    # section_content_versions table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_content_versions', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_versions_section_id', 'section_content_versions', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_versions_version_number', 'section_content_versions', ['version_number'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_versions_is_current', 'section_content_versions', ['is_current'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_versions_status', 'section_content_versions', ['status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_versions_is_locked', 'section_content_versions', ['is_locked'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_versions_locked_by', 'section_content_versions', ['locked_by'], 'my_trials')
+    # stage_content table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'stage_content', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_section_id', 'stage_content', ['section_id'], 'my_trials')
 
-    # section_content_comments table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_content_comments', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_commenter_id', 'section_content_comments', ['commenter_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_is_resolved', 'section_content_comments', ['is_resolved'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_parent_comment_id', 'section_content_comments', ['parent_comment_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_root_comment_id', 'section_content_comments', ['root_comment_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_comment_type', 'section_content_comments', ['comment_type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_depth_level', 'section_content_comments', ['depth_level'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_content_comments_is_deleted', 'section_content_comments', ['is_deleted'], 'my_trials')
+    # stage_content_associations table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'stage_content_associations', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_associations_section_id', 'stage_content_associations', ['section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_associations_stage_id', 'stage_content_associations', ['stage_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_associations_content_id', 'stage_content_associations', ['content_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_associations_action', 'stage_content_associations', ['action'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_associations_user_id', 'stage_content_associations', ['user_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_associations_is_current', 'stage_content_associations', ['is_current'], 'my_trials')
 
-    # section_comment_anchors table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_comment_anchors', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_comment_anchors_comment_id', 'section_comment_anchors', ['comment_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_comment_anchors_content_version_id', 'section_comment_anchors', ['content_version_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_comment_anchors_status', 'section_comment_anchors', ['status'], 'my_trials')
-    
+    # stage_content_comments table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'stage_content_comments', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comments_association_id', 'stage_content_comments', ['association_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comments_is_resolved', 'stage_content_comments', ['is_resolved'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comments_parent_comment_id', 'stage_content_comments', ['parent_comment_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comments_root_comment_id', 'stage_content_comments', ['root_comment_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comments_comment_type', 'stage_content_comments', ['comment_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comments_is_deleted', 'stage_content_comments', ['is_deleted'], 'my_trials')
+
+    # stage_content_comment_anchors table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'stage_content_comment_anchors', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comment_anchors_comment_id', 'stage_content_comment_anchors', ['comment_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comment_anchors_content_id', 'stage_content_comment_anchors', ['content_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_stage_content_comment_anchors_status', 'stage_content_comment_anchors', ['status'], 'my_trials')
+
     # GIN indexes for JSONB fields
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_section_comment_anchors_content_reference_gin 
-        ON my_trials.section_comment_anchors USING GIN (content_reference)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_stage_content_comment_anchors_content_reference_gin 
+        ON my_trials.stage_content_comment_anchors USING GIN (content_reference)
     """)
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_section_comment_anchors_position_history_gin 
-        ON my_trials.section_comment_anchors USING GIN (position_history)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_stage_content_comment_anchors_position_history_gin 
+        ON my_trials.stage_content_comment_anchors USING GIN (position_history)
     """)
 
-    # section_event_log table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_event_log', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_section_id', 'section_event_log', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_content_version_id', 'section_event_log', ['content_version_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_action', 'section_event_log', ['action'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_user_id', 'section_event_log', ['user_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_from_stage_id', 'section_event_log', ['from_stage_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_to_stage_id', 'section_event_log', ['to_stage_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_from_status', 'section_event_log', ['from_status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_event_log_to_status', 'section_event_log', ['to_status'], 'my_trials')
-    
     # GIN index for action_metadata JSONB
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_section_event_log_action_metadata_gin 
-        ON my_trials.section_event_log USING GIN (action_metadata)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_stage_content_associations_action_metadata_gin 
+        ON my_trials.stage_content_associations USING GIN (action_metadata)
     """)
 
     # --------------------------------------------

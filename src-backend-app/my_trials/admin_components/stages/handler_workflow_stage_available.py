@@ -55,13 +55,15 @@ async def handler(form: AvailableWorkflowsForm, db: AsyncSession) -> StandardRes
                     "stages": []
                 }
             workflows[wf_id]["stages"].append({
-                "stage_uq_id": ref.stage_uq_id,
                 "stage_name": ref.stage_name,
                 "stage_type": ref.stage_type.value if ref.stage_type else None,
                 "sequence_order": ref.sequence_order,
                 "description": ref.description,
-                "is_required": ref.is_required,
-                "can_skip": ref.can_skip,
+                "is_editable": ref.is_editable,
+                "needs_feedback": ref.needs_feedback,
+                "needs_comment": ref.needs_comment,
+                "needs_content": ref.needs_content,
+                "is_skippable": ref.is_skippable,
                 "min_approvers": ref.min_approvers,
                 "max_approvers": ref.max_approvers,
             })

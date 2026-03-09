@@ -62,7 +62,7 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
         
         for stage_config in reference_stages:
             try:
-                stage_uq_id = stage_config["stage_uq_id"]
+                workflow_id = stage_config["workflow_id"]
                 stage_name = stage_config["stage_name"]
                 stage_type_str = stage_config["stage_type"]
                 
@@ -74,14 +74,12 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
                 
                 # Create stage dict
                 new_stage_dict = {
-                    "stage_uq_id": stage_uq_id,
-                    "workflow_id": stage_config["workflow_id"],
+                    "workflow_id": workflow_id,
+                    "stage_type": stage_type_enum,
                     "sequence_order": stage_config["sequence_order"],
                     "stage_name": stage_name,
-                    "stage_type": stage_type_enum,
                     "description": stage_config.get("description"),
-                    "is_required": stage_config.get("is_required", True),
-                    "can_skip": stage_config.get("can_skip", False),
+                    "is_editable": stage_config.get("is_editable", False),
                     "min_approvers": stage_config.get("min_approvers", 1),
                     "max_approvers": stage_config.get("max_approvers", 1),
                     "workflow_actions": stage_config.get("workflow_actions", {})
@@ -89,17 +87,18 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
 
                 # Upsert: insert or update on conflict
                 insert_stmt = insert(RefStages).values(new_stage_dict).on_conflict_do_update(
-                    index_elements=['stage_uq_id'],
+                    index_elements=['workflow_id', 'stage_type'],
                     set_=new_stage_dict
                 )
                 await db.execute(insert_stmt)
                 await db.flush()
 
-                logger.info(f"Upserted reference stage '{stage_name}' ({stage_uq_id})")
+                logger.info(f"Upserted reference stage '{stage_name}' (workflow_id={workflow_id}, stage_type={stage_type_str})")
                 
                 stages_created += 1
                 details.append({
-                    "stage_uq_id": stage_uq_id,
+                    "workflow_id": workflow_id,
+                    "stage_type": stage_type_str,
                     "stage_name": stage_name,
                     "sequence_order": stage_config["sequence_order"]
                 })
@@ -108,7 +107,8 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
                 logger.error(f"Error creating stage '{stage_config.get('stage_name', 'unknown')}': {str(e)}")
                 details.append({
                     "stage_name": stage_config.get("stage_name", "unknown"),
-                    "stage_uq_id": stage_config.get("stage_uq_id", "unknown"),
+                    "workflow_id": stage_config.get("workflow_id", "unknown"),
+                    "stage_type": stage_config.get("stage_type", "unknown"),
                     "action": "failed",
                     "error": str(e)
                 })
@@ -118,12 +118,12 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
         
         # Query and log sorted data
         result = await db.execute(
-            select(RefStages).order_by(RefStages.sequence_order, RefStages.stage_uq_id)
+            select(RefStages).order_by(RefStages.sequence_order, RefStages.stage_type)
         )
         sorted_stages = result.scalars().all()
         logger.info("=== Sorted Reference Stages ===")
         for stage in sorted_stages:
-            logger.info(f"  {stage.sequence_order}: {stage.stage_uq_id} - {stage.stage_name} ({stage.stage_type})")
+            logger.info(f"  {stage.sequence_order}: workflow_id={stage.workflow_id} - {stage.stage_name} ({stage.stage_type})")
         
         # Determine status based on results
         total_stages = len(reference_stages)

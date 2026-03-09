@@ -1,256 +1,201 @@
 import logging
+from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.enum     import CommentType
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
-
-from my_trials.workflow.comments.section_comment_helpers import soft_delete_comment_and_replies
-
+from common.sqlalchemy_models.my_trials._main.enum     import CommentType, AccessLevel
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class DeleteSectionCommentForm(BaseModel):
-    """Request model for deleting (soft delete) a section content comment"""
-    org_id              : int = Field(..., description="Organization ID")
-    deliverable_id      : int = Field(..., description="Deliverable ID")
-    section_id          : int = Field(..., description="Section ID")
-    content_version_id  : int = Field(..., description="Content version ID to comment on")
-    user_id             : int = Field(..., description="User ID")
-    comment_id          : int = Field(..., description="Comment ID to delete")
+async def soft_delete_comment_and_replies(db: DBSession, comment: StageContentComment, deleter_id: int) -> int:
+    """
+    Recursively soft delete a comment and all its replies.
+    Also hard-deletes any anchor rows associated with each comment.
+    Returns the number of comments deleted.
+    """
+    deleted_count = 0
 
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "org_id": 1,
-                "deliverable_id": 789,
-                "section_id": 101,
-                "content_version_id": 15,
-                "user_id": 42,
-                "comment_id": 123
-            }
-        }
-    }
+    replies_result = await db.execute(
+        select(StageContentComment).where(
+            StageContentComment.parent_comment_id == comment.id,
+            StageContentComment.is_deleted == False
+        )
+    )
+    for reply in replies_result.scalars().all():
+        deleted_count += await soft_delete_comment_and_replies(db, reply, deleter_id)
+
+    if not comment.is_deleted:
+        comment.is_deleted = True
+        comment.deleted_by = deleter_id
+        comment.deleted_at = datetime.now(timezone.utc)
+        comment.comment_text = "[Comment deleted]"
+        deleted_count += 1
+
+        anchor_result = await db.execute(
+            select(StageContentCommentAnchor).where(
+                StageContentCommentAnchor.comment_id == comment.id
+            )
+        )
+        for anchor in anchor_result.scalars().all():
+            await db.delete(anchor)
+
+    return deleted_count
 
 
-async def handler(form: DeleteSectionCommentForm, db: DBSession):
+
+class DeleteCommentForm(BaseModel):
+    """
+    Request model for deleting (soft delete) a comment or feedback.
+
+    - COMMENT: anchored to specific content text; anchor status is updated on delete.
+    - FEEDBACK: applies to the whole content (no anchor); only the original author can delete.
+    """
+    org_id          : int           = Field(..., description="Organization ID")
+    trial_id        : int           = Field(..., description="Trial ID")
+    section_id      : int           = Field(..., description="Section ID")
+    stage_id        : int           = Field(..., description="Stage ID")
+    comment_id      : int           = Field(..., description="Comment/Feedback ID to delete")
+    comment_type    : CommentType   = Field(..., description="COMMENT (inline/anchored) or FEEDBACK (general)")
+    user_id         : int           = Field(..., description="User ID")
+
+
+async def handler(form: DeleteCommentForm, db: DBSession):
     try:
-        # Verify deliverable exists and belongs to organization
-        deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id
+        # Check permission using trial_id passed from the route
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            section_id=form.section_id,
+            stage_id=form.stage_id,
+            required_level=AccessLevel.VIEW
         )
-        deliverable_result = await db.execute(deliverable_query)
-        deliverable = deliverable_result.scalar_one_or_none()
-        
-        if not deliverable:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Deliverable not found or access denied",
-                data=None
-            )
-        
-        # Verify the protocol section exists and belongs to the protocol
-        section_query = select(MyTrialSection).where(
-            MyTrialSection.id == form.section_id,
-            MyTrialSection.deliverable_id == form.deliverable_id
-        )
-        
-        section_result = await db.execute(section_query)
-        section = section_result.scalar_one_or_none()
-        
-        if not section:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Section not found or access denied",
-                data=None
-            )
-        
-        # Verify the content version exists and belongs to the section
-        content_version_query = select(SectionContentVersion).where(
-            SectionContentVersion.id == form.content_version_id,
-            SectionContentVersion.section_id == form.section_id
-        )
-        
-        content_version_result = await db.execute(content_version_query)
-        content_version = content_version_result.scalar_one_or_none()
-        
-        if not content_version:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Content version not found or access denied",
-                data=None
-            )
+        if not has_access:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
-        # Find the comment to delete through anchor table
-        comment_query = select(SectionContentComment, SectionCommentAnchor).join(
-            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
-        ).where(
-            SectionContentComment.id == form.comment_id,
-            SectionContentComment.comment_type == CommentType.COMMENT.value,
-            SectionCommentAnchor.content_version_id == form.content_version_id
-        )
-        
-        comment_result = await db.execute(comment_query)
-        result_row = comment_result.first()
-
-        if not result_row:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Comment not found",
-                data=None
+        # Load the comment and verify it belongs to this stage
+        comment_result = await db.execute(
+            select(StageContentComment).where(
+                StageContentComment.id == form.comment_id,
+                StageContentComment.comment_type == form.comment_type
             )
-        
-        comment, anchor = result_row
+        )
+        comment = comment_result.scalar_one_or_none()
+        if not comment:
+            return StandardResponse(status=ResponseStatus.ERROR, message=f"{form.comment_type.value.title()} not found", data=None)
 
-        # Check if comment is already deleted
+        assoc_result = await db.execute(
+            select(StageContentAssociation).where(
+                StageContentAssociation.id == comment.association_id,
+                StageContentAssociation.stage_id == form.stage_id
+            )
+        )
+        if not assoc_result.scalar_one_or_none():
+            return StandardResponse(status=ResponseStatus.ERROR, message=f"{form.comment_type.value.title()} does not belong to this stage", data=None)
+
+        # FEEDBACK: only the original author can delete
+        if form.comment_type == CommentType.FEEDBACK and comment.created_by != form.user_id:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Only the feedback author can delete this feedback", data=None)
+
         if comment.is_deleted:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Comment is already deleted",
-                data=None
-            )
-
-        # Permission check: Only original commenter can delete their comment
-        # We changed the reuqirements as https://kitsa.atlassian.net/browse/KCB-100 so anyone can delete comments
-        # if comment.commenter_id != form.user_id:
-        #     return StandardResponse(
-        #         status=ResponseStatus.ERROR,
-        #         message="Only the feedback author can delete the feedback",
-        #         data=None
-        #     )
-
-        # Store comment details for response before deletion
-        comment_details = {
-            "comment_id": comment.id,
-            "comment_type": comment.comment_type.value if hasattr(comment, 'comment_type') else None,
-            "parent_comment_id": comment.parent_comment_id,
-            "root_comment_id": comment.root_comment_id,
-            "depth_level": comment.depth_level,
-            "thread_position": comment.thread_position,
-            "commenter_id": comment.commenter_id,
-            "comment_text": comment.comment_text,
-            "reply_count": comment.reply_count,
-            "is_resolved": comment.is_resolved,
-            "resolution_note": comment.resolution_note,
-            "anchor_data": {
-                "content_version_id": anchor.content_version_id,
-                "absolute_start": anchor.absolute_start,
-                "absolute_end": anchor.absolute_end,
-                "highlighted_text": anchor.highlighted_text,
-                "status": anchor.status
-            }
-        }
+            return StandardResponse(status=ResponseStatus.ERROR, message="Already deleted", data=None)
 
         deleted_count = 0
-        is_root_comment = comment.depth_level == 0
-        
-        # Automatically determine deletion strategy based on comment type
-        if is_root_comment:
-            # For root comments: Delete entire thread (comment and all replies)
+        is_root = comment.depth_level == 0
+        anchor = None
+
+        if is_root:
             deleted_count = await soft_delete_comment_and_replies(db, comment, form.user_id)
-            message = f"Root comment and thread deleted successfully. {deleted_count} comments deleted."
-            
+            message = f"Root {form.comment_type.value} and thread deleted. {deleted_count} records deleted."
         else:
-            # For reply comments: Delete single comment only
-            # Check for replies to this comment
-            replies_query = select(SectionContentComment).where(
-                SectionContentComment.parent_comment_id == comment.id,
-                SectionContentComment.is_deleted == False
+            replies_result = await db.execute(
+                select(StageContentComment).where(
+                    StageContentComment.parent_comment_id == comment.id,
+                    StageContentComment.is_deleted == False
+                )
             )
-            replies_result = await db.execute(replies_query)
             has_replies = replies_result.first() is not None
 
-            # Soft delete the comment
             comment.is_deleted = True
             comment.deleted_by = form.user_id
             comment.deleted_at = datetime.now(timezone.utc)
             comment.comment_text = "[Comment deleted]"
             deleted_count = 1
-            
-            # Mark anchor as deleted
-            anchor.status = 'deleted'
 
-            # Update parent's reply count
-            if comment.parent_comment_id:
-                parent_query = select(SectionContentComment).where(
-                    SectionContentComment.id == comment.parent_comment_id
+            # Hard-delete anchor row for inline comments
+            if form.comment_type == CommentType.COMMENT:
+                anchor_result = await db.execute(
+                    select(StageContentCommentAnchor).where(
+                        StageContentCommentAnchor.comment_id == comment.id
+                    )
                 )
-                parent_result = await db.execute(parent_query)
-                parent_comment = parent_result.scalar_one_or_none()
-                
-                if parent_comment:
-                    parent_comment.reply_count = max(0, parent_comment.reply_count - 1)
+                anchor = anchor_result.scalar_one_or_none()
+                if anchor:
+                    await db.delete(anchor)
 
-            if has_replies:
-                message = "Reply comment deleted successfully. Sub-replies are preserved in the thread."
-            else:
-                message = "Reply comment deleted successfully."
+            if comment.parent_comment_id:
+                parent_result = await db.execute(
+                    select(StageContentComment).where(StageContentComment.id == comment.parent_comment_id)
+                )
+                parent = parent_result.scalar_one_or_none()
+                if parent:
+                    parent.reply_count = max(0, parent.reply_count - 1)
 
-        # Commit changes
+            message = f"Reply {form.comment_type.value} deleted." + (" Sub-replies preserved." if has_replies else "")
+
         await db.commit()
-        
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message=message,
             data={
-                **comment_details,
                 "deleted_count": deleted_count,
                 "deletion_info": {
                     "deleted_by": form.user_id,
                     "deleted_at": datetime.now(timezone.utc).isoformat(),
-                    "is_root_comment": is_root_comment,
-                    "deletion_type": "thread_deletion" if is_root_comment else "single_comment",
-                    "had_replies": comment_details["reply_count"] > 0,
-                    "anchor_status_updated": True
+                    "is_root": is_root,
+                    "deletion_type": "thread_deletion" if is_root else "single",
+                    "anchor_status_updated": anchor is not None,
                 }
             }
         )
-        
+
     except Exception as e:
-        logger.error(f"Error deleting section comment: {str(e)}")
+        logger.error(f"Error deleting {form.comment_type.value}: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error deleting section comment: {str(e)}",
+            message=f"Error deleting {form.comment_type.value}: {str(e)}",
             data=None
         )
 
 
 if __name__ == "__main__":
     import os
-    os.environ['TYPE'] = 'portal'
     from common.utils.utils_test import test_handler
-    
+
     # Test 1: Delete single reply comment
-    # print("=== Test 1: Delete Reply Comment ===")
-    # delete_reply_request = DeleteSectionCommentForm(
-    #     org_id=1,
-    #     deliverable_id=4,
-    #     section_id=1,
-    #     content_version_id=1,
-    #     user_id=10,  # Must be original commenter
-    #     comment_id=4   # Reply comment (depth_level > 0)
-    # )
-    
-    # result = test_handler(handler, delete_reply_request, stage='dev')
-    # print("Delete reply comment result:", result)
-    
+
+
     # Test 2: Delete root comment (will automatically delete entire thread)
     print("\n=== Test 2: Delete Root Comment (Auto Thread Deletion) ===")
-    delete_root_request = DeleteSectionCommentForm(
+    delete_root_request = DeleteCommentForm(
         org_id=1,
-        deliverable_id=4,
-        section_id=1,
-        content_version_id=1,
-        user_id=9,  # Must be original commenter of root comment
-        comment_id=1   # Root comment (depth_level = 0)
+        trial_id=1,
+        section_id=22,
+        stage_id=2,
+        user_id=1,
+        comment_type=CommentType.COMMENT,
+        comment_id=3   # Root comment (depth_level = 0)
     )
-    
-    result = test_handler(handler, delete_root_request, stage='dev')
+
+    result = test_handler(handler, delete_root_request, stage='dev', db='t')
     print("Delete root comment result:", result)
