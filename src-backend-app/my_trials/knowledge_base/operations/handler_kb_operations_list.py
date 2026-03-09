@@ -29,7 +29,6 @@ class GetKnowledgeBaseForm(BaseModel):
     module_id: Optional[int] = Field(None, description="Module ID to filter by")
     deliverable_id: Optional[int] = Field(None, description="Deliverable ID to filter by")
     section_id: Optional[int] = Field(None, description="Section ID to filter by")
-    is_kitsa_admin: bool = Field(False, description="Whether user is Kitsa admin")
     document_name: Optional[str] = Field(None, description="Search document title")
     source_type: Optional[str] = Field(None, description="Filter by source type (research_agent, ctgov, data_hub)")
     tags: Optional[List[str]] = Field(None, description="List of tags to filter by")
@@ -43,7 +42,6 @@ class GetKnowledgeBaseForm(BaseModel):
                 "deliverable_id": 2,
                 "user_id": 1,
                 "org_id": 1,
-                "is_kitsa_admin": False,
                 "document_name": "clinical",
                 "source_type": "research_agent",
                 "tags": ["oncology"],
@@ -184,8 +182,7 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
         rows = result.all()
 
         # ── Permission filtering ──────────────────────────────────────────
-        # Kitsa admins see everything; regular users filtered by accessible hierarchy
-        if not form.is_kitsa_admin and rows:
+        if rows:
             checker = PermissionChecker(db)
             summary = await checker.get_trial_access_summary(
                 user_id=form.user_id,
@@ -295,7 +292,6 @@ if __name__ == "__main__":
         org_id=1,
         trial_id=1,
         deliverable_id=6,
-        is_kitsa_admin=False,  # Set to True to bypass permission checks
         # document_name="clinical",
         # source_type="research_agent",
         # tags=["oncology"],

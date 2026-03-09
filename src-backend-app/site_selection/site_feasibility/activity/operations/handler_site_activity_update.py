@@ -18,27 +18,18 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSiteSelectionActivityForm(BaseModel):
     """Request model for updating a site selection activity"""
-    activity_id: Optional[int] = Field(
-        None, description="Activity ID to update")
-    site_selection_site_id: Optional[int] = Field(
-        None, description="Site Selection Site ID")
+    activity_id             : Optional[int] = Field(None, description="Activity ID to update")
+    site_selection_site_id  : Optional[int] = Field(None, description="Site Selection Site ID")
 
-    org_id: Optional[int] = Field(None, description="Organization ID")
-    user_id: Optional[int] = Field(
-        None, description="User ID performing the update")
-    trial_id: Optional[int] = Field(
-        None, description="Trial ID (for permission check)")
-    module_id: Optional[int] = Field(
-        None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin: bool = Field(
-        False, description="Whether the user is a Kitsa admin")
+    org_id                  : Optional[int] = Field(None, description="Organization ID")
+    user_id                 : Optional[int] = Field(None, description="User ID performing the update")
+    trial_id                : Optional[int] = Field(None, description="Trial ID (for permission check)")
+    module_id               : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
 
     # Fields that can be updated
-    priority: Optional[str] = Field(
-        None, description="Activity priority level")
-    tags: Optional[List[str]] = Field(
-        None, description="Tags for categorization")
-    notes: Optional[str] = Field(None, description="Additional notes")
+    priority                : Optional[str] = Field(None, description="Activity priority level")
+    tags                    : Optional[List[str]] = Field(None, description="Tags for categorization")
+    notes                   : Optional[str] = Field(None, description="Additional notes")
 
     model_config = {
         "json_schema_extra": {

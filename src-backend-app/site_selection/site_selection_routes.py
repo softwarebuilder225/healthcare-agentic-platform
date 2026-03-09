@@ -104,7 +104,6 @@ async def add_site_to_site_selection(
     add_data.module_id = site_selection_id
     add_data.org_id = user_context['active_org_id']
     add_data.user_id = user_context['user_id']
-    add_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
     return await add_site_selection_sites_handler(add_data, db_t)
 
@@ -136,7 +135,6 @@ async def get_site_selection_sites(
         org_id=user_context['active_org_id'],
         trial_id=trial_id,
         module_id=site_selection_id,
-        is_kitsa_admin=_is_kitsa_admin(user_context),
         status=status,
         tags=tags,
         notes=notes,
@@ -180,7 +178,6 @@ async def update_site_selection_site(
     update_data.site_selection_site_id = site_selection_site_id
     update_data.org_id = user_context['active_org_id']
     update_data.user_id = user_context['user_id']
-    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
     return await update_site_selection_sites_handler(update_data, db_t)
 
@@ -204,7 +201,6 @@ async def delete_sites_from_site_selection(
     delete_data.module_id = site_selection_id
     delete_data.org_id = user_context['active_org_id']
     delete_data.user_id = user_context['user_id']
-    delete_data.is_kitsa_admin = _is_kitsa_admin(user_context)
 
     return await delete_site_selection_sites_handler(delete_data, db_t)
 
@@ -225,7 +221,6 @@ async def get_site_selection_statistics(
         org_id=user_context['active_org_id'],
         trial_id=trial_id,
         module_id=site_selection_id,
-        is_kitsa_admin=_is_kitsa_admin(user_context),
     )
     return await site_selection_statistics_handler(form, db_t)
 

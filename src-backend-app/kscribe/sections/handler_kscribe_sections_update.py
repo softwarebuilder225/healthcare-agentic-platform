@@ -35,8 +35,6 @@ class KScribeSectionUpdateForm(BaseModel):
     module_id:      int  = Field(..., description="Module ID")
     user_id:        int  = Field(..., description="ID of the requesting user")
     org_id:         int  = Field(..., description="Organisation ID of the requesting user")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa platform admin")
-
     # Updateable fields – all optional so callers only send what they want to change
     status: Optional[str]       = Field(None, description="New section status")
     tags:   Optional[List[str]] = Field(None, description="Tags to set (replaces existing list)")

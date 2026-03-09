@@ -29,7 +29,6 @@ class DeleteSiteSelectionActivityForm(BaseModel):
     org_id                      : Optional[int] = Field(None, description="Organization ID")
     trial_id                    : int = Field(..., description="Trial ID (for permission check)")
     module_id                   : int = Field(..., description="Site Selection module ID (for permission check)")
-    is_kitsa_admin              : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     model_config = {
         "json_schema_extra": {

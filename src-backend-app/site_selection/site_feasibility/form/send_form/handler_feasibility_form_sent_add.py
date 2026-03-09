@@ -40,7 +40,6 @@ class AddFeasibilityFormSentForm(BaseModel):
 	org_id: int = Field(..., description="Sender organization id (active org)")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 	_normalize_required = field_validator("form_uq_id")(strip_required_string)
 	_normalize_optional = field_validator("status", "notes")(strip_optional_string)
