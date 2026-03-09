@@ -22,7 +22,6 @@ class AddSiteToSiteSelectionForm(BaseModel):
     org_id          : int = Field(..., description="Organization ID")
     trial_id        : int = Field(..., description="Trial ID")
     module_id       : int = Field(..., description="Site Selection module ID")
-    is_kitsa_admin  : bool = Field(False, description="Whether the user is a Kitsa admin")
     site_ids        : List[int] = Field(..., description="List of Site IDs to add")
     status          : Optional[str] = Field("shortlisted", description="Initial status for the sites")
 
@@ -56,21 +55,20 @@ class AddedSiteResponse(BaseModel):
 async def handler(form: AddSiteToSiteSelectionForm, db: AsyncSession):
     try:
         # ── Permission check ─────────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db)
-            has_access, _ = await checker.check_module_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                required_level=AccessLevel.MEMBER,
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_module_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            required_level=AccessLevel.MEMBER,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Access denied: insufficient permissions to add sites",
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Access denied: insufficient permissions to add sites",
-                    data=None,
-                )
 
         # ── Deduplicate input ────────────────────────────────────────────
         unique_site_ids = list(set(form.site_ids))
