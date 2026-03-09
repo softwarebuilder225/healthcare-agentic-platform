@@ -581,6 +581,9 @@ class ChatService:
             follow_up_args_buffer = ""  # Build complete tool args from TOOL_CALL_ARGS deltas
             output_token_count = None
             metadata_dict = {}
+            # Thinking accumulation: each completed thinking block -> one entry
+            thinking_steps: list = []   # [{"content": str, "type": "thinking"}]
+            _current_thinking_chunks: list = []  # delta buffer for the in-progress block
 
             # Process streaming response chunk by chunk
             async for chunk in response.body_iterator:
@@ -666,6 +669,21 @@ class ChatService:
                                 delta = event.get("delta", "")
                                 follow_up_args_buffer += delta
                         
+                        # Accumulate extended-thinking deltas into per-block buffers
+                        elif event_type == "THINKING_TEXT_MESSAGE_CONTENT":
+                            delta = event.get("delta", "")
+                            if delta:
+                                _current_thinking_chunks.append(delta)
+
+                        elif event_type == "THINKING_END":
+                            # A thinking block has concluded — flush to thinking_steps
+                            if _current_thinking_chunks:
+                                thinking_steps.append({
+                                    "content": "".join(_current_thinking_chunks),
+                                    "type": "thinking",
+                                })
+                                _current_thinking_chunks.clear()
+
                         # Capture token usage for database tracking
                         elif event_type == "USAGE":
                             usage_data = event.get("usage", {})
@@ -721,6 +739,17 @@ class ChatService:
                 f"follow_ups={len(metadata_dict['follow_up_questions'])})"
             )
             
+            # Flush any trailing unclosed thinking block (defensive — should not happen)
+            if _current_thinking_chunks:
+                thinking_steps.append({
+                    "content": "".join(_current_thinking_chunks),
+                    "type": "thinking",
+                })
+                _current_thinking_chunks.clear()
+
+            if thinking_steps:
+                logger.info(f"Persisting {len(thinking_steps)} thinking block(s) with agent message")
+
             await create_message(
                 self.db_session,
                 conversation_id=conversation_id,
@@ -729,6 +758,7 @@ class ChatService:
                 model_id=config.model_id,
                 metadata=metadata_dict,
                 token_count=output_token_count,
+                thinking_steps=thinking_steps or None,
             )
 
             # ============================================================================

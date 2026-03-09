@@ -1,0 +1,407 @@
+"""
+Existing Document Generation Pipeline — Orchestrator.
+
+Stages
+------
+0: Job initialisation / resume
+1: Existing-doc planning agent → ExistingDocPlan  (always pauses for user input)
+2: User confirms replacements via REST  PATCH /generate/{job_id}/answer
+3: Conflict detection → uncertain_fields per section
+4: Selective template patching → S3 key
+
+Entry point: ``run_existing_doc_pipeline()``
+Called by: ``_websocket/chat/handler_doc_generation_websocket.handler_generate_existing_doc``
+
+Resume: ``run_existing_doc_pipeline(job_id=existing_id, ...)``
+        Called after the user submits answers via the REST PATCH route.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from io import BytesIO
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from common.sqlalchemy_models.my_trials._agent.enum import (
+    AgentJobStatus,
+    AgentJobStepStage,
+    AgentJobStepStatus,
+    AgentJobType,
+)
+from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
+from common.utils.utils_websocket import websocket_manager, Message
+from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+    ProtocolInfo,
+    SectionContext,
+    get_protocol_information,
+    get_section_contexts,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# Main pipeline entry point
+# ============================================================================
+
+async def run_existing_doc_pipeline(
+    *,
+    deliverable_id: int,
+    uploaded_s3_key: str,
+    job_id: Optional[int] = None,
+    db_m: AsyncSession,
+    db_t: AsyncSession,
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+) -> None:
+    """
+    Orchestrate the existing-document surgical-replacement pipeline.
+
+    On first call: stages 0 + 1 run, then job pauses for user confirmation.
+    On resume (job_id provided, status=AWAITING_USER with answers set):
+      stages 3 + 4 run.
+    """
+    job: Optional[AgentJob] = None
+    try:
+        job = await _init_or_resume_job(
+            deliverable_id=deliverable_id,
+            job_id=job_id,
+            uploaded_s3_key=uploaded_s3_key,
+            db=db_m,
+            connection_id=connection_id,
+        )
+        await db_m.commit()
+
+        protocol_info = await get_protocol_information(db_m, deliverable_id, org_id)
+        section_contexts = await get_section_contexts(db_m, deliverable_id)
+        kb_service = KnowledgeBaseService(db_m, deliverable_id)
+
+        completed_stages = {
+            step.stage
+            for step in (job.steps or [])
+            if step.status == AgentJobStepStatus.COMPLETED
+        }
+
+        # ── Stage 1: Planning ────────────────────────────────────────────────
+        if AgentJobStepStage.PLANNING not in completed_stages:
+            from my_trials.generate.existing_doc.agent_existing_doc_planner import (
+                run_existing_doc_planning_stage,
+            )
+
+            job.status = AgentJobStatus.PLANNING
+            job.current_stage = AgentJobStepStage.PLANNING
+            await db_m.flush()
+
+            ctx_s3_key = (
+                uploaded_s3_key
+                or (job.result or {}).get("uploaded_s3_key", "")
+            )
+
+            plan = await run_existing_doc_planning_stage(
+                job=job,
+                trial_id=protocol_info.trial_id,
+                protocol_info=protocol_info,
+                section_contexts=section_contexts,
+                uploaded_s3_key=ctx_s3_key,
+                db=db_m,
+                kb_service=kb_service,
+                connection_id=connection_id,
+                user_id=user_id,
+                org_id=org_id,
+            )
+            job.plan = plan.model_dump()
+            job.result = {**(job.result or {}), "uploaded_s3_key": ctx_s3_key}
+            job.status = AgentJobStatus.AWAITING_USER
+            await db_m.commit()
+
+            await websocket_manager.send_message(
+                connection_id,
+                Message(
+                    type="generation_question",
+                    job_id=job.id,
+                    questions=plan.questions_for_user,
+                ),
+            )
+            return  # always pause — user must confirm replacements
+
+        # ── Stage 2: User has answered — load confirmed replacements ─────────
+        from _agents.generate.existing_doc_planner import ExistingDocPlan
+
+        plan = ExistingDocPlan(**(job.plan if isinstance(job.plan, dict) else {}))
+        user_answers: Dict[str, Any] = job.result.get("user_answers", {}) if job.result else {}
+        confirmed = _apply_user_answers(plan, user_answers)
+
+        if not confirmed:
+            # Nothing to replace — mark complete
+            job.status = AgentJobStatus.COMPLETED
+            job.completed_at = datetime.now(timezone.utc)
+            await db_m.commit()
+            await websocket_manager.send_message(
+                connection_id,
+                Message(
+                    type="generation_complete",
+                    job_id=job.id,
+                    s3_key=None,
+                    message="No replacements confirmed by user.",
+                ),
+            )
+            return
+
+        # ── Stage 3: Conflict detection ──────────────────────────────────────
+        if AgentJobStepStage.CONSISTENCY_REVIEW not in completed_stages:
+            from my_trials.generate.existing_doc.conflict_detector import detect_conflicts
+
+            uploaded_s3_key_for_patch = (job.result or {}).get("uploaded_s3_key", uploaded_s3_key)
+            existing_text_map = await _extract_section_texts_from_doc(uploaded_s3_key_for_patch)
+            new_text_map = {sc.section_type.value: sc.content for sc in section_contexts}
+
+            uncertain_by_section = await detect_conflicts(
+                confirmed_replacements=confirmed,
+                existing_text_by_section=existing_text_map,
+                new_text_by_section=new_text_map,
+            )
+            job.result = {**(job.result or {}), "uncertain_by_section": uncertain_by_section}
+
+            step = AgentJobStep(
+                job_id=job.id,
+                stage=AgentJobStepStage.CONSISTENCY_REVIEW,
+                step_name="conflict_detection",
+                step_index=10,
+                status=AgentJobStepStatus.COMPLETED,
+                started_at=datetime.now(timezone.utc),
+                completed_at=datetime.now(timezone.utc),
+                output_data=uncertain_by_section,
+            )
+            db_m.add(step)
+            await db_m.commit()
+        else:
+            uncertain_by_section = (job.result or {}).get("uncertain_by_section", {})
+            uploaded_s3_key_for_patch = (job.result or {}).get("uploaded_s3_key", uploaded_s3_key)
+
+        # ── Stage 4: Selective patching ──────────────────────────────────────
+        if AgentJobStepStage.TEMPLATE_PATCH not in completed_stages:
+            await _run_selective_patch_stage(
+                job=job,
+                confirmed_replacements=confirmed,
+                uncertain_by_section=uncertain_by_section,
+                uploaded_s3_key=uploaded_s3_key_for_patch,
+                section_contexts=section_contexts,
+                protocol_info=protocol_info,
+                db=db_m,
+                connection_id=connection_id,
+            )
+            await db_m.commit()
+
+    except Exception as exc:
+        logger.error("Existing-doc pipeline failed: %s", exc, exc_info=True)
+        if job is not None:
+            try:
+                job.status = AgentJobStatus.FAILED
+                job.result = {**(job.result or {}), "error": str(exc)}
+                await db_m.commit()
+            except Exception:
+                pass
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type="generation_error",
+                job_id=job.id if job else None,
+                error=str(exc),
+            ),
+        )
+
+
+# ============================================================================
+# Stage 0: Job init / resume
+# ============================================================================
+
+async def _init_or_resume_job(
+    *,
+    deliverable_id: int,
+    job_id: Optional[int],
+    uploaded_s3_key: str,
+    db: AsyncSession,
+    connection_id: str,
+) -> AgentJob:
+    if job_id:
+        result = await db.execute(select(AgentJob).where(AgentJob.id == job_id))
+        job = result.scalar_one_or_none()
+        if not job:
+            raise ValueError(f"AgentJob {job_id} not found")
+        logger.info("Resuming existing-doc job %s", job.id)
+    else:
+        job = AgentJob(
+            deliverable_id=deliverable_id,
+            job_type=AgentJobType.PATCH_EXISTING_DOC,
+            status=AgentJobStatus.PLANNING,
+            started_at=datetime.now(timezone.utc),
+            result={"uploaded_s3_key": uploaded_s3_key},
+        )
+        db.add(job)
+        await db.flush()
+        logger.info("Created existing-doc job %s for deliverable %s", job.id, deliverable_id)
+
+    await websocket_manager.send_message(
+        connection_id,
+        Message(
+            type="generation_job_status",
+            job_id=job.id,
+            status=job.status.value,
+            stage="initialising",
+            progress_pct=0,
+            can_resume=True,
+        ),
+    )
+    return job
+
+
+# ============================================================================
+# Helpers
+# ============================================================================
+
+def _apply_user_answers(
+    plan,
+    user_answers: Dict[str, Any],
+) -> List[dict]:
+    """
+    Filter ``plan.proposed_replacements`` to only those the user confirmed.
+
+    ``user_answers`` is keyed by section_type with value "confirm" / "reject".
+    If a key is absent, default to confirming (conservative: replace by default).
+    """
+    confirmed = []
+    for r in plan.proposed_replacements:
+        answer = user_answers.get(r.section_type, "confirm")
+        if str(answer).lower() not in ("reject", "no", "false", "0"):
+            confirmed.append(r.model_dump() if hasattr(r, "model_dump") else r)
+    return confirmed
+
+
+async def _extract_section_texts_from_doc(s3_key: str) -> Dict[str, str]:
+    """
+    Very lightweight: download the uploaded doc, return the full text under
+    a synthetic key ``"all"`` and an empty dict otherwise.
+    In a future iteration this could use heading-based splitting.
+    """
+    try:
+        from common.media.storage import S3MediaStorage
+        from common.utils.config_settings import get_settings
+        from docx import Document
+
+        def _do():
+            sc = S3MediaStorage()
+            sc.bucket = get_settings().DATASTORE_BUCKET
+            doc_bytes = sc.download(s3_key)
+            if not doc_bytes:
+                return {}
+            doc = Document(BytesIO(doc_bytes))
+            return {"all": "\n".join(p.text for p in doc.paragraphs if p.text.strip())}
+
+        return await asyncio.get_event_loop().run_in_executor(None, _do)
+    except Exception as exc:
+        logger.warning("Could not extract section texts from uploaded doc: %s", exc)
+        return {}
+
+
+async def _run_selective_patch_stage(
+    *,
+    job: AgentJob,
+    confirmed_replacements: List[dict],
+    uncertain_by_section: Dict[str, List[str]],
+    uploaded_s3_key: str,
+    section_contexts: List[SectionContext],
+    protocol_info: ProtocolInfo,
+    db: AsyncSession,
+    connection_id: str,
+) -> None:
+    """
+    Download the uploaded doc, apply patches only for confirmed sections,
+    and upload the result to S3.
+    """
+    step = AgentJobStep(
+        job_id=job.id,
+        stage=AgentJobStepStage.TEMPLATE_PATCH,
+        step_name="selective_patching",
+        step_index=20,
+        status=AgentJobStepStatus.IN_PROGRESS,
+        started_at=datetime.now(timezone.utc),
+    )
+    db.add(step)
+    await db.flush()
+
+    await websocket_manager.send_message(
+        connection_id,
+        Message(type="generation_stage_start", job_id=job.id, stage="template_patching"),
+    )
+
+    try:
+        from common.media.storage import S3MediaStorage
+        from common.utils.config_settings import get_settings
+        from common.utils.utils_litellm import LiteLLMClient
+        from docx import Document
+        from my_trials.generate.new_doc.stage_doc_filler import fill_document_template
+        from my_trials.generate.new_doc.doc_models import RenderedDocument, DocumentSectionContent
+        from my_trials.generate.util.template_resolver import resolve_template_key
+
+        # Build section content objects for patching (only confirmed replacement sections)
+        confirmed_types = {r["section_type"] for r in confirmed_replacements}
+        ctx_by_type = {sc.section_type.value: sc for sc in section_contexts}
+
+        ordered_sections: list[DocumentSectionContent] = []
+        for sc in section_contexts:
+            if sc.section_type.value not in confirmed_types:
+                continue
+            sec = DocumentSectionContent(
+                section_title=sc.section_name,
+                section_name=sc.section_name,
+            )
+            sec.uncertain_fields = uncertain_by_section.get(sc.section_type.value, [])
+            ordered_sections.append(sec)
+
+        document = RenderedDocument(
+            document_title=protocol_info.trial_title or "Clinical Trial Protocol",
+            document_number=protocol_info.protocol_uq_id,
+            document_version=protocol_info.protocol_version_name,
+            sponsor=protocol_info.organization_name or "Sponsor",
+            sections=ordered_sections,
+        )
+
+        s3 = S3MediaStorage()
+        template_key = await resolve_template_key(protocol_info.trial_id, s3)
+
+        output_s3_key = await asyncio.get_event_loop().run_in_executor(
+            None,
+            lambda: fill_document_template(document, protocol_info.trial_id, template_key),
+        )
+
+        job.status = AgentJobStatus.COMPLETED
+        job.result = {**(job.result or {}), "output_s3_key": output_s3_key}
+        job.completed_at = datetime.now(timezone.utc)
+
+        step.status = AgentJobStepStatus.COMPLETED
+        step.output_data = {"output_s3_key": output_s3_key}
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type="generation_complete",
+                job_id=job.id,
+                s3_key=output_s3_key,
+                sections_patched=list(confirmed_types),
+            ),
+        )
+
+    except Exception as exc:
+        step.status = AgentJobStepStatus.FAILED
+        step.error_message = str(exc)
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+        raise

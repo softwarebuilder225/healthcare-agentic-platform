@@ -1,0 +1,439 @@
+"""
+handler_doc_gen_pipeline.py
+
+Core DTOs, DB helpers, and the new-document generation pipeline orchestrator.
+
+Public exports
+--------------
+ProtocolInfo                      — protocol metadata DTO
+SectionContext                    — per-section content DTO (from DB)
+get_protocol_information(...)     → Optional[ProtocolInfo]
+get_section_contexts(...)         → List[SectionContext]
+run_new_doc_pipeline(...)         → None  (main entry point)
+resume_with_answers(...)          → None  (WS resume helper)
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from common.sqlalchemy_models.my_trials._agent.enum import (
+    AgentJobStatus,
+    AgentJobStepStage,
+    AgentJobType,
+)
+from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+from common.sqlalchemy_models.my_trials._general.approval import SectionContentVersion
+from common.sqlalchemy_models.my_trials._general.enum import ContentVersionStatus, SectionType
+from common.sqlalchemy_models.my_trials._general.my_trials import (
+    MyTrialsDeliverables,
+    MyTrialsDeliverablesTrialContext,
+    MyTrialsInfo,
+)
+from common.sqlalchemy_models.my_trials._general.sections import SectionList
+from common.sqlalchemy_models.user.org import Organization
+from common.utils.utils_websocket import websocket_manager, Message
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# DTOs  (imported by stage modules and the existing-doc pipeline)
+# ============================================================================
+
+class ProtocolInfo(BaseModel):
+    """Protocol metadata DTO."""
+    deliverable_id: int
+    protocol_uq_id: str
+    trial_id: str
+    protocol_version_name: str
+    status: str
+    tags: List[str]
+    notes: Optional[str] = None
+    trial_title: Optional[str] = None
+    conditions: List[str] = Field(default_factory=list)
+    trial_info: Optional[str] = None
+    organization_name: Optional[str] = None
+
+
+class SectionContext(BaseModel):
+    """Approved section content fetched from the DB."""
+    section_id: int
+    section_type: SectionType
+    section_name: str
+    section_number: int
+    content: str
+    version_number: float
+    status: str
+
+
+# ============================================================================
+# DB helpers
+# ============================================================================
+
+async def get_protocol_information(
+    db: AsyncSession,
+    deliverable_id: int,
+    org_id: int,
+) -> Optional[ProtocolInfo]:
+    """Fetch protocol metadata from the database."""
+    deliverable_result = await db.execute(
+        select(MyTrialsDeliverables).where(
+            and_(
+                MyTrialsDeliverables.id == deliverable_id,
+                MyTrialsDeliverables.org_id == org_id,
+            )
+        )
+    )
+    deliverable = deliverable_result.scalar_one_or_none()
+    if not deliverable:
+        return None
+
+    trial_context_result = await db.execute(
+        select(MyTrialsDeliverablesTrialContext)
+        .where(MyTrialsDeliverablesTrialContext.deliverable_id == deliverable_id)
+        .order_by(MyTrialsDeliverablesTrialContext.id)
+    )
+    trial_contexts = trial_context_result.scalars().all()
+    trial_info_parts = [
+        tc.trial_info for tc in trial_contexts if tc.trial_info and tc.trial_info.strip()
+    ]
+
+    trial_info_result = await db.execute(
+        select(MyTrialsInfo).where(MyTrialsInfo.my_trials_id == deliverable.my_trials_id)
+    )
+    trial_info = trial_info_result.scalar_one_or_none()
+
+    org_result = await db.execute(select(Organization.name).where(Organization.id == org_id))
+    org_name = org_result.scalars().first()
+
+    return ProtocolInfo(
+        deliverable_id=deliverable.id,
+        protocol_uq_id=f"PROT-{deliverable.id}",
+        trial_id=str(deliverable.my_trials_id),
+        protocol_version_name=deliverable.name,
+        status=deliverable.status.value,
+        tags=deliverable.tags or [],
+        notes=deliverable.notes,
+        trial_title=trial_info.trial_title if trial_info else None,
+        conditions=trial_info.conditions or [] if trial_info else [],
+        trial_info="\n\n".join(trial_info_parts) or None,
+        organization_name=org_name,
+    )
+
+
+async def get_section_contexts(
+    db: AsyncSession,
+    deliverable_id: int,
+) -> List[SectionContext]:
+    """Fetch all APPROVED current section versions for this deliverable."""
+    result = await db.execute(
+        select(
+            SectionContentVersion.section_id,
+            SectionContentVersion.content,
+            SectionContentVersion.version_number,
+            SectionContentVersion.status,
+            SectionList.title,
+            SectionList.section_type,
+            SectionList.section_number,
+        )
+        .join(SectionList, SectionContentVersion.section_id == SectionList.id)
+        .where(
+            and_(
+                SectionList.deliverable_id == deliverable_id,
+                SectionContentVersion.is_current == True,  # noqa: E712
+                SectionContentVersion.status.in_([ContentVersionStatus.APPROVED]),
+            )
+        )
+        .order_by(SectionList.section_number)
+    )
+    return [
+        SectionContext(
+            section_id=row.section_id,
+            section_type=row.section_type,
+            section_name=row.title,
+            section_number=row.section_number,
+            content=row.content,
+            version_number=row.version_number,
+            status=row.status.value,
+        )
+        for row in result.fetchall()
+    ]
+
+
+# ============================================================================
+# Internal helpers
+# ============================================================================
+
+async def _init_or_resume_job(
+    *,
+    db: AsyncSession,
+    deliverable_id: int,
+    job_id: Optional[int],
+    job_type: AgentJobType,
+) -> AgentJob:
+    """Return the existing AgentJob (if job_id provided) or create a new PENDING one."""
+    if job_id:
+        result = await db.execute(select(AgentJob).where(AgentJob.id == job_id))
+        job = result.scalar_one_or_none()
+        if job:
+            return job
+
+    job = AgentJob(
+        deliverable_id=deliverable_id,
+        job_type=job_type,
+        status=AgentJobStatus.PENDING,
+        started_at=datetime.now(timezone.utc),
+    )
+    db.add(job)
+    await db.flush()
+    return job
+
+
+async def _run_template_patch_stage(
+    *,
+    job: AgentJob,
+    sections: Dict[str, Any],
+    protocol_info: ProtocolInfo,
+    trial_id: int,
+    db: AsyncSession,
+    connection_id: str,
+) -> str:
+    """
+    Assemble a RenderedDocument from the generated sections, resolve the DOCX
+    template from S3, apply section patches, upload the result, and return
+    the output S3 key.
+    """
+    from my_trials.generate.new_doc.doc_models import RenderedDocument, DocumentSectionContent
+    from my_trials.generate.new_doc.stage_doc_filler import fill_document_template
+    from my_trials.generate.util.template_resolver import resolve_template_key
+    from common.media.storage import S3MediaStorage
+
+    # Build the RenderedDocument from generated section content
+    ordered_sections: List[DocumentSectionContent] = [
+        sec for sec in sections.values()
+        if isinstance(sec, DocumentSectionContent)
+    ]
+
+    document = RenderedDocument(
+        document_title=protocol_info.trial_title,
+        document_number=protocol_info.protocol_uq_id,
+        document_version=protocol_info.protocol_version_name,
+        sponsor=protocol_info.organization_name,
+        sections=ordered_sections,
+    )
+
+    s3_client = S3MediaStorage()
+    template_key = await resolve_template_key(trial_id, s3_client)
+
+    loop = asyncio.get_event_loop()
+    output_key: str = await loop.run_in_executor(
+        None, lambda: fill_document_template(document, trial_id, template_key)
+    )
+    return output_key
+
+
+# ============================================================================
+# Main pipeline entry point
+# ============================================================================
+
+async def run_new_doc_pipeline(
+    *,
+    deliverable_id: int,
+    job_id: Optional[int] = None,
+    db_m: AsyncSession,
+    db_t: AsyncSession,
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+) -> None:
+    """
+    Orchestrate the new-document generation pipeline.
+
+    Stage 0  — Fetch protocol info + section contexts.
+    Stage 1  — Planning (GenerationPlannerAgent).
+    Stage 2  — Parallel section generation (DocSectionAgents, DB-driven).
+    Stage 3  — Consistency review (map-reduce, LLM-identified pairs).
+    Stage 4  — Template patch (fill DOCX → upload to S3).
+
+    The pipeline pauses at Stage 1 when the planner raises questions_for_user
+    and no answers are stored yet.  Call :func:`resume_with_answers` to
+    continue from Stage 2 once the user has replied.
+    """
+    from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+    from my_trials.generate.new_doc.stage_planner import run_planning_stage
+    from my_trials.generate.new_doc.stage_section_generator import run_section_generation_stage
+    from my_trials.generate.new_doc.stage_consistency_review import run_consistency_review
+
+    job: Optional[AgentJob] = None
+    try:
+        # ── Stage 0: data fetch ───────────────────────────────────────────────
+        protocol_info = await get_protocol_information(db_m, deliverable_id, org_id)
+        if not protocol_info:
+            raise ValueError(f"Protocol not found for deliverable {deliverable_id}")
+
+        trial_id = int(protocol_info.trial_id)
+        section_contexts = await get_section_contexts(db_m, deliverable_id)
+
+        job = await _init_or_resume_job(
+            db=db_m,
+            deliverable_id=deliverable_id,
+            job_id=job_id,
+            job_type=AgentJobType.GENERATE_NEW_DOC,
+        )
+        await db_m.commit()
+
+        user_answers = (job.result or {}).get("user_answers")
+
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type="generation_started", job_id=job.id, deliverable_id=deliverable_id),
+        )
+
+        kb_service = KnowledgeBaseService(db_t, deliverable_id=deliverable_id)
+
+        # ── Stage 1: planning ──────────────────────────────────────────────────
+        job.status = AgentJobStatus.PLANNING
+        job.current_stage = AgentJobStepStage.PLANNING
+        await db_m.flush()
+
+        plan = await run_planning_stage(
+            job=job,
+            trial_id=trial_id,
+            protocol_info=protocol_info,
+            section_contexts=section_contexts,
+            db=db_m,
+            kb_service=kb_service,
+            connection_id=connection_id,
+            user_id=user_id,
+            org_id=org_id,
+        )
+
+        if plan.questions_for_user and not user_answers:
+            job.status = AgentJobStatus.AWAITING_USER
+            job.plan = plan.model_dump()
+            await db_m.commit()
+            await websocket_manager.send_message(
+                connection_id,
+                Message(
+                    type="awaiting_user",
+                    job_id=job.id,
+                    questions=plan.questions_for_user,
+                ),
+            )
+            return
+
+        # ── Stage 2: section generation ────────────────────────────────────────
+        job.status = AgentJobStatus.IN_PROGRESS
+        job.current_stage = AgentJobStepStage.SECTION_GENERATE
+        await db_m.flush()
+
+        sections = await run_section_generation_stage(
+            job=job,
+            trial_id=trial_id,
+            plan=plan,
+            protocol_info=protocol_info,
+            section_contexts=section_contexts,
+            db=db_m,
+            kb_service=kb_service,
+            connection_id=connection_id,
+            user_id=user_id,
+            org_id=org_id,
+        )
+
+        # ── Stage 3: consistency review ────────────────────────────────────────
+        job.status = AgentJobStatus.REVIEWING
+        job.current_stage = AgentJobStepStage.CONSISTENCY_REVIEW
+        await db_m.flush()
+
+        reviewed_sections = await run_consistency_review(
+            job=job,
+            sections=sections,
+            db=db_m,
+            connection_id=connection_id,
+            deliverable_id=deliverable_id,
+            org_id=org_id,
+        )
+
+        # ── Stage 4: template patch ────────────────────────────────────────────
+        job.current_stage = AgentJobStepStage.TEMPLATE_PATCH
+        await db_m.flush()
+
+        output_key = await _run_template_patch_stage(
+            job=job,
+            sections=reviewed_sections,
+            protocol_info=protocol_info,
+            trial_id=trial_id,
+            db=db_m,
+            connection_id=connection_id,
+        )
+
+        # ── Done ───────────────────────────────────────────────────────────────
+        job.status = AgentJobStatus.COMPLETED
+        job.completed_at = datetime.now(timezone.utc)
+        job.result = {**(job.result or {}), "output_s3_key": output_key}
+        await db_m.commit()
+
+    except Exception as exc:
+        logger.error(
+            "New-doc pipeline failed for deliverable %s: %s",
+            deliverable_id, exc, exc_info=True,
+        )
+        if job is not None:
+            try:
+                job.status = AgentJobStatus.FAILED
+                job.result = {**(job.result or {}), "error": str(exc)}
+                await db_m.commit()
+            except Exception:
+                pass
+        try:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type="error", job_id=getattr(job, "id", None), message=str(exc)),
+            )
+        except Exception:
+            pass
+        raise
+
+
+async def resume_with_answers(
+    *,
+    job_id: int,
+    answers: Dict[str, Any],
+    db_m: AsyncSession,
+    db_t: AsyncSession,
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+) -> None:
+    """
+    Persist user answers for a paused AWAITING_USER job and re-run the pipeline
+    from Stage 2.
+
+    Called by the WebSocket handler when the user submits answers to the
+    questions_for_user prompt raised by the planning stage.
+    """
+    result = await db_m.execute(select(AgentJob).where(AgentJob.id == job_id))
+    job = result.scalar_one_or_none()
+    if not job:
+        raise ValueError(f"Job {job_id} not found")
+
+    job.result = {**(job.result or {}), "user_answers": answers}
+    job.status = AgentJobStatus.IN_PROGRESS
+    await db_m.commit()
+
+    await run_new_doc_pipeline(
+        deliverable_id=job.deliverable_id,
+        job_id=job_id,
+        db_m=db_m,
+        db_t=db_t,
+        connection_id=connection_id,
+        user_id=user_id,
+        org_id=org_id,
+    )

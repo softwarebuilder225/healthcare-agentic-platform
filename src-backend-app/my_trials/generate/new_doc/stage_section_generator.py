@@ -1,0 +1,360 @@
+"""
+stage_section_generator.py
+
+Stage 2 — Parallel Section Generation.
+
+Iterates the GenerationPlan, resolves the agent type for each section by
+querying SectionAgentSettings in the database (rather than relying on a
+hardcoded registry), then runs all section agents concurrently via
+``asyncio.gather``.
+
+Sections whose plan action is ``copy_from_db`` are taken from the approved DB
+draft without calling an LLM.  Sections flagged ``skip`` are omitted.
+Sections flagged ``flag_for_review`` are generated but all fields marked uncertain.
+
+Returns ``Dict[str, DocumentSectionContent]`` keyed by section_name.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Dict, List, Optional
+
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from _agents.doc_section_agent import DocSectionAgent, make_doc_section_deps
+from _agents.generate.generation_planner import GenerationPlan, SectionStrategy
+from common.sqlalchemy_models.my_trials._agent.agent import AgentMaster, SectionAgentSettings
+from common.sqlalchemy_models.my_trials._agent.enum import (
+    AgentJobStepStage,
+    AgentJobStepStatus,
+)
+from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
+from common.sqlalchemy_models.my_trials._general.sections import SectionList
+from common.utils.utils_websocket import websocket_manager, Message
+from my_trials.generate.new_doc.doc_models import DocumentSectionContent
+
+if TYPE_CHECKING:
+    from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+    from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+    from my_trials.generate.new_doc.handler_doc_gen_pipeline import ProtocolInfo, SectionContext
+
+logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# Public entry point
+# ============================================================================
+
+async def run_section_generation_stage(
+    *,
+    job: "AgentJob",
+    trial_id: int,
+    plan: GenerationPlan,
+    protocol_info: "ProtocolInfo",
+    section_contexts: List["SectionContext"],
+    db: AsyncSession,
+    kb_service: "KnowledgeBaseService",
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+) -> Dict[str, DocumentSectionContent]:
+    """
+    Run all section agents concurrently and return a
+    ``{section_name: DocumentSectionContent}`` mapping.
+
+    Errors in individual section agents are caught per-section so a single
+    failure does not abort the whole pipeline — the section is marked fully
+    uncertain and generation continues.
+    """
+    # Build lookup: section_type_value → SectionContext
+    ctx_by_type: Dict[str, "SectionContext"] = {
+        sc.section_type.value: sc for sc in section_contexts
+    }
+
+    # Resolve agent_type from DB for each section_id we know about
+    agent_type_by_section_id = await _resolve_agent_types(
+        db=db,
+        deliverable_id=protocol_info.deliverable_id,
+        section_ids=[sc.section_id for sc in section_contexts],
+    )
+
+    tasks = []
+    step_index = 2  # step 1 is planning
+    for strategy in plan.section_strategies:
+        if strategy.action == "skip":
+            continue
+
+        section_ctx = ctx_by_type.get(strategy.section_type)
+        if section_ctx is None:
+            logger.warning("No section context for type '%s' — skipping", strategy.section_type)
+            continue
+
+        agent_type = agent_type_by_section_id.get(section_ctx.section_id)
+        if agent_type is None:
+            logger.warning(
+                "No SectionAgentSettings configured for section_id=%d ('%s') — skipping",
+                section_ctx.section_id, section_ctx.section_name,
+            )
+            continue
+
+        tasks.append(
+            _run_one_section(
+                job=job,
+                trial_id=trial_id,
+                strategy=strategy,
+                section_ctx=section_ctx,
+                agent_type=agent_type,
+                protocol_info=protocol_info,
+                db=db,
+                kb_service=kb_service,
+                connection_id=connection_id,
+                user_id=user_id,
+                org_id=org_id,
+                step_index=step_index,
+            )
+        )
+        step_index += 1
+
+    results = await asyncio.gather(*tasks, return_exceptions=False)
+
+    sections: Dict[str, DocumentSectionContent] = {}
+    for item in results:
+        if item is not None:
+            section_name, section = item
+            sections[section_name] = section
+
+    return sections
+
+
+# ============================================================================
+# DB helper — resolve agent type per section
+# ============================================================================
+
+async def _resolve_agent_types(
+    *,
+    db: AsyncSession,
+    deliverable_id: int,
+    section_ids: List[int],
+) -> Dict[int, str]:
+    """
+    Query SectionAgentSettings JOIN AgentMaster for the given deliverable and
+    section IDs.  Returns ``{section_id: agent_type_value}`` for all rows found.
+    """
+    if not section_ids:
+        return {}
+
+    result = await db.execute(
+        select(SectionAgentSettings.section_id, AgentMaster.agent_type)
+        .join(AgentMaster, SectionAgentSettings.agent_master_id == AgentMaster.id)
+        .where(
+            and_(
+                SectionAgentSettings.deliverable_id == deliverable_id,
+                SectionAgentSettings.section_id.in_(section_ids),
+            )
+        )
+    )
+    return {row.section_id: row.agent_type.value for row in result.fetchall()}
+
+
+# ============================================================================
+# Per-section runner
+# ============================================================================
+
+async def _run_one_section(
+    *,
+    job: "AgentJob",
+    trial_id: int,
+    strategy: SectionStrategy,
+    section_ctx: "SectionContext",
+    agent_type: str,
+    protocol_info: "ProtocolInfo",
+    db: AsyncSession,
+    kb_service: "KnowledgeBaseService",
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+    step_index: int,
+) -> Optional[tuple[str, DocumentSectionContent]]:
+    """Execute one section agent run, persist the step, broadcast events."""
+    section_name = section_ctx.section_name
+
+    await websocket_manager.send_message(
+        connection_id,
+        Message(
+            type="generation_stage_start",
+            job_id=job.id,
+            stage="section_generation",
+            section_name=section_name,
+        ),
+    )
+
+    step = AgentJobStep(
+        job_id=job.id,
+        stage=AgentJobStepStage.SECTION_GENERATE,
+        step_name=f"section_{section_ctx.section_id}",
+        step_index=step_index,
+        status=AgentJobStepStatus.IN_PROGRESS,
+        started_at=datetime.now(timezone.utc),
+        input_data={
+            "section_id": section_ctx.section_id,
+            "section_name": section_name,
+            "agent_type": agent_type,
+            "action": strategy.action,
+        },
+    )
+    db.add(step)
+    await db.flush()
+
+    section: Optional[DocumentSectionContent] = None
+
+    try:
+        # ── copy_from_db path ──────────────────────────────────────────────────
+        if strategy.action == "copy_from_db":
+            section = DocumentSectionContent(
+                section_title=section_name,
+                section_name=section_name,
+            )
+            step.status = AgentJobStepStatus.COMPLETED
+            step.output_data = section.model_dump()
+            step.completed_at = datetime.now(timezone.utc)
+            await db.flush()
+            return section_name, section
+
+        uncertain_all = strategy.action == "flag_for_review"
+
+        # ── LLM generation path ────────────────────────────────────────────────
+        agent = DocSectionAgent(agent_type=agent_type)
+
+        deps = await make_doc_section_deps(
+            db_session=db,
+            deliverable_id=protocol_info.deliverable_id,
+            trial_id=trial_id,
+            org_id=org_id,
+            user_id=user_id,
+            job_id=job.id,
+            step_id=step.id,
+            kb_service=kb_service,
+            connection_id=connection_id,
+            agent_type=agent_type,
+            section_id=section_ctx.section_id,
+            section_context=_build_section_context(protocol_info, section_ctx, strategy),
+        )
+
+        prompt = _build_section_prompt(protocol_info, section_ctx, strategy)
+        section, thinking_steps = await agent.run(deps, prompt)
+
+        if uncertain_all:
+            section.uncertain_fields = [
+                f for f in section.model_fields
+                if f not in ("section_title", "section_name", "uncertain_fields")
+            ]
+
+        step.status = AgentJobStepStatus.COMPLETED
+        step.thinking_steps = thinking_steps
+        step.output_data = section.model_dump()
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+
+    except Exception as exc:
+        logger.error("Section generation failed for '%s': %s", section_name, exc, exc_info=True)
+        step.status = AgentJobStepStatus.FAILED
+        step.error_message = str(exc)
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+
+        # Stub section with all fields uncertain, so pipeline continues
+        section = DocumentSectionContent(
+            section_title=section_name,
+            section_name=section_name,
+            uncertain_fields=["subsections"],
+        )
+        await websocket_manager.send_message(
+            connection_id,
+            Message(
+                type="generation_stage_complete",
+                job_id=job.id,
+                stage="section_generation",
+                section_name=section_name,
+                uncertain_fields=section.uncertain_fields,
+                confidence=0.0,
+                error=str(exc)[:200],
+            ),
+        )
+        return section_name, section
+
+    await websocket_manager.send_message(
+        connection_id,
+        Message(
+            type="generation_stage_complete",
+            job_id=job.id,
+            stage="section_generation",
+            section_name=section_name,
+            uncertain_fields=section.uncertain_fields if section else [],
+            confidence=strategy.estimated_confidence,
+        ),
+    )
+    return section_name, section
+
+
+# ============================================================================
+# Prompt builders
+# ============================================================================
+
+def _build_section_context(
+    protocol_info: "ProtocolInfo",
+    section_ctx: "SectionContext",
+    strategy: SectionStrategy,
+) -> str:
+    parts = [
+        f"Trial: {protocol_info.trial_title or 'Untitled'}",
+        f"Conditions: {', '.join(protocol_info.conditions) if protocol_info.conditions else 'N/A'}",
+        f"Section: {section_ctx.section_name}",
+    ]
+    if section_ctx.content:
+        parts.append(f"\nApproved draft:\n{section_ctx.content[:3000]}")
+    if strategy.search_hints:
+        parts.append(f"\nSuggested KB searches: {', '.join(strategy.search_hints)}")
+    return "\n".join(parts)
+
+
+def _build_section_prompt(
+    protocol_info: "ProtocolInfo",
+    section_ctx: "SectionContext",
+    strategy: SectionStrategy,
+) -> str:
+    section_name = section_ctx.section_name
+    db_content = section_ctx.content or "(none — generate from trial context only)"
+
+    hints = ""
+    if strategy.search_hints:
+        hint_list = "\n".join(f"  - {h}" for h in strategy.search_hints)
+        hints = f"\n\nRecommended knowledge-base searches:\n{hint_list}"
+
+    rationale = f"\nPlanning rationale: {strategy.rationale}" if strategy.rationale else ""
+
+    return f"""Generate the '{section_name}' section for a regulatory document.
+
+## Trial Context
+- Title      : {protocol_info.trial_title or 'Not specified'}
+- Document ID: {protocol_info.protocol_uq_id}
+- Conditions : {', '.join(protocol_info.conditions) if protocol_info.conditions else 'Not specified'}
+- Organisation: {protocol_info.organization_name or 'Not specified'}
+
+## Background
+{protocol_info.trial_info or 'No additional context.'}
+
+## Approved Draft from Database
+{db_content}
+{rationale}{hints}
+
+## Instructions
+1. Set ``section_name`` to exactly: "{section_name}"
+2. Populate ``subsections`` with all relevant sub-topics for this section.
+3. Use search_knowledge_base to find relevant regulatory guidance and precedents.
+4. Use validate_section_quality before finalising.
+5. List any fields you are uncertain about in ``uncertain_fields``.
+6. Do NOT invent clinical data — if information is missing, note it in uncertain_fields.
+"""

@@ -2,7 +2,7 @@
 Conversation utility functions - Simple helper functions for conversation operations
 Similar to utils_section_agents.py - focused utility functions only
 """
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func, delete
@@ -103,7 +103,8 @@ async def create_message(
     content: str,
     model_id: int,
     metadata: Optional[Dict[str, Any]] = None,
-    token_count: Optional[int] = None
+    token_count: Optional[int] = None,
+    thinking_steps: Optional[List[Dict[str, Any]]] = None,
 ) -> ConversationMessage:
     """
     Create a new message and automatically update conversation counts
@@ -112,6 +113,9 @@ async def create_message(
         token_count: Optional token count for the message content (output tokens that go into context).
                     For LLM responses, this is typically the output_tokens from result.usage().
                     For user messages, estimate from content length.
+        thinking_steps: Optional list of thinking block dicts accumulated during streaming.
+                        Each entry: {"content": str, "type": "thinking"}.
+                        Stored as JSONB on the message row for full reasoning traceability.
     """
     from common.utils.util_ml import estimate_appr_token_count
     
@@ -126,7 +130,8 @@ async def create_message(
         content=content,
         model_id=model_id,
         additional_metadata=metadata or {},
-        token_count=token_count
+        token_count=token_count,
+        thinking_steps=thinking_steps or [],
     )
     db_session.add(message)
     
