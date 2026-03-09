@@ -55,7 +55,6 @@ from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sen
 from site_selection.site_feasibility.form.send_form.handler_feasibility_form_sent_add import (
     handler as add_feasibility_form_sent_handler,
     AddFeasibilityFormSentForm,
-    AddFeasibilityFormSentRequest,
 )
 
 from site_selection.site_feasibility.form.response_form.handler_feasibility_form_response_add import (
@@ -155,13 +154,13 @@ async def update_feasibility_form_question(
 # Feasibility Form (Org) APIs
 # ------------------------------------------------
 
-@site_feasibility_forms_router.get("/feasibility/form/org/list")
+@site_feasibility_forms_router.get("/feasibility/form/org/{trial_id}/{module_id}/list")
 async def list_feasibility_form_org(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    trial_id: Optional[int] = Query(None, description="Filter by trial id"),
-    site_selection_id: Optional[int] = Query(None, description="Filter by site selection id"),
+    trial_id: int,
+    module_id: int,
     status: Optional[List[str]] = Query(None, description="Filter by status", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
     search: Optional[str] = Query(None, description="Search in title/description/notes"),
@@ -175,7 +174,7 @@ async def list_feasibility_form_org(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
         trial_id=trial_id,
-        module_id=site_selection_id,
+        module_id=module_id,
         status=status,
         tags=tags,
         search=search,
@@ -189,8 +188,10 @@ async def list_feasibility_form_org(
     return await list_feasibility_form_org_handler(form, db_t)
 
 
-@site_feasibility_forms_router.get("/feasibility/form/org/get/{form_uq_id}")
+@site_feasibility_forms_router.get("/feasibility/form/org/{trial_id}/{module_id}/{form_uq_id}/get")
 async def get_feasibility_form_org(
+    trial_id: int,
+    module_id: int,
     form_uq_id: str,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
@@ -198,6 +199,8 @@ async def get_feasibility_form_org(
 ):
     """Get a single feasibility form for the active organization."""
     form = GetFeasibilityFormOrgForm(
+        trial_id=trial_id,
+        module_id=module_id,
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"]
@@ -221,8 +224,10 @@ async def add_feasibility_form_org(
     return await add_feasibility_form_org_handler(validated_form, db_t)
 
 
-@site_feasibility_forms_router.patch("/feasibility/form/org/update/{form_uq_id}")
+@site_feasibility_forms_router.patch("/feasibility/form/org/{trial_id}/{module_id}/{form_uq_id}/update")
 async def update_feasibility_form_org(
+    trial_id: int,
+    module_id: int,
     form_uq_id: str,
     form_data: UpdateFeasibilityFormOrgRequest,
     user_context: CurrentUserContext,
@@ -232,6 +237,8 @@ async def update_feasibility_form_org(
     """Partially update a feasibility form for the active organization."""
     validated_form = UpdateFeasibilityFormOrgForm(
         **form_data.model_dump(exclude_unset=True),
+        trial_id=trial_id,
+        module_id=module_id,
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
@@ -239,8 +246,10 @@ async def update_feasibility_form_org(
     return await update_feasibility_form_org_handler(validated_form, db_t)
 
 
-@site_feasibility_forms_router.put("/feasibility/form/org/edit/{form_uq_id}")
+@site_feasibility_forms_router.put("/feasibility/form/org/{trial_id}/{module_id}/{form_uq_id}/edit")
 async def edit_feasibility_form_org(
+    trial_id: int,
+    module_id: int,
     form_uq_id: str,
     form_data: EditFeasibilityFormOrgRequest,
     user_context: CurrentUserContext,
@@ -250,6 +259,8 @@ async def edit_feasibility_form_org(
     """Edit a feasibility form for the active organization."""
     validated_form = EditFeasibilityFormOrgForm(
         **form_data.model_dump(exclude_unset=True),
+        trial_id=trial_id,
+        module_id=module_id,
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
@@ -257,8 +268,10 @@ async def edit_feasibility_form_org(
     return await edit_feasibility_form_org_handler(validated_form, db_t)
 
 
-@site_feasibility_forms_router.delete("/feasibility/form/org/delete/{form_uq_id}")
+@site_feasibility_forms_router.delete("/feasibility/form/org/{trial_id}/{module_id}/{form_uq_id}/delete")
 async def delete_feasibility_form_org(
+    trial_id: int,
+    module_id: int,
     form_uq_id: str,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
@@ -266,6 +279,8 @@ async def delete_feasibility_form_org(
 ):
     """Delete a feasibility form for the active organization."""
     form = DeleteFeasibilityFormOrgForm(
+        trial_id=trial_id,
+        module_id=module_id,
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
@@ -273,8 +288,10 @@ async def delete_feasibility_form_org(
     return await delete_feasibility_form_org_handler(form, db_t)
 
 
-@site_feasibility_forms_router.post("/feasibility/form/org/publish/{form_uq_id}")
+@site_feasibility_forms_router.post("/feasibility/form/org/{trial_id}/{module_id}/{form_uq_id}/publish")
 async def publish_feasibility_form_org(
+    trial_id: int,
+    module_id: int,
     form_uq_id: str,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
@@ -282,11 +299,33 @@ async def publish_feasibility_form_org(
 ):
     """Publish a feasibility form for the active organization (sets status to active)."""
     form = PublishFeasibilityFormOrgForm(
+        trial_id=trial_id,
+        module_id=module_id,
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
     return await publish_feasibility_form_org_handler(form, db_t)
+
+
+@site_feasibility_forms_router.post("/feasibility/form/org/{trial_id}/{module_id}/{form_uq_id}/send")
+async def add_feasibility_form_sent(
+    trial_id: int,
+    module_id: int,
+    form_uq_id: str,
+    form_data: AddFeasibilityFormSentForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+):
+    """Send a feasibility form from the active org to another org."""
+    form_data.trial_id = trial_id
+    form_data.module_id = module_id
+    form_data.form_uq_id = form_uq_id
+    form_data.user_id = user_context["user_id"]
+    form_data.org_id = user_context["active_org_id"]
+
+    return await add_feasibility_form_sent_handler(form_data, db_t)
 
 
 # ------------------------------------------------
@@ -325,22 +364,6 @@ async def list_feasibility_form_sent(
         },
     )
     return await list_feasibility_form_sent_handler(form, db_t)
-
-
-@site_feasibility_forms_router.post("/feasibility/form/sent/add")
-async def add_feasibility_form_sent(
-    form_data: AddFeasibilityFormSentRequest,
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-):
-    """Send a feasibility form from the active org to another org."""
-    validated_form = AddFeasibilityFormSentForm(
-        **form_data.model_dump(),
-        user_id=user_context["user_id"],
-        org_id=user_context.get("active_org_id"),
-    )
-    return await add_feasibility_form_sent_handler(validated_form, db_t)
 
 
 @site_feasibility_forms_router.patch("/feasibility/form/sent/update/{sent_id}")

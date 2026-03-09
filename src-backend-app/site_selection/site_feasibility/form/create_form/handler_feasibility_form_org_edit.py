@@ -60,6 +60,23 @@ class EditFeasibilityFormOrgRequest(BaseModel):
 async def handler(form: EditFeasibilityFormOrgForm, db: DBSession):
 	"""Edit a feasibility form definition for an organization."""
 	try:
+		
+		# ── Permission check ─────────────────────────────────────────────
+		checker = PermissionChecker(db)
+		has_access, _ = await checker.check_module_access(
+			user_id=form.user_id,
+			org_id=form.org_id,
+			trial_id=form.trial_id,
+			module_id=form.module_id,
+			required_level=AccessLevel.MEMBER,
+		)
+		if not has_access:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Access denied: insufficient permissions to perform this action",
+				data=None,
+			)
+
 		query = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
 		)
@@ -70,22 +87,6 @@ async def handler(form: EditFeasibilityFormOrgForm, db: DBSession):
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message="Feasibility form not found",
-				data=None,
-			)
-
-		# ── Permission check ─────────────────────────────────────────────
-		checker = PermissionChecker(db)
-		has_access, _ = await checker.check_module_access(
-			user_id=form.user_id,
-			org_id=form.org_id,
-			trial_id=row.trial_id,
-			module_id=row.module_id,
-			required_level=AccessLevel.MEMBER,
-		)
-		if not has_access:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Access denied: insufficient permissions to perform this action",
 				data=None,
 			)
 

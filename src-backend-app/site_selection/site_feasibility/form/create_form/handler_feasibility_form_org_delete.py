@@ -30,31 +30,32 @@ class DeleteFeasibilityFormOrgForm(BaseModel):
 async def handler(form: DeleteFeasibilityFormOrgForm, db: DBSession):
 	"""Delete a feasibility form definition for an organization."""
 	try:
-		stmt = select(FeasibilityFormTrial).where(
-			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
-		)
-		res = await db.execute(stmt)
-		row: Optional[FeasibilityFormTrial] = res.scalar_one_or_none()
-		if row is None:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Form not found",
-				data=None,
-			)
-
 		# ── Permission check ─────────────────────────────────────────────
 		checker = PermissionChecker(db)
 		has_access, _ = await checker.check_module_access(
 			user_id=form.user_id,
 			org_id=form.org_id,
-			trial_id=row.trial_id,
-			module_id=row.module_id,
+			trial_id=form.trial_id,
+			module_id=form.module_id,
 			required_level=AccessLevel.MEMBER,
 		)
 		if not has_access:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message="Access denied: insufficient permissions to perform this action",
+				data=None,
+			)
+
+		query = select(FeasibilityFormTrial).where(
+			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
+		)
+		result = await db.execute(query)
+		row = result.scalar_one_or_none()
+
+		if not row:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Feasibility form not found or access denied",
 				data=None,
 			)
 
