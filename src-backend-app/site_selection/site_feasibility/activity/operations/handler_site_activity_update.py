@@ -25,7 +25,6 @@ class UpdateSiteSelectionActivityForm(BaseModel):
     user_id                 : Optional[int] = Field(None, description="User ID performing the update")
     trial_id                : int = Field(..., description="Trial ID (for permission check)")
     module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
-    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     priority                : Optional[str] = Field(None, description="Activity priority level")
