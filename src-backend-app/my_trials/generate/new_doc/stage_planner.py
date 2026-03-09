@@ -1,0 +1,161 @@
+"""
+Stage 1 — Generation Planning.
+
+Builds the prompt, runs the ``GenerationPlannerAgent``, persists the
+``AgentJobStep`` row, and returns the ``GenerationPlan``.
+
+Called by ``handler_doc_gen_pipeline.run_new_doc_pipeline``.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, List
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from _agents.generate.generation_planner import GenerationPlan, GenerationPlannerAgent, make_planner_deps
+from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
+from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
+from common.utils.utils_websocket import websocket_manager, Message
+
+if TYPE_CHECKING:
+    from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+    from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+    from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+        ProtocolInfo, SectionContext
+    )
+
+logger = logging.getLogger(__name__)
+
+_STEP_NAME = "generation_planning"
+_STEP_INDEX = 1
+
+
+async def run_planning_stage(
+    *,
+    job: "AgentJob",
+    trial_id: int,
+    protocol_info: "ProtocolInfo",
+    section_contexts: List["SectionContext"],
+    db: AsyncSession,
+    kb_service: "KnowledgeBaseService",
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+) -> GenerationPlan:
+    """
+    Run the planning agent and return a ``GenerationPlan``.
+
+    Side-effects:
+    - Creates / updates an ``AgentJobStep`` row.
+    - Broadcasts ``generation_stage_start`` / ``generation_stage_complete``.
+    """
+    await websocket_manager.send_message(
+        connection_id,
+        Message(type="generation_stage_start", job_id=job.id, stage="planning"),
+    )
+
+    # ── Create step row ───────────────────────────────────────────────────────
+    step = AgentJobStep(
+        job_id=job.id,
+        stage=AgentJobStepStage.PLANNING,
+        step_name=_STEP_NAME,
+        step_index=_STEP_INDEX,
+        status=AgentJobStepStatus.IN_PROGRESS,
+        started_at=datetime.now(timezone.utc),
+        input_data={"protocol_id": protocol_info.deliverable_id, "section_count": len(section_contexts)},
+    )
+    db.add(step)
+    await db.flush()  # assigns step.id without committing
+
+    try:
+        # ── Build prompt ──────────────────────────────────────────────────────
+        prompt = _build_planning_prompt(protocol_info, section_contexts)
+
+        # ── Resolve deps and run ──────────────────────────────────────────────
+        deps = await make_planner_deps(
+            db_session=db,
+            deliverable_id=protocol_info.deliverable_id,
+            trial_id=trial_id,
+            org_id=org_id,
+            user_id=user_id,
+            job_id=job.id,
+            step_id=step.id,
+            kb_service=kb_service,
+            connection_id=connection_id,
+        )
+
+        planner = GenerationPlannerAgent()
+        plan, thinking_steps = await planner.run(deps, prompt)
+
+        # ── Persist step ──────────────────────────────────────────────────────
+        step.status = AgentJobStepStatus.COMPLETED
+        step.thinking_steps = thinking_steps
+        step.output_data = plan.model_dump()
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+
+    except Exception as exc:
+        step.status = AgentJobStepStatus.FAILED
+        step.error_message = str(exc)
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+        raise
+
+    await websocket_manager.send_message(
+        connection_id,
+        Message(
+            type="generation_stage_complete",
+            job_id=job.id,
+            stage="planning",
+            questions_count=len(plan.questions_for_user),
+            overall_confidence=plan.overall_confidence,
+        ),
+    )
+
+    return plan
+
+
+# ---------------------------------------------------------------------------
+# Prompt construction
+# ---------------------------------------------------------------------------
+
+def _build_planning_prompt(
+    protocol_info: "ProtocolInfo",
+    section_contexts: List["SectionContext"],
+) -> str:
+    section_inventory = "\n".join(
+        f"  - {sc.section_type.value}: '{sc.section_name}' "
+        f"(v{sc.version_number}, status={sc.status}, ~{len(sc.content)} chars)"
+        for sc in section_contexts
+    )
+    if not section_inventory:
+        section_inventory = "  (no approved sections found in database)"
+
+    return f"""You are a medical-writing planning expert. Analyse the trial context and
+the available approved section drafts, then produce a GenerationPlan that guides
+the parallel section-generation agents.
+
+## Trial Information
+- Protocol ID  : {protocol_info.protocol_uq_id}
+- Trial ID     : {protocol_info.trial_id}
+- Version      : {protocol_info.protocol_version_name}
+- Title        : {protocol_info.trial_title or 'Not specified'}
+- Conditions   : {', '.join(protocol_info.conditions) if protocol_info.conditions else 'Not specified'}
+- Organisation : {protocol_info.organization_name or 'Not specified'}
+
+## Trial Context
+{protocol_info.trial_info or 'No additional trial context provided.'}
+
+## Approved Section Inventory
+{section_inventory}
+
+## Task
+Produce a GenerationPlan with one SectionStrategy per section. For each:
+- Choose the appropriate action (generate_fresh / copy_from_db / skip / flag_for_review)
+- If action is generate_fresh, provide 2-4 targeted KB search_hints
+- Flag any critical missing information in questions_for_user
+- Estimate confidence (0-1) based on detail available in context
+"""

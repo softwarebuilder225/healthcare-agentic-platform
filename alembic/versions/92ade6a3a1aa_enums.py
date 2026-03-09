@@ -75,8 +75,26 @@ def upgrade() -> None:
     
     create_enum_if_not_exists('agentsectiontype', ['section', 'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'], schema='my_trials')
 
+    # -----------------
+    # Agent Job ENUMS
+    # -----------------
+
+    create_enum_if_not_exists('agentjobtype', ['generate_new_doc', 'patch_existing_doc', 'section_generate'], schema='my_trials')
+
+    create_enum_if_not_exists('agentjobstatus', ['pending', 'planning', 'in_progress', 'reviewing', 'awaiting_user', 'completed', 'failed', 'cancelled'], schema='my_trials')
+
+    create_enum_if_not_exists('agentjobstepstatus', ['pending', 'in_progress', 'completed', 'failed', 'skipped'], schema='my_trials')
+
+    create_enum_if_not_exists('agentjobstepstage', ['planning', 'section_generate', 'consistency_review', 'template_patch', 'finalize'], schema='my_trials')
+
 
 def downgrade() -> None:
+    # Drop Agent Job enums
+    op.execute('DROP TYPE IF EXISTS my_trials.agentjobstepstage')
+    op.execute('DROP TYPE IF EXISTS my_trials.agentjobstepstatus')
+    op.execute('DROP TYPE IF EXISTS my_trials.agentjobstatus')
+    op.execute('DROP TYPE IF EXISTS my_trials.agentjobtype')
+
     # Drop Agent enums
     op.execute('DROP TYPE IF EXISTS my_trials.agentsectiontype')
     op.execute('DROP TYPE IF EXISTS my_trials.agenttype')

@@ -607,36 +607,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_kb_research_agent_results_knowledge_base_id', 'kb_research_agent_results', ['knowledge_base_id'], 'my_trials')
 
     # --------------------------------------------
-    # Indexes for Document Generation Tables
-    # --------------------------------------------
-
-    # document_templates table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'document_templates', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_document_templates_deliverable_id', 'document_templates', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_document_templates_is_active', 'document_templates', ['is_active'], 'my_trials')
-    
-    # GIN index for template_mapping JSONB
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_document_templates_template_mapping_gin 
-        ON my_trials.document_templates USING GIN (template_mapping)
-    """)
-
-    # generated_documents table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'generated_documents', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_generated_documents_deliverable_id', 'generated_documents', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_generated_documents_template_id', 'generated_documents', ['template_id'], 'my_trials')
-    
-    # GIN indexes for JSONB fields
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_generated_documents_sections_included_gin 
-        ON my_trials.generated_documents USING GIN (sections_included)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_generated_documents_generation_metadata_gin 
-        ON my_trials.generated_documents USING GIN (generation_metadata)
-    """)
-
-    # --------------------------------------------
     # Indexes for My Trials Schema - Team Tables
     # --------------------------------------------
 
