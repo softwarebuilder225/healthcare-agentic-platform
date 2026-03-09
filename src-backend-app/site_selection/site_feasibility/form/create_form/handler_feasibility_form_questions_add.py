@@ -72,13 +72,6 @@ async def handler(
 ):
 	"""Create a new feasibility form question in the global bank."""
 	try:
-		if not await check_kitsa_admin_status(form.user_id, db):
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Permission denied: User is not a Kitsa admin",
-				data=None
-			)
-
 		question_id = form.question_id
 
 		new_question = FeasibilityFormQuestion(

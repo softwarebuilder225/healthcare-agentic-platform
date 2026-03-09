@@ -30,6 +30,7 @@ class EditFeasibilityFormOrgForm(BaseModel):
 
 	user_id: int = Field(..., description="User id editing the form")
 	org_id: int = Field(..., description="Organization id owning the form")
+	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
 
@@ -59,6 +60,7 @@ class EditFeasibilityFormOrgRequest(BaseModel):
 async def handler(form: EditFeasibilityFormOrgForm, db: DBSession):
 	"""Edit a feasibility form definition for an organization."""
 	try:
+		
 		# ── Permission check ─────────────────────────────────────────────
 		checker = PermissionChecker(db)
 		has_access, _ = await checker.check_module_access(
@@ -77,7 +79,6 @@ async def handler(form: EditFeasibilityFormOrgForm, db: DBSession):
 
 		query = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
-			FeasibilityFormTrial.org_id == form.org_id,
 		)
 		result = await db.execute(query)
 		row = result.scalar_one_or_none()
@@ -85,7 +86,7 @@ async def handler(form: EditFeasibilityFormOrgForm, db: DBSession):
 		if not row:
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
-				message="Feasibility form not found or access denied",
+				message="Feasibility form not found",
 				data=None,
 			)
 
@@ -140,11 +141,11 @@ if __name__ == "__main__":
 
 	request = EditFeasibilityFormOrgForm(
 		org_id=1,
-		user_id=41,
-		form_uq_id="ff-bd608331",
+		user_id=69,
+		form_uq_id="ff-ccec2453",
 		description="Updated description",
 		notes="Edited via handler test",
 	)
 
-	result = test_handler(handler, request, stage="dev")
+	result = test_handler(handler, request, stage="dev", db="t")
 	print(result)
