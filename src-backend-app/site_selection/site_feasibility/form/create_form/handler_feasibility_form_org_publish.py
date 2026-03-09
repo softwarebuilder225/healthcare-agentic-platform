@@ -20,7 +20,6 @@ class PublishFeasibilityFormOrgForm(BaseModel):
 	org_id: int = Field(..., description="Organization id owning the form")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 	form_uq_id: str = Field(..., min_length=1)
 
 	publish_note: Optional[str] = None
