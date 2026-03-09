@@ -2,7 +2,7 @@ from typing     import Optional, List
 from fastapi    import APIRouter, Query
 
 from common.db.multi_db_dependencies    import WebsiteDB, PortalDB
-from common.auth.dependencies           import CurrentUserContext
+from common.auth.dependencies           import CurrentUserContext, KitsaAdminContext
 
 from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_add import handler as add_feasibility_form_question_handler, AddFeasibilityFormQuestionForm
 from site_selection.site_feasibility.form.create_form.handler_feasibility_form_questions_get import handler as get_feasibility_form_questions_handler, GetFeasibilityFormQuestionsForm
@@ -126,7 +126,7 @@ async def list_feasibility_form_questions(
 @site_feasibility_forms_router.post("/feasibility/form/questions/add")
 async def add_feasibility_form_question(
     question_data: AddFeasibilityFormQuestionForm,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
 ):
@@ -200,6 +200,7 @@ async def get_feasibility_form_org(
     form = GetFeasibilityFormOrgForm(
         form_uq_id=form_uq_id,
         user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"]
     )
     return await get_feasibility_form_org_handler(form, db_t)
 
