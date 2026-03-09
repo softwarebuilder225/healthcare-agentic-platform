@@ -18,13 +18,13 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateSiteSelectionActivityForm(BaseModel):
     """Request model for updating a site selection activity"""
-    activity_id             : int = Field(..., description="Activity ID to update")
-    site_selection_site_id  : int = Field(..., description="Site Selection Site ID")
+    activity_id             : Optional[int] = Field(None, description="Activity ID to update")
+    site_selection_site_id  : Optional[int] = Field(None, description="Site Selection Site ID")
 
     org_id                  : Optional[int] = Field(None, description="Organization ID")
     user_id                 : Optional[int] = Field(None, description="User ID performing the update")
-    trial_id                : int = Field(..., description="Trial ID (for permission check)")
-    module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
+    trial_id                : Optional[int] = Field(None, description="Trial ID (for permission check)")
+    module_id               : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
 
     # Fields that can be updated
     priority                : Optional[str] = Field(None, description="Activity priority level")
@@ -68,7 +68,7 @@ async def handler(form: UpdateSiteSelectionActivityForm, db: DBSession = None):
             MySiteSelectionSites.trial_id == form.trial_id,
             MySiteSelectionSites.module_id == form.module_id,
         )
-        
+
         site_result = await db.execute(site_query)
         site_selection_site = site_result.scalar_one_or_none()
 
@@ -84,7 +84,7 @@ async def handler(form: UpdateSiteSelectionActivityForm, db: DBSession = None):
             SiteSelectionActivity.id == form.activity_id,
             SiteSelectionActivity.site_selection_site_id == form.site_selection_site_id
         )
-        
+
         activity_result = await db.execute(activity_query)
         activity = activity_result.scalar_one_or_none()
 
@@ -94,7 +94,7 @@ async def handler(form: UpdateSiteSelectionActivityForm, db: DBSession = None):
                 message="Activity not found or does not belong to the specified site",
                 data=None
             )
-        
+
         # Update priority if provided
         if form.priority is not None:
             try:
@@ -106,25 +106,25 @@ async def handler(form: UpdateSiteSelectionActivityForm, db: DBSession = None):
                     message=f"Invalid priority: {form.priority}. Valid priorities: {[e.value for e in PriorityType]}",
                     data=None
                 )
-        
+
         # Update tags if provided
         if form.tags is not None:
             # Convert tags to set to remove duplicates, then back to list
             activity.tags = list(set(form.tags))
-        
+
         # Update notes if provided
         if form.notes is not None:
             activity.notes = form.notes
 
         # Commit changes
         await db.commit()
-        
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Activity updated successfully",
             data=None
         )
-        
+
     except Exception as e:
         logger.error(f"Error updating activity: {str(e)}")
         await db.rollback()
@@ -151,7 +151,7 @@ if __name__ == "__main__":
         tags=["updated", "important"],
         notes="Activity has been updated with new information"
     )
-    
+
     print("Testing update activity:")
     result = test_handler(handler, request, stage='dev', db="t")
     print(result)
