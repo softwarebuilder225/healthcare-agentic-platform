@@ -1,0 +1,197 @@
+"""
+Stage 1 (existing-doc) — Diff planning agent.
+
+Extracts text from the uploaded DOCX, compares each section against the
+approved DB drafts, and produces an ``ExistingDocPlan`` with proposed
+replacements.
+
+The plan *always* sets ``questions_for_user`` so the orchestrator pauses
+the job for user confirmation before any patching begins.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from io import BytesIO
+from typing import List, Optional, TYPE_CHECKING
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from _agents.generate.existing_doc_planner import (
+    ExistingDocPlan,
+    ExistingDocPlannerAgent,
+    make_existing_doc_planner_deps,
+)
+from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
+from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
+from common.utils.utils_websocket import websocket_manager, Message
+
+if TYPE_CHECKING:
+    from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+    from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+    from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+        ProtocolInfo,
+        SectionContext,
+    )
+
+logger = logging.getLogger(__name__)
+
+_STEP_NAME = "existing_doc_planning"
+_STEP_INDEX = 1
+
+
+async def run_existing_doc_planning_stage(
+    *,
+    job: "AgentJob",
+    trial_id: int,
+    protocol_info: "ProtocolInfo",
+    section_contexts: List["SectionContext"],
+    uploaded_s3_key: str,
+    db: AsyncSession,
+    kb_service: "KnowledgeBaseService",
+    connection_id: str,
+    user_id: int,
+    org_id: int,
+) -> ExistingDocPlan:
+    """
+    Extract uploaded-doc section text, compare with DB drafts, produce plan.
+
+    Side-effects:
+    - Creates an ``AgentJobStep`` row.
+    - Broadcasts stage events.
+    """
+    await websocket_manager.send_message(
+        connection_id,
+        Message(type="generation_stage_start", job_id=job.id, stage="planning"),
+    )
+
+    step = AgentJobStep(
+        job_id=job.id,
+        stage=AgentJobStepStage.PLANNING,
+        step_name=_STEP_NAME,
+        step_index=_STEP_INDEX,
+        status=AgentJobStepStatus.IN_PROGRESS,
+        started_at=datetime.now(timezone.utc),
+        input_data={"uploaded_s3_key": uploaded_s3_key},
+    )
+    db.add(step)
+    await db.flush()
+
+    try:
+        # ── Download and extract text from the uploaded DOCX ─────────────────
+        doc_text = await _extract_docx_text(uploaded_s3_key)
+
+        # ── Build comparison prompt ───────────────────────────────────────────
+        prompt = _build_existing_doc_prompt(protocol_info, section_contexts, doc_text)
+
+        # ── Run the planning agent ────────────────────────────────────────────
+        deps = await make_existing_doc_planner_deps(
+            db_session=db,
+            deliverable_id=protocol_info.deliverable_id,
+            trial_id=trial_id,
+            org_id=org_id,
+            user_id=user_id,
+            job_id=job.id,
+            step_id=step.id,
+            kb_service=kb_service,
+            connection_id=connection_id,
+        )
+
+        planner = ExistingDocPlannerAgent()
+        plan, thinking_steps = await planner.run(deps, prompt)
+
+        # ── Persist step ──────────────────────────────────────────────────────
+        step.status = AgentJobStepStatus.COMPLETED
+        step.thinking_steps = thinking_steps
+        step.output_data = plan.model_dump()
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+
+    except Exception as exc:
+        step.status = AgentJobStepStatus.FAILED
+        step.error_message = str(exc)
+        step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
+        raise
+
+    await websocket_manager.send_message(
+        connection_id,
+        Message(
+            type="generation_stage_complete",
+            job_id=job.id,
+            stage="planning",
+            replacements_proposed=len(plan.proposed_replacements),
+            questions_count=len(plan.questions_for_user),
+        ),
+    )
+    return plan
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+async def _extract_docx_text(s3_key: str) -> str:
+    """Download the uploaded DOCX from S3 and extract plain text."""
+    try:
+        from common.media.storage import S3MediaStorage
+        from common.utils.config_settings import get_settings
+        from docx import Document
+
+        def _download_and_extract() -> str:
+            sc = S3MediaStorage()
+            sc.bucket = get_settings().DATASTORE_BUCKET
+            doc_bytes = sc.download(s3_key)
+            if not doc_bytes:
+                raise RuntimeError(f"Failed to download uploaded doc: {s3_key}")
+            doc = Document(BytesIO(doc_bytes))
+            paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+            return "\n".join(paragraphs)
+
+        return await asyncio.get_event_loop().run_in_executor(None, _download_and_extract)
+    except Exception as exc:
+        logger.error("DOCX text extraction failed for %s: %s", s3_key, exc)
+        return "(failed to extract document text)"
+
+
+def _build_existing_doc_prompt(
+    protocol_info: "ProtocolInfo",
+    section_contexts: List["SectionContext"],
+    uploaded_doc_text: str,
+) -> str:
+    db_summaries = "\n".join(
+        f"\n### {sc.section_name} (v{sc.version_number}, {sc.status})\n{sc.content[:800]}"
+        for sc in section_contexts
+    ) or "(no approved sections found in database)"
+
+    return f"""You are a medical-writing expert performing a surgical document review.
+
+## Trial Information
+- Title    : {protocol_info.trial_title or 'Not specified'}
+- Protocol : {protocol_info.protocol_uq_id}
+- Version  : {protocol_info.protocol_version_name}
+
+## Uploaded Document (extracted text)
+{uploaded_doc_text[:8000]}
+
+## Approved Database Drafts
+{db_summaries}
+
+## Task
+Compare each section in the uploaded document against the approved database drafts.
+Produce an ExistingDocPlan with:
+
+1. One ProposedReplacement per section:
+   - proposed_action: replace / keep / merge / flag_conflict
+   - existing_summary: 2-3 sentence summary of uploaded content
+   - new_summary: 2-3 sentence summary of DB draft
+   - diff_reason: why they differ
+   - conflict_severity: none / minor / major
+
+2. questions_for_user: list every proposed replacement as a confirmation question
+   (e.g., "Replace Section X with the approved draft? Reason: [diff_reason]")
+   This list MUST be non-empty — the user must confirm before any patching.
+
+Be conservative: flag_conflict if the existing text contains data not in the DB draft.
+"""

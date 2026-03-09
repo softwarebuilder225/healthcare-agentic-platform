@@ -105,7 +105,15 @@ STAGE=prd alembic downgrade -1
 # Alembics
 
 13616dc93e75 - Initial DB & Schema
+92ade6a3a1aa - Enums
+abbfeaadfb67 - My Trials
+f2baacb99586 - My Trial Agents
+ab500bdb2700 - My Trial Access
+c804f644f5c5 - My Trial Indexes
 
+4114d6a9efa5 - Site Selection Schema & Enums
+9ba8d6816373 - Site Selection
+3fff98a3d307 - Site Selection Indexes
 
 
 ## 4. Locally Test Python Code

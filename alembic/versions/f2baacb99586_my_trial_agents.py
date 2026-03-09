@@ -34,6 +34,14 @@ def upgrade() -> None:
                       'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
                       'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary',
                       name='agenttype', schema='my_trials', create_type=False)
+    agent_job_type = ENUM('generate_new_doc', 'patch_existing_doc', 'section_generate',
+                          name='agentjobtype', schema='my_trials', create_type=False)
+    agent_job_status = ENUM('pending', 'planning', 'in_progress', 'reviewing', 'awaiting_user', 'completed', 'failed', 'cancelled',
+                            name='agentjobstatus', schema='my_trials', create_type=False)
+    agent_job_step_status = ENUM('pending', 'in_progress', 'completed', 'failed', 'skipped',
+                                 name='agentjobstepstatus', schema='my_trials', create_type=False)
+    agent_job_step_stage = ENUM('planning', 'section_generate', 'consistency_review', 'template_patch', 'finalize',
+                                name='agentjobstepstage', schema='my_trials', create_type=False)
 
     # =============================================================================
     # Agent Models
@@ -567,18 +575,25 @@ def upgrade() -> None:
     )
 
     # =============================================================================
-    # Document Generation
+    # Agent Jobs (generic platform tables for all generation workflows)
     # =============================================================================
-    
-    create_table_safely('document_templates',
+
+    create_table_safely('agent_jobs',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=True),
-        sa.Column('name', sa.String(255), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('template_file_path', sa.String(500), nullable=True),
-        sa.Column('template_mapping', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
+        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
+        sa.Column('conversation_id', sa.BigInteger(), nullable=True),
+        sa.Column('job_type', agent_job_type, nullable=False),
+        sa.Column('status', agent_job_status, nullable=False, server_default='pending'),
+        sa.Column('current_stage', agent_job_step_stage, nullable=True),
+        sa.Column('total_steps', sa.Integer(), nullable=True, server_default='0'),
+        sa.Column('completed_steps', sa.Integer(), nullable=True, server_default='0'),
+        sa.Column('plan', postgresql.JSONB(), server_default='[]', nullable=True),
+        sa.Column('result', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('checkpoint_data', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('error_message', sa.Text(), nullable=True),
+        sa.Column('started_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -587,19 +602,26 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.conversations.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
 
-    create_table_safely('generated_documents',
+    create_table_safely('agent_job_steps',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
-        sa.Column('template_id', sa.BigInteger(), nullable=True),
-        sa.Column('file_path', sa.String(500), nullable=True),
-        sa.Column('file_name', sa.String(255), nullable=True),
-        sa.Column('sections_included', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('generation_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('job_id', sa.BigInteger(), nullable=False),
+        sa.Column('stage', agent_job_step_stage, nullable=False),
+        sa.Column('step_name', sa.String(255), nullable=False),
+        sa.Column('step_index', sa.Integer(), nullable=False),
+        sa.Column('status', agent_job_step_status, nullable=False, server_default='pending'),
+        sa.Column('input_data', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('output_data', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('thinking_steps', postgresql.JSONB(), server_default='[]', nullable=True),
+        sa.Column('tool_calls', postgresql.JSONB(), server_default='[]', nullable=True),
+        sa.Column('error_message', sa.Text(), nullable=True),
+        sa.Column('started_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -607,17 +629,25 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['template_id'], ['my_trials.document_templates.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['job_id'], ['my_trials.agent_jobs.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
+
+    # Add thinking_steps to conversation_messages
+    op.add_column(
+        'conversation_messages',
+        sa.Column('thinking_steps', postgresql.JSONB(), server_default='[]', nullable=True),
+        schema='my_trials'
+    )
+
 
 
 def downgrade() -> None:
     # Drop tables in reverse dependency order
-    op.drop_table('generated_documents', schema='my_trials')
-    op.drop_table('document_templates', schema='my_trials')
+    op.drop_table('agent_job_steps', schema='my_trials')
+    op.drop_table('agent_jobs', schema='my_trials')
+    op.drop_column('conversation_messages', 'thinking_steps', schema='my_trials')
     op.drop_table('kb_research_agent_results', schema='my_trials')
     op.drop_table('knowledge_base', schema='my_trials')
     op.drop_table('kb_research_agent_embeddings', schema='my_trials')
