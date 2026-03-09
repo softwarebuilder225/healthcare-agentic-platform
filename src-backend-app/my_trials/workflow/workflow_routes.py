@@ -9,7 +9,8 @@ from my_trials.workflow.stage.handler_stage_list         import handler as stage
 from my_trials.workflow.stage.handler_stage_advance      import handler as stage_advance_handler, AdvanceStageForm
 from my_trials.workflow.stage.handler_stage_edit_start   import handler as stage_edit_start_handler, EditStartForm
 from my_trials.workflow.stage.handler_stage_edit_finish  import handler as stage_edit_finish_handler, EditFinishForm
-from my_trials.workflow.stage.handler_stage_activity     import handler as stage_activity_handler, GetStageActivityForm
+from my_trials.workflow.activity.handler_activity_list   import handler as activity_list_handler, GetActivityListForm
+from my_trials.workflow.activity.handler_activity_detail import handler as activity_detail_handler, GetActivityDetailForm
 
 # Content handlers
 from my_trials.workflow.content.handler_content_get      import handler as content_get_handler, GetContentForm
@@ -18,13 +19,10 @@ from my_trials.workflow.content.handler_content_save     import handler as conte
 # Comment handlers
 from my_trials.workflow.comments.handler_comment_add          import handler as add_comment_handler, AddSectionCommentForm
 from my_trials.workflow.comments.handler_comment_reply_add    import handler as add_reply_comment_handler, AddReplyCommentForm
-from my_trials.workflow.comments.handler_comment_delete       import handler as delete_comment_handler, DeleteSectionCommentForm
-from my_trials.workflow.comments.handler_comment_details      import handler as get_comment_detail_handler, GetContentCommentsForm
-from my_trials.workflow.comments.handler_comment_edit         import handler as edit_comment_handler, EditSectionCommentForm
-
-from my_trials.workflow.comments.handler_feedback_details     import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
-from my_trials.workflow.comments.handler_feedback_update      import handler as update_feedback_handler, UpdateSectionFeedbackForm
-from my_trials.workflow.comments.handler_feedback_delete      import handler as delete_feedback_handler, DeleteSectionFeedbackForm
+from my_trials.workflow.comments.handler_comment_delete       import handler as delete_comment_handler, DeleteCommentForm
+from common.sqlalchemy_models.my_trials._main.enum            import CommentType
+from my_trials.workflow.comments.handler_comment_details      import handler as get_comments_handler, GetCommentsForm
+from my_trials.workflow.comments.handler_comment_edit         import handler as edit_comment_handler, EditCommentForm
 
 
 workflow_router = APIRouter()
@@ -69,26 +67,48 @@ async def advance_stage(
     return await stage_advance_handler(request_data, db_t)
 
 
-@workflow_router.get("/stage/activity/{deliverable_id}/{section_id}")
-async def get_stage_activity(
+@workflow_router.get("/activity/list/{section_id}/{stage_id}/{trial_id}")
+async def get_activity_list(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
-    module_id: int,
+    stage_id: int,
     trial_id: int,
     db_m: WebsiteDB,
-    db_t: PortalDB
+    db_t: PortalDB,
 ):
-    """Get workflow activity log for a section."""
-    request_data = GetStageActivityForm(
+    """Get the activity log for a section (no content or comments)."""
+    request_data = GetActivityListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
         section_id=section_id,
-        module_id=module_id,
-        trial_id=trial_id
+        stage_id=stage_id,
+        trial_id=trial_id,
     )
-    return await stage_activity_handler(request_data, db_t)
+    return await activity_list_handler(request_data, db_t)
+
+
+@workflow_router.get("/activity/detail/{association_id}/{section_id}/{stage_id}/{trial_id}")
+async def get_activity_detail(
+    user_context: CurrentUserContext,
+    association_id: int,
+    section_id: int,
+    stage_id: int,
+    trial_id: int,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    include_comments: bool = False,
+):
+    """Get a single activity entry with content snapshot and optional comment/feedback snapshot."""
+    request_data = GetActivityDetailForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        association_id=association_id,
+        section_id=section_id,
+        stage_id=stage_id,
+        trial_id=trial_id,
+        include_comments=include_comments,
+    )
+    return await activity_detail_handler(request_data, db_t)
 
 
 @workflow_router.post("/stage/lock/{deliverable_id}/{section_id}/{stage_id}")
@@ -182,12 +202,12 @@ async def save_content(
 # COMMENT ROUTES
 # ================================================
 
-@workflow_router.post("/comments/add/{deliverable_id}/{section_id}/{stage_id}/{association_id}")
+@workflow_router.post("/comments/add/{section_id}/{stage_id}/{trial_id}/{association_id}")
 async def add_section_comment(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
     stage_id: int,
+    trial_id: int,
     association_id: int,
     request_data: AddSectionCommentForm,
     db_m: WebsiteDB,
@@ -196,9 +216,9 @@ async def add_section_comment(
     """Add a comment to a section's active association."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
     request_data.stage_id = stage_id
+    request_data.trial_id = trial_id
     request_data.association_id = association_id
     return await add_comment_handler(request_data, db_t)
 
@@ -224,71 +244,97 @@ async def add_reply_comment(
     return await add_reply_comment_handler(request_data, db_t)
 
 
-@workflow_router.delete("/comments/{deliverable_id}/{section_id}/{stage_id}/{association_id}/{comment_id}")
+@workflow_router.delete("/comments/{section_id}/{stage_id}/{trial_id}/{comment_id}")
 async def delete_section_comment(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    association_id: int,
+    trial_id: int,
     comment_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
     """Soft-delete a comment (and its thread if it is a root comment)."""
-    request_data = DeleteSectionCommentForm(
+    request_data = DeleteCommentForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
+        trial_id=trial_id,
         section_id=section_id,
         stage_id=stage_id,
-        association_id=association_id,
+        comment_type=CommentType.COMMENT,
         comment_id=comment_id
     )
     return await delete_comment_handler(request_data, db_t)
 
 
-@workflow_router.get("/comments/detail/{deliverable_id}/{section_id}/{stage_id}/{association_id}")
-async def get_content_comments(
+@workflow_router.get("/comments/detail/{section_id}/{stage_id}/{trial_id}")
+async def get_section_comments(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    association_id: int,
+    trial_id: int,
     db_m: WebsiteDB,
-    db_t: PortalDB
+    db_t: PortalDB,
+    association_id: Optional[int] = None,
+    include_deleted: bool = False,
 ):
-    """Get all comments for a specific association."""
-    request_data = GetContentCommentsForm(
+    """Get all inline comments (with anchor data) for a section."""
+    request_data = GetCommentsForm(
+        comment_type=CommentType.COMMENT,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
-        deliverable_id=deliverable_id,
+        trial_id=trial_id,
         section_id=section_id,
         stage_id=stage_id,
-        association_id=association_id
+        association_id=association_id,
+        include_deleted=include_deleted,
     )
-    return await get_comment_detail_handler(request_data, db_t)
+    return await get_comments_handler(request_data, db_t)
 
 
-@workflow_router.put("/comments/{deliverable_id}/{section_id}/{stage_id}/{association_id}/{comment_id}")
-async def edit_section_comment(
+@workflow_router.get("/feedback/detail/{section_id}/{stage_id}/{trial_id}")
+async def get_section_feedbacks(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    association_id: int,
+    trial_id: int,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    association_id: Optional[int] = None,
+    include_deleted: bool = False,
+):
+    """Get all general feedbacks for a section."""
+    request_data = GetCommentsForm(
+        comment_type=CommentType.FEEDBACK,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        trial_id=trial_id,
+        section_id=section_id,
+        stage_id=stage_id,
+        association_id=association_id,
+        include_deleted=include_deleted,
+    )
+    return await get_comments_handler(request_data, db_t)
+
+
+@workflow_router.put("/comments/{section_id}/{stage_id}/{trial_id}/{comment_id}")
+async def edit_section_comment(
+    user_context: CurrentUserContext,
+    section_id: int,
+    stage_id: int,
+    trial_id: int,
     comment_id: int,
-    request_data: EditSectionCommentForm,
+    request_data: EditCommentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
     """Edit a comment's text or resolve/unresolve it."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
     request_data.stage_id = stage_id
-    request_data.association_id = association_id
+    request_data.trial_id = trial_id
+    request_data.comment_type = CommentType.COMMENT
     request_data.comment_id = comment_id
     return await edit_comment_handler(request_data, db_t)
 
@@ -297,66 +343,48 @@ async def edit_section_comment(
 # FEEDBACK ROUTES
 # ================================================
 
-@workflow_router.get("/feedback/detail/{deliverable_id}/{section_id}/{stage_id}")
-async def get_section_feedbacks(
-    user_context: CurrentUserContext,
-    deliverable_id: int,
-    section_id: int,
-    stage_id: int,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """Get all feedbacks across all associations for a section."""
-    request_data = GetSectionFeedbacksForm(
-        org_id=user_context['active_org_id'],
-        user_id=user_context['user_id'],
-        deliverable_id=deliverable_id,
-        section_id=section_id,
-        stage_id=stage_id
-    )
-    return await get_feedback_detail_handler(request_data, db_t)
-
-
-@workflow_router.patch("/feedback/{deliverable_id}/{section_id}/{stage_id}/{feedback_id}")
+@workflow_router.patch("/feedback/{section_id}/{stage_id}/{trial_id}/{feedback_id}")
 async def update_section_feedback(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
     stage_id: int,
+    trial_id: int,
     feedback_id: int,
-    request_data: UpdateSectionFeedbackForm,
+    request_data: EditCommentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
     """Update a feedback's text or resolution status."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
     request_data.stage_id = stage_id
-    request_data.feedback_id = feedback_id
-    return await update_feedback_handler(request_data, db_t)
+    request_data.trial_id = trial_id
+    request_data.comment_type = CommentType.FEEDBACK
+    request_data.comment_id = feedback_id
+    return await edit_comment_handler(request_data, db_t)
 
 
-@workflow_router.delete("/feedback/{deliverable_id}/{section_id}/{stage_id}/{feedback_id}")
+@workflow_router.delete("/feedback/{section_id}/{stage_id}/{trial_id}/{feedback_id}")
 async def delete_section_feedback(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
     stage_id: int,
+    trial_id: int,
     feedback_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
     """Soft-delete a feedback (and its replies if it is a root feedback)."""
-    request_data = DeleteSectionFeedbackForm(
+    request_data = DeleteCommentForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
+        trial_id=trial_id,
         section_id=section_id,
         stage_id=stage_id,
-        feedback_id=feedback_id
+        comment_type=CommentType.FEEDBACK,
+        comment_id=feedback_id
     )
-    return await delete_feedback_handler(request_data, db_t)
+    return await delete_comment_handler(request_data, db_t)
 
 
