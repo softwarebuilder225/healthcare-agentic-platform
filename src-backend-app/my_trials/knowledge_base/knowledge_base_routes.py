@@ -61,7 +61,6 @@ async def list_knowledge_base(
         module_id=module_id,
         deliverable_id=deliverable_id,
         section_id=section_id,
-        is_kitsa_admin=user_context.get('is_kitsa_admin', False),
         document_name=document_name,
         source_type=source_type,
         pagination=PaginationRequest(
@@ -106,8 +105,7 @@ async def delete_knowledge_base(
         kb_id=kb_id,
         module_id=module_id,
         deliverable_id=deliverable_id,
-        section_id=section_id,
-        is_kitsa_admin=user_context.get('is_kitsa_admin', False)
+        section_id=section_id
     )
     
     return await delete_knowledge_base_handler(request_data, db_t)
@@ -155,8 +153,7 @@ async def update_knowledge_base(
         deliverable_id=deliverable_id,
         section_id=section_id,
         tags=tags_list,
-        notes=notes,
-        is_kitsa_admin=user_context.get('is_kitsa_admin', False)
+        notes=notes
     )
     
     return await update_knowledge_base_handler(request_data, db_t)

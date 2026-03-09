@@ -39,7 +39,6 @@ class KScribeSectionListForm(BaseModel):
     deliverable_id: int
     user_id: int
     org_id: int
-    is_kitsa_admin: bool = False
 
 
 async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardResponse:
@@ -83,20 +82,19 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
         virtual: List[dict] = []
 
         for section, is_virtual in rows:
-            if not form.is_kitsa_admin:
-                # Always check section-level access — respects DENY even when
-                # deliverable/module/trial grants VIEW+
-                has_access, _ = await checker.check_section_access(
-                    user_id=form.user_id,
-                    org_id=form.org_id,
-                    trial_id=form.trial_id,
-                    module_id=form.module_id,
-                    deliverable_id=form.deliverable_id,
-                    section_id=section.id,
-                    required_level=AccessLevel.VIEW,
-                )
-                if not has_access:
-                    continue
+            # Always check section-level access — respects DENY even when
+            # deliverable/module/trial grants VIEW+
+            has_access, _ = await checker.check_section_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                deliverable_id=form.deliverable_id,
+                section_id=section.id,
+                required_level=AccessLevel.VIEW,
+            )
+            if not has_access:
+                continue
 
             entry = {
                 "id": section.id,
