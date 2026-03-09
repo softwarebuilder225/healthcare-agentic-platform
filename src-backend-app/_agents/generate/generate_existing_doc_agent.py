@@ -17,8 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, RunContext
 
 from _agents._agent_config import AgentConfigManager
-from _agents.generate.doc_section_agent import (
-    DocSectionAgentDeps as BatchSectionAgentDeps,
+from _agents.generate.generate_doc_agent import (
+    GenerateDocAgentDeps as BatchSectionAgentDeps,
     THINKING_BUDGET_TOKENS,
     _broadcast,
 )
@@ -97,13 +97,13 @@ class ExistingDocPlan(BaseModel):
 EXISTING_DOC_PLANNER_AGENT_TYPE = "batch_existing_doc_planner"
 
 
-class ExistingDocPlannerAgent:
+class GenerateExistingDocAgent:
     """
     Wraps the pydantic-ai existing-document planning agent.
 
     Usage::
 
-        planner = ExistingDocPlannerAgent()
+        planner = GenerateExistingDocAgent()
         plan, thinking_steps = await planner.run(deps, comparison_prompt)
     """
 
@@ -123,8 +123,8 @@ class ExistingDocPlannerAgent:
             model_settings=self._thinking_settings(deps),
         )
 
-        from _agents.generate.doc_section_agent import DocSectionAgent
-        thinking_steps = DocSectionAgent._extract_thinking(result)
+        from _agents.generate.generate_doc_agent import GenerateDocAgent
+        thinking_steps = GenerateDocAgent._extract_thinking(result)
 
         await _broadcast(
             deps,

@@ -1,17 +1,17 @@
 """
-doc_section_agent.py
+generate_doc_agent.py
 
 DB-driven document section agent for the regulatory document generation pipeline.
 
 Replaces the previous hardcoded batch_section_agent_base.py + batch_section_agents.py
-registry pattern.  A single ``DocSectionAgent`` class handles any section type —
+registry pattern.  A single ``GenerateDocAgent`` class handles any section type —
 the section context, system prompt, model, and capabilities are all resolved from
 the database (SectionAgentSettings → AgentMaster → AgentModelList) at runtime.
 
 Public API
 ----------
-DocSectionAgentDeps         — pydantic-ai dependency model
-DocSectionAgent             — the agent class (generic output_type)
+GenerateDocAgentDeps        — pydantic-ai dependency model
+GenerateDocAgent            — the agent class (generic output_type)
 make_doc_section_deps(...)  — factory that resolves DB config and builds deps
 """
 from __future__ import annotations
@@ -40,8 +40,8 @@ THINKING_BUDGET_TOKENS = 8_000
 # Dependencies
 # ============================================================================
 
-class DocSectionAgentDeps(BaseModel):
-    """Injected dependencies for every DocSectionAgent run."""
+class GenerateDocAgentDeps(BaseModel):
+    """Injected dependencies for every GenerateDocAgent run."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     db_session: AsyncSession
@@ -67,7 +67,7 @@ class DocSectionAgentDeps(BaseModel):
 # Agent
 # ============================================================================
 
-class DocSectionAgent:
+class GenerateDocAgent:
     """
     Generic document section agent.
 
@@ -77,7 +77,7 @@ class DocSectionAgent:
 
     Usage::
 
-        agent = DocSectionAgent(agent_type="objectives_endpoints")
+        agent = GenerateDocAgent(agent_type="objectives_endpoints")
         section, thinking_steps = await agent.run(deps, prompt)
     """
 
@@ -93,7 +93,7 @@ class DocSectionAgent:
 
     async def run(
         self,
-        deps: DocSectionAgentDeps,
+        deps: GenerateDocAgentDeps,
         prompt: str,
     ) -> tuple[DocumentSectionContent, List[Dict[str, Any]]]:
         """
@@ -115,24 +115,24 @@ class DocSectionAgent:
     # Agent construction (cached per instance)
     # ------------------------------------------------------------------
 
-    async def _get_or_create_agent(self, deps: DocSectionAgentDeps) -> Agent:
+    async def _get_or_create_agent(self, deps: GenerateDocAgentDeps) -> Agent:
         if self._agent is None:
             self._agent = self._build_agent(deps)
             self._register_tools()
         return self._agent
 
-    def _build_agent(self, deps: DocSectionAgentDeps) -> Agent:
+    def _build_agent(self, deps: GenerateDocAgentDeps) -> Agent:
         is_bedrock, bedrock_model = get_bedrock_model_config(deps.config.model_path)
         model = bedrock_model if is_bedrock else deps.config.model_path
         return Agent(
             model=model,
             system_prompt=deps.config.system_prompt,
-            deps_type=DocSectionAgentDeps,
+            deps_type=GenerateDocAgentDeps,
             output_type=self.output_type,
             retries=2,
         )
 
-    def _thinking_settings(self, deps: DocSectionAgentDeps) -> Dict[str, Any]:
+    def _thinking_settings(self, deps: GenerateDocAgentDeps) -> Dict[str, Any]:
         is_bedrock, _ = get_bedrock_model_config(deps.config.model_path)
         if is_bedrock:
             return {"thinking": {"type": "enabled", "budget_tokens": THINKING_BUDGET_TOKENS}}
@@ -146,7 +146,7 @@ class DocSectionAgent:
 
         @self._agent.tool(retries=2)
         async def search_knowledge_base(
-            ctx: RunContext[DocSectionAgentDeps],
+            ctx: RunContext[GenerateDocAgentDeps],
             query: str,
             max_results: int = 4,
         ) -> List[Dict[str, Any]]:
@@ -174,7 +174,7 @@ class DocSectionAgent:
 
         @self._agent.tool(retries=1)
         async def validate_section_quality(
-            ctx: RunContext[DocSectionAgentDeps],
+            ctx: RunContext[GenerateDocAgentDeps],
             draft_json: str,
             validation_focus: str = "completeness, regulatory compliance, consistency",
         ) -> Dict[str, Any]:
@@ -251,7 +251,7 @@ class DocSectionAgent:
 # Internal helper
 # ============================================================================
 
-async def _broadcast(deps: DocSectionAgentDeps, msg_type: str, **kwargs) -> None:
+async def _broadcast(deps: GenerateDocAgentDeps, msg_type: str, **kwargs) -> None:
     """Fire-and-forget: send a live progress message to the connected client."""
     try:
         await websocket_manager.send_message(
@@ -280,7 +280,7 @@ async def make_doc_section_deps(
     agent_type: str,
     section_id: Optional[int] = None,
     section_context: str = "",
-) -> DocSectionAgentDeps:
+) -> GenerateDocAgentDeps:
     """
     Resolve agent config from DB and build deps.
 
@@ -292,7 +292,7 @@ async def make_doc_section_deps(
     """
     config_manager = AgentConfigManager(db_session)
     config = await config_manager.get_agent_config(deliverable_id, agent_type, section_id)
-    return DocSectionAgentDeps(
+    return GenerateDocAgentDeps(
         db_session=db_session,
         deliverable_id=deliverable_id,
         trial_id=trial_id,

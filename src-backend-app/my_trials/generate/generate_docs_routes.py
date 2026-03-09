@@ -1,11 +1,11 @@
 """
 REST routes for the document generation pipeline.
 
-These routes complement the WebSocket interface:
-- POST  /generate          → create a new-doc job, return {job_id}
-- POST  /generate/existing → create an existing-doc job, return {job_id}
-- GET   /generate/{job_id} → job status + steps
-- PATCH /generate/{job_id}/answer → submit user answers to a paused job
+Mounted at /my-trials/generate — all routes follow the pattern /action/{trial_id}/{deliverable_id}:
+- POST  /new/{trial_id}/{deliverable_id}                  → create a new-doc job, return {job_id}
+- POST  /existing/{trial_id}/{deliverable_id}             → create an existing-doc job, return {job_id}
+- GET   /status/{trial_id}/{deliverable_id}/{job_id}      → job status + steps
+- PATCH /answer/{trial_id}/{deliverable_id}/{job_id}      → submit user answers to a paused job
 
 The POST routes create the AgentJob stub synchronously (so job_id is returned
 immediately) then hand off to a background task that opens its own DB sessions
@@ -52,7 +52,7 @@ async def _run_new_doc_bg(
     org_id: int,
 ) -> None:
     """Background task: opens fresh DB sessions and runs the new-doc pipeline."""
-    from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+    from my_trials.generate.new_doc.handler_doc_generate import (
         run_new_doc_pipeline,
     )
 
@@ -150,7 +150,7 @@ class JobStatusResponse(BaseModel):
 # Routes
 # ============================================================================
 
-@generate_router.post("/generate")
+@generate_router.post("/new/{trial_id}/{deliverable_id}")
 async def start_new_doc_generation(
     trial_id: int,
     deliverable_id: int,
@@ -216,7 +216,7 @@ async def start_new_doc_generation(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@generate_router.post("/generate/existing")
+@generate_router.post("/existing/{trial_id}/{deliverable_id}")
 async def start_existing_doc_generation(
     trial_id: int,
     deliverable_id: int,
@@ -280,7 +280,7 @@ async def start_existing_doc_generation(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@generate_router.get("/generate/{job_id}")
+@generate_router.get("/status/{trial_id}/{deliverable_id}/{job_id}")
 async def get_job_status(
     trial_id: int,
     deliverable_id: int,
@@ -347,7 +347,7 @@ async def get_job_status(
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@generate_router.patch("/generate/{job_id}/answer")
+@generate_router.patch("/answer/{trial_id}/{deliverable_id}/{job_id}")
 async def submit_answers(
     trial_id: int,
     deliverable_id: int,

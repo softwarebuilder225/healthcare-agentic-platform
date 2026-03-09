@@ -119,7 +119,7 @@ handler_doc_gen_pipeline.run_new_doc_pipeline()
         │
         ├── STAGE 1: Planning  (status → PLANNING)
         │       stage_planner.run_planning_stage()
-        │           └── GenerationPlannerAgent.run()            ← _agents/generate/generation_planner.py
+        │           └── GenerateDocPlannerAgent.run()             ← _agents/generate/generation_planner.py
         │               ├── Claude 3.5 Sonnet (Bedrock, extended thinking)
         │               ├── tool: search_knowledge_base          ← KnowledgeBaseService
         │               └── returns GenerationPlan
@@ -144,7 +144,7 @@ handler_doc_gen_pipeline.run_new_doc_pipeline()
         │               → generate via LLM + mark all fields uncertain
         │
         │           action = "generate_fresh"
-        │               → DocSectionAgent(agent_type).run()  ← _agents/generate/doc_section_agent.py
+        │               → GenerateDocAgent(agent_type).run()  ← _agents/generate/generate_doc_agent.py
         │                   ├── Claude 3.5 Sonnet (extended thinking, budget_tokens=8000)
         │                   ├── tool: search_knowledge_base
         │                   ├── tool: validate_section_quality
@@ -203,7 +203,7 @@ handler_existing_doc_generate.run_existing_doc_pipeline()
         ├── STAGE 1: Planning  (status → PLANNING)
         │       agent_existing_doc_planner.run_existing_doc_planning_stage()
         │           ├── _extract_docx_text()  — downloads uploaded DOCX from S3, extracts plain text
-        │           └── ExistingDocPlannerAgent.run()   ← _agents/generate/existing_doc_planner.py
+        │           └── GenerateExistingDocAgent.run()   ← _agents/generate/generate_existing_doc_agent.py
         │               ├── Claude 3.5 Sonnet (extended thinking)
         │               ├── Compares existing DOCX text with new approved DB content
         │               └── returns ExistingDocPlan
@@ -342,10 +342,10 @@ src-backend-app/
 │   └── handler_doc_generation_websocket.py   ← WS entry point, 3 actions
 │
 ├── my_trials/generate/
-│   ├── generate_routes.py                    ← REST entry point, 4 routes
+│   ├── generate_docs_routes.py               ← REST entry point, 4 routes
 │   │
 │   ├── new_doc/
-│   │   ├── handler_doc_gen_pipeline.py       ← DTOs, DB helpers, run_new_doc_pipeline
+│   │   ├── handler_doc_generate.py           ← DTOs, DB helpers, run_new_doc_pipeline
 │   │   ├── stage_planner.py                  ← Stage 1 orchestration
 │   │   ├── stage_section_generator.py        ← Stage 2 orchestration (parallel, DB-driven)
 │   │   ├── stage_consistency_review.py       ← Stage 3 map-reduce (dynamic pairs)
@@ -363,9 +363,9 @@ src-backend-app/
 │       └── template_resolver.py             ← S3 template lookup
 │
 └── _agents/generate/
-    ├── doc_section_agent.py                  ← DocSectionAgent (generic, all sections)
+    ├── generate_doc_agent.py                 ← GenerateDocAgent (generic, all sections)
     ├── generation_planner.py                 ← GenerationPlannerAgent
-    └── existing_doc_planner.py              ← ExistingDocPlannerAgent
+    └── generate_existing_doc_agent.py        ← GenerateExistingDocAgent
 ```
 
 ### DB Tables Written
