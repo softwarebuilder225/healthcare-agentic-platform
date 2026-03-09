@@ -92,34 +92,10 @@ class AddedActivityResponse(BaseModel):
 async def handler(
     form: Optional[AddSiteSelectionActivityForm], 
     db: DBSession,
-    error: Optional[str] = None
 ):
     """Main handler for adding site selection activities"""
     try:
-        # Handle parsing errors from route
-        if error:
-            logger.error(f"Request parsing error: {error}")
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=error,
-                data=None
-            )
-        
-        if form is None:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Invalid request data",
-                data=None
-            )
-        
-        if not form.org_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Organization ID is required",
-                data=None
-            )
-        
-        # ── Permission check ─────────────────────────────────────────────
+        # Permission check
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(
             user_id=form.user_id,
@@ -221,8 +197,8 @@ async def handler(
                     
                     upload_key = generate_random_key()
                     s3_prefix = get_site_activity_prefix(
-                        trial_id=form.trial_id,
-                        module_id=form.module_id,
+                        org_id=form.org_id,
+                        site_selection=form.module_id,
                         site_id=site_selection_site.site_id,
                         activity_id=new_activity.id
                     )

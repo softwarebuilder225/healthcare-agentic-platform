@@ -27,7 +27,6 @@ class SiteSelectionSitesListForm(BaseModel):
     org_id          : int                   = Field(..., description="Organization ID")
     trial_id        : int                   = Field(..., description="Trial ID")
     module_id       : int                   = Field(..., description="Site Selection module ID")
-    is_kitsa_admin  : bool                  = Field(False, description="Whether the user is a Kitsa admin")
     status          : Optional[List[str]]   = Field(None, description="List of site statuses to filter by")
     tags            : Optional[List[str]]   = Field(None, description="List of tags to filter by")
     notes           : Optional[str]         = Field(None, description="Search notes field")
@@ -127,21 +126,20 @@ class SiteSelectionStatisticsResponse(BaseModel):
 async def handler(form: SiteSelectionSitesListForm, db_t: AsyncSession, db_m: AsyncSession):
     try:
         # ── Permission check ──────────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db_t)
-            has_access, _ = await checker.check_module_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                required_level=AccessLevel.VIEW,
+        checker = PermissionChecker(db_t)
+        has_access, _ = await checker.check_module_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            required_level=AccessLevel.VIEW,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Access denied: insufficient permissions to view sites",
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Access denied: insufficient permissions to view sites",
-                    data=None,
-                )
 
         page  = form.pagination.page
         limit = form.pagination.limit
