@@ -34,7 +34,6 @@ class EditSiteSelectionDocumentForm(BaseModel):
     org_id                          : int = Field(None, description="Organization ID")
     trial_id                        : int = Field(None, description="Trial ID (for permission check)")
     module_id                       : int = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin                  : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     title                           : Optional[str] = Field(None, description="Document title")

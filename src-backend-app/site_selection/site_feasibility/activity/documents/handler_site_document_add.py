@@ -42,7 +42,6 @@ class AddSiteSelectionDocumentsForm(BaseModel):
     org_id                      : int = None
     trial_id                    : int = Field(None, description="Trial ID (for permission check)")
     module_id                   : int = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin              : bool = Field(False, description="Whether the user is a Kitsa admin")
     documents                   : List[DocumentUploadInfo]
 
     model_config = {

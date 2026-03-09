@@ -46,7 +46,6 @@ class AddSiteSelectionActivityForm(BaseModel):
     module_id: int
     user_id: Optional[int] = None
     org_id: Optional[int] = None
-    is_kitsa_admin: bool = False
     activity_type: str
     activity_detail: Optional[str] = None
     activity_info: Optional[Dict[str, Any]] = None

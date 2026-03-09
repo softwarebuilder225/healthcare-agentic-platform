@@ -54,7 +54,6 @@ class GetSiteSelectionDocumentsForm(BaseModel):
     org_id                  : int = Field(None, description="Organization ID")
     trial_id                : int = Field(None, description="Trial ID (for permission check)")
     module_id               : int = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Optional filters
     document_type           : Optional[List[str]] = Field(None, description="List of document types to filter by")
@@ -70,7 +69,6 @@ class GetSiteSelectionDocumentsForm(BaseModel):
                 "org_id": 456,
                 "trial_id": 789,
                 "module_id": 101,
-                "is_kitsa_admin": False,
                 "document_type": ["protocol", "ICF"],
                 "version_number": 1.0,
                 "search_query": "consent"
