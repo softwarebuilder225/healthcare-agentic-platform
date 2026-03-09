@@ -22,7 +22,6 @@ class ListDataHubItemsForm(BaseModel):
 	user_id: int
 	org_id: int
 	my_trials_id: int
-	is_kitsa_admin: bool = False
 	category: Optional[str] = None
 	source: Optional[str] = None
 	file_type: Optional[str] = None
@@ -74,67 +73,64 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 		items = result.scalars().all()
 
 		# ── Step 2: Permission filter ─────────────────────────────────────
-		# Kitsa admins see everything; otherwise get trial access summary
-		# and filter accordingly.
-		if not form.is_kitsa_admin:
-			checker = PermissionChecker(db)
-			summary = await checker.get_trial_access_summary(
-				user_id=form.user_id,
-				org_id=form.org_id,
-				trial_id=form.my_trials_id,
-			)
+		checker = PermissionChecker(db)
+		summary = await checker.get_trial_access_summary(
+			user_id=form.user_id,
+			org_id=form.org_id,
+			trial_id=form.my_trials_id,
+		)
 
-			has_broad = summary.get("broad_access", False)
+		has_broad = summary.get("broad_access", False)
 
-			if not has_broad and items:
-				# User has granular access - filter items by accessible modules/deliverables
-				accessible_modules = set(summary.get("accessible_modules", []))
-				accessible_deliverables = set(summary.get("accessible_deliverables", []))
+		if not has_broad and items:
+			# User has granular access - filter items by accessible modules/deliverables
+			accessible_modules = set(summary.get("accessible_modules", []))
+			accessible_deliverables = set(summary.get("accessible_deliverables", []))
+			
+			# Fetch all associations for all items
+			item_ids = [i.id for i in items]
+			assoc_rows = (await db.execute(
+				select(MyTrialDataHubAssociations).where(
+					MyTrialDataHubAssociations.data_hub_id.in_(item_ids)
+				)
+			)).scalars().all()
+
+			# Group associations by item
+			item_assoc_map: dict = {}
+			for a in assoc_rows:
+				item_assoc_map.setdefault(a.data_hub_id, []).append(a)
+
+			# Filter: include item if it has no associations (trial-wide doc)
+			# or if ANY association is accessible to the user.
+			# A trial-only association (trial_id set, module/deliverable null) is also trial-wide.
+			filtered = []
+			for item in items:
+				assocs = item_assoc_map.get(item.id, [])
+				if not assocs:
+					# No associations = trial-wide doc = accessible (user has some access to trial)
+					filtered.append(item)
+					continue
 				
-				# Fetch all associations for all items
-				item_ids = [i.id for i in items]
-				assoc_rows = (await db.execute(
-					select(MyTrialDataHubAssociations).where(
-						MyTrialDataHubAssociations.data_hub_id.in_(item_ids)
-					)
-				)).scalars().all()
-
-				# Group associations by item
-				item_assoc_map: dict = {}
-				for a in assoc_rows:
-					item_assoc_map.setdefault(a.data_hub_id, []).append(a)
-
-				# Filter: include item if it has no associations (trial-wide doc)
-				# or if ANY association is accessible to the user.
-				# A trial-only association (trial_id set, module/deliverable null) is also trial-wide.
-				filtered = []
-				for item in items:
-					assocs = item_assoc_map.get(item.id, [])
-					if not assocs:
-						# No associations = trial-wide doc = accessible (user has some access to trial)
-						filtered.append(item)
-						continue
-					
-					# Check if user has access to any of the associated modules/deliverables
-					accessible = False
-					for a in assocs:
-						if a.module_id is None and a.deliverable_id is None:
-							# Trial-only association = trial-wide doc, always accessible
+				# Check if user has access to any of the associated modules/deliverables
+				accessible = False
+				for a in assocs:
+					if a.module_id is None and a.deliverable_id is None:
+						# Trial-only association = trial-wide doc, always accessible
+						accessible = True
+						break
+					elif a.module_id is not None:
+						if a.module_id in accessible_modules:
 							accessible = True
 							break
-						elif a.module_id is not None:
-							if a.module_id in accessible_modules:
-								accessible = True
-								break
-						elif a.deliverable_id is not None:
-							if a.deliverable_id in accessible_deliverables:
-								accessible = True
-								break
-					
-					if accessible:
-						filtered.append(item)
+					elif a.deliverable_id is not None:
+						if a.deliverable_id in accessible_deliverables:
+							accessible = True
+							break
 				
-				items = filtered
+				if accessible:
+					filtered.append(item)
+			
+			items = filtered
 
 		# ── Step 3: Apply association filters (on the allowed set) ────────
 		if form.associated_deliverable_id is not None or form.associated_module_id is not None or form.associated_trial_id is not None:

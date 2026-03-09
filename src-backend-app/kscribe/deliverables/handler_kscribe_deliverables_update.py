@@ -34,8 +34,6 @@ class KScribeDeliverableUpdateForm(BaseModel):
     module_id: int      = Field(..., description="Module ID")
     user_id: int        = Field(..., description="ID of the requesting user")
     org_id: int         = Field(..., description="Organisation ID of the requesting user")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa platform admin")
-
     # Updateable fields – all optional so callers only send what they want to change
     status: Optional[str]       = Field(None, description="New deliverable status")
     tags:   Optional[List[str]] = Field(None, description="Tags to set (replaces existing list)")
@@ -88,25 +86,24 @@ async def handler(form: KScribeDeliverableUpdateForm, db: AsyncSession) -> Stand
             )
 
         # ── Step 3: Permission check ─────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db)
-            has_access, access_level = await checker.check_deliverable_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                deliverable_id=form.deliverable_id,
-                required_level=AccessLevel.MEMBER,
+        checker = PermissionChecker(db)
+        has_access, access_level = await checker.check_deliverable_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            deliverable_id=form.deliverable_id,
+            required_level=AccessLevel.MEMBER,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=(
+                    f"Insufficient permissions to update this deliverable. "
+                    f"Required: MEMBER, Current: {access_level.value}"
+                ),
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=(
-                        f"Insufficient permissions to update this deliverable. "
-                        f"Required: MEMBER, Current: {access_level.value}"
-                    ),
-                    data=None,
-                )
 
         # ── Step 4: Apply updates ────────────────────────────────────────────
         if "status" in update_fields:
