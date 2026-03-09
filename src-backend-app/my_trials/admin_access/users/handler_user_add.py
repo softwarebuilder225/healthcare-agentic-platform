@@ -3,13 +3,18 @@ Handler: Add User
 Add a user to the trial user registry (MyTrialUser / my_trial_users)
 """
 
+import logging
 from pydantic import BaseModel, Field
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUser
+
+
+logger = logging.getLogger(__name__)
 
 
 class AddUserForm(BaseModel):
@@ -35,6 +40,7 @@ async def handler(form: AddUserForm, db: AsyncSession) -> StandardResponse:
     Returns:
         StandardResponse with user registry record data
     """
+    checker = PermissionChecker(db)
     try:
         # Check if record already exists (UQ on trial_id + user_id + org_id)
         existing_result = await db.execute(
@@ -60,6 +66,8 @@ async def handler(form: AddUserForm, db: AsyncSession) -> StandardResponse:
             existing.updated_by = form.user_id
             await db.commit()
             await db.refresh(existing)
+            await checker.invalidate_user_cache(form.target_user_id, form.target_org_id, form.trial_id)
+
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message="User reactivated successfully",
@@ -79,6 +87,7 @@ async def handler(form: AddUserForm, db: AsyncSession) -> StandardResponse:
         db.add(user)
         await db.commit()
         await db.refresh(user)
+        await checker.invalidate_user_cache(form.target_user_id, form.target_org_id, form.trial_id)
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

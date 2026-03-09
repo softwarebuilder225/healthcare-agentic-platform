@@ -1,4 +1,5 @@
 import logging
+from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -18,8 +19,8 @@ class SaveContentForm(BaseModel):
     stage_id        : int = Field(..., description="Stage ID")
     content_id      : int = Field(..., description="ID of the StageContent to update")
     content_text    : str = Field(..., description="Updated content text")
-    user_id         : int = Field(..., description="User ID of the requester")
-    org_id          : int = Field(..., description="Organization ID")
+    user_id         : Optional[int] = Field(default=None, description="User ID of the requester")
+    org_id          : Optional[int] = Field(default=None, description="Organization ID")
 
 
 async def handler(form: SaveContentForm, db: DBSession):

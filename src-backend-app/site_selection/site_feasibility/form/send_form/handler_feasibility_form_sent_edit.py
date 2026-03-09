@@ -32,7 +32,6 @@ class EditFeasibilityFormSentForm(BaseModel):
 	org_id: int = Field(..., description="Active org id")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 	_normalize_optional_strings = field_validator("status", "notes")(strip_optional_string)
 	_normalize_status = field_validator("status")(lambda v: strip_optional_string(v).lower() if v is not None else None)

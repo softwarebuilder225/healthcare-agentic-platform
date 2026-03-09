@@ -23,7 +23,6 @@ class DeleteFeasibilityFormOrgForm(BaseModel):
 	org_id: int = Field(..., description="Organization id owning the form")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 	_normalize_form_uq_id = field_validator("form_uq_id")(strip_required_string)
 

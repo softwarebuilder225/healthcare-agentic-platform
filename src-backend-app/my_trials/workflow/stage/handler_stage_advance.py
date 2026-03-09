@@ -20,8 +20,8 @@ class AdvanceStageForm(BaseModel):
     target_stage_id : int = Field(..., description="ID of the stage to move to")
     action          : str = Field(..., description="Transition action label (e.g. advance, retreat, approve, reject)")
     comments        : Optional[str] = Field(default=None, description="Optional comments for this transition")
-    user_id         : int = Field(..., description="User ID of the requester")
-    org_id          : int = Field(..., description="Organization ID")
+    user_id         : Optional[int] = Field(default=None, description="User ID of the requester")
+    org_id          : Optional[int] = Field(default=None, description="Organization ID")
 
 
 async def handler(form: AdvanceStageForm, db: DBSession):
