@@ -1,15 +1,17 @@
 """
-handler_doc_gen_pipeline.py
+handler_doc_generate.py
 
 Core DTOs, DB helpers, and the new-document generation pipeline orchestrator.
 
 Public exports
 --------------
+RunNewDocPipelineForm             — request form DTO
+handler(form, db_t, db_m)         — testable entry point (use db='mt' with test_handler)
 ProtocolInfo                      — protocol metadata DTO
 SectionContext                    — per-section content DTO (from DB)
 get_protocol_information(...)     → Optional[ProtocolInfo]
 get_section_contexts(...)         → List[SectionContext]
-run_new_doc_pipeline(...)         → None  (main entry point)
+run_new_doc_pipeline(...)         → None  (called by handler)
 resume_with_answers(...)          → None  (WS resume helper)
 """
 from __future__ import annotations
@@ -41,6 +43,43 @@ from common.sqlalchemy_models.user.org import Organization
 from common.utils.utils_websocket import websocket_manager, Message
 
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# Request form
+# ============================================================================
+
+class RunNewDocPipelineForm(BaseModel):
+    """Request form for the new-document generation pipeline."""
+    deliverable_id: int = Field(..., description="Deliverable to generate a document for")
+    job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
+    connection_id: str = Field(..., description="WebSocket connection ID for progress events")
+    user_id: int
+    org_id: int
+
+
+# ============================================================================
+# Testable entry point
+# ============================================================================
+
+async def handler(
+    form: RunNewDocPipelineForm,
+    db_t: AsyncSession,
+) -> None:
+    """
+    Testable entry point.  Called with ``db='t'`` via ``test_handler``.
+    Uses the portal session for both ``db_t`` and ``db_m``.
+    """
+    await run_new_doc_pipeline(
+        deliverable_id=form.deliverable_id,
+        job_id=form.job_id,
+        db_m=db_t,
+        db_t=db_t,
+        connection_id=form.connection_id,
+        user_id=form.user_id,
+        org_id=form.org_id,
+    )
+
 
 
 # ============================================================================
@@ -257,7 +296,7 @@ async def run_new_doc_pipeline(
     Orchestrate the new-document generation pipeline.
 
     Stage 0  — Fetch protocol info + section contexts.
-    Stage 1  — Planning (GenerationPlannerAgent).
+    Stage 1  — Planning (GenerateDocPlannerAgent).
     Stage 2  — Parallel section generation (DocSectionAgents, DB-driven).
     Stage 3  — Consistency review (map-reduce, LLM-identified pairs).
     Stage 4  — Template patch (fill DOCX → upload to S3).
@@ -437,3 +476,18 @@ async def resume_with_answers(
         user_id=user_id,
         org_id=org_id,
     )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    req = RunNewDocPipelineForm(
+        deliverable_id=42,
+        job_id=None,
+        connection_id="test-connection",
+        user_id=1,
+        org_id=1,
+    )
+
+    result = test_handler(handler, req, stage='dev', db='t')
+    print(result)

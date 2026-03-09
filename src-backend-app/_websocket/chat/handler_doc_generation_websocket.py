@@ -73,7 +73,7 @@ async def handler_generate_new_doc(
          all WebSocket events, and DB writes.
     """
     try:
-        from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+        from my_trials.generate.new_doc.handler_doc_generate import (
             run_new_doc_pipeline,
         )
         await run_new_doc_pipeline(
@@ -137,7 +137,7 @@ async def handler_generate_answer(
     persist them, and resume the appropriate pipeline.
     """
     try:
-        from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+        from my_trials.generate.new_doc.handler_doc_generate import (
             resume_with_answers,
         )
         await resume_with_answers(

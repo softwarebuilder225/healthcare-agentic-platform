@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents.doc_section_agent import DocSectionAgent, make_doc_section_deps
+from _agents.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
 from _agents.generate.generation_planner import GenerationPlan, SectionStrategy
 from common.sqlalchemy_models.my_trials._agent.agent import AgentMaster, SectionAgentSettings
 from common.sqlalchemy_models.my_trials._agent.enum import (
@@ -39,7 +39,7 @@ from my_trials.generate.new_doc.doc_models import DocumentSectionContent
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-    from my_trials.generate.new_doc.handler_doc_gen_pipeline import ProtocolInfo, SectionContext
+    from my_trials.generate.new_doc.handler_doc_generate import ProtocolInfo, SectionContext
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +226,7 @@ async def _run_one_section(
         uncertain_all = strategy.action == "flag_for_review"
 
         # ── LLM generation path ────────────────────────────────────────────────
-        agent = DocSectionAgent(agent_type=agent_type)
+        agent = GenerateDocAgent(agent_type=agent_type)
 
         deps = await make_doc_section_deps(
             db_session=db,

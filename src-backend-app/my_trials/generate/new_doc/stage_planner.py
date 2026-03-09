@@ -1,10 +1,10 @@
 """
 Stage 1 — Generation Planning.
 
-Builds the prompt, runs the ``GenerationPlannerAgent``, persists the
+Builds the prompt, runs the ``GenerateDocPlannerAgent``, persists the
 ``AgentJobStep`` row, and returns the ``GenerationPlan``.
 
-Called by ``handler_doc_gen_pipeline.run_new_doc_pipeline``.
+Called by ``handler_doc_generate.run_new_doc_pipeline``.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents.generate.generation_planner import GenerationPlan, GenerationPlannerAgent, make_planner_deps
+from _agents.generate.generation_planner import GenerationPlan, GenerateDocPlannerAgent, make_planner_deps
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
 from common.utils.utils_websocket import websocket_manager, Message
@@ -23,7 +23,7 @@ from common.utils.utils_websocket import websocket_manager, Message
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-    from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+    from my_trials.generate.new_doc.handler_doc_generate import (
         ProtocolInfo, SectionContext
     )
 
@@ -87,7 +87,7 @@ async def run_planning_stage(
             connection_id=connection_id,
         )
 
-        planner = GenerationPlannerAgent()
+        planner = GenerateDocPlannerAgent()
         plan, thinking_steps = await planner.run(deps, prompt)
 
         # ── Persist step ──────────────────────────────────────────────────────

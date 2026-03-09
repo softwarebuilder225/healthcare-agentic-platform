@@ -34,6 +34,21 @@ from _agents.csr.agent_efficacy_evaluation import EfficacyEvaluationAgent
 from _agents.csr.agent_safety_evaluation import SafetyEvaluationAgent
 from _agents.csr.agent_discussion_conclusions import DiscussionConclusionsAgent
 
+# Generate pipeline agents (DB-driven batch generation, not chat-based)
+from _agents.generate.generate_doc_agent import GenerateDocAgent, GenerateDocAgentDeps, make_doc_section_deps
+from _agents.generate.generation_planner import (
+    GenerateDocPlannerAgent,
+    GenerationPlan,
+    make_planner_deps,
+    PLANNING_AGENT_TYPE,
+)
+from _agents.generate.generate_existing_doc_agent import (
+    GenerateExistingDocAgent,
+    ExistingDocPlan,
+    make_existing_doc_planner_deps,
+    EXISTING_DOC_PLANNER_AGENT_TYPE,
+)
+
 
 class SectionAgentFactory:
     """Factory for creating section agents"""
@@ -84,6 +99,40 @@ class SectionAgentFactory:
     def create_protocol_generation_agent() -> ProtocolGenerationAgent:
         """Create a dedicated protocol generation agent"""
         return ProtocolGenerationAgent()
+
+    # ------------------------------------------------------------------
+    # Generate pipeline agents
+    # These use GenerateDocAgentDeps (job/pipeline context) rather than
+    # SectionAgentDeps (chat context), so they don't extend BaseSectionAgent.
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def create_generation_planner() -> GenerateDocPlannerAgent:
+        """Create a new-document generation planner agent."""
+        return GenerateDocPlannerAgent()
+
+    @staticmethod
+    def create_existing_doc_planner() -> GenerateExistingDocAgent:
+        """Create an existing-document surgical-replacement planner agent."""
+        return GenerateExistingDocAgent()
+
+    @staticmethod
+    def create_doc_section_agent(agent_type: str) -> GenerateDocAgent:
+        """
+        Create a DB-driven document section agent for the given agent_type.
+
+        The agent_type string must match an AgentMaster.agent_type row in the
+        database (e.g. ``"objectives_endpoints"``, ``"study_design"``).
+        """
+        return GenerateDocAgent(agent_type=agent_type)
+
+    @staticmethod
+    def get_generate_agent_types() -> list[str]:
+        """Return the agent_type strings for all generate pipeline agents."""
+        return [
+            PLANNING_AGENT_TYPE,              # "batch_generation_planner"
+            EXISTING_DOC_PLANNER_AGENT_TYPE,  # "batch_existing_doc_planner"
+        ]
 
     @staticmethod
     def get_all_section_types() -> list[str]:
