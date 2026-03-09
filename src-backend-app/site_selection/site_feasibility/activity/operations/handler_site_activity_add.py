@@ -222,8 +222,8 @@ async def handler(
                     
                     upload_key = generate_random_key()
                     s3_prefix = get_site_activity_prefix(
-                        trial_id=form.trial_id,
-                        module_id=form.module_id,
+                        org_id=form.org_id,
+                        site_selection=form.module_id,
                         site_id=site_selection_site.site_id,
                         activity_id=new_activity.id
                     )
