@@ -263,13 +263,12 @@ class KnowledgeBaseService:
                 clean_date = sanitize_text(item.date) if item.date else None
                 
                 values.append({
-                    "deliverable_id": self.deliverable_id,
                     "conversation_id": conversation_id,
                     "title": clean_title,
                     "url": clean_url,
-                    "snippet": clean_snippet,  # Use 'snippet' column name, not 'summary'
-                    "date": clean_date,  # Add date from Perplexity results
-                    "in_kb": False  # Not yet added to knowledge base
+                    "snippet": clean_snippet,
+                    "date": clean_date,
+                    "in_kb": False
                 })
             
             if not values:
@@ -277,15 +276,14 @@ class KnowledgeBaseService:
                 return
             
             # Bulk insert with upsert on conflict
-            # If URL already exists for this protocol+conversation, update the record with new data
-            # This refreshes the updated_at timestamp and updates title/snippet if they changed
+            # If URL already exists for this conversation, update the record with new data
             stmt = insert(KnowledgeBaseResearchAgentResults).values(values)
             stmt = stmt.on_conflict_do_update(
-                index_elements=['deliverable_id', 'url', 'conversation_id'],
+                index_elements=['conversation_id', 'url'],
                 set_={
                     'title': stmt.excluded.title,
-                    'snippet': stmt.excluded.snippet,  # Use 'snippet' column name, not 'summary'
-                    'date': stmt.excluded.date,  # Update date if it changed
+                    'snippet': stmt.excluded.snippet,
+                    'date': stmt.excluded.date,
                 }
             )
             
@@ -390,10 +388,9 @@ class KnowledgeBaseHelper:
                 clean_title = sanitize_text(item.get('title'))
                 clean_url = sanitize_text(item.get('url'))
                 values.append({
-                    "deliverable_id": self.knowledge_base_deps.deliverable_id,
                     "conversation_id": conversation_id,
-                    "title": clean_title,  # Use sanitized title
-                    "url": clean_url,      # Use sanitized URL
+                    "title": clean_title,
+                    "url": clean_url,
                     "date": date_obj,
                 })
 
@@ -403,9 +400,9 @@ class KnowledgeBaseHelper:
 
             # Prepare the insert statement for KnowledgeBaseResearchAgentResults
             stmt = insert(KnowledgeBaseResearchAgentResults).values(values)
-            # Use ON CONFLICT DO NOTHING to handle duplicates based on the unique constraint
+            # Use ON CONFLICT DO NOTHING to handle duplicates based on the unique constraint (conversation_id, url)
             stmt = stmt.on_conflict_do_nothing(
-                index_elements=['deliverable_id', 'url', 'conversation_id']
+                index_elements=['conversation_id', 'url']
             ).returning(
                 KnowledgeBaseResearchAgentResults.title,
                 KnowledgeBaseResearchAgentResults.url

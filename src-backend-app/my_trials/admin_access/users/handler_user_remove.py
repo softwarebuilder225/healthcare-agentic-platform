@@ -2,14 +2,18 @@
 Handler: Remove User
 Remove a user from the trial user registry (soft delete via is_active=False)
 """
-
-from pydantic import BaseModel, Field
+import logging
 from typing import Optional
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import MyTrialUser
+
+
+logger = logging.getLogger(__name__)
 
 
 class RemoveUserForm(BaseModel):
@@ -32,6 +36,7 @@ async def handler(form: RemoveUserForm, db: AsyncSession) -> StandardResponse:
     Returns:
         StandardResponse confirming removal
     """
+    checker = PermissionChecker(db)
     try:
         result = await db.execute(
             select(MyTrialUser).where(
@@ -52,6 +57,7 @@ async def handler(form: RemoveUserForm, db: AsyncSession) -> StandardResponse:
         user.is_active = False
         user.updated_by = form.user_id
         await db.commit()
+        await checker.invalidate_user_cache(form.target_user_id, form.target_org_id, form.trial_id)    
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

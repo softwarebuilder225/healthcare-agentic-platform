@@ -96,7 +96,6 @@ async def get_kscribe_deliverable_list(
         module_id=module_id,
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"],
-        is_kitsa_admin=_is_kitsa_admin(user_context),
     )
     return await list_deliverables_handler(form, db)
 
@@ -123,7 +122,6 @@ async def patch_kscribe_deliverable(
     update_data.deliverable_id = deliverable_id
     update_data.user_id = user_context["user_id"]
     update_data.org_id = user_context["active_org_id"]
-    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
     return await update_deliverables_handler(update_data, db)
 
 
@@ -148,7 +146,6 @@ async def get_kscribe_section_list(
         deliverable_id=deliverable_id,
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"],
-        is_kitsa_admin=_is_kitsa_admin(user_context),
     )
     return await list_sections_handler(form, db)
 
@@ -177,5 +174,4 @@ async def patch_kscribe_section(
     update_data.section_id = section_id
     update_data.user_id = user_context["user_id"]
     update_data.org_id = user_context["active_org_id"]
-    update_data.is_kitsa_admin = _is_kitsa_admin(user_context)
     return await update_sections_handler(update_data, db)

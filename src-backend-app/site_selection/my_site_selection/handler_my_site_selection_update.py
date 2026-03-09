@@ -22,7 +22,6 @@ class UpdateSiteSelectionSiteForm(BaseModel):
     module_id                       : int = Field(..., description="Site Selection module ID")
     org_id                          : Optional[int] = Field(None, description="Organization ID")
     user_id                         : Optional[int] = Field(None, description="User ID of the requester")
-    is_kitsa_admin                  : bool = Field(False, description="Whether the user is a Kitsa admin")
     tags                            : Optional[List[str]] = Field(None, description="Tags to update")
     status                          : Optional[str] = Field(None, description="Site status to update")
     notes                           : Optional[str] = Field(None, description="Notes to update")
