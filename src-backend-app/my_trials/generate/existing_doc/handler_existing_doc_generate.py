@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,7 +36,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
 from common.utils.utils_websocket import websocket_manager, Message
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+from my_trials.generate.new_doc.handler_doc_generate import (
     ProtocolInfo,
     SectionContext,
     get_protocol_information,
@@ -43,6 +44,44 @@ from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# Request form
+# ============================================================================
+
+class RunExistingDocPipelineForm(BaseModel):
+    """Request form for the existing-document surgical-replacement pipeline."""
+    deliverable_id: int = Field(..., description="Deliverable to patch")
+    uploaded_s3_key: str = Field(..., description="S3 key of the uploaded DOCX to patch")
+    job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
+    connection_id: str = Field(..., description="WebSocket connection ID for progress events")
+    user_id: int
+    org_id: int
+
+
+# ============================================================================
+# Testable entry point
+# ============================================================================
+
+async def handler(
+    form: RunExistingDocPipelineForm,
+    db_t: AsyncSession,
+) -> None:
+    """
+    Testable entry point.  Called with ``db='t'`` via ``test_handler``.
+    Uses the portal session for both ``db_t`` and ``db_m``.
+    """
+    await run_existing_doc_pipeline(
+        deliverable_id=form.deliverable_id,
+        uploaded_s3_key=form.uploaded_s3_key,
+        job_id=form.job_id,
+        db_m=db_t,
+        db_t=db_t,
+        connection_id=form.connection_id,
+        user_id=form.user_id,
+        org_id=form.org_id,
+    )
 
 
 # ============================================================================
@@ -131,7 +170,7 @@ async def run_existing_doc_pipeline(
             return  # always pause — user must confirm replacements
 
         # ── Stage 2: User has answered — load confirmed replacements ─────────
-        from _agents.generate.existing_doc_planner import ExistingDocPlan
+        from _agents.generate.generate_existing_doc_agent import ExistingDocPlan
 
         plan = ExistingDocPlan(**(job.plan if isinstance(job.plan, dict) else {}))
         user_answers: Dict[str, Any] = job.result.get("user_answers", {}) if job.result else {}
@@ -405,3 +444,19 @@ async def _run_selective_patch_stage(
         step.completed_at = datetime.now(timezone.utc)
         await db.flush()
         raise
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    req = RunExistingDocPipelineForm(
+        deliverable_id=42,
+        uploaded_s3_key="uploads/42/my_draft.docx",
+        job_id=None,
+        connection_id="test-connection",
+        user_id=1,
+        org_id=1,
+    )
+
+    result = test_handler(handler, req, stage='dev', db='t')
+    print(result)

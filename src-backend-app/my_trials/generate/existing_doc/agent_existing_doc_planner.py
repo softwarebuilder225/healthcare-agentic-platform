@@ -18,9 +18,9 @@ from typing import List, Optional, TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents.generate.existing_doc_planner import (
+from _agents.generate.generate_existing_doc_agent import (
     ExistingDocPlan,
-    ExistingDocPlannerAgent,
+    GenerateExistingDocAgent,
     make_existing_doc_planner_deps,
 )
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
@@ -30,7 +30,7 @@ from common.utils.utils_websocket import websocket_manager, Message
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-    from my_trials.generate.new_doc.handler_doc_gen_pipeline import (
+    from my_trials.generate.new_doc.handler_doc_generate import (
         ProtocolInfo,
         SectionContext,
     )
@@ -98,7 +98,7 @@ async def run_existing_doc_planning_stage(
             connection_id=connection_id,
         )
 
-        planner = ExistingDocPlannerAgent()
+        planner = GenerateExistingDocAgent()
         plan, thinking_steps = await planner.run(deps, prompt)
 
         # ── Persist step ──────────────────────────────────────────────────────

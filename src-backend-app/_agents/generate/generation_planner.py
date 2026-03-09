@@ -16,13 +16,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, RunContext
 
 from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig
-from _agents.generate.doc_section_agent import (
-    DocSectionAgentDeps as BatchSectionAgentDeps,
+from _agents.generate.generate_doc_agent import (
+    GenerateDocAgentDeps as BatchSectionAgentDeps,
     THINKING_BUDGET_TOKENS,
     _broadcast,
 )
 from common.utils.util_ml import get_bedrock_model_config
-from common.sqlalchemy_models.my_trials._general.enum import SectionType
 
 logger = logging.getLogger(__name__)
 
@@ -89,13 +88,13 @@ class GenerationPlan(BaseModel):
 PLANNING_AGENT_TYPE = "batch_generation_planner"
 
 
-class GenerationPlannerAgent:
+class GenerateDocPlannerAgent:
     """
     Wraps the pydantic-ai planning agent.
 
     Usage::
 
-        planner = GenerationPlannerAgent()
+        planner = GenerateDocPlannerAgent()
         plan, thinking_steps = await planner.run(deps, trial_context_prompt)
     """
 
@@ -115,8 +114,8 @@ class GenerationPlannerAgent:
             model_settings=self._thinking_settings(deps),
         )
 
-        from _agents.generate.doc_section_agent import DocSectionAgent
-        thinking_steps = DocSectionAgent._extract_thinking(result)
+        from _agents.generate.generate_doc_agent import GenerateDocAgent
+        thinking_steps = GenerateDocAgent._extract_thinking(result)
 
         await _broadcast(deps, "generation_job_status", status="planning_complete", stage="planning", progress_pct=15)
         return result.output, thinking_steps

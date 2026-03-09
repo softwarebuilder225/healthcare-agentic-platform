@@ -46,7 +46,7 @@ from my_trials.workflow.workflow_routes import workflow_router
 from my_trials.knowledge_base.knowledge_base_routes import knowledge_base_router
 
 # Import the generate router
-from my_trials.generate.generate_routes import generate_router
+from my_trials.generate.generate_docs_routes import generate_router
 
 my_trials_router = APIRouter()
 
@@ -66,7 +66,7 @@ my_trials_router.include_router(access_router, prefix="/access")
 my_trials_router.include_router(knowledge_base_router, prefix="/kb")
 
 # Include the generate router
-my_trials_router.include_router(generate_router, prefix="/{trial_id}/deliverables/{deliverable_id}")
+my_trials_router.include_router(generate_router, prefix="/generate")
 
 # ------------------------------------------------
 # My Trials APIs
