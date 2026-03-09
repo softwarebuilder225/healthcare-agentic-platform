@@ -160,6 +160,7 @@ async def list_feasibility_form_org(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    trial_id: Optional[int] = Query(None, description="Filter by trial id"),
     site_selection_id: Optional[int] = Query(None, description="Filter by site selection id"),
     status: Optional[List[str]] = Query(None, description="Filter by status", alias="status[]"),
     tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
@@ -173,7 +174,8 @@ async def list_feasibility_form_org(
     form = ListFeasibilityFormOrgForm(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
-        site_selection_id=site_selection_id,
+        trial_id=trial_id,
+        module_id=site_selection_id,
         status=status,
         tags=tags,
         search=search,
