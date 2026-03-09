@@ -55,14 +55,7 @@ async def handler(form: DeleteSiteTeamMemberForm, db: DBSession):
     is also deleted (cascade clean-up).
     """
     try:
-        if not form.org_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Organization ID is required",
-                data=None
-            )
-
-        # ── Permission check ─────────────────────────────────────────────
+        # Permission check
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(
             user_id=form.user_id,

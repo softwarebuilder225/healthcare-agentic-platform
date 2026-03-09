@@ -116,14 +116,7 @@ class AddedTeamMemberResponse(BaseModel):
 async def handler(form: AddSiteTeamMemberForm, db: DBSession):
     """Handler for adding a team member to a site within a site selection"""
     try:
-        if not form.org_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Organization ID is required",
-                data=None
-            )
-
-        # ── Permission check ─────────────────────────────────────────────
+        # Permission check 
         checker = PermissionChecker(db)
         has_access, _ = await checker.check_module_access(
             user_id=form.user_id,
