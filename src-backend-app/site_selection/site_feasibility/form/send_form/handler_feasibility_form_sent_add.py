@@ -25,41 +25,17 @@ logger = logging.getLogger(__name__)
 class AddFeasibilityFormSentForm(BaseModel):
 	"""Request model for sending a feasibility form to another organization."""
 
-	form_uq_id: str = Field(..., description="Form unique id")
-	site_selection_id: Optional[int] = Field(
-		None,
-		description="Site selection id (optional; defaults to the form's site_selection_id)",
-	)
 	response_org_ids: List[int] = Field(..., description="Organizations receiving/responding to the form")
 	status: Optional[str] = Field(None, description="Response status (default: sent)")
 	sent_at: Optional[datetime] = Field(None, description="Sent timestamp (default: now)")
 	tags: Optional[List[str]] = Field(None, description="Tags")
 	notes: Optional[str] = Field(None, description="Notes")
 
-	user_id: int = Field(..., description="User id performing the action")	
-	org_id: int = Field(..., description="Sender organization id (active org)")
+	user_id: Optional[int] = Field(None, description="User id performing the action")	
+	org_id: Optional[int] = Field(None, description="Sender organization id (active org)")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-
-	_normalize_required = field_validator("form_uq_id")(strip_required_string)
-	_normalize_optional = field_validator("status", "notes")(strip_optional_string)
-	_normalize_status = field_validator("status")(lambda v: strip_optional_string(v).lower() if v is not None else None)
-	_normalize_tags = field_validator("tags")(lambda v: deduplicate_string_list(clean_string_list(v), case_insensitive=True) if v else None)
-
-
-class AddFeasibilityFormSentRequest(BaseModel):
-	"""API request model (frontend payload). user_id/org_id are set from user_context."""
-
-	form_uq_id: str = Field(..., description="Form unique id")
-	site_selection_id: Optional[int] = Field(
-		None,
-		description="Site selection id (optional; defaults to the form's site_selection_id)",
-	)
-	response_org_ids: List[int] = Field(..., description="Organizations receiving/responding to the form")
-	status: Optional[str] = Field(None, description="Response status (default: sent)")
-	sent_at: Optional[datetime] = Field(None, description="Sent timestamp (default: now)")
-	tags: Optional[List[str]] = Field(None, description="Tags")
-	notes: Optional[str] = Field(None, description="Notes")
+	form_uq_id: Optional[str] = Field(None, description="Form unique id")
 
 	_normalize_required = field_validator("form_uq_id")(strip_required_string)
 	_normalize_optional = field_validator("status", "notes")(strip_optional_string)
@@ -70,8 +46,7 @@ class AddFeasibilityFormSentRequest(BaseModel):
 class FeasibilityFormSentResponse(BaseModel):
 	id: int
 	form_uq_id: str
-	site_selection_id: Optional[int] = None
-	sender_org_id: int
+	module_id: Optional[int] = None
 	response_org_id: int
 	status: str
 	sent_at: Optional[str] = None
@@ -117,7 +92,6 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 		# Ensure form exists and is owned by sender org
 		form_stmt = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
-			FeasibilityFormTrial.org_id == form.org_id,
 		)
 		form_res = await db.execute(form_stmt)
 		form_row = form_res.scalar_one_or_none()
@@ -128,21 +102,9 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 				data=None,
 			)
 
-		# Set/validate site_selection_id
-		inferred_site_selection_id = getattr(form_row, "site_selection_id", None)
-		if form.site_selection_id is not None and inferred_site_selection_id is not None:
-			if int(form.site_selection_id) != int(inferred_site_selection_id):
-				return StandardResponse(
-					status=ResponseStatus.ERROR,
-					message="site_selection_id does not match the form's site_selection_id",
-					data=None,
-				)
-		site_selection_id_value = form.site_selection_id if form.site_selection_id is not None else inferred_site_selection_id
-
 		# Prevent duplicates
 		dup_stmt = select(FeasibilityFormSent.response_org_id).where(
 			FeasibilityFormSent.form_uq_id == form.form_uq_id,
-			FeasibilityFormSent.sender_org_id == form.org_id,
 			FeasibilityFormSent.response_org_id.in_(list(recipient_ids)),
 		)
 		dup_res = await db.execute(dup_stmt)
@@ -173,8 +135,7 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 		for response_org_id in to_create:
 			row = FeasibilityFormSent(
 				form_uq_id=form.form_uq_id,
-				site_selection_id=site_selection_id_value,
-				sender_org_id=form.org_id,
+				module_id=form.module_id,
 				response_org_id=response_org_id,
 				status=status_value,
 				sent_at=sent_at_value,
@@ -194,8 +155,7 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 			FeasibilityFormSentResponse(
 				id=row.id,
 				form_uq_id=row.form_uq_id,
-				site_selection_id=row.site_selection_id,
-				sender_org_id=row.sender_org_id,
+				module_id=row.module_id,
 				response_org_id=row.response_org_id,
 				status=row.status.value if hasattr(row.status, "value") else str(row.status),
 				sent_at=row.sent_at.isoformat() if row.sent_at else None,
@@ -229,9 +189,12 @@ if __name__ == "__main__":
 
 	request = AddFeasibilityFormSentForm(
 		org_id=1,
-		user_id=41,
-		form_uq_id="ff-bd608331",
-		response_org_ids=[2],
+		user_id=69,
+		trial_id=1,
+		module_id=22,
+		form_uq_id="ff-6dea9383",
+		response_org_ids=[1],
 		notes="Please fill out",
 	)
-	print(test_handler(handler, request, stage="dev"))
+	result = test_handler(handler, request, stage="dev", db="t")
+	print(result)
