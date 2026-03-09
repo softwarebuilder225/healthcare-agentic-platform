@@ -46,7 +46,6 @@ class EditSiteSelectionActivityForm(BaseModel):
     org_id                  : Optional[int] = Field(None, description="Organization ID")
     trial_id                : Optional[int] = Field(None, description="Trial ID (for permission check)")
     module_id               : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     activity_type           : Optional[str] = Field(None, description="Type of activity")
