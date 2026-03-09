@@ -15,8 +15,8 @@ from site_selection.my_site_selection.handler_my_site_selection_delete          
 from site_selection.my_site_selection.handler_my_site_selection_add                     import handler as add_site_selection_sites_handler, AddSiteToSiteSelectionForm
 from site_selection.my_site_selection.handler_my_site_selection_statistics              import handler as site_selection_statistics_handler, SiteSelectionStatisticsForm
 
-from site_selection.site_feasibility.site_feasibility_activity_routes import site_feasibility_activity_router
-from site_selection.site_feasibility.site_feasibility_forms_routes    import site_feasibility_forms_router
+from site_selection.site_feasibility.site_feasibility_activity_routes    import site_feasibility_activity_router
+from site_selection.site_feasibility.site_feasibility_forms_routes       import site_feasibility_forms_router
 
 site_selection_router = APIRouter()
 
