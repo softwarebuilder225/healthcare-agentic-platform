@@ -32,7 +32,6 @@ class UpdateFeasibilityFormOrgForm(BaseModel):
 	org_id: int = Field(..., description="Organization id owning the form")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 	_normalize_required_if_present = field_validator("title")(lambda v: strip_required_string(v) if v is not None else None)
 	_normalize_optional_strings = field_validator("form_uq_id", "description", "notes")(strip_optional_string)
