@@ -4,6 +4,7 @@ from fastapi    import APIRouter, Query, File, Form, UploadFile
 
 from common.db.multi_db_dependencies    import WebsiteDB, PortalDB
 from common.auth.dependencies           import CurrentUserContext
+from common.models.api_models           import PaginationRequest
 
 from site_selection.site_feasibility.activity.operations.handler_site_activity_add    import handler as add_site_selection_activity_handler, AddSiteSelectionActivityForm, DocumentUploadInfo as ActivityDocumentUploadInfo
 from site_selection.site_feasibility.activity.operations.handler_site_activity_delete import handler as delete_site_selection_activity_handler, DeleteSiteSelectionActivityForm
@@ -11,7 +12,14 @@ from site_selection.site_feasibility.activity.operations.handler_site_activity_g
 from site_selection.site_feasibility.activity.operations.handler_site_activity_update import handler as update_site_selection_activity_handler, UpdateSiteSelectionActivityForm
 from site_selection.site_feasibility.activity.operations.handler_site_activity_edit   import handler as edit_site_selection_activity_handler, EditSiteSelectionActivityForm, DocumentUploadInfo as EditActivityDocumentUploadInfo
 
+from site_selection.site_feasibility.activity.team_members.handler_site_team_member_add    import handler as add_team_member_handler,    AddSiteTeamMemberForm
+from site_selection.site_feasibility.activity.team_members.handler_site_team_member_list   import handler as list_team_members_handler,   ListSiteTeamMembersForm
+from site_selection.site_feasibility.activity.team_members.handler_site_team_member_get    import handler as get_team_member_handler,     GetSiteTeamMemberForm
+from site_selection.site_feasibility.activity.team_members.handler_site_team_member_edit   import handler as edit_team_member_handler,    EditSiteTeamMemberForm
+from site_selection.site_feasibility.activity.team_members.handler_site_team_member_delete import handler as delete_team_member_handler,  DeleteSiteTeamMemberForm
+
 site_feasibility_activity_router = APIRouter()
+
 
 # ------------------------------------------------
 # Site Feasibility Activity APIs
@@ -169,9 +177,10 @@ async def list_site_selection_activities(
     page_size: int = 25,
     sort_by: str = "created_at",
     sort_dir: str = "desc",
-    activity_type: Optional[List[str]] = Query(None),
-    priority: Optional[List[str]] = Query(None),
+    activity_type: Optional[List[str]] = Query(None, alias="activity_type[]"),
+    priority: Optional[List[str]] = Query(None, alias="priority[]"),
     tags: Optional[List[str]] = Query(None, alias="tags[]"),
+    activity_detail: Optional[str] = Query(None, description="Search in activity detail (partial match)"),
     notes: Optional[str] = None
 ):
     """
@@ -189,8 +198,6 @@ async def list_site_selection_activities(
     - **tags[]**: Filter by tags
     - **notes**: Search in notes field
     """
-    from common.models.api_models import PaginationRequest
-    
     form = GetSiteSelectionActivitiesForm(
         site_selection_site_id=site_selection_site_id,
         org_id=user_context['active_org_id'],
@@ -200,6 +207,7 @@ async def list_site_selection_activities(
         activity_type=activity_type,
         priority=priority,
         tags=tags,
+        activity_detail=activity_detail,
         notes=notes,
         pagination=PaginationRequest(
             page=page,
@@ -363,3 +371,164 @@ async def edit_site_selection_activity(
             db=db_t,
             error=f"Error processing request: {str(e)}"
         )
+
+
+# ------------------------------------------------
+# Site Team Member APIs
+# ------------------------------------------------
+
+@site_feasibility_activity_router.post("/team-member/add")
+async def add_site_team_member(
+    add_data: AddSiteTeamMemberForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+):
+    """
+    Add a team member to a site within a site selection.
+
+    Creates a `MySiteTeamMember` scoped to the physical site and a
+    `MySiteTeamMemberAssociation` that grants visibility to users of this
+    trial/module.
+
+    - **site_selection_site_id**: Site Selection Site ID
+    - **trial_id**: Trial ID
+    - **module_id**: Site Selection module ID
+    - **first_name** / **last_name** / **role**: Required member fields
+    """
+    add_data.user_id        = user_context['user_id']
+    add_data.org_id         = user_context['active_org_id']
+
+    return await add_team_member_handler(add_data, db_t)
+
+
+@site_feasibility_activity_router.get("/team-member/list/{site_selection_site_id}")
+async def list_site_team_members(
+    site_selection_site_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
+    search: Optional[str] = Query(None, description="Search across name and email"),
+    role: Optional[str] = Query(None, description="Filter by role (partial match)"),
+    department: Optional[str] = Query(None, description="Filter by department (partial match)"),
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    tags: Optional[List[str]] = Query(None, alias="tags[]", description="Filter by tags"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    page_size: int = Query(25, gt=0, le=100, description="Results per page"),
+    sort_by: str = Query("last_name", description="Sort field"),
+    sort_dir: str = Query("asc", description="Sort direction: asc | desc"),
+):
+    """
+    List team members for a site within a site selection.
+
+    Only returns members that have an association with the given trial/module.
+
+    - **site_selection_site_id**: Site Selection Site ID (path)
+    - **trial_id** / **module_id**: Required query params
+    """
+    form = ListSiteTeamMembersForm(
+        site_selection_site_id=site_selection_site_id,
+        trial_id=trial_id,
+        module_id=module_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        search=search,
+        role=role,
+        department=department,
+        is_active=is_active,
+        tags=tags,
+        pagination=PaginationRequest(
+            page=page,
+            limit=page_size,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        ),
+    )
+
+    return await list_team_members_handler(form, db_t)
+
+
+@site_feasibility_activity_router.get("/team-member/{team_member_id}")
+async def get_site_team_member(
+    team_member_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
+):
+    """
+    Get a single team member by ID.
+
+    The member is only returned if it has an association with the given trial/module.
+
+    - **team_member_id**: Team member ID (path)
+    - **trial_id** / **module_id**: Required query params
+    """
+    form = GetSiteTeamMemberForm(
+        team_member_id=team_member_id,
+        trial_id=trial_id,
+        module_id=module_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+    )
+
+    return await get_team_member_handler(form, db_t)
+
+
+@site_feasibility_activity_router.put("/team-member/edit/{team_member_id}")
+async def edit_site_team_member(
+    team_member_id: int,
+    edit_data: EditSiteTeamMemberForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
+):
+    """
+    Fully edit a team member (PUT).
+
+    All provided fields are written; non-provided fields are left unchanged.
+
+    - **team_member_id**: Team member ID (path)
+    - **trial_id** / **module_id**: Required query params
+    """
+    edit_data.team_member_id    = team_member_id
+    edit_data.trial_id          = trial_id
+    edit_data.module_id         = module_id
+    edit_data.user_id           = user_context['user_id']
+    edit_data.org_id            = user_context['active_org_id']
+
+    return await edit_team_member_handler(edit_data, db_t)
+
+
+@site_feasibility_activity_router.delete("/team-member/delete/{team_member_id}")
+async def delete_site_team_member(
+    team_member_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Site Selection module ID"),
+):
+    """
+    Delete a team member.
+
+    Removes the trial/module association. If the member has no remaining
+    associations they are fully deleted.
+
+    - **team_member_id**: Team member ID (path)
+    - **trial_id** / **module_id**: Required query params
+    """
+    form = DeleteSiteTeamMemberForm(
+        team_member_id=team_member_id,
+        trial_id=trial_id,
+        module_id=module_id,
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+    )
+
+    return await delete_team_member_handler(form, db_t)
