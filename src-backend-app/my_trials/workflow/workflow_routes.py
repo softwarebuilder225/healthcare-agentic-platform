@@ -1,419 +1,341 @@
-from typing import Optional
-
 from fastapi import APIRouter, Query
+from typing import Optional
 
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext
 
-# Import comment handlers
+# Stage handlers
+from my_trials.workflow.stage.handler_stage_list         import handler as stage_list_handler, GetStageListForm
+from my_trials.workflow.stage.handler_stage_advance      import handler as stage_advance_handler, AdvanceStageForm
+from my_trials.workflow.stage.handler_stage_edit_start   import handler as stage_edit_start_handler, EditStartForm
+from my_trials.workflow.stage.handler_stage_edit_finish  import handler as stage_edit_finish_handler, EditFinishForm
+from my_trials.workflow.activity.handler_activity_list   import handler as activity_list_handler, GetActivityListForm
+from my_trials.workflow.activity.handler_activity_detail import handler as activity_detail_handler, GetActivityDetailForm
+
+# Content handlers
+from my_trials.workflow.content.handler_content_get      import handler as content_get_handler, GetContentForm
+from my_trials.workflow.content.handler_content_save     import handler as content_save_handler, SaveContentForm
+
+# Comment handlers
 from my_trials.workflow.comments.handler_comment_add          import handler as add_comment_handler, AddSectionCommentForm
 from my_trials.workflow.comments.handler_comment_reply_add    import handler as add_reply_comment_handler, AddReplyCommentForm
-from my_trials.workflow.comments.handler_comment_delete       import handler as delete_comment_handler, DeleteSectionCommentForm
-from my_trials.workflow.comments.handler_comment_details      import handler as get_comment_detail_handler, GetContentCommentsForm
-from my_trials.workflow.comments.handler_comment_edit         import handler as edit_comment_handler, EditSectionCommentForm
-
-from my_trials.workflow.comments.handler_feedback_details     import handler as get_feedback_detail_handler, GetSectionFeedbacksForm
-from my_trials.workflow.comments.handler_feedback_update      import handler as update_feedback_handler, UpdateSectionFeedbackForm
-from my_trials.workflow.comments.handler_feedback_delete      import handler as delete_feedback_handler, DeleteSectionFeedbackForm
-
-# Import content handlers
-from my_trials.workflow.contents.handler_content_details      import handler as get_content_detail_handler, GetContentForm
-from my_trials.workflow.contents.handler_content_update       import handler as update_content_handler, UpdateSectionContentForm
-from my_trials.workflow.contents.handler_lock_status_update   import handler as update_content_lock_status_handler, LockUnlockContentForm
-from my_trials.workflow.contents.handler_content_edit         import handler as content_edit_handler, StartEditContentForm
-from my_trials.workflow.contents.handler_content_edit_finish  import handler as content_finish_edit_handler, FinishEditContentForm
-
-# Import stage handlers
-from my_trials.workflow.stage.handler_workflow_stage_details        import handler as get_workflow_detail_handler, GetWorkflowDetailsForm
-from my_trials.workflow.stage.handler_workflow_stage_event_logs     import handler as get_section_event_logs_handler, GetSectionEventLogs
-from my_trials.workflow.stage.handler_workflow_stage_start          import handler as start_workflow_handler, StartApprovalWorkflowForm
-from my_trials.workflow.stage.handler_workflow_stage_status_updates import handler as update_workflow_status_handler, WorkflowStatusUpdateForm
+from my_trials.workflow.comments.handler_comment_delete       import handler as delete_comment_handler, DeleteCommentForm
+from common.sqlalchemy_models.my_trials._main.enum            import CommentType
+from my_trials.workflow.comments.handler_comment_details      import handler as get_comments_handler, GetCommentsForm
+from my_trials.workflow.comments.handler_comment_edit         import handler as edit_comment_handler, EditCommentForm
 
 
 workflow_router = APIRouter()
-
 
 
 # ================================================
 # STAGE ROUTES
 # ================================================
 
-@workflow_router.get("/stage/detail/{deliverable_id}/{section_id}")
-async def get_workflow_stage_details(
+@workflow_router.get("/stage/list/{deliverable_id}/{section_id}")
+async def get_stage_list(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Get workflow stage details for a section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    """
-    request_data = GetWorkflowDetailsForm(
+    """Get all workflow stages for a section."""
+    request_data = GetStageListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
         section_id=section_id
     )
+    return await stage_list_handler(request_data, db_t)
 
-    return await get_workflow_detail_handler(request_data, db_t)
 
-
-@workflow_router.get("/stage/event-logs/{deliverable_id}/{section_id}")
-async def get_section_event_logs(
+@workflow_router.post("/stage/advance/{deliverable_id}/{section_id}")
+async def advance_stage(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
+    request_data: AdvanceStageForm,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """Advance (or retreat) the workflow to a target stage."""
+    request_data.user_id = user_context['user_id']
+    request_data.org_id = user_context['active_org_id']
+    request_data.deliverable_id = deliverable_id
+    request_data.section_id = section_id
+    return await stage_advance_handler(request_data, db_t)
+
+
+@workflow_router.get("/activity/list/{section_id}/{stage_id}/{trial_id}")
+async def get_activity_list(
+    user_context: CurrentUserContext,
+    section_id: int,
+    stage_id: int,
+    trial_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    content_version_id: Optional[int] = Query(None, description="Optional content version ID to filter by")
 ):
-    """
-    Get workflow event logs for a section
+    """Get the activity log for a section (no content or comments)."""
+    request_data = GetActivityListForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id,
+        stage_id=stage_id,
+        trial_id=trial_id,
+    )
+    return await activity_list_handler(request_data, db_t)
 
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID within the section (optional)
-    """
-    
-    request_data = GetSectionEventLogs(
+
+@workflow_router.get("/activity/detail/{association_id}/{section_id}/{stage_id}/{trial_id}")
+async def get_activity_detail(
+    user_context: CurrentUserContext,
+    association_id: int,
+    section_id: int,
+    stage_id: int,
+    trial_id: int,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    include_comments: bool = False,
+):
+    """Get a single activity entry with content snapshot and optional comment/feedback snapshot."""
+    request_data = GetActivityDetailForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        association_id=association_id,
+        section_id=section_id,
+        stage_id=stage_id,
+        trial_id=trial_id,
+        include_comments=include_comments,
+    )
+    return await activity_detail_handler(request_data, db_t)
+
+
+@workflow_router.post("/stage/lock/{deliverable_id}/{section_id}/{stage_id}")
+async def lock_stage(
+    user_context: CurrentUserContext,
+    deliverable_id: int,
+    section_id: int,
+    stage_id: int,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """Lock the current stage for editing."""
+    request_data = EditStartForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
         section_id=section_id,
-        content_version_id=content_version_id
+        stage_id=stage_id
     )
+    return await stage_edit_start_handler(request_data, db_t)
 
-    return await get_section_event_logs_handler(request_data, db_t)
 
-
-@workflow_router.post("/stage/start/{deliverable_id}/{section_id}")
-async def start_approval_workflow(
+@workflow_router.delete("/stage/lock/{deliverable_id}/{section_id}/{stage_id}")
+async def unlock_stage(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    request_data: StartApprovalWorkflowForm,
+    stage_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Start approval workflow for a section by creating initial content version
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    """
-    
-    request_data.user_id = user_context['user_id']
-    request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
-    request_data.section_id = section_id
-
-    return await start_workflow_handler(request_data, db_t)
-
-
-@workflow_router.put("/stage/status-update/{deliverable_id}/{section_id}/{content_version_id}")
-async def update_workflow_status(
-    user_context: CurrentUserContext,
-    deliverable_id: int,
-    section_id: int,
-    content_version_id: int,
-    request_data: WorkflowStatusUpdateForm,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """
-    Update workflow status for a section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to update status for
-    """
-    
-    request_data.user_id = user_context['user_id']
-    request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
-    request_data.section_id = section_id
-    request_data.content_version_id = content_version_id
-
-    return await update_workflow_status_handler(request_data, db_t)
+    """Unlock the current stage after editing."""
+    request_data = EditFinishForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        stage_id=stage_id
+    )
+    return await stage_edit_finish_handler(request_data, db_t)
 
 
 # ================================================
 # CONTENT ROUTES
 # ================================================
 
-@workflow_router.get("/content/detail/{deliverable_id}/{section_id}")
-async def get_content_details(
+@workflow_router.get("/content/detail/{deliverable_id}/{section_id}/{stage_id}")
+async def get_content_detail(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
+    stage_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    content_version_id: Optional[int] = Query(None, description="Optional content version ID to filter by")
+    content_id: Optional[int] = Query(default=None, description="Fetch a specific historical content version")
 ):
-    """
-    Get content details for a section
-    
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID within the section (optional)
-    """
+    """Get the current content for a stage, or a specific historical version by content_id."""
     request_data = GetContentForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         deliverable_id=deliverable_id,
         section_id=section_id,
-        content_version_id=content_version_id
+        stage_id=stage_id,
+        content_id=content_id
     )
+    return await content_get_handler(request_data, db_t)
 
-    return await get_content_detail_handler(request_data, db_t)
 
-
-@workflow_router.post("/content/edit/{deliverable_id}/{section_id}/{content_version_id}")
-async def start_edit_content(
+@workflow_router.put("/content/save/{deliverable_id}/{section_id}/{stage_id}/{content_id}")
+async def save_content(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
-    content_version_id: int,
+    stage_id: int,
+    content_id: int,
+    request_data: SaveContentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Start editing content for a specific section (locks content for the user)
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID within the section
-    """
-    request_data = StartEditContentForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
-        section_id=section_id,
-        content_version_id=content_version_id
-    )
-
-    return await content_edit_handler(request_data, db_t)
-
-
-@workflow_router.put("/content/update/{deliverable_id}/{section_id}/{content_version_id}")
-async def update_section_content(
-    user_context: CurrentUserContext,
-    deliverable_id: int,
-    section_id: int,
-    content_version_id: int,
-    request_data: UpdateSectionContentForm,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """
-    Update content for a section
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to update
-    """
-
+    """Save updated content text (stage must be locked by the requesting user)."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
     request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
-    request_data.content_version_id = content_version_id
-
-    return await update_content_handler(request_data, db_t)
-
-
-@workflow_router.put("/content/finish-edit/{deliverable_id}/{section_id}/{content_version_id}")
-async def finish_edit_content(
-    user_context: CurrentUserContext,
-    deliverable_id: int,
-    section_id: int,
-    content_version_id: int,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """
-    Finish editing content for a specific section (unlock content)
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID within the section
-    """
-    request_data = FinishEditContentForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
-        section_id=section_id,
-        content_version_id=content_version_id
-    )
-
-    return await content_finish_edit_handler(request_data, db_t)
-
-
-@workflow_router.put("/content/lock-status/{deliverable_id}/{section_id}/{content_version_id}")
-async def update_content_lock_status(
-    user_context: CurrentUserContext,
-    deliverable_id: int,
-    section_id: int,
-    content_version_id: int,
-    request_data: LockUnlockContentForm,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """
-    Update lock status for a section content
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to update lock status for
-    """
-
-    request_data.user_id = user_context['user_id']
-    request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
-    request_data.section_id = section_id
-    request_data.content_version_id = content_version_id
-
-    return await update_content_lock_status_handler(request_data, db_t)
+    request_data.stage_id = stage_id
+    request_data.content_id = content_id
+    return await content_save_handler(request_data, db_t)
 
 
 # ================================================
 # COMMENT ROUTES
 # ================================================
 
-@workflow_router.post("/comments/add/{deliverable_id}/{section_id}/{content_version_id}")
+@workflow_router.post("/comments/add/{section_id}/{stage_id}/{trial_id}/{association_id}")
 async def add_section_comment(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
-    content_version_id: int,
+    stage_id: int,
+    trial_id: int,
+    association_id: int,
     request_data: AddSectionCommentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Add a comment to a section
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to add the comment to
-    """
+    """Add a comment to a section's active association."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
-    request_data.content_version_id = content_version_id
-
+    request_data.stage_id = stage_id
+    request_data.trial_id = trial_id
+    request_data.association_id = association_id
     return await add_comment_handler(request_data, db_t)
 
 
-@workflow_router.post("/comments/reply/{deliverable_id}/{section_id}/{parent_comment_id}")
+@workflow_router.post("/comments/reply/{deliverable_id}/{section_id}/{stage_id}/{parent_comment_id}")
 async def add_reply_comment(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
+    stage_id: int,
     parent_comment_id: int,
     request_data: AddReplyCommentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Add a reply to an existing comment in a section
-
-    - **parent_comment_id**: Parent comment ID to reply to
-    """
+    """Add a reply to an existing comment."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
     request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
+    request_data.stage_id = stage_id
     request_data.parent_comment_id = parent_comment_id
-
     return await add_reply_comment_handler(request_data, db_t)
 
 
-@workflow_router.delete("/comments/delete/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
+@workflow_router.delete("/comments/{section_id}/{stage_id}/{trial_id}/{comment_id}")
 async def delete_section_comment(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
-    content_version_id: int,
+    stage_id: int,
+    trial_id: int,
     comment_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Delete a comment from a section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to delete the comment from
-    - **comment_id**: Comment ID to delete
-    """
-    request_data = DeleteSectionCommentForm(
+    """Soft-delete a comment (and its thread if it is a root comment)."""
+    request_data = DeleteCommentForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
+        trial_id=trial_id,
         section_id=section_id,
-        content_version_id=content_version_id,
+        stage_id=stage_id,
+        comment_type=CommentType.COMMENT,
         comment_id=comment_id
     )
-
     return await delete_comment_handler(request_data, db_t)
 
 
-@workflow_router.get("/comments/detail/{deliverable_id}/{section_id}/{content_version_id}")
-async def get_content_comments(
+@workflow_router.get("/comments/detail/{section_id}/{stage_id}/{trial_id}")
+async def get_section_comments(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
-    content_version_id: int,
+    stage_id: int,
+    trial_id: int,
     db_m: WebsiteDB,
-    db_t: PortalDB
+    db_t: PortalDB,
+    association_id: Optional[int] = None,
+    include_deleted: bool = False,
 ):
-    """
-    Get comments for a specific content version
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to retrieve comments for
-    """
-    request_data = GetContentCommentsForm(
+    """Get all inline comments (with anchor data) for a section."""
+    request_data = GetCommentsForm(
+        comment_type=CommentType.COMMENT,
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
-        deliverable_id=deliverable_id,
+        trial_id=trial_id,
         section_id=section_id,
-        content_version_id=content_version_id
+        stage_id=stage_id,
+        association_id=association_id,
+        include_deleted=include_deleted,
     )
+    return await get_comments_handler(request_data, db_t)
 
-    return await get_comment_detail_handler(request_data, db_t)
+
+@workflow_router.get("/feedback/detail/{section_id}/{stage_id}/{trial_id}")
+async def get_section_feedbacks(
+    user_context: CurrentUserContext,
+    section_id: int,
+    stage_id: int,
+    trial_id: int,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    association_id: Optional[int] = None,
+    include_deleted: bool = False,
+):
+    """Get all general feedbacks for a section."""
+    request_data = GetCommentsForm(
+        comment_type=CommentType.FEEDBACK,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        trial_id=trial_id,
+        section_id=section_id,
+        stage_id=stage_id,
+        association_id=association_id,
+        include_deleted=include_deleted,
+    )
+    return await get_comments_handler(request_data, db_t)
 
 
-@workflow_router.put("/comments/edit/{deliverable_id}/{section_id}/{content_version_id}/{comment_id}")
+@workflow_router.put("/comments/{section_id}/{stage_id}/{trial_id}/{comment_id}")
 async def edit_section_comment(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
-    content_version_id: int,
+    stage_id: int,
+    trial_id: int,
     comment_id: int,
-    request_data: EditSectionCommentForm,
+    request_data: EditCommentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Edit a comment in a section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **content_version_id**: Content version ID to edit the comment in
-    - **comment_id**: Comment ID to edit
-    """
+    """Edit a comment's text or resolve/unresolve it."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
-    request_data.content_version_id = content_version_id
+    request_data.stage_id = stage_id
+    request_data.trial_id = trial_id
+    request_data.comment_type = CommentType.COMMENT
     request_data.comment_id = comment_id
-
     return await edit_comment_handler(request_data, db_t)
 
 
@@ -421,78 +343,48 @@ async def edit_section_comment(
 # FEEDBACK ROUTES
 # ================================================
 
-@workflow_router.get("/feedback/detail/{deliverable_id}/{section_id}")
-async def get_section_feedbacks(
+@workflow_router.patch("/feedback/{section_id}/{stage_id}/{trial_id}/{feedback_id}")
+async def update_section_feedback(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """
-    Get feedbacks for a specific section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    """
-    request_data = GetSectionFeedbacksForm(
-        org_id=user_context['active_org_id'],
-        user_id=user_context['user_id'],
-        deliverable_id=deliverable_id,
-        section_id=section_id
-    )
-
-    return await get_feedback_detail_handler(request_data, db_t)
-
-
-@workflow_router.patch("/feedback/update/{deliverable_id}/{section_id}/{feedback_id}")
-async def updated_section_feedback(
-    user_context: CurrentUserContext,
-    deliverable_id: int,
-    section_id: int,
+    stage_id: int,
+    trial_id: int,
     feedback_id: int,
-    request_data: UpdateSectionFeedbackForm,
+    request_data: EditCommentForm,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Edit a feedback in a section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **feedback_id**: Feedback ID to edit
-    """
+    """Update a feedback's text or resolution status."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
-    request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
-    request_data.feedback_id = feedback_id
+    request_data.stage_id = stage_id
+    request_data.trial_id = trial_id
+    request_data.comment_type = CommentType.FEEDBACK
+    request_data.comment_id = feedback_id
+    return await edit_comment_handler(request_data, db_t)
 
-    return await update_feedback_handler(request_data, db_t)
 
-
-@workflow_router.delete("/feedback/delete/{deliverable_id}/{section_id}/{feedback_id}")
+@workflow_router.delete("/feedback/{section_id}/{stage_id}/{trial_id}/{feedback_id}")
 async def delete_section_feedback(
     user_context: CurrentUserContext,
-    deliverable_id: int,
     section_id: int,
+    stage_id: int,
+    trial_id: int,
     feedback_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB
 ):
-    """
-    Delete a feedback from a section
-
-    - **deliverable_id**: Deliverable ID
-    - **section_id**: Section ID within the deliverable
-    - **feedback_id**: Feedback ID to delete
-    """
-    request_data = DeleteSectionFeedbackForm(
+    """Soft-delete a feedback (and its replies if it is a root feedback)."""
+    request_data = DeleteCommentForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
-        deliverable_id=deliverable_id,
+        trial_id=trial_id,
         section_id=section_id,
-        feedback_id=feedback_id
+        stage_id=stage_id,
+        comment_type=CommentType.FEEDBACK,
+        comment_id=feedback_id
     )
+    return await delete_comment_handler(request_data, db_t)
 
-    return await delete_feedback_handler(request_data, db_t)
+

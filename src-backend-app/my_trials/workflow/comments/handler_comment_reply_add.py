@@ -5,8 +5,10 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialSection
-from common.sqlalchemy_models.my_trials._main.approval import SectionContentComment, SectionContentVersion, SectionCommentAnchor
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
+from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
+from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
+from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -16,6 +18,7 @@ class AddReplyCommentForm(BaseModel):
     """Request model for adding a reply to an existing comment"""
     deliverable_id      : int = Field(..., description="Deliverable ID")
     section_id          : int = Field(..., description="Section ID")
+    stage_id            : int = Field(..., description="Stage ID")
     parent_comment_id   : int = Field(..., description="ID of the comment being replied to")
     comment_text        : str = Field(..., description="Reply text content")
 
@@ -38,41 +41,34 @@ class AddReplyCommentForm(BaseModel):
 
 async def handler(form: AddReplyCommentForm, db: DBSession):
     try:
-        # First verify protocol exists and belongs to organization
-        deliverable_query = select(MyTrialDeliverable).where(
-            MyTrialDeliverable.id == form.deliverable_id
-        )
-        deliverable_result = await db.execute(deliverable_query)
-        deliverable = deliverable_result.scalar_one_or_none()
-        
-        if not deliverable:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Deliverable not found or access denied",
-                data=None
+        # Load stage and check permission
+        stage_result = await db.execute(
+            select(MyTrialStage).where(
+                MyTrialStage.id == form.stage_id,
+                MyTrialStage.section_id == form.section_id
             )
-        
-        # Verify the protocol section exists and belongs to the protocol
-        section_query = select(MyTrialSection).where(
-            MyTrialSection.id == form.section_id,
-            MyTrialSection.deliverable_id == form.deliverable_id
         )
-        
-        section_result = await db.execute(section_query)
-        section = section_result.scalar_one_or_none()
-        
-        if not section:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Protocol section not found or access denied",
-                data=None
-            )
+        stage = stage_result.scalars().first()
+        if not stage:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Stage not found for this section", data=None)
+
+        checker = PermissionChecker(db)
+        has_access, _ = await checker.check_stage_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=stage.trial_id,
+            section_id=form.section_id,
+            stage_id=stage.id,
+            required_level=AccessLevel.VIEW
+        )
+        if not has_access:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Get the parent comment and its anchor data
-        parent_query = select(SectionContentComment, SectionCommentAnchor).join(
-            SectionCommentAnchor, SectionContentComment.id == SectionCommentAnchor.comment_id
+        parent_query = select(StageContentComment, StageContentCommentAnchor).join(
+            StageContentCommentAnchor, StageContentComment.id == StageContentCommentAnchor.comment_id
         ).where(
-            SectionContentComment.id == form.parent_comment_id
+            StageContentComment.id == form.parent_comment_id
         )
         parent_result = await db.execute(parent_query)
         parent_row = parent_result.first()
@@ -94,25 +90,20 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 data=None
             )
 
-        # Get the content version to verify section relationship
-        content_version_query = select(SectionContentVersion).where(
-            SectionContentVersion.id == parent_anchor.content_version_id,
-            SectionContentVersion.section_id == form.section_id
-        )
-        
-        content_version_result = await db.execute(content_version_query)
-        content_version = content_version_result.scalar_one_or_none()
-        
-        if not content_version:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Content version not found or access denied",
-                data=None
+        # Verify the parent comment's association belongs to this stage
+        association_result = await db.execute(
+            select(StageContentAssociation).where(
+                StageContentAssociation.id == parent_comment.association_id,
+                StageContentAssociation.stage_id == form.stage_id
             )
+        )
+        association = association_result.scalar_one_or_none()
+        if not association:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Parent comment does not belong to this stage", data=None)
     
         # Create new REPLY comment
-        reply_comment = SectionContentComment(
-            commenter_id=form.user_id,
+        reply_comment = StageContentComment(
+            association_id=parent_comment.association_id,
             comment_text=form.comment_text,
             comment_type=parent_comment.comment_type,  # Inherit comment_type from parent
             
@@ -129,27 +120,25 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
             resolved_by=None,
             resolved_at=None,
             
-            # Engagement/Edit tracking fields
-            is_edited=False,             # Not edited initially
-            edited_by=None,              # No editor initially
-            edited_at=None,
-            
             # Soft delete fields
             is_deleted=False,            # Not deleted
             deleted_by=None,
             deleted_at=None,
             
             # Metadata for future extensibility
-            additional_metadata={}       # Empty metadata initially
+            additional_metadata={},      # Empty metadata initially
+
+            created_by=form.user_id,
+            updated_by=form.user_id
         )
         
         db.add(reply_comment)
         await db.flush()  # Flush to get the ID
         
         # Create anchor entry for the reply (maintains unified architecture)
-        reply_anchor = SectionCommentAnchor(
+        reply_anchor = StageContentCommentAnchor(
             comment_id=reply_comment.id,
-            content_version_id=parent_anchor.content_version_id,  # Same content version as parent
+            content_id=parent_anchor.content_id,  # Same content as parent
             absolute_start=None,  # Replies don't have their own position
             absolute_end=None,    # Replies don't have their own position  
             highlighted_text=None,  # No separate highlighted text
@@ -181,20 +170,20 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 "root_comment_id": reply_comment.root_comment_id,
                 "depth_level": reply_comment.depth_level,
                 "thread_position": reply_comment.thread_position,
-                "commenter_id": reply_comment.commenter_id,
+                "commenter_id": reply_comment.created_by,
                 "comment_text": reply_comment.comment_text,
                 "reply_count": reply_comment.reply_count,
                 "is_resolved": reply_comment.is_resolved,
                 "resolution_note": reply_comment.resolution_note,
                 "resolved_by": reply_comment.resolved_by,
                 "resolved_at": reply_comment.resolved_at.isoformat() if reply_comment.resolved_at else None,
-                "is_edited": reply_comment.is_edited,
-                "edited_by": reply_comment.edited_by,
-                "edited_at": reply_comment.edited_at.isoformat() if reply_comment.edited_at else None,
+                "is_edited": False,
+                "edited_by": None,
+                "edited_at": None,
                 "is_deleted": reply_comment.is_deleted,
                 "anchor_data": {
                     "anchor_id": reply_anchor.id,
-                    "content_version_id": reply_anchor.content_version_id,
+                    "content_id": reply_anchor.content_id,
                     "absolute_start": reply_anchor.absolute_start,
                     "absolute_end": reply_anchor.absolute_end,
                     "highlighted_text": reply_anchor.highlighted_text,
@@ -213,7 +202,7 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                     "is_nested_reply": reply_comment.depth_level > 1,
                     "inherited_from_parent": {
                         "comment_type": parent_comment.comment_type.value,
-                        "content_version_id": parent_anchor.content_version_id
+                        "association_id": parent_comment.association_id
                     }
                 }
             }
