@@ -21,7 +21,6 @@ class DeleteSiteSelectionSitesForm(BaseModel):
     org_id                      : int = Field(..., description="Organization ID")
     trial_id                    : int = Field(..., description="Trial ID")
     module_id                   : int = Field(..., description="Site Selection module ID")
-    is_kitsa_admin              : bool = Field(False, description="Whether the user is a Kitsa admin")
     site_selection_site_ids     : List[int] = Field(..., description="List of Site Selection Site IDs to delete", min_length=1)
 
     model_config = {
