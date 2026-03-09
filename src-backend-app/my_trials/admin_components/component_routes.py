@@ -36,7 +36,6 @@ from my_trials.admin_components.sections.handler_section_available import handle
 
 # Import Workflow Stage handlers
 from my_trials.admin_components.stages.handler_workflow_stage_create import handler as create_workflow_stage_handler, CreateWorkflowStageForm
-from my_trials.admin_components.stages.handler_workflow_stage_list import handler as list_workflow_stages_handler, ListWorkflowStagesForm
 from my_trials.admin_components.stages.handler_workflow_stage_detail import handler as get_workflow_stage_detail_handler, WorkflowStageDetailForm
 from my_trials.admin_components.stages.handler_workflow_stage_update import handler as update_workflow_stage_handler, UpdateWorkflowStageForm
 from my_trials.admin_components.stages.handler_workflow_stage_delete import handler as delete_workflow_stage_handler, DeleteWorkflowStageForm
@@ -522,25 +521,6 @@ async def create_workflow_stage(
     stage_data.org_id = user_context['active_org_id']
     return await create_workflow_stage_handler(stage_data, db_t)
 
-
-@component_router.get("/workflow-stages/list")
-async def list_workflow_stages(
-    user_context: CurrentUserContext,
-    db_m: WebsiteDB,
-    db_t: PortalDB,
-    section_id: int = Query(..., description="Section ID to list workflow stages for")
-):
-    """
-    List all stages for a section ordered by sequence_order.
-
-    - **section_id**: Section ID to filter workflow stages
-    """
-    form = ListWorkflowStagesForm(
-        user_id=user_context['user_id'],
-        org_id=user_context['active_org_id'],
-        section_id=section_id
-    )
-    return await list_workflow_stages_handler(form, db_t)
 
 
 @component_router.get("/workflow-stages/available")
