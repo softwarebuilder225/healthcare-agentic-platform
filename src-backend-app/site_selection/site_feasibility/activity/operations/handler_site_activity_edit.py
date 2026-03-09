@@ -39,13 +39,14 @@ class DocumentUploadInfo(BaseModel):
 class EditSiteSelectionActivityForm(BaseModel):
     """Request model for editing a site selection activity"""
     
-    site_selection_site_id  : int = Field(..., description="Site Selection Site ID")
-    activity_id             : int = Field(..., description="Activity ID to edit")
+    site_selection_site_id  : Optional[int] = Field(None, description="Site Selection Site ID")
+    activity_id             : Optional[int] = Field(None, description="Activity ID to edit")
 
     user_id                 : Optional[int] = Field(None, description="ID of the user editing the activity")
     org_id                  : Optional[int] = Field(None, description="Organization ID")
-    trial_id                : int = Field(..., description="Trial ID (for permission check)")
-    module_id               : int = Field(..., description="Site Selection module ID (for permission check)")
+    trial_id                : Optional[int] = Field(None, description="Trial ID (for permission check)")
+    module_id               : Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+    is_kitsa_admin          : bool = Field(False, description="Whether the user is a Kitsa admin")
 
     # Fields that can be updated
     activity_type           : Optional[str] = Field(None, description="Type of activity")
@@ -308,8 +309,8 @@ async def handler(
                 try:
                     # upload the file to s3 and add an entry in the documents table
                     s3_prefix = get_site_activity_prefix(
-                        trial_id=site_selection_site.trial_id,
-                        module_id=site_selection_site.module_id,
+                        org_id=form.org_id,
+                        site_selection=site_selection_site.module_id,
                         site_id=site_selection_site.site_id,
                         activity_id=activity.id
                     )
