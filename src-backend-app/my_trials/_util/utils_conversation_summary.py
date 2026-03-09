@@ -221,16 +221,12 @@ async def background_check_and_summarize(
         conversation_id: Conversation ID
         section_id: Section ID (None for research agent conversations)
     """
-    from common.db.session import get_async_session
+    from common.db.multi_db_session import get_multi_db_session
     
     try:
         logger.info(f"Background: Checking summarization for conversation {conversation_id}")
-        
-        # Create independent DB session for this background task
-        async with get_async_session() as db_session:
-            # Force greenlet context initialization
-            await db_session.connection()
-            
+        # Create independent DB session for this background task (portal DB)
+        async with get_multi_db_session("portal") as db_session:
             if await should_create_summary(db_session, conversation_id):
                 await create_conversation_summary(
                     db_session, deliverable_id, conversation_id, section_id
