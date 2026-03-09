@@ -28,7 +28,6 @@ class GetFeasibilityFormResponseForm(BaseModel):
 	org_id: int = Field(..., description="Active org id")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
 
 class FeasibilityFormResponseItem(BaseModel):

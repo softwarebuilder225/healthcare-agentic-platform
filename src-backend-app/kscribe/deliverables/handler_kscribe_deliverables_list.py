@@ -44,7 +44,6 @@ class KScribeDeliverableListForm(BaseModel):
     module_id: int
     user_id: int
     org_id: int
-    is_kitsa_admin: bool = False
 
 
 async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> StandardResponse:
@@ -106,49 +105,21 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
         for deliv_id, deliverable in seen_deliverables.items():
             sections = sections_by_deliverable.get(deliv_id, [])
 
-            if form.is_kitsa_admin:
-                # Kitsa admin — sees everything
+            # Check deliverable-level access
+            has_deliv_access, _ = await checker.check_deliverable_access(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                module_id=form.module_id,
+                deliverable_id=deliv_id,
+                required_level=AccessLevel.VIEW,
+            )
+            if has_deliv_access:
                 can_see = True
             else:
-                # Check deliverable-level access
-                has_deliv_access, _ = await checker.check_deliverable_access(
-                    user_id=form.user_id,
-                    org_id=form.org_id,
-                    trial_id=form.trial_id,
-                    module_id=form.module_id,
-                    deliverable_id=deliv_id,
-                    required_level=AccessLevel.VIEW,
-                )
-                if has_deliv_access:
-                    can_see = True
-                else:
-                    # Check if user has access to any section within this deliverable
-                    can_see = False
-                    for s in sections:
-                        has_section_access, _ = await checker.check_section_access(
-                            user_id=form.user_id,
-                            org_id=form.org_id,
-                            trial_id=form.trial_id,
-                            module_id=form.module_id,
-                            deliverable_id=deliv_id,
-                            section_id=s.id,
-                            required_level=AccessLevel.VIEW,
-                        )
-                        if has_section_access:
-                            can_see = True
-                            break
-
-            if not can_see:
-                continue
-
-            # Build section list (filter to sections user can see)
-            visible_sections = []
-            for s in sections:
-                if form.is_kitsa_admin:
-                    section_visible = True
-                else:
-                    # Always check section-level access — respects DENY even when
-                    # module_grants_access is True (deliverable/module/trial-level DENY must propagate)
+                # Check if user has access to any section within this deliverable
+                can_see = False
+                for s in sections:
                     has_section_access, _ = await checker.check_section_access(
                         user_id=form.user_id,
                         org_id=form.org_id,
@@ -158,7 +129,28 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
                         section_id=s.id,
                         required_level=AccessLevel.VIEW,
                     )
-                    section_visible = has_section_access
+                    if has_section_access:
+                        can_see = True
+                        break
+
+            if not can_see:
+                continue
+
+            # Build section list (filter to sections user can see)
+            visible_sections = []
+            for s in sections:
+                # Always check section-level access — respects DENY even when
+                # module_grants_access is True (deliverable/module/trial-level DENY must propagate)
+                has_section_access, _ = await checker.check_section_access(
+                    user_id=form.user_id,
+                    org_id=form.org_id,
+                    trial_id=form.trial_id,
+                    module_id=form.module_id,
+                    deliverable_id=deliv_id,
+                    section_id=s.id,
+                    required_level=AccessLevel.VIEW,
+                )
+                section_visible = has_section_access
 
                 if section_visible:
                     visible_sections.append({
@@ -212,7 +204,6 @@ if __name__ == "__main__":
         module_id=15,
         user_id=43,
         org_id=159,
-        is_kitsa_admin=False,
     )
 
     result = test_handler(handler, request, stage='dev', db='t')
