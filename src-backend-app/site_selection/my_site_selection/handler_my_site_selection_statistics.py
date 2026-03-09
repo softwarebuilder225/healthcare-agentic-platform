@@ -20,7 +20,6 @@ class SiteSelectionStatisticsForm(BaseModel):
     org_id: int = Field(..., description="Organization ID")
     trial_id: int = Field(..., description="Trial ID (for permission check)")
     module_id: int = Field(..., description="Site Selection module ID (for permission check)")
-    is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 
     model_config = {
         "json_schema_extra": {
@@ -28,8 +27,7 @@ class SiteSelectionStatisticsForm(BaseModel):
                 "user_id": 123,
                 "org_id": 456,
                 "trial_id": 789,
-                "module_id": 1,
-                "is_kitsa_admin": False
+                "module_id": 1
             }
         }
     }
