@@ -35,12 +35,9 @@ class SiteSelectionTrialListForm(BaseModel):
     Parameters for the Site Selection trial list endpoint.
 
     user_id / org_id come from the authenticated JWT.
-    is_kitsa_admin is True when the caller has org_type == 'kitsa' and
-    role in ['admin', 'superadmin'] – they see every trial.
     """
     user_id: int
     org_id: int
-    is_kitsa_admin: bool = False
 
     # Optional filters
     search: Optional[str] = Field(None, description="Search in trial title or display ID")
@@ -54,7 +51,6 @@ class SiteSelectionTrialListForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "is_kitsa_admin": False,
                 "search": "COMPASS",
                 "status": ["active"],
                 "pagination": {"page": 0, "limit": 20, "sort_by": "updated_at", "sort_dir": "desc"},
@@ -84,7 +80,6 @@ async def handler(form: SiteSelectionTrialListForm, db: AsyncSession) -> Standar
         all_accessible_trial_ids = await checker.get_accessible_trial_ids(
             user_id=form.user_id,
             org_id=form.org_id,
-            is_kitsa_admin=form.is_kitsa_admin,
         )
 
         if not all_accessible_trial_ids:
@@ -215,7 +210,6 @@ if __name__ == "__main__":
     request = SiteSelectionTrialListForm(
         user_id=1,
         org_id=1,
-        is_kitsa_admin=True,
         search=None,
         status=None,
         tags=None,

@@ -26,7 +26,7 @@ class EditCommentForm(BaseModel):
     section_id        : int                      = Field(..., description="Section ID")
     stage_id          : int                      = Field(..., description="Stage ID")
     trial_id          : int                      = Field(..., description="Trial ID")
-    comment_type      : CommentType              = Field(..., description="COMMENT (inline/anchored) or FEEDBACK (general)")
+    comment_type      : Optional[CommentType]    = Field(None, description="COMMENT (inline/anchored) or FEEDBACK (general)")
     comment_id        : int                      = Field(..., description="Comment/Feedback ID to edit")
     comment_text      : Optional[str]            = Field(None, description="Updated text")
     is_resolved       : Optional[bool]           = Field(None, description="Whether resolved")
@@ -52,15 +52,16 @@ async def handler(form: EditCommentForm, db: DBSession):
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
         # Load the comment and verify it belongs to this stage
+        comment_filter = [StageContentComment.id == form.comment_id]
+        if form.comment_type is not None:
+            comment_filter.append(StageContentComment.comment_type == form.comment_type)
         comment_result = await db.execute(
-            select(StageContentComment).where(
-                StageContentComment.id == form.comment_id,
-                StageContentComment.comment_type == form.comment_type
-            )
+            select(StageContentComment).where(*comment_filter)
         )
         comment = comment_result.scalar_one_or_none()
+        comment_label = form.comment_type.value.title() if form.comment_type else "Comment"
         if not comment:
-            return StandardResponse(status=ResponseStatus.ERROR, message=f"{form.comment_type.value.title()} not found", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message=f"{comment_label} not found", data=None)
 
         assoc_result = await db.execute(
             select(StageContentAssociation).where(
@@ -69,11 +70,11 @@ async def handler(form: EditCommentForm, db: DBSession):
             )
         )
         if not assoc_result.scalar_one_or_none():
-            return StandardResponse(status=ResponseStatus.ERROR, message=f"{form.comment_type.value.title()} does not belong to this stage", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message=f"{comment_label} does not belong to this stage", data=None)
 
         # Fetch anchor for COMMENT type only
         anchor = None
-        if form.comment_type == CommentType.COMMENT:
+        if (form.comment_type is None and comment.comment_type == CommentType.COMMENT) or form.comment_type == CommentType.COMMENT:
             anchor_result = await db.execute(
                 select(StageContentCommentAnchor).where(
                     StageContentCommentAnchor.comment_id == comment.id
@@ -147,18 +148,20 @@ async def handler(form: EditCommentForm, db: DBSession):
                 "status": anchor.status,
             }
 
+        comment_label = form.comment_type.value.title() if form.comment_type else "Comment"
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message=f"{form.comment_type.value.title()} updated. Changes: {', '.join(changes_made)}",
+            message=f"{comment_label} updated. Changes: {', '.join(changes_made)}",
             data=response_data
         )
 
     except Exception as e:
-        logger.error(f"Error editing {form.comment_type.value}: {str(e)}")
+        comment_label = form.comment_type.value if form.comment_type else "comment"
+        logger.error(f"Error editing {comment_label}: {str(e)}")
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error editing {form.comment_type.value}: {str(e)}",
+            message=f"Error editing {comment_label}: {str(e)}",
             data=None
         )
 

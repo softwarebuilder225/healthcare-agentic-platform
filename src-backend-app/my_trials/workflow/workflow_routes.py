@@ -343,7 +343,7 @@ async def edit_section_comment(
 # FEEDBACK ROUTES
 # ================================================
 
-@workflow_router.patch("/feedback/{section_id}/{stage_id}/{trial_id}/{feedback_id}")
+@workflow_router.put("/feedback/{section_id}/{stage_id}/{trial_id}/{feedback_id}")
 async def update_section_feedback(
     user_context: CurrentUserContext,
     section_id: int,
