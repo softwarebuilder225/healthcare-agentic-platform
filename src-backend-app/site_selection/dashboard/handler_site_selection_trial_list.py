@@ -76,29 +76,12 @@ async def handler(form: SiteSelectionTrialListForm, db: AsyncSession) -> Standar
         # ------------------------------------------------------------------
         checker = PermissionChecker(db)
 
-        # Get all trials user has access to
-        all_accessible_trial_ids = await checker.get_accessible_trial_ids(
+        # Get all trials user has access to with the Site Selection module
+        accessible_trial_ids = await checker.get_accessible_trial_ids(
             user_id=form.user_id,
             org_id=form.org_id,
+            module_type=ModuleType.SITE_SELECTION,
         )
-
-        if not all_accessible_trial_ids:
-            return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message="No Site Selection trials found for this user",
-                data={
-                    "trials": [],
-                    "pagination": get_pagination_dict(
-                        total_count=0,
-                        page=form.pagination.page,
-                        limit=form.pagination.limit,
-                    ),
-                },
-            )
-
-        # Filter to trials that have Site Selection module
-        module_map = await fetch_trial_module_map(db, all_accessible_trial_ids, ModuleType.SITE_SELECTION)
-        accessible_trial_ids = list(module_map.keys())
 
         if not accessible_trial_ids:
             return StandardResponse(

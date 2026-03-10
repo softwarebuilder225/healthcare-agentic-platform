@@ -58,12 +58,13 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         output = {}
 
         if module == 'my_trials_dashboard':
-            # Resolve accessible trial IDs for this user
+            # Resolve accessible trial IDs for this user (KScribe module)
             checker = PermissionChecker(db)
+            from common.sqlalchemy_models.my_trials._main.enum import ModuleType
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                is_kitsa_admin=form.is_kitsa_admin,
+                module_type=ModuleType.KSCRIBE,
             )
 
             # Get unique tags from accessible trials, optionally filtered by a specific trial_id
@@ -133,10 +134,11 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         elif module == 'site_selection':
             # Get accessible trial IDs for this org/user
             checker = PermissionChecker(db)
+            from common.sqlalchemy_models.my_trials._main.enum import ModuleType
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                is_kitsa_admin=form.is_kitsa_admin,
+                module_type=ModuleType.SITE_SELECTION,
             )
 
             # Get unique tags from accessible trials
@@ -161,10 +163,11 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         elif module == 'site_selection_dashboard':
             # Get accessible trial IDs for this org/user
             checker = PermissionChecker(db)
+            from common.sqlalchemy_models.my_trials._main.enum import ModuleType
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                is_kitsa_admin=form.is_kitsa_admin,
+                module_type=ModuleType.SITE_SELECTION,
             )
 
             # Get unique tags from MySiteSelectionSites scoped to accessible trials
@@ -194,10 +197,11 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         elif module == 'site_feasibility_dashboard':
             # Get accessible trial IDs for this org/user
             checker = PermissionChecker(db)
+            from common.sqlalchemy_models.my_trials._main.enum import ModuleType
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                is_kitsa_admin=form.is_kitsa_admin,
+                module_type=ModuleType.SITE_SELECTION,
             )
 
             # Shared join: SiteSelectionActivity → MySiteSelectionSites
