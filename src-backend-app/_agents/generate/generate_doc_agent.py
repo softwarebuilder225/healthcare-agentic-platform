@@ -252,11 +252,12 @@ class GenerateDocAgent:
 # ============================================================================
 
 async def _broadcast(deps: GenerateDocAgentDeps, msg_type: str, **kwargs) -> None:
-    """Fire-and-forget: send a live progress message to the connected client."""
+    """Fire-and-forget: send a live progress message to all of the user's connections."""
     try:
-        await websocket_manager.send_message(
-            deps.connection_id,
-            Message(type=msg_type, job_id=deps.job_id, **kwargs),
+        await websocket_manager.send_to_user(
+            org_id=deps.org_id,
+            user_id=deps.user_id,
+            message=Message(type=msg_type, job_id=deps.job_id, **kwargs).to_dict(),
         )
     except Exception as exc:
         logger.debug("Broadcast failed (%s): %s", msg_type, exc)

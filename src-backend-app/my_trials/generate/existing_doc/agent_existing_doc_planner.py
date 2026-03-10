@@ -61,9 +61,10 @@ async def run_existing_doc_planning_stage(
     - Creates an ``AgentJobStep`` row.
     - Broadcasts stage events.
     """
-    await websocket_manager.send_message(
-        connection_id,
-        Message(type="generation_stage_start", job_id=job.id, stage="planning"),
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(type="generation_stage_start", job_id=job.id, stage="planning").to_dict(),
     )
 
     step = AgentJobStep(
@@ -115,15 +116,16 @@ async def run_existing_doc_planning_stage(
         await db.flush()
         raise
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(
             type="generation_stage_complete",
             job_id=job.id,
             stage="planning",
             replacements_proposed=len(plan.proposed_replacements),
             questions_count=len(plan.questions_for_user),
-        ),
+        ).to_dict(),
     )
     return plan
 

@@ -53,7 +53,7 @@ class RunNewDocPipelineForm(BaseModel):
     """Request form for the new-document generation pipeline."""
     deliverable_id: int = Field(..., description="Deliverable to generate a document for")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
-    connection_id: str = Field(..., description="WebSocket connection ID for progress events")
+    connection_id: Optional[str] = Field("", description="Kept for backwards compat — events now go to all user connections via send_to_user")
     user_id: int
     org_id: int
 
@@ -330,9 +330,10 @@ async def run_new_doc_pipeline(
 
         user_answers = (job.result or {}).get("user_answers")
 
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type="generation_started", job_id=job.id, deliverable_id=deliverable_id),
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(type="generation_started", job_id=job.id, deliverable_id=deliverable_id).to_dict(),
         )
 
         kb_service = KnowledgeBaseService(db_t, deliverable_id=deliverable_id)
@@ -358,13 +359,14 @@ async def run_new_doc_pipeline(
             job.status = AgentJobStatus.AWAITING_USER
             job.plan = plan.model_dump()
             await db_m.commit()
-            await websocket_manager.send_message(
-                connection_id,
-                Message(
+            await websocket_manager.send_to_user(
+                org_id=org_id,
+                user_id=user_id,
+                message=Message(
                     type="awaiting_user",
                     job_id=job.id,
                     questions=plan.questions_for_user,
-                ),
+                ).to_dict(),
             )
             return
 
@@ -398,6 +400,7 @@ async def run_new_doc_pipeline(
             connection_id=connection_id,
             deliverable_id=deliverable_id,
             org_id=org_id,
+            user_id=user_id,
         )
 
         # ── Stage 4: template patch ────────────────────────────────────────────
@@ -432,9 +435,10 @@ async def run_new_doc_pipeline(
             except Exception:
                 pass
         try:
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type="error", job_id=getattr(job, "id", None), message=str(exc)),
+            await websocket_manager.send_to_user(
+                org_id=org_id,
+                user_id=user_id,
+                message=Message(type="error", job_id=getattr(job, "id", None), message=str(exc)).to_dict(),
             )
         except Exception:
             pass
@@ -484,7 +488,6 @@ if __name__ == "__main__":
     req = RunNewDocPipelineForm(
         deliverable_id=42,
         job_id=None,
-        connection_id="test-connection",
         user_id=1,
         org_id=1,
     )
