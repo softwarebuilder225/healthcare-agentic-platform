@@ -39,7 +39,7 @@ def load_agent_prompt_from_file(agent_type: str, base_dir: Path) -> str | None:
         Prompt text if file exists, None otherwise
     """
     # Check all possible directories
-    directories = ["protocol", "csr", "kb_research_agent"]
+    directories = ["protocol", "csr", "kb_research_agent", "generate", "_common"]
     
     for dir_name in directories:
         prompt_dir = base_dir / dir_name
@@ -81,13 +81,27 @@ async def load_agent_master_config() -> Dict[str, Any]:
         with open(kb_config_file, 'r', encoding='utf-8') as f:
             kb_config = json.load(f)
         logger.info(f"Loaded KB research agent configuration from {kb_config_file}")
+
+        # Load generate pipeline agents
+        generate_config_file = current_dir / "agent_master_init_generate.json"
+        with open(generate_config_file, 'r', encoding='utf-8') as f:
+            generate_config = json.load(f)
+        logger.info(f"Loaded generate pipeline agent configuration from {generate_config_file}")
+        
+        # Load common agents (conversation_summary, etc.)
+        common_config_file = current_dir / "agent_master_init_common.json"
+        with open(common_config_file, 'r', encoding='utf-8') as f:
+            common_config = json.load(f)
+        logger.info(f"Loaded common agent configuration from {common_config_file}")
         
         # Combine all configurations
         combined_config = {
             "agent_masters": (
                 protocol_config.get("agent_masters", []) + 
                 csr_config.get("agent_masters", []) + 
-                kb_config.get("agent_masters", [])
+                kb_config.get("agent_masters", []) +
+                generate_config.get("agent_masters", []) +
+                common_config.get("agent_masters", [])
             )
         }
         
@@ -102,9 +116,11 @@ async def load_agent_master_config() -> Dict[str, Any]:
                     prompts_loaded += 1
         
         logger.info(f"Combined {len(protocol_config.get('agent_masters', []))} protocol agents, "
-                   f"{len(csr_config.get('agent_masters', []))} CSR agents, and "
-                   f"{len(kb_config.get('agent_masters', []))} KB research agents")
-        logger.info(f"Loaded {prompts_loaded} agent prompts from text files (protocol/, csr/, kb_research_agent/)")
+                   f"{len(csr_config.get('agent_masters', []))} CSR agents, "
+                   f"{len(kb_config.get('agent_masters', []))} KB research agents, "
+                   f"{len(generate_config.get('agent_masters', []))} generate pipeline agents, and "
+                   f"{len(common_config.get('agent_masters', []))} common agents")
+        logger.info(f"Loaded {prompts_loaded} agent prompts from text files (protocol/, csr/, kb_research_agent/, generate/, _common/)")
         return combined_config
     
     except FileNotFoundError as e:

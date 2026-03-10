@@ -17,10 +17,12 @@ from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 logger = logging.getLogger(__name__)
 
+KB_RESEARCH_AGENT_TYPE = "kb_research_agent"
+
 
 class KBResearchAgent(BaseSectionAgent):
     def __init__(self):
-        super().__init__("kb_research_agent", str)
+        super().__init__(KB_RESEARCH_AGENT_TYPE, str)
 
     async def register_tools(self):
         """Register section-specific tools for knowledge base searches with retry support"""

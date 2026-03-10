@@ -32,7 +32,7 @@ def upgrade() -> None:
                       'schedule_activities', 'statistical_considerations',
                       'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
                       'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-                      'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary',
+                      'knowledge_base', 'generate_protocol', 'conversation_summary',
                       name='agenttype', schema='my_trials', create_type=False)
     agent_job_type = ENUM('generate_new_doc', 'patch_existing_doc', 'section_generate',
                           name='agentjobtype', schema='my_trials', create_type=False)
