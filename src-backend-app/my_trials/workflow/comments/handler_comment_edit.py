@@ -66,11 +66,11 @@ async def handler(form: EditCommentForm, db: DBSession):
         assoc_result = await db.execute(
             select(StageContentAssociation).where(
                 StageContentAssociation.id == comment.association_id,
-                StageContentAssociation.stage_id == form.stage_id
+                StageContentAssociation.section_id == form.section_id
             )
         )
         if not assoc_result.scalar_one_or_none():
-            return StandardResponse(status=ResponseStatus.ERROR, message=f"{comment_label} does not belong to this stage", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message=f"{comment_label} does not belong to this section", data=None)
 
         # Fetch anchor for COMMENT type only
         anchor = None
@@ -172,14 +172,14 @@ if __name__ == "__main__":
     # Test 1: Edit comment text
     print("=== Test 1: Edit Comment Text ===")
     edit_request = EditCommentForm(
-        org_id=1,
-        user_id=1,
-        section_id=22,
-        stage_id=2,
-        trial_id=1,
+        org_id=159,
+        user_id=73,
+        section_id=6,
+        stage_id=14,
+        trial_id=5,
         comment_type="feedback",
-        comment_id=1,
-        comment_text="Updated: This section needs more detail on the primary endpoint measurement methodology.",
+        comment_id=20,
+        comment_text="Updated: This section needs more details on the methodology.",
     )
     result = test_handler(handler, edit_request, stage='dev', db='t')
     print("Edit comment result:", result)
