@@ -322,7 +322,12 @@ async def run_new_doc_pipeline(
         await websocket_manager.send_to_user(
             org_id=org_id,
             user_id=user_id,
-            message=Message(type="generation_started", job_id=job.id, deliverable_id=deliverable_id).to_dict(),
+            message=Message(
+                type="generation_started",
+                action="my_trials_deliverables_generate_doc",
+                job_id=job.id,
+                deliverable_id=deliverable_id,
+            ).to_dict(),
         )
 
         kb_service = KnowledgeBaseService(db_t, deliverable_id=deliverable_id)
@@ -342,6 +347,7 @@ async def run_new_doc_pipeline(
             connection_id=connection_id,
             user_id=user_id,
             org_id=org_id,
+            user_answers=user_answers,
         )
 
         if plan.questions_for_user and not user_answers:
@@ -353,6 +359,7 @@ async def run_new_doc_pipeline(
                 user_id=user_id,
                 message=Message(
                     type="awaiting_user",
+                    action="my_trials_deliverables_generate_doc",
                     job_id=job.id,
                     questions=plan.questions_for_user,
                 ).to_dict(),
@@ -375,6 +382,7 @@ async def run_new_doc_pipeline(
             connection_id=connection_id,
             user_id=user_id,
             org_id=org_id,
+            user_answers=user_answers,
         )
 
         # ── Stage 3: consistency review ────────────────────────────────────────
@@ -410,7 +418,17 @@ async def run_new_doc_pipeline(
         job.completed_at = datetime.now(timezone.utc)
         job.result = {**(job.result or {}), "output_s3_key": output_key}
         await db_t.commit()
-
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(
+                type="generation_complete",
+                action="my_trials_deliverables_generate_doc",
+                job_id=job.id,
+                deliverable_id=deliverable_id,
+                s3_key=output_key,
+            ).to_dict(),
+        )
     except Exception as exc:
         logger.error(
             "New-doc pipeline failed for deliverable %s: %s",
@@ -427,7 +445,12 @@ async def run_new_doc_pipeline(
             await websocket_manager.send_to_user(
                 org_id=org_id,
                 user_id=user_id,
-                message=Message(type="error", job_id=getattr(job, "id", None), message=str(exc)).to_dict(),
+                message=Message(
+                    type="generation_error",
+                    action="my_trials_deliverables_generate_doc",
+                    job_id=getattr(job, "id", None),
+                    error=str(exc),
+                ).to_dict(),
             )
         except Exception:
             pass

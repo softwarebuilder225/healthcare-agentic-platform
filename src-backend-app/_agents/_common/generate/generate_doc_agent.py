@@ -166,6 +166,7 @@ class GenerateDocAgent:
                 await _broadcast(
                     ctx.deps,
                     "generation_tool_call",
+                    action="my_trials_deliverables_generate_doc",
                     tool_name="search_knowledge_base",
                     input_summary=query[:200],
                     output_summary=f"{len(results)} result(s) returned",
@@ -215,6 +216,7 @@ class GenerateDocAgent:
                 await _broadcast(
                     ctx.deps,
                     "generation_tool_call",
+                    action="my_trials_deliverables_generate_doc",
                     tool_name="validate_section_quality",
                     input_summary=f"validation_focus: {validation_focus}",
                     output_summary=f"approved={assessment['approved']}, score={assessment['completeness_score']}",

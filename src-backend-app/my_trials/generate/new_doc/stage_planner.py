@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,6 +44,7 @@ async def run_planning_stage(
     connection_id: str,
     user_id: int,
     org_id: int,
+    user_answers: Optional[Dict[str, Any]] = None,
 ) -> GenerationPlan:
     """
     Run the planning agent and return a ``GenerationPlan``.
@@ -55,7 +56,12 @@ async def run_planning_stage(
     await websocket_manager.send_to_user(
         org_id=org_id,
         user_id=user_id,
-        message=Message(type="generation_stage_start", job_id=job.id, stage="planning").to_dict(),
+        message=Message(
+            type="generation_stage_start",
+            action="my_trials_deliverables_generate_doc",
+            job_id=job.id,
+            stage="planning",
+        ).to_dict(),
     )
 
     # ── Create step row ───────────────────────────────────────────────────────
@@ -73,7 +79,7 @@ async def run_planning_stage(
 
     try:
         # ── Build prompt ──────────────────────────────────────────────────────
-        prompt = _build_planning_prompt(protocol_info, section_contexts)
+        prompt = _build_planning_prompt(protocol_info, section_contexts, user_answers=user_answers)
 
         # ── Resolve deps and run ──────────────────────────────────────────────
         deps = await make_planner_deps(
@@ -110,6 +116,7 @@ async def run_planning_stage(
         user_id=user_id,
         message=Message(
             type="generation_stage_complete",
+            action="my_trials_deliverables_generate_doc",
             job_id=job.id,
             stage="planning",
             questions_count=len(plan.questions_for_user),
@@ -127,6 +134,7 @@ async def run_planning_stage(
 def _build_planning_prompt(
     protocol_info: "ProtocolInfo",
     section_contexts: List["SectionContext"],
+    user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
     section_inventory = "\n".join(
         f"  - {sc.section_type.value}: '{sc.section_name}' "
@@ -135,6 +143,14 @@ def _build_planning_prompt(
     )
     if not section_inventory:
         section_inventory = "  (no approved sections found in database)"
+
+    user_answers_section = ""
+    if user_answers:
+        qa_lines = "\n".join(
+            f"  Q{idx}: {answer}"
+            for idx, answer in user_answers.items()
+        )
+        user_answers_section = f"\n\n## User-Provided Answers\nThe user has already answered the following questions raised during planning.\nUse these answers to inform the GenerationPlan strategies — do NOT repeat\nthese as questions_for_user.\n{qa_lines}"
 
     return f"""You are a medical-writing planning expert. Analyse the trial context and
 the available approved section drafts, then produce a GenerationPlan that guides
@@ -149,7 +165,7 @@ the parallel section-generation agents.
 - Organisation : {protocol_info.organization_name or 'Not specified'}
 
 ## Trial Context
-{protocol_info.trial_info or 'No additional trial context provided.'}
+{protocol_info.trial_info or 'No additional trial context provided.'}{user_answers_section}
 
 ## Approved Section Inventory
 {section_inventory}
