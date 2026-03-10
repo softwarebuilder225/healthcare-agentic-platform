@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialStage, MyTrialModule
+from common.sqlalchemy_models.my_trials._main.reference_tables import RefSections
 
 
 class ListSectionsForm(BaseModel):
@@ -41,7 +42,24 @@ async def handler(form: ListSectionsForm, db: AsyncSession) -> StandardResponse:
         )
         sections = result.scalars().all()
         
-        # Build response with stage counts
+        # Build is_virtual lookup from RefSections for the module this deliverable belongs to
+        module_result = await db.execute(
+            select(MyTrialModule).where(
+                MyTrialModule.id == sections[0].module_id
+            )
+        ) if sections else None
+        module = module_result.scalar_one_or_none() if module_result else None
+
+        if module:
+            ref_result = await db.execute(
+                select(RefSections.section_type, RefSections.is_virtual).where(
+                    RefSections.module_uq_id == module.module_type.value
+                )
+            )
+            is_virtual_by_type = {row.section_type: row.is_virtual for row in ref_result}
+        else:
+            is_virtual_by_type = {}
+
         section_list = []
         for section in sections:
             # Count stages
@@ -64,6 +82,8 @@ async def handler(form: ListSectionsForm, db: AsyncSession) -> StandardResponse:
                 "status": section.status.value if section.status else None,
                 "notes": section.notes,
                 "tags": section.tags or [],
+                "can_assign_workflow": not is_virtual_by_type.get(section.section_type, True),
+                "is_virtual": is_virtual_by_type.get(section.section_type, False),
                 "workflow_stage_count": stage_count,
                 "created_at": section.created_at.isoformat() if section.created_at else None,
                 "updated_at": section.updated_at.isoformat() if section.updated_at else None
@@ -92,7 +112,7 @@ if __name__ == "__main__":
     
     request = ListSectionsForm(
         trial_id=1,
-        deliverable_id=1,
+        deliverable_id=29,
         user_id=1,
         org_id=1
     )
