@@ -220,7 +220,7 @@ class KnowledgeBaseService:
         
     async def save_agent_results(
         self,
-        perplexity_results: List,
+        perplexity_results: List[Dict[str, Any]],
         conversation_id: int
     ) -> None:
         """
@@ -231,36 +231,32 @@ class KnowledgeBaseService:
         addition to the protocol's knowledge base.
         
         Args:
-            perplexity_results: List of PerplexitySearchResult objects from agent output
+            perplexity_results: List of result dicts with keys: title, url, date, summary
             conversation_id: Conversation ID for tracking
         """
         try:
-            # Flatten all result items from all searches
-            all_items = []
-            for perplexity_result in perplexity_results:
-                all_items.extend(perplexity_result.results)
-            
-            if not all_items:
+            if not perplexity_results:
                 logger.info(f"No Perplexity results to save for conversation {conversation_id}")
                 return
             
-            logger.info(f"Saving {len(all_items)} Perplexity results for conversation {conversation_id}")
+            logger.info(f"Saving {len(perplexity_results)} Perplexity results for conversation {conversation_id}")
             
             # Prepare values for bulk insert
             values = []
             processed_urls = set()
             
-            for item in all_items:
+            for item in perplexity_results:
+                url = item.get("url", "")
                 # Skip duplicates within same response
-                if item.url in processed_urls:
+                if url in processed_urls:
                     continue
-                processed_urls.add(item.url)
+                processed_urls.add(url)
                 
                 # Sanitize text to prevent encoding errors
-                clean_title = sanitize_text(item.title)
-                clean_url = sanitize_text(item.url)
-                clean_snippet = sanitize_text(item.summary) if item.summary else None
-                clean_date = sanitize_text(item.date) if item.date else None
+                clean_title = sanitize_text(item.get("title", ""))
+                clean_url = sanitize_text(url)
+                clean_snippet = sanitize_text(item.get("summary")) if item.get("summary") else None
+                clean_date = sanitize_text(item.get("date")) if item.get("date") else None
                 
                 values.append({
                     "conversation_id": conversation_id,
