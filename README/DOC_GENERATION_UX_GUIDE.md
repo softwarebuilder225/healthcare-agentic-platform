@@ -1,0 +1,1402 @@
+# Document Generation — Frontend & UX Guide
+
+> **Audience:** Frontend developer building the document generation UI.
+>
+> **What this doc covers:** Every WebSocket message the backend sends, exactly what it contains, and exactly what UI component to render for it. Nothing else.
+
+---
+
+## Table of Contents
+1. [Overview — How it works from the user's perspective](#1-overview)
+2. [Connecting & Authentication](#2-connecting--authentication)
+3. [WebSocket Actions — what you send](#3-websocket-actions--what-you-send)
+4. [REST API Reference](#4-rest-api-reference)
+5. [WebSocket Messages — Generation (what you receive)](#5-websocket-messages--generation-what-you-receive)
+6. [WebSocket Messages — Chat (what you receive)](#6-websocket-messages--chat-what-you-receive)
+7. [UX Component Spec — Generation](#7-ux-component-spec--generation)
+8. [UX Component Spec — Chat](#8-ux-component-spec--chat)
+9. [Full event sequences (timeline diagrams)](#9-full-event-sequences)
+10. [Handling reconnects & page refresh](#10-handling-reconnects--page-refresh)
+11. [Summary table](#11-summary-table)
+
+---
+
+## 1. Overview
+
+There are two generation flows:
+
+| Flow | User trigger | Pauses for input? |
+|------|-------------|-------------------|
+| **New document** | Click "Generate Document" | Sometimes — if the AI needs clarifying info |
+| **Patch existing document** | Upload a DOCX + click "Analyse & Patch" | Always — user must confirm each proposed replacement |
+
+Both flows are fully driven by WebSocket events. There is no polling — everything arrives as a push message.
+
+---
+
+## 2. Connecting & Authentication
+
+Connect to:
+```
+ws://[host]/ws
+```
+
+Authentication is via a cookie (`kitsa_access_token`). The cookie is set by the login flow and sent automatically by the browser.
+
+Immediately on connect, the backend sends a **handshake**:
+```json
+{
+  "type": "handshake",
+  "connection_id": "ws-1-1-abc123"
+}
+```
+Store `connection_id` — you may need it for debugging. Then you're ready to send actions.
+
+---
+
+## 3. WebSocket Actions — what you send
+
+All messages you send over the WebSocket are JSON with an `"action"` field.
+
+---
+
+### 3.1 Generation actions
+
+#### Start a new-document generation
+```json
+{
+  "action": "my_trials_deliverables_generate_doc",
+  "deliverable_id": 42
+}
+```
+
+#### Resume a paused new-doc job
+*(Only needed if the user navigates away and comes back. The `job_id` comes from the `generation_started` event you stored.)*
+```json
+{
+  "action": "my_trials_deliverables_generate_doc",
+  "deliverable_id": 42,
+  "job_id": 7
+}
+```
+
+#### Start an existing-document patch
+```json
+{
+  "action": "my_trials_deliverables_generate_existing_doc",
+  "deliverable_id": 42,
+  "uploaded_s3_key": "uploads/42/my_protocol_draft.docx"
+}
+```
+
+#### Submit answers to a paused job (`awaiting_user` or `generation_question`)
+```json
+{
+  "action": "my_trials_deliverables_generate_answer",
+  "job_id": 7,
+  "answers": {
+    "0": "value for question at index 0",
+    "1": "value for question at index 1",
+    "2": "value for question at index 2"
+  }
+}
+```
+Keys are **string indices** (`"0"`, `"1"`, …) matching the position of each question in the `questions` array that arrived in the `awaiting_user` or `generation_question` event.
+
+For `awaiting_user` (new-doc): values are **free-text answers** from the user.
+For `generation_question` (existing-doc): values are `"confirm"` or `"reject"`.
+
+---
+
+### 3.2 Chat actions
+
+#### Send a chat message (streaming)
+```json
+{
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "message": "What are the study endpoints?",
+  "deliverable_id": 15,
+  "section_id": 27,
+  "request_id": "req-abc-123",
+  "metadata": {}
+}
+```
+`conversation_id` — obtained from the REST `enter` or `start` API calls (see section 4.2).
+`section_id` — the section the chat belongs to (from `section_list` table).
+`request_id` — optional. If supplied, it is echoed on every streamed response chunk — useful for in-flight deduplication.
+
+The backend streams multiple messages back in real time (see section 6).
+
+#### Check conversation status
+```json
+{
+  "action": "my_trials_deliverables_get_chat_status",
+  "conversation_id": 123
+}
+```
+Returns a single `conversation_status` message. Use this to show/hide a loading spinner when the user opens an already-active chat.
+
+```json
+{
+  "type": "conversation_status",
+  "action": "my_trials_deliverables_get_chat_status",
+  "conversation_id": 123,
+  "status": "active",
+  "can_send_message": true,
+  "time_in_current_status_seconds": 45,
+  "is_stuck": false
+}
+```
+
+`status`: `"active"` | `"in_progress"` | `"initializing"`.  
+`can_send_message` — if `false`, the conversation is locked (AI is processing).  
+`is_stuck` — if `true`, the conversation may be in a broken state; offer a "Reset" option.
+
+---
+
+## 4. REST API Reference
+
+Use REST APIs to:
+- Start a generation job without a live WebSocket (fire-and-forget, then poll or reconnect later)
+- Load a previous job's status and steps when the page loads
+- Manage chat conversations and message history
+
+Base URL: `http://[host]`  Authentication: `kitsa_access_token` cookie (same as WebSocket).
+
+---
+
+### 4.1 Document Generation APIs
+
+#### Start new-doc generation
+```
+POST /my-trials/generate/new/{trial_id}/{deliverable_id}
+Content-Type: application/json
+
+{}
+```
+Optional body to resume an existing job:
+```json
+{ "job_id": 7 }
+```
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "message": "Generation pipeline started",
+  "data": { "job_id": 7, "deliverable_id": 42 }
+}
+```
+Store `job_id` — you need it to poll status and to resume after a refresh.
+
+---
+
+#### Start existing-doc patch
+```
+POST /my-trials/generate/existing/{trial_id}/{deliverable_id}
+Content-Type: application/json
+
+{ "uploaded_s3_key": "uploads/42/my_protocol_draft.docx" }
+```
+Optional to resume:
+```json
+{ "uploaded_s3_key": "...", "job_id": 8 }
+```
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "message": "Existing-doc pipeline started",
+  "data": { "job_id": 8, "deliverable_id": 42, "uploaded_s3_key": "uploads/42/..." }
+}
+```
+
+---
+
+#### Get job status *(use on page load to restore UI state)*
+```
+GET /my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}
+```
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "job_id": 7,
+    "job_type": "generate_new_doc",
+    "status": "awaiting_user",
+    "current_stage": "planning",
+    "output_s3_key": null,
+    "questions_for_user": [
+      "What is Drug X and its mechanism of action?",
+      "What is the primary endpoint?"
+    ],
+    "error": null,
+    "started_at": "2026-03-10T12:00:00+00:00",
+    "completed_at": null,
+    "steps": [
+      {
+        "id": 1,
+        "stage": "planning",
+        "step_name": "generation_planning",
+        "step_index": 1,
+        "status": "completed",
+        "started_at": "...",
+        "completed_at": "...",
+        "uncertain_fields": []
+      },
+      {
+        "id": 2,
+        "stage": "section_generate",
+        "step_name": "objectives_endpoints",
+        "step_index": 2,
+        "status": "completed",
+        "uncertain_fields": ["primary_endpoint", "sample_size_rationale"]
+      }
+    ]
+  }
+}
+```
+
+`status` values and what to show:
+
+| `status` | UI state |
+|---|---|
+| `"pending"` | Spinner — job created but not started yet |
+| `"planning"` | Progress panel open, planning step ⏳ |
+| `"in_progress"` | Progress panel open, sections being generated |
+| `"reviewing"` | Progress panel open, consistency review ⏳ |
+| `"awaiting_user"` | Show blocking modal — `questions_for_user` contains the questions |
+| `"completed"` | Success state — `output_s3_key` is ready for download |
+| `"failed"` | Error state — `error` contains the message |
+
+`steps[]` gives you the per-section status. Use `uncertain_fields` to tell the user which sections need manual review.
+
+---
+
+#### Submit answers to a paused job
+```
+PATCH /my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}
+Content-Type: application/json
+
+{
+  "answers": {
+    "0": "Drug X is a HER2-targeted monoclonal antibody...",
+    "1": "The primary endpoint is progression-free survival at 12 months."
+  }
+}
+```
+Response:
+```json
+{ "status": "SUCCESS", "message": "Answers submitted; pipeline resuming", "data": { "job_id": 7 } }
+```
+The pipeline resumes as a background task. Connect (or re-connect) to the WebSocket to receive live progress events from that point.
+
+---
+
+### 4.2 Chat REST APIs
+
+All endpoints are under `/my-trials`. `section_id` comes from the `section_list` table — every section (Objectives, Statistical Analysis, Knowledge Base, General Chat, etc.) has a row.
+
+#### Enter chat *(call on page load — gets or creates a conversation)*
+```
+GET /my-trials/chat/enter/{deliverable_id}/{section_id}
+```
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "conversation_id": 123,
+    "is_new": false,
+    "title": "Statistical Analysis Plan",
+    "status": "active",
+    "chat_status": "active",
+    "message_count": 14,
+    "messages": [ ... ],
+    "has_more": true
+  }
+}
+```
+`chat_status`: `"initializing"` | `"in_progress"` | `"active"`. If `in_progress`, the AI is still streaming — connect to WebSocket and show spinner.
+`messages` — the most recent N messages. Render these and let the user scroll up to load more.
+
+---
+
+#### Start a new conversation *(force a fresh conversation)*
+```
+POST /my-trials/chat/start/{deliverable_id}/{section_id}?force_new=true
+```
+Same response shape as `enter`.
+
+---
+
+#### List all conversations for a section *(conversation history sidebar)*
+```
+GET /my-trials/chat/history/{deliverable_id}/{section_id}
+```
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "data": [
+    { "conversation_id": 123, "title": "...", "status": "active", "message_count": 14 },
+    { "conversation_id": 99,  "title": "...", "status": "active", "message_count": 5 }
+  ]
+}
+```
+
+---
+
+#### Get conversation history *(with pagination)*
+```
+GET /my-trials/chat/detail/{deliverable_id}/{conversation_id}?limit=50&before_timestamp=2026-03-10T12:00:00
+```
+`before_timestamp` — ISO 8601. Omit for the latest page. Pass the timestamp of the oldest message you have to load earlier messages.
+
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "data": {
+    "messages": [ ... ],
+    "has_more": true,
+    "oldest_timestamp": "2026-03-10T11:30:00"
+  }
+}
+```
+
+---
+
+#### Load more messages *(scroll-up pagination)*
+```
+POST /my-trials/chat/messages/load-more
+Content-Type: application/json
+
+{
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "limit": 50,
+  "before_timestamp": "2026-03-10T11:30:00"
+}
+```
+
+---
+
+#### Send message — REST *(non-streaming, for testing only)*
+```
+POST /my-trials/chat/send/{conversation_id}
+Content-Type: application/json
+
+{
+  "message": "What are the study endpoints?",
+  "deliverable_id": 15,
+  "additional_metadata": {}   // optional
+}
+```
+Returns the complete agent response after it finishes. **Do not use this in production UI** — no streaming, no thinking indicators. Use the WebSocket action instead.
+
+---
+
+#### Delete a conversation
+```
+DELETE /my-trials/chat/delete/{deliverable_id}/{conversation_id}
+```
+
+---
+
+## 5. WebSocket Messages — Generation (what you receive)
+
+Every generation message has these fields present on every event:
+
+| Field | Type | Always present? | Description |
+|-------|------|----------------|-------------|
+| `type` | string | ✅ | Identifies the event (see below) |
+| `action` | string | ✅ | Which pipeline: `my_trials_deliverables_generate_doc` or `my_trials_deliverables_generate_existing_doc` |
+| `job_id` | int | ✅ | The job being run. Store this — you need it to submit answers and to resume |
+
+---
+
+### `generation_started`
+*New-doc only. First event after you send the generate action.*
+
+```json
+{
+  "type": "generation_started",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "deliverable_id": 42
+}
+```
+
+---
+
+### `generation_job_status`
+*Internal progress ticker. Fires at key LLM milestones.*
+
+```json
+{
+  "type": "generation_job_status",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "status": "planning",
+  "stage": "planning",
+  "progress_pct": 5
+}
+```
+
+| `status` value | `progress_pct` | Meaning |
+|---|---|---|
+| `"planning"` | `5` | AI has started planning |
+| `"planning_complete"` | `15` | Planning phase done, sections about to start |
+
+> Existing-doc also emits a `generation_job_status` on job init/resume with the raw `job.status` value and `stage: "initialising"`, `progress_pct: 0`.
+
+`progress_pct` is an integer 0–100. Use it to drive a progress bar.
+
+---
+
+### `generation_stage_start`
+*Fired when a named pipeline stage begins.*
+
+```json
+{
+  "type": "generation_stage_start",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "stage": "section_generation",
+  "section_name": "Objectives and Endpoints"
+}
+```
+
+| `stage` value | What's happening |
+|---|---|
+| `"planning"` | AI is making a plan for the whole document |
+| `"section_generation"` | AI is writing one section (`section_name` present) |
+| `"consistency_review"` | AI is checking for consistency across all sections |
+| `"template_patching"` | (Existing-doc) Applying confirmed replacements into the DOCX |
+
+`section_name` is **only present** when `stage = "section_generation"`.
+
+---
+
+### `generation_tool_call`
+*Fired each time the AI uses an internal tool (e.g. knowledge-base search).*
+
+```json
+{
+  "type": "generation_tool_call",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "tool_name": "search_knowledge_base",
+  "input_summary": "HER2-positive breast cancer Phase III endpoints",
+  "output_summary": "4 result(s) returned"
+}
+```
+
+| `tool_name` value | Icon to show |
+|---|---|
+| `"search_knowledge_base"` | 🔍 Magnifying glass |
+| `"validate_section_quality"` | ✅ Checkmark / shield |
+
+---
+
+### `generation_stage_complete`
+*Fired when a stage finishes. Extra fields depend on the stage.*
+
+**Planning complete:**
+```json
+{
+  "type": "generation_stage_complete",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "stage": "planning",
+  "overall_confidence": 0.72,
+  "questions_count": 5,
+  "replacements_proposed": 3
+}
+```
+`questions_count` — if > 0, the `awaiting_user` (or `generation_question`) event arrives immediately after.
+`replacements_proposed` — only present in existing-doc flow.
+`overall_confidence` — float 0–1. Show as a percentage label next to the planning step.
+
+**Section generation complete:**
+```json
+{
+  "type": "generation_stage_complete",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "stage": "section_generation",
+  "section_name": "Statistical Analysis Plan",
+  "uncertain_fields": ["sample_size_calculation", "alpha_spending_function"],
+  "confidence": 0.61,
+  "error": "KB search timed out"
+}
+```
+`uncertain_fields` — list of sub-fields the AI couldn't fill confidently. These will be **yellow-highlighted** in the output DOCX. Show a warning pill if non-empty.
+`error` — only present if the section agent crashed. The pipeline continues (a stub section is used), but warn the user.
+
+**Consistency review complete:**
+```json
+{
+  "type": "generation_stage_complete",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "stage": "consistency_review",
+  "issues_count": 2,
+  "has_errors": true
+}
+```
+`has_errors` — if true, inconsistencies were found. They'll be yellow-highlighted in the DOCX.
+
+---
+
+### `awaiting_user`
+*New-doc flow only. Pipeline is **paused**. User must answer before generation can continue.*
+
+```json
+{
+  "type": "awaiting_user",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "questions": [
+    "What is Drug X and what is its mechanism of action?",
+    "What is the primary endpoint for this Phase III study?",
+    "What is the study design and who is the comparator?",
+    "What is the target patient population?",
+    "What are the key secondary endpoints?"
+  ]
+}
+```
+
+The pipeline will not move forward until you send back `my_trials_deliverables_generate_answer` with answers for all questions.
+
+---
+
+### `generation_question`
+*Existing-doc flow only. Pipeline is **paused**. User must confirm or reject each proposed replacement.*
+
+```json
+{
+  "type": "generation_question",
+  "action": "my_trials_deliverables_generate_existing_doc",
+  "job_id": 8,
+  "questions": [
+    "Replace 'Objectives and Endpoints' with the approved draft? Reason: Uploaded version is missing the co-primary endpoint.",
+    "Replace 'Statistical Analysis Plan' with the approved draft? Reason: Uploaded uses outdated alpha-spending function."
+  ]
+}
+```
+
+Send back answers as `"confirm"` or `"reject"` for each index.
+
+---
+
+### `generation_complete`
+*Terminal success event. Document is ready to download.*
+
+**New-doc:**
+```json
+{
+  "type": "generation_complete",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "deliverable_id": 42,
+  "s3_key": "generated/42/protocol_v1_20260310.docx"
+}
+```
+
+**Existing-doc:**
+```json
+{
+  "type": "generation_complete",
+  "action": "my_trials_deliverables_generate_existing_doc",
+  "job_id": 8,
+  "s3_key": "generated/42/patched_draft_20260310.docx",
+  "sections_patched": ["objectives_endpoints", "statistical_analysis"]
+}
+```
+
+If the user rejected all replacements:
+```json
+{
+  "type": "generation_complete",
+  "action": "my_trials_deliverables_generate_existing_doc",
+  "job_id": 8,
+  "s3_key": null,
+  "sections_patched": 0,
+  "message": "No replacements confirmed by user."
+}
+```
+
+Use `s3_key` to generate a signed download URL via the REST API.
+
+---
+
+### `generation_error`
+*Terminal failure event.*
+
+```json
+{
+  "type": "generation_error",
+  "action": "my_trials_deliverables_generate_doc",
+  "job_id": 7,
+  "error": "Protocol not found for deliverable 42"
+}
+```
+
+---
+
+## 6. WebSocket Messages — Chat (what you receive)
+
+> **Important:** The chat stream uses the **[AG UI protocol](https://docs.ag-ui.com/)** (from Pydantic AI's `AGUIAdapter`). Event `type` values are the AG UI standard names — all-caps strings like `TEXT_DELTA`, `TOOL_CALL_START`, etc. These are passed through from the agent to your WebSocket connection unchanged.
+
+### Message envelope
+
+Every chat message received over the WebSocket has these fields injected by the backend:
+
+| Field | Always? | Description |
+|---|---|---|
+| `type` | ✅ | AG UI event type (see below) |
+| `action` | ✅ | Always `"my_trials_deliverables_send_chat"` |
+| `conversation_id` | ✅ | Which conversation this belongs to |
+| `deliverable_id` | ✅ | Which deliverable |
+| `section_id` | ✅ | Which section |
+| `request_id` | If sent | Echoed from the action you sent — use for deduplication |
+
+---
+
+### `status` — bookend events
+*Sent directly by the server (not from the agent). Always the first and last message for every request.*
+
+```json
+{
+  "type": "status",
+  "action": "my_trials_deliverables_send_chat",
+  "message": "processing",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+`message` is `"processing"` at the start; `"complete"` at the end.  
+Show a typing/loading indicator on `"processing"`, hide it on `"complete"`.
+
+---
+
+### `THINKING_TEXT_MESSAGE_CONTENT` — extended thinking delta
+*Streamed while the AI is reasoning (extended thinking / Claude's thinking budget). Arrives as many small chunks — one per token.*
+
+```json
+{
+  "type": "THINKING_TEXT_MESSAGE_CONTENT",
+  "delta": "The user is asking about primary endpoints. I should cross-reference the SAP with the IB to check...",
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+Accumulate all `delta` values into a buffer — they are partial strings. Display in a collapsible "AI is thinking…" panel. Reset the buffer when `THINKING_END` arrives.
+
+---
+
+### `THINKING_END` — end of one thinking block
+*Signals that a complete thinking block has finished. There may be multiple thinking blocks per response.*
+
+```json
+{
+  "type": "THINKING_END",
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+The entire thinking text accumulated since the previous `THINKING_END` (or the start) is now one complete reasoning block. Collapse the thinking panel or mark it as complete.
+
+---
+
+### `TOOL_CALL_START` — AI is calling a tool
+*Fired once per tool call, before any arguments are streamed.*
+
+```json
+{
+  "type": "TOOL_CALL_START",
+  "toolCallId": "call-abc123",
+  "toolCallName": "get_knowledge_context",
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+> **Hardcode a label map on the frontend** — tool names are defined in backend code and only change with a backend deploy. There is no dynamic label API.
+
+| `toolCallName` | What to show |
+|---|---|
+| `"get_knowledge_context"` | 🔍 "Searching knowledge base…" |
+| `"draft_formal_section"` | ✍️ "Drafting section…" |
+| `"display_follow_up_questions"` | No UI — internal tool, skip it |
+| Any other value | 🔧 `"Using tool: {toolCallName}…"` (safe fallback) |
+
+---
+
+### `TOOL_CALL_ARGS` — tool argument chunks
+*Streamed while the AI formulates the tool input. Many small chunks — concatenate them.*
+
+```json
+{
+  "type": "TOOL_CALL_ARGS",
+  "toolCallId": "call-abc123",
+  "delta": "HER2-positive breast",
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+Optional: display the accumulated query string inside the tool indicator so the user can see what the AI is searching for.
+
+---
+
+### `TOOL_CALL_RESULT` — tool finished
+*Fired once per tool call with the result.*
+
+```json
+{
+  "type": "TOOL_CALL_RESULT",
+  "toolCallId": "call-abc123",
+  "content": "Found 4 results: ...",
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+Update the tool indicator: "🔍 Found 4 results". Dismiss it once `TEXT_DELTA` events start arriving.
+
+---
+
+### `TEXT_DELTA` — response text chunk
+*The final answer, streamed token-by-token. Will also appear as `TEXT_MESSAGE_CONTENT` in some configurations.*
+
+```json
+{
+  "type": "TEXT_DELTA",
+  "delta": "The primary endpoint for this Phase III study is progression-free survival",
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+Append each `delta` to the assistant's message bubble in real time. Apply markdown rendering after the full message arrives (on `done`), or use an incremental markdown renderer for a smoother experience.
+
+> Also handle `type = "TEXT_MESSAGE_CONTENT"`, `"text-delta"`, `"message-delta"` — all carry a `delta` field and mean the same thing.
+
+---
+
+### `USAGE` — token counts
+*Fired at the end of the stream with token usage data.*
+
+```json
+{
+  "type": "USAGE",
+  "usage": {
+    "output_tokens": 842,
+    "input_tokens": 3210
+  },
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+Optional: show token count in a debug overlay. Not needed in normal UI.
+
+---
+
+### `done` — response complete
+*Custom event emitted by the backend after all AG UI events. Carries post-processed metadata.*
+
+```json
+{
+  "type": "done",
+  "content": "",
+  "metadata": {
+    "follow_up_questions": [
+      "Would you like to review the sample size calculation?",
+      "Should I cross-check the endpoints against the IB?"
+    ],
+    "references_list": [
+      { "id": "ref-1", "title": "KEYNOTE-522 Study", "source": "PubMed" }
+    ]
+  },
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+- Finalize and render the message bubble with full markdown.
+- Display `follow_up_questions` as suggestion chips below the message.
+- Display `references_list` as a collapsible citations panel.
+- Enable the input box and scroll to the bottom.
+
+---
+
+### `error` (chat)
+*Sent by the server when the agent run fails.*
+
+```json
+{
+  "type": "error",
+  "action": "my_trials_deliverables_send_chat",
+  "message": "Agent configuration error: agent not found for section 27",
+  "conversation_id": 123,
+  "deliverable_id": 15,
+  "section_id": 27
+}
+```
+
+Show an inline error message. The conversation status is automatically reset to `"active"` so the user can retry.
+
+---
+
+### Complete chat event sequence
+
+```
+You send:   my_trials_deliverables_send_chat { conversation_id, message, deliverable_id, section_id }
+
+──── Bookend ────────────────────────────────────────────────────────────────────────
+Receive:  type="status", message="processing"           → show typing indicator
+
+──── Extended thinking (repeats for each thinking block) ────────────────────────────
+Receive:  type="THINKING_TEXT_MESSAGE_CONTENT", delta=" The user..." → buffer thinking text
+Receive:  type="THINKING_TEXT_MESSAGE_CONTENT", delta=" I should..."  → append to buffer
+Receive:  type="THINKING_END"                           → flush buffer → show thinking block
+
+──── Tool use (repeats for each tool call) ──────────────────────────────────────────
+Receive:  type="TOOL_CALL_START",  toolCallName="get_knowledge_context"
+                                                        → show "🔍 Searching…"
+Receive:  type="TOOL_CALL_ARGS",   delta="HER2-positive Phase III..."
+                                                        → optionally show query
+Receive:  type="TOOL_CALL_RESULT", content="Found 4 results..."
+                                                        → update "🔍 Found 4 results"
+
+──── Response text ──────────────────────────────────────────────────────────────────
+Receive:  type="TEXT_DELTA", delta="The primary endpoint..."  → start message bubble
+Receive:  type="TEXT_DELTA", delta=" for this trial..."       → append
+Receive:  type="TEXT_DELTA", delta=" is PFS at 12 months."   → append
+
+──── Usage & completion ─────────────────────────────────────────────────────────────
+Receive:  type="USAGE", usage={ output_tokens: 842 }    → (optional debug display)
+Receive:  type="done",  metadata={ follow_up_questions, references_list }
+                                                        → render markdown, show chips + citations
+                                                           enable input, scroll to bottom
+Receive:  type="status", message="complete"             → hide typing indicator
+```
+
+---
+
+## 7. UX Component Spec — Generation
+
+---
+
+### Component A — Generation Progress Panel
+
+**Opens on:** `generation_started`
+**Closes on:** `generation_complete` or `generation_error`
+
+A slide-in panel or overlay that tracks the entire pipeline. It stays open until the document is ready or an error occurs.
+
+**Structure:**
+```
+┌─────────────────────────────────────────┐
+│  Generating: Protocol v1 — Trial XYZ    │
+│  ─────────────────────────────────      │
+│  ████████████░░░░░░░░  45%              │  ← progress bar (from generation_job_status.progress_pct)
+│                                         │
+│  STAGES                                 │
+│  ✅ Planning          Confidence: 72%   │
+│  ⏳ Section writing                     │
+│     ✅ Objectives & Endpoints    [⚠ 1] │
+│     ⏳ Statistical Analysis Plan        │
+│     ○  Eligibility Criteria             │
+│     ○  Study Design                     │
+│  ○  Consistency Review                  │
+│  ○  Building Document                   │
+│                                         │
+│  LIVE ACTIVITY                          │
+│  🔍 Searched KB: "HER2 Phase III..."   │
+│  ✅ Validated section quality           │
+│  🔍 Searched KB: "alpha-spending..."   │
+└─────────────────────────────────────────┘
+```
+
+**Stage stepper states:**
+- `○` Not started (grey)
+- `⏳` In progress (spinner + blue)
+- `✅` Complete (green checkmark)
+- `⚠` Complete with warnings (amber checkmark)
+- `✗` Failed (red X)
+
+**Triggering each state:**
+| State | Triggered by |
+|---|---|
+| In progress | `generation_stage_start` with matching `stage` |
+| Complete | `generation_stage_complete` with matching `stage` |
+| Failed | `generation_stage_complete` with `error` field present |
+
+---
+
+### Component B — Progress Bar
+
+**Driven by:** `generation_job_status.progress_pct`
+
+A simple animated horizontal bar. Animate smoothly to each new `progress_pct` value.
+Show a text label from `status`:
+
+| `status` | Label |
+|---|---|
+| `"planning"` | "AI is planning the document…" |
+| `"planning_complete"` | "Planning complete" |
+| `"paused_for_input"` | "Waiting for your confirmation…" |
+
+---
+
+### Component C — Live Activity Feed
+
+**Driven by:** `generation_tool_call`
+
+An auto-scrolling list of tool call events inside the progress panel.
+Show the last 20 entries. Older entries can be collapsed under a "Show more" link.
+
+Each row:
+```
+🔍  search_knowledge_base
+    "HER2-positive breast cancer Phase III endpoints"  →  4 result(s) returned
+    12:34:07
+```
+
+```
+✅  validate_section_quality
+    "validation_focus: completeness, regulatory compliance"  →  approved=True, score=0.9
+    12:34:22
+```
+
+---
+
+### Component D — Section Row (inside stage stepper)
+
+**Driven by:** `generation_stage_start` (stage=section_generation) and `generation_stage_complete` (stage=section_generation)
+
+One row per section being generated. Sections appear when their `generation_stage_start` arrives (they can run in parallel so multiple may be in-progress at once).
+
+**Complete row with no issues:**
+```
+✅  Statistical Analysis Plan
+```
+
+**Complete row with uncertain fields:**
+```
+⚠   Statistical Analysis Plan   [⚠ 2 uncertain fields]
+```
+Hover tooltip on the pill shows the field names: "sample_size_calculation, alpha_spending_function".
+These fields will be **yellow-highlighted** in the downloaded DOCX — tell the user that.
+
+**Failed section:**
+```
+✗   Statistical Analysis Plan   [section failed — will be highlighted in doc]
+```
+The pipeline continues — a placeholder section is used. The document will still be generated.
+
+---
+
+### Component E — Questions Modal (blocking)
+
+**Triggered by:** `awaiting_user`
+**Dismissed when:** User submits answers
+
+This is a **blocking modal** (not dismissible via backdrop click or Escape). Generation cannot continue until the user answers.
+
+```
+┌──────────────────────────────────────────────────────┐
+│  We need a few details before we can continue        │
+│  ─────────────────────────────────────────────────   │
+│  The AI needs clarifying information to generate     │
+│  an accurate document.                               │
+│                                                      │
+│  1. What is Drug X and what is its mechanism         │
+│     of action?                                       │
+│     ┌────────────────────────────────────────┐       │
+│     │                                        │       │
+│     └────────────────────────────────────────┘       │
+│                                                      │
+│  2. What is the primary endpoint for this            │
+│     Phase III study?                                 │
+│     ┌────────────────────────────────────────┐       │
+│     │                                        │       │
+│     └────────────────────────────────────────┘       │
+│                                                      │
+│  ... (one textarea per question)                     │
+│                                                      │
+│        [Cancel]    [Continue Generation ▶]           │
+│              (disabled until all fields filled)       │
+└──────────────────────────────────────────────────────┘
+```
+
+**On submit**, send:
+```json
+{
+  "action": "my_trials_deliverables_generate_answer",
+  "job_id": 7,
+  "answers": {
+    "0": "<user's answer to question 0>",
+    "1": "<user's answer to question 1>",
+    "2": "<user's answer to question 2>"
+  }
+}
+```
+Keys are the zero-based string index of each question.
+
+**On Cancel:** Do not send anything. The job stays paused in the database. The user can resume later by re-opening the generation panel (reconnect logic in section 7 handles this).
+
+---
+
+### Component F — Replacement Confirmation Panel (blocking)
+
+**Triggered by:** `generation_question` (existing-doc only)
+**Dismissed when:** User submits confirmations
+
+A **full-screen side panel or modal** showing each proposed section replacement as a card the user can confirm or reject.
+
+```
+┌──────────────────────────────────────────────────────┐
+│  Review proposed changes                             │
+│  ─────────────────────────────────────────────────   │
+│  The AI has compared your uploaded document against  │
+│  the latest approved database drafts.                │
+│  Please confirm which sections you want to replace.  │
+│                                                      │
+│  ┌─────────────────────────────────────────────┐     │
+│  │ Objectives and Endpoints                    │     │
+│  │ Replace with approved draft?                │     │
+│  │ Reason: Uploaded version is missing the     │     │
+│  │ co-primary endpoint.                        │     │
+│  │                          [✗ Keep] [✓ Replace]│     │
+│  └─────────────────────────────────────────────┘     │
+│                                                      │
+│  ┌─────────────────────────────────────────────┐     │
+│  │ Statistical Analysis Plan                   │     │
+│  │ Replace with approved draft?                │     │
+│  │ Reason: Uploaded uses outdated              │     │
+│  │ alpha-spending function.                    │     │
+│  │                          [✗ Keep] [✓ Replace]│     │
+│  └─────────────────────────────────────────────┘     │
+│                                                      │
+│       [Cancel]    [Apply confirmed changes ▶]        │
+└──────────────────────────────────────────────────────┘
+```
+
+Default state for each card: **Replace** (pre-selected).
+
+**On submit**, send:
+```json
+{
+  "action": "my_trials_deliverables_generate_answer",
+  "job_id": 8,
+  "answers": {
+    "0": "confirm",
+    "1": "reject"
+  }
+}
+```
+
+---
+
+### Component G — Success State + Download
+
+**Triggered by:** `generation_complete`
+
+Replace the progress panel header with the success state.
+
+```
+┌──────────────────────────────────────────┐
+│  ✅  Document Ready                      │
+│                                          │
+│  Your document has been generated.       │
+│                                          │
+│       [ ⬇ Download Document ]           │
+│                                          │
+│  Sections with yellow highlights         │
+│  need manual review before submission.   │
+│                                          │
+│  ─────────────────────────────────────   │
+│  (existing-doc only):                    │
+│  Sections updated:                       │
+│  • Objectives and Endpoints              │
+│  • Statistical Analysis Plan             │
+└──────────────────────────────────────────┘
+```
+
+If `s3_key` is `null`:
+```
+ℹ  No changes were applied — original document was kept unchanged.
+```
+
+The download button should call your REST endpoint to generate a short-lived signed URL from `s3_key`, then trigger a browser download.
+
+Re-enable all document-edit controls after this event.
+
+---
+
+### Component H — Error State
+
+**Triggered by:** `generation_error`
+
+```
+┌──────────────────────────────────────────┐
+│  ✗  Generation failed                    │
+│                                          │
+│  Something went wrong:                   │
+│  "Protocol not found for deliverable 42" │
+│                                          │
+│  Job ID: 7  (quote this to support)      │
+│                                          │
+│       [ Try Again ]                      │
+└──────────────────────────────────────────┘
+```
+
+**Try Again** re-sends the original generate action with the same `deliverable_id` (and optionally the same `job_id` to resume from where it failed, if supported by the backend).
+
+Mark the currently active stage step as ✗ failed.
+Re-enable the "Generate" button so the user is not stuck.
+
+---
+
+## 8. UX Component Spec — Chat
+
+### Component I — Chat Message Thread
+
+**On page load:**
+1. Call `GET /my-trials/chat/enter/{deliverable_id}/{section_id}`
+2. If `chat_status = "in_progress"` → connect WebSocket, show typing indicator (agent is already running)
+3. Otherwise render the `messages[]` from the response
+4. If `has_more = true` → show "Load earlier messages" button at the top
+
+**Message bubble rendering:**
+- `role: "user"` → right-aligned bubble
+- `role: "assistant"` → left-aligned bubble, supports markdown
+- While streaming `TEXT_DELTA` chunks → append to live bubble with cursor blink
+
+Messages loaded from the REST API have a `thinking_steps` array — render each entry as a collapsible "AI thought" block above the message.
+
+---
+
+### Component J — Typing / Processing Indicator
+
+**Show on:** `status` (message=`"processing"`)
+**Hide on:** `status` (message=`"complete"`)
+
+Show as three animated dots inside a left-aligned bubble. The indicator must stay visible through all `THINKING_TEXT_MESSAGE_CONTENT`, `TOOL_CALL_START`, `TOOL_CALL_ARGS`, `TOOL_CALL_RESULT`, and `TEXT_DELTA` events.
+
+---
+
+### Component K — AI Thinking Panel (optional)
+
+**Driven by:** `THINKING_TEXT_MESSAGE_CONTENT` events, bookended by `THINKING_END`
+
+A collapsible panel above or beside the message thread (e.g. a small "AI is thinking" chip that expands). Append each `THINKING_TEXT_MESSAGE_CONTENT.delta` chunk inside it as scrollable text. When `THINKING_END` arrives, mark the block as complete and allow the user to expand/collapse it. Reset on the next `THINKING_TEXT_MESSAGE_CONTENT`.
+
+---
+
+### Component L — Tool Call Indicator
+
+**Show on:** `TOOL_CALL_START`
+**Update on:** `TOOL_CALL_RESULT`
+**Hide on:** `done`
+
+```
+🔍 Searching knowledge base...          ← TOOL_CALL_START (toolCallName="get_knowledge_context")
+🔍 Found 4 results for "HER2..."        ← TOOL_CALL_RESULT (content="...")
+```
+
+---
+
+### Component M — Conversation History Sidebar
+
+**Load on:** `GET /my-trials/chat/history/{deliverable_id}/{section_id}`
+
+List cards with title, message count. Clicking one calls:
+```
+GET /my-trials/chat/detail/{deliverable_id}/{conversation_id}
+```
+and renders the returned messages.
+
+---
+
+### Component N — Load Earlier Messages
+
+**Trigger:** User scrolls to top, or clicks "Load earlier messages"
+
+```
+POST /my-trials/chat/messages/load-more
+{ "conversation_id": 123, "deliverable_id": 15, "before_timestamp": "<oldest timestamp you have>" }
+```
+
+Prepend returned messages above the existing ones. Preserve scroll position.
+
+---
+
+## 9. Full event sequences
+
+### New-doc — happy path (no questions)
+
+```
+You send:   my_trials_deliverables_generate_doc
+
+Receive:    generation_started                 → Open progress panel
+Receive:    generation_stage_start (planning)  → Planning step = ⏳
+Receive:    generation_job_status  (pct=5)     → Progress bar → 5%
+Receive:    generation_tool_call               → Activity feed row
+Receive:    generation_tool_call               → Activity feed row
+Receive:    generation_job_status  (pct=15)    → Progress bar → 15%
+Receive:    generation_stage_complete(planning)→ Planning step = ✅, confidence badge
+
+            [stage="section_generation" fires in parallel for each section]
+Receive:    generation_stage_start (section, "Objectives & Endpoints") → row ⏳
+Receive:    generation_stage_start (section, "Statistical Analysis")   → row ⏳
+Receive:    generation_tool_call   (search_knowledge_base)             → feed row
+Receive:    generation_stage_complete(section, "Objectives...")        → row ✅
+Receive:    generation_stage_complete(section, "Statistical...", ⚠)   → row ⚠ (uncertain fields)
+
+Receive:    generation_stage_start (consistency_review)    → Consistency step = ⏳
+Receive:    generation_stage_complete(consistency_review)  → Consistency step = ✅
+
+Receive:    generation_complete                → Success state, download button ✅
+```
+
+### New-doc — with questions (pipeline pauses)
+
+```
+You send:   my_trials_deliverables_generate_doc
+
+Receive:    generation_started
+Receive:    generation_stage_start (planning)
+Receive:    generation_job_status  ...
+Receive:    generation_tool_call   ...
+Receive:    generation_stage_complete(planning, questions_count=5)
+Receive:    awaiting_user (questions=[...])    → SHOW BLOCKING MODAL
+
+User fills in answers and clicks "Continue Generation"
+
+You send:   my_trials_deliverables_generate_answer (job_id=7, answers={...})
+
+Receive:    generation_started                 → Progress panel resets
+            ... (continues from section generation stage) ...
+Receive:    generation_complete                → Success ✅
+```
+
+### Existing-doc — always pauses
+
+```
+You send:   my_trials_deliverables_generate_existing_doc
+
+Receive:    generation_job_status  (stage="initialising", pct=0)
+Receive:    generation_stage_start (planning)
+Receive:    generation_job_status  (status="planning", pct=5)
+Receive:    generation_tool_call   ...
+Receive:    generation_job_status  (status="paused_for_input", pct=20)
+Receive:    generation_stage_complete(planning, replacements_proposed=3)
+Receive:    generation_question (questions=[...])   → SHOW REPLACEMENT PANEL
+
+User confirms / rejects each replacement and submits
+
+You send:   my_trials_deliverables_generate_answer (job_id=8, answers={"0":"confirm","1":"reject",...})
+
+Receive:    generation_complete (s3_key="...", sections_patched=[...])  → Success ✅
+```
+
+---
+
+## 10. Handling reconnects & page refresh
+
+The WebSocket is closed on navigation. If the user refreshes mid-generation:
+
+1. On mount, check if there is a stored `job_id` for this `deliverable_id` (store it in local state / session storage when you receive `generation_started`).
+2. Fetch job status via REST:
+   ```
+   GET /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}
+   ```
+3. Act based on `status`:
+
+| `status` from REST | Action |
+|---|---|
+| `"awaiting_user"` | Re-show the questions modal. The questions are in `job.plan.questions_for_user` (from the REST response). |
+| `"in_progress"` or `"planning"` | Show "Generation is still running…" — reconnect to the WebSocket and continue listening. The backend broadcasts to all your connections so events resume immediately. |
+| `"reviewing"` | Same as above. |
+| `"completed"` | Skip to success state. Show the download button with the `output_s3_key` from the REST response. |
+| `"failed"` | Show the error state. |
+| `"pending"` | The job was created but not started. Re-send the generate action. |
+
+---
+
+## 11. Summary table
+
+### Generation WebSocket messages
+
+| Message type | When it arrives | UX Element | Blocking? |
+|---|---|---|---|
+| `generation_started` | Start of new-doc pipeline | Open progress panel | No |
+| `generation_job_status` | Progress milestones | Animate progress bar + update status label | No |
+| `generation_stage_start` | Start of each stage | Stage step → ⏳ in-progress | No |
+| `generation_tool_call` | Each KB search or validation | Append row to live activity feed | No |
+| `generation_stage_complete` (planning) | End of planning | Stage step → ✅, confidence badge, questions badge | No |
+| `generation_stage_complete` (section) | One section done | Section row → ✅ or ⚠ with uncertain fields pill | No |
+| `generation_stage_complete` (consistency) | End of review | Stage step → ✅ or ⚠ with issues count | No |
+| `awaiting_user` | AI needs info (new-doc) | **Blocking questions modal** with one textarea per question | **Yes** |
+| `generation_question` | AI proposes replacements (existing-doc) | **Blocking replacement confirmation panel** | **Yes** |
+| `generation_complete` | Done ✅ | Success state + download button | No |
+| `generation_error` | Pipeline failed ✗ | Error banner + retry button | No |
+
+### Chat WebSocket messages
+
+| Message type | Field to read | When it arrives | UX Element |
+|---|---|---|---|
+| `status` (processing) | `message` | Start of agent run | Show typing indicator |
+| `THINKING_TEXT_MESSAGE_CONTENT` | `delta` | AI reasoning chunk | Append to thinking panel |
+| `THINKING_END` | — | Thinking block complete | Mark thinking block done |
+| `TOOL_CALL_START` | `toolCallName` | Before tool use | Show "🔍 Searching…" indicator |
+| `TOOL_CALL_ARGS` | `delta` | Tool query chunks | Optional: show query building |
+| `TOOL_CALL_RESULT` | `content` | Tool finished | Update indicator with result |
+| `TEXT_DELTA` | `delta` | Response text chunk | Stream into message bubble |
+| `USAGE` | `usage` | Token counts | Optional debug display |
+| `done` | `metadata` | Response finished | Render markdown, show chips + citations, enable input |
+| `status` (complete) | `message` | End of agent run | Hide typing indicator |
+| `error` | `message` | Agent failed | Inline error, reset input |
+
+### REST API quick reference
+
+| Method | URL | Purpose |
+|---|---|---|
+| `POST` | `/my-trials/generate/new/{trial_id}/{deliverable_id}` | Start new-doc generation |
+| `POST` | `/my-trials/generate/existing/{trial_id}/{deliverable_id}` | Start existing-doc patch |
+| `GET` | `/my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}` | Poll job status + steps |
+| `PATCH` | `/my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}` | Submit answers to paused job |
+| `GET` | `/my-trials/chat/enter/{deliverable_id}/{section_id}` | Open chat (get/create conversation + messages) |
+| `GET` | `/my-trials/chat/history/{deliverable_id}/{section_id}` | List all conversations for section |
+| `POST` | `/my-trials/chat/start/{deliverable_id}/{section_id}` | Force-start a new conversation |
+| `GET` | `/my-trials/chat/detail/{deliverable_id}/{conversation_id}` | Load conversation history (paginated) |
+| `POST` | `/my-trials/chat/messages/load-more` | Load earlier messages (scroll-up pagination) |
+| `DELETE` | `/my-trials/chat/delete/{deliverable_id}/{conversation_id}` | Delete a conversation |

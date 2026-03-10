@@ -64,7 +64,12 @@ async def run_existing_doc_planning_stage(
     await websocket_manager.send_to_user(
         org_id=org_id,
         user_id=user_id,
-        message=Message(type="generation_stage_start", job_id=job.id, stage="planning").to_dict(),
+        message=Message(
+            type="generation_stage_start",
+            action="my_trials_deliverables_generate_existing_doc",
+            job_id=job.id,
+            stage="planning",
+        ).to_dict(),
     )
 
     step = AgentJobStep(
@@ -121,6 +126,7 @@ async def run_existing_doc_planning_stage(
         user_id=user_id,
         message=Message(
             type="generation_stage_complete",
+            action="my_trials_deliverables_generate_existing_doc",
             job_id=job.id,
             stage="planning",
             replacements_proposed=len(plan.proposed_replacements),

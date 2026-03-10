@@ -118,7 +118,12 @@ async def run_consistency_review(
     await websocket_manager.send_to_user(
         org_id=org_id,
         user_id=user_id,
-        message=Message(type="generation_stage_start", job_id=job.id, stage="consistency_review").to_dict(),
+        message=Message(
+            type="generation_stage_start",
+            action="my_trials_deliverables_generate_doc",
+            job_id=job.id,
+            stage="consistency_review",
+        ).to_dict(),
     )
 
     # ── Phase A: extract commitments per section (parallel) ──────────────────
@@ -177,6 +182,7 @@ async def run_consistency_review(
         user_id=user_id,
         message=Message(
             type="generation_stage_complete",
+            action="my_trials_deliverables_generate_doc",
             job_id=job.id,
             stage="consistency_review",
             issues_count=len(report.issues),
