@@ -11,7 +11,6 @@ from pydantic_ai import RunContext
 from pydantic import Field
 
 from common.models.my_trials.kb_research_agent_models import (
-    PerplexitySearchResultItem,
     PerplexitySearchResult,
 )
 from _agents._base import SectionAgentDeps, BaseSectionAgent
@@ -30,7 +29,7 @@ class KBResearchAgent(BaseSectionAgent):
         async def search_biomedical_literature(
             ctx: RunContext[SectionAgentDeps],
             query: str = Field(description="Precise search query targeting specific clinical trial aspects: disease/indication, intervention/drug, endpoints, study phase, regulatory guidance, or safety data. Examples: 'Type 2 diabetes GLP-1 agonist primary endpoints FDA guidance', 'Oncology immunotherapy dose escalation phase 1 trials'"),
-        ) -> PerplexitySearchResult:
+        ) -> str:
             """
             Search biomedical literature and regulatory databases using Perplexity AI academic search.
             
@@ -85,28 +84,24 @@ class KBResearchAgent(BaseSectionAgent):
                         raise Exception(f"Perplexity API error: {response.status} - {await response.text()}")
                     data = await response.json()
             
-            # Parse the response to create KnowledgeSearchResult
-            results = []
-            for item in data.get('search_results', []):
-                result_item = PerplexitySearchResultItem(
-                    title=item.get("title", ""),
-                    url=item.get("url", ""),
-                    date=item.get("date", None),
-                    summary=item.get("snippet", None)
-                )
-                results.append(result_item)
-            
-            # Create PerplexitySearchResult object
-            perplexity_result = PerplexitySearchResult(
-                results=results,
-                summary=data.get('choices', [{}])[0].get('message', {}).get('content', ''),
-            )
+            # Build result items as plain dicts
+            results = [
+                {
+                    "title":   item.get("title", ""),
+                    "url":     item.get("url", ""),
+                    "date":    item.get("date", None),
+                    "summary": item.get("snippet", None),
+                }
+                for item in data.get('search_results', [])
+            ]
+
+            summary = data.get('choices', [{}])[0].get('message', {}).get('content', '')
 
             # Persist results to kb_research_agent_results so they appear in the KB UI
             if ctx.deps.conversation_id:
                 await ctx.deps.knowledge_base_service.save_agent_results(
-                    [perplexity_result],
+                    results,
                     ctx.deps.conversation_id,
                 )
 
-            return perplexity_result
+            return summary
