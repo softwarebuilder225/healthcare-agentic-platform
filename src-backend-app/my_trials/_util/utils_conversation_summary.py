@@ -82,14 +82,14 @@ async def create_conversation_summary(
     """
     from _agents._main import SectionAgentFactory
     from _agents._base import create_agent_with_config
+    from _agents._common.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     
     try:
         logger.info(f"Creating summary for conversation {conversation_id}")
         
-        # Create ConversationSummaryAgent
-        factory = SectionAgentFactory()
-        agent_class = factory.get_agent_class("conversation_summary")
+        # Create ConversationSummaryAgent directly (system tool, not user-facing)
+        agent_class = ConversationSummaryAgent()
         
         kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id)
         

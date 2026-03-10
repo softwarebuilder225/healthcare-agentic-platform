@@ -67,6 +67,9 @@ class GenerateDocAgentDeps(BaseModel):
 # Agent
 # ============================================================================
 
+GENERATE_DOC_AGENT_TYPE = "generate_documents"
+
+
 class GenerateDocAgent:
     """
     Generic document section agent.

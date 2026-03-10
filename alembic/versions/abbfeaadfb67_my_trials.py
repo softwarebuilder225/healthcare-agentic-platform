@@ -264,7 +264,8 @@ def upgrade() -> None:
     [
         sa.Column('section_uq_id', sa.String(100), nullable=False),
         sa.Column('module_uq_id', sa.String(100), nullable=False),
-        sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
+        sa.Column('deliverable_uq_id', sa.String(100), nullable=True),
+        sa.Column('applicable_deliverables', postgresql.ARRAY(sa.String()), nullable=True),
         sa.Column('section_type', section_type, nullable=False),
         sa.Column('sequence_order', sa.Integer(), nullable=True),
         sa.Column('section_number', sa.String(50), nullable=True),
@@ -279,9 +280,8 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('section_uq_id'),
-        sa.UniqueConstraint('deliverable_uq_id', 'section_type', name='uq_ref_sections_deliverable_section'),
+        sa.UniqueConstraint('module_uq_id', 'section_type', name='uq_ref_sections_module_section'),
         sa.ForeignKeyConstraint(['module_uq_id'], ['my_trials.ref_modules.module_uq_id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['deliverable_uq_id'], ['my_trials.ref_deliverables.deliverable_uq_id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )

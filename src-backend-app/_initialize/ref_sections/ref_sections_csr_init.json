@@ -1,18 +1,6 @@
 {
   "reference_sections": [
     {
-      "section_uq_id": "csr_knowledge_base",
-      "module_uq_id": "kscribe",
-      "deliverable_uq_id": "clinical_study_report",
-      "section_type": "kb_research_agent",
-      "section_number": "KB",
-      "title": "Knowledge Base Research",
-      "description": "Research assistant workspace",
-      "is_virtual": true,
-      "auto_initialize": true,
-      "sequence_order": 0
-    },
-    {
       "section_uq_id": "csr_synopsis",
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
