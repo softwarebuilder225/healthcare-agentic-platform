@@ -67,18 +67,6 @@ class UpdateFeasibilityFormOrgRequest(BaseModel):
 async def handler(form: UpdateFeasibilityFormOrgForm, db: DBSession):
 	"""Partially update a feasibility form definition for an organization."""
 	try:
-		stmt = select(FeasibilityFormTrial).where(
-			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
-		)
-		res = await db.execute(stmt)
-		row: Optional[FeasibilityFormTrial] = res.scalar_one_or_none()
-		if row is None:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Form not found",
-				data=None,
-			)
-
 		# ── Permission check ─────────────────────────────────────────────
 		checker = PermissionChecker(db)
 		has_access, _ = await checker.check_module_access(
@@ -92,6 +80,18 @@ async def handler(form: UpdateFeasibilityFormOrgForm, db: DBSession):
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message="Access denied: insufficient permissions to perform this action",
+				data=None,
+			)
+
+		stmt = select(FeasibilityFormTrial).where(
+			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
+		)
+		res = await db.execute(stmt)
+		row: Optional[FeasibilityFormTrial] = res.scalar_one_or_none()
+		if row is None:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Form not found",
 				data=None,
 			)
 
