@@ -14,7 +14,25 @@ import json
 import logging
 from typing import Dict, List
 
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_ai import Agent
+
+from common.utils.util_ml import get_bedrock_model_config
+
 logger = logging.getLogger(__name__)
+
+_HAIKU_MODEL_PATH = "bedrock:anthropic.claude-3-5-haiku-20241022-v1:0"
+
+
+class _ChangedConcepts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changed_concepts: List[str] = Field(default_factory=list)
+
+
+def _haiku_agent(output_type):
+    """Create a lightweight pydantic-ai Agent using Bedrock Haiku 3.5."""
+    _, model = get_bedrock_model_config(_HAIKU_MODEL_PATH)
+    return Agent(model=model, output_type=output_type, retries=1)
 
 
 async def detect_conflicts(
@@ -80,18 +98,10 @@ EXISTING (from uploaded document):
 NEW (from database draft):
 {new[:2000]}
 """
-        client = LiteLLMClient(num_retries=1)
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: client.complete(
-                messages=[{"role": "user", "content": prompt}],
-                model=ModelProvider.BEDROCK_CLAUDE_HAIKU_3_5.value,
-                max_tokens=400,
-                response_format={"type": "json_object"},
-            ),
+        result = await _haiku_agent(_ChangedConcepts).run(
+            prompt, model_settings={"max_tokens": 400}
         )
-        data = json.loads(response) if isinstance(response, str) else response
-        return section_type, data.get("changed_concepts", [])
+        return section_type, result.output.changed_concepts
     except Exception as exc:
         logger.warning("Conflict detection failed for %s: %s", section_type, exc)
         return section_type, []
