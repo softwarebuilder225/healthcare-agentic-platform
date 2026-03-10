@@ -24,15 +24,15 @@ from typing import TYPE_CHECKING, Dict, List, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
-from _agents.generate.generation_planner import GenerationPlan, SectionStrategy
+from _agents._common.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
+from _agents._common.generate.generation_planner import GenerationPlan, SectionStrategy
 from common.sqlalchemy_models.my_trials._agent.agent import AgentMaster, SectionAgentSettings
 from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStepStage,
     AgentJobStepStatus,
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
-from common.sqlalchemy_models.my_trials._general.sections import SectionList
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
 from common.utils.utils_websocket import websocket_manager, Message
 from my_trials.generate.new_doc.doc_models import DocumentSectionContent
 

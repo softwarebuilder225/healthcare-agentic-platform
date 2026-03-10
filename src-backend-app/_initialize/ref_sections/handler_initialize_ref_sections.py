@@ -12,8 +12,9 @@ from pydantic import BaseModel
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefSections
-from common.sqlalchemy_models.my_trials._main.enum import DeliverableType, SectionType
+from common.sqlalchemy_models.my_trials._main.enum import SectionType
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -22,6 +23,23 @@ logging.basicConfig(level=logging.INFO)
 class InitializeRefSectionsForm(BaseModel):
     """Request model for initializing reference sections"""
     pass
+
+
+async def load_virtual_sections_config() -> list:
+    """Load virtual sections configuration from JSON file"""
+    current_dir = Path(__file__).parent
+    config_file = current_dir / "ref_sections_virtual_init.json"
+    
+    if not config_file.exists():
+        logger.warning(f"Virtual sections configuration file not found: {config_file}")
+        return []
+    
+    with open(config_file, 'r', encoding='utf-8') as f:
+        config_data = json.load(f)
+    
+    virtual_sections = config_data.get("virtual_sections", [])
+    logger.info(f"Loaded {len(virtual_sections)} virtual sections from {config_file.name}")
+    return virtual_sections
 
 
 async def load_ref_sections_config() -> Dict[str, Any]:
@@ -62,34 +80,54 @@ async def load_ref_sections_config() -> Dict[str, Any]:
 async def handler(form: InitializeRefSectionsForm, db: DBSession):
     """Initialize reference sections from configuration"""
     try:
-        # Load configuration
+        # Load deliverable-specific configuration
         config_data = await load_ref_sections_config()
+        static_sections = config_data.get("reference_sections", [])
+
+        # Load virtual sections (stored once per module with deliverable_uq_id="__all__")
+        virtual_section_defs = await load_virtual_sections_config()
+        virtual_sections = [
+            {
+                "section_uq_id": f"{vs['module_uq_id']}_{vs['section_type']}",
+                "module_uq_id": vs["module_uq_id"],
+                "deliverable_uq_id": "__all__",
+                "applicable_deliverables": vs.get("applicable_deliverables"),
+                "section_type": vs["section_type"],
+                "section_number": vs.get("section_number"),
+                "title": vs.get("title"),
+                "description": vs.get("description"),
+                "is_virtual": vs.get("is_virtual", True),
+                "auto_initialize": vs.get("auto_initialize", True),
+                "sequence_order": vs.get("sequence_order"),
+            }
+            for vs in virtual_section_defs
+        ]
+        reference_sections = static_sections + virtual_sections
+        logger.info(f"Processing {len(reference_sections)} sections ({len(static_sections)} static + {len(virtual_sections)} virtual)")
         
         sections_created = 0
         details = []
         
         # Process each reference section
-        reference_sections = config_data.get("reference_sections", [])
-        
         for section_config in reference_sections:
             try:
                 section_uq_id = section_config["section_uq_id"]
-                deliverable_uq_id_str = section_config["deliverable_uq_id"]
+                deliverable_uq_id_str = section_config.get("deliverable_uq_id")
                 section_type_str = section_config["section_type"]
                 title = section_config["title"]
                 
-                # Validate enums
+                # Validate section_type enum
                 try:
-                    deliverable_type_enum = DeliverableType(deliverable_uq_id_str)
                     section_type_enum = SectionType(section_type_str)
                 except ValueError as e:
-                    raise ValueError(f"Invalid enum value: {str(e)}")
+                    raise ValueError(f"Invalid section_type enum value: {str(e)}")
                 
                 # Create section dict
                 new_section_dict = {
                     "section_uq_id": section_uq_id,
                     "module_uq_id": section_config.get("module_uq_id"),
-                    "deliverable_uq_id": deliverable_type_enum,
+                    "deliverable_uq_id": deliverable_uq_id_str,
+                    "applicable_deliverables": section_config.get("applicable_deliverables"),
                     "section_type": section_type_enum,
                     "section_number": section_config.get("section_number"),
                     "title": title,
@@ -101,7 +139,7 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
 
                 # Upsert: insert or update on conflict
                 insert_stmt = insert(RefSections).values(new_section_dict).on_conflict_do_update(
-                    index_elements=['deliverable_uq_id', 'section_type'],
+                    index_elements=['module_uq_id', 'section_type'],
                     set_=new_section_dict
                 )
                 await db.execute(insert_stmt)

@@ -14,14 +14,13 @@ from _agents._base import SectionAgentDeps, BaseSectionAgent
 
 # Import all individual agents (after base classes are defined)
 # Protocol agents
-from _agents.protocol.agent_conversation_summary import ConversationSummaryAgent
 from _agents.protocol.agent_objectives_endpoints import ObjectivesEndpointsAgent
 from _agents.protocol.agent_eligibility_criteria import EligibilityCriteriaAgent
 from _agents.protocol.agent_study_design import StudyDesignAgent
 from _agents.protocol.agent_study_intervention import StudyInterventionAgent
 from _agents.protocol.agent_schedule_activities import ScheduleActivitiesAgent
 from _agents.protocol.agent_statistical_consideration import StatisticalConsiderationsAgent
-from _agents.kb_research_agent.agent_kb_research_agent import KBResearchAgent
+from _agents.kb_research_agent.agent_kb_research_agent import KBResearchAgent, KB_RESEARCH_AGENT_TYPE
 from _agents.protocol.agent_protocol_generation import ProtocolGenerationAgent
 
 # CSR agents
@@ -34,15 +33,18 @@ from _agents.csr.agent_efficacy_evaluation import EfficacyEvaluationAgent
 from _agents.csr.agent_safety_evaluation import SafetyEvaluationAgent
 from _agents.csr.agent_discussion_conclusions import DiscussionConclusionsAgent
 
+# Common agents (utilities and background agents)
+from _agents._common.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
+
 # Generate pipeline agents (DB-driven batch generation, not chat-based)
-from _agents.generate.generate_doc_agent import GenerateDocAgent, GenerateDocAgentDeps, make_doc_section_deps
-from _agents.generate.generation_planner import (
+from _agents._common.generate.generate_doc_agent import GenerateDocAgent, GenerateDocAgentDeps, make_doc_section_deps, GENERATE_DOC_AGENT_TYPE
+from _agents._common.generate.generation_planner import (
     GenerateDocPlannerAgent,
     GenerationPlan,
     make_planner_deps,
     PLANNING_AGENT_TYPE,
 )
-from _agents.generate.generate_existing_doc_agent import (
+from _agents._common.generate.generate_existing_doc_agent import (
     GenerateExistingDocAgent,
     ExistingDocPlan,
     make_existing_doc_planner_deps,
@@ -65,7 +67,6 @@ class SectionAgentFactory:
             "schedule_activities": ScheduleActivitiesAgent,
             "statistical_considerations": StatisticalConsiderationsAgent,
             "kb_research_agent": KBResearchAgent,
-            "conversation_summary": ConversationSummaryAgent,
             "generate_protocol": ProtocolGenerationAgent,
             
             # CSR agents
@@ -86,11 +87,6 @@ class SectionAgentFactory:
         return agent_class()
     
     @staticmethod
-    def create_summary_agent() -> ConversationSummaryAgent:
-        """Create a dedicated summarization agent"""
-        return ConversationSummaryAgent()
-    
-    @staticmethod
     def create_knowledge_agent() -> KBResearchAgent:
         """Create a dedicated knowledge base agent"""
         return KBResearchAgent()
@@ -99,6 +95,11 @@ class SectionAgentFactory:
     def create_protocol_generation_agent() -> ProtocolGenerationAgent:
         """Create a dedicated protocol generation agent"""
         return ProtocolGenerationAgent()
+    
+    @staticmethod
+    def create_conversation_summary_agent() -> ConversationSummaryAgent:
+        """Create a conversation summary agent (internal, for token management)"""
+        return ConversationSummaryAgent()
 
     # ------------------------------------------------------------------
     # Generate pipeline agents
@@ -127,16 +128,18 @@ class SectionAgentFactory:
         return GenerateDocAgent(agent_type=agent_type)
 
     @staticmethod
-    def get_generate_agent_types() -> list[str]:
-        """Return the agent_type strings for all generate pipeline agents."""
+    def get_virtual_section_types() -> list[str]:
+        """Virtual sections auto-added to deliverables (not user-facing chat sections)."""
         return [
-            PLANNING_AGENT_TYPE,              # "batch_generation_planner"
-            EXISTING_DOC_PLANNER_AGENT_TYPE,  # "batch_existing_doc_planner"
+            KB_RESEARCH_AGENT_TYPE,           # "kb_research_agent"
+            PLANNING_AGENT_TYPE,              # "generate_documents_planner"
+            EXISTING_DOC_PLANNER_AGENT_TYPE,  # "generate_existing_documents"
+            GENERATE_DOC_AGENT_TYPE,          # "generate_documents"
         ]
 
     @staticmethod
     def get_all_section_types() -> list[str]:
-        """Get all available section types"""
+        """Get all available content section types (excludes virtual sections)."""
         return [
             # Protocol sections
             "objectives_endpoints",
@@ -145,8 +148,6 @@ class SectionAgentFactory:
             "study_intervention",
             "schedule_activities",
             "statistical_considerations",
-            "kb_research_agent",
-            "conversation_summary",
             "generate_protocol",
             
             # CSR sections
@@ -188,8 +189,11 @@ class SectionAgentFactory:
     
     @staticmethod
     def is_valid_section_type(section_type: str) -> bool:
-        """Check if a section type is valid"""
-        return section_type in SectionAgentFactory.get_all_section_types()
+        """Check if a section type is valid (content or virtual)"""
+        return (
+            section_type in SectionAgentFactory.get_all_section_types()
+            or section_type in SectionAgentFactory.get_virtual_section_types()
+        )
     
     @staticmethod
     def is_core_section_type(section_type: str) -> bool:

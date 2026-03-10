@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents.generate.generation_planner import GenerationPlan, GenerateDocPlannerAgent, make_planner_deps
+from _agents._common.generate.generation_planner import GenerationPlan, GenerateDocPlannerAgent, make_planner_deps
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
 from common.utils.utils_websocket import websocket_manager, Message

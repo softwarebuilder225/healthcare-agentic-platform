@@ -1,12 +1,11 @@
 """
-Existing-document Generation Planner Agent.
+New-document Generation Planner Agent.
 
-Given an uploaded (80–90% complete) Word document and the approved DB chat
-drafts, this agent proposes which sections should be replaced and always emits
-``questions_for_user`` so the user can confirm before anything is patched.
+Analyses trial context + knowledge-base evidence and returns a ``GenerationPlan``
+that the orchestrator uses to drive the 6 parallel section agents.
 
-The orchestrator stores the plan in ``agent_jobs.job_context`` and sets
-``status = paused_for_input`` until the user approves via the REST PATCH route.
+If the plan contains ``questions_for_user``, the orchestrator pauses the job
+(status = paused_for_input) and sends the questions to the WebSocket client.
 """
 from __future__ import annotations
 
@@ -16,8 +15,8 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, RunContext
 
-from _agents._agent_config import AgentConfigManager
-from _agents.generate.generate_doc_agent import (
+from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig
+from _agents._common.generate.generate_doc_agent import (
     GenerateDocAgentDeps as BatchSectionAgentDeps,
     THINKING_BUDGET_TOKENS,
     _broadcast,
@@ -30,63 +29,55 @@ logger = logging.getLogger(__name__)
 # Output model
 # ---------------------------------------------------------------------------
 
-REPLACEMENT_ACTIONS = Literal["replace", "keep", "merge", "flag_conflict"]
+SECTION_ACTIONS = Literal["generate_fresh", "copy_from_db", "skip", "flag_for_review"]
 
 
-class ProposedReplacement(BaseModel):
-    """Planning agent's proposal for a single section in the existing document."""
+class SectionStrategy(BaseModel):
+    """Planning agent's strategy for a single section."""
     model_config = ConfigDict(extra="forbid")
 
-    section_type: str = Field(description="SectionType enum value")
-    section_title: str = Field(description="Section heading as it appears in the uploaded document")
-    existing_summary: str = Field(
-        description="2–3 sentence summary of the content currently in the uploaded document"
-    )
-    new_summary: str = Field(
-        description="2–3 sentence summary of the approved DB draft for this section"
-    )
-    diff_reason: str = Field(
-        description="Why the two versions differ (scope change, new data, regulatory update, …)"
-    )
-    proposed_action: REPLACEMENT_ACTIONS = Field(
+    section_type: str = Field(description="SectionType enum value, e.g. 'objectives_endpoints'")
+    action: SECTION_ACTIONS = Field(
         description=(
-            "replace — overwrite with DB draft; "
-            "keep — existing content is acceptable; "
-            "merge — incorporate both (requires human review); "
-            "flag_conflict — significant semantic conflict, needs user decision"
+            "generate_fresh — run the batch section agent; "
+            "copy_from_db — use approved DB draft verbatim; "
+            "skip — section not applicable; "
+            "flag_for_review — insufficient data, mark all fields uncertain"
         )
     )
-    conflict_severity: Literal["none", "minor", "major"] = Field(
-        default="none",
-        description="Severity of the semantic conflict between existing and DB draft content",
-    )
-    uncertain_fields: List[str] = Field(
+    rationale: str = Field(description="Why this action was chosen")
+    needs_kb: bool = Field(default=True, description="Whether the section agent should search the KB")
+    search_hints: List[str] = Field(
         default_factory=list,
-        description="Field names that should be yellow-highlighted after replacement",
+        description="Suggested KB search queries to guide the section agent",
+    )
+    estimated_confidence: float = Field(
+        default=0.8, ge=0.0, le=1.0,
+        description="Planner's confidence (0–1) that this section can be generated with available data",
     )
 
 
-class ExistingDocPlan(BaseModel):
-    """Structured plan for surgical replacement of an existing document."""
+class GenerationPlan(BaseModel):
+    """Structured plan produced by the planning agent."""
     model_config = ConfigDict(extra="forbid")
 
-    proposed_replacements: List[ProposedReplacement] = Field(
-        description="One entry per section in the uploaded document"
+    section_strategies: List[SectionStrategy] = Field(
+        description="One strategy entry per protocol section"
     )
     questions_for_user: List[str] = Field(
+        default_factory=list,
         description=(
-            "Questions the user MUST answer before generation proceeds. "
-            "For existing-doc mode this list is ALWAYS non-empty — "
-            "the user must confirm which replacements to apply."
-        )
+            "Critical missing information that must be answered before generation can proceed. "
+            "Non-empty → job pauses for user input."
+        ),
     )
     overall_confidence: float = Field(
         default=0.8, ge=0.0, le=1.0,
-        description="Planner's overall confidence in the proposed replacements",
+        description="Overall planner confidence that the document can be generated from available data",
     )
     planning_notes: str = Field(
         default="",
-        description="Free-text notes summarising the diff analysis",
+        description="Free-text notes summarising the planning rationale",
     )
 
 
@@ -94,17 +85,17 @@ class ExistingDocPlan(BaseModel):
 # Agent class
 # ---------------------------------------------------------------------------
 
-EXISTING_DOC_PLANNER_AGENT_TYPE = "batch_existing_doc_planner"
+PLANNING_AGENT_TYPE = "generate_documents_planner"
 
 
-class GenerateExistingDocAgent:
+class GenerateDocPlannerAgent:
     """
-    Wraps the pydantic-ai existing-document planning agent.
+    Wraps the pydantic-ai planning agent.
 
     Usage::
 
-        planner = GenerateExistingDocAgent()
-        plan, thinking_steps = await planner.run(deps, comparison_prompt)
+        planner = GenerateDocPlannerAgent()
+        plan, thinking_steps = await planner.run(deps, trial_context_prompt)
     """
 
     def __init__(self) -> None:
@@ -112,7 +103,7 @@ class GenerateExistingDocAgent:
 
     async def run(
         self, deps: BatchSectionAgentDeps, prompt: str
-    ) -> tuple[ExistingDocPlan, list[dict]]:
+    ) -> tuple[GenerationPlan, list[dict]]:
         agent = await self._get_or_create_agent(deps)
 
         await _broadcast(deps, "generation_job_status", status="planning", stage="planning", progress_pct=5)
@@ -123,16 +114,10 @@ class GenerateExistingDocAgent:
             model_settings=self._thinking_settings(deps),
         )
 
-        from _agents.generate.generate_doc_agent import GenerateDocAgent
+        from _agents._common.generate.generate_doc_agent import GenerateDocAgent
         thinking_steps = GenerateDocAgent._extract_thinking(result)
 
-        await _broadcast(
-            deps,
-            "generation_job_status",
-            status="paused_for_input",
-            stage="planning",
-            progress_pct=20,
-        )
+        await _broadcast(deps, "generation_job_status", status="planning_complete", stage="planning", progress_pct=15)
         return result.output, thinking_steps
 
     # ------------------------------------------------------------------
@@ -150,7 +135,7 @@ class GenerateExistingDocAgent:
             model=model,
             system_prompt=deps.config.system_prompt,
             deps_type=BatchSectionAgentDeps,
-            output_type=ExistingDocPlan,
+            output_type=GenerationPlan,
             retries=2,
         )
 
@@ -167,21 +152,21 @@ class GenerateExistingDocAgent:
         async def search_knowledge_base(
             ctx: RunContext[BatchSectionAgentDeps],
             query: str,
-            max_results: int = 4,
+            max_results: int = 5,
         ) -> List[Dict[str, Any]]:
-            """Search the knowledge base for relevant prior art, regulatory
-            guidance or in-house precedents to inform the diff analysis."""
+            """Search knowledge base for trial precedents and regulatory guidance
+            that should inform which sections need special treatment."""
             try:
                 results = await ctx.deps.kb_service.get_knowledge_context(
                     query=query, k=max_results, min_similarity=20
                 )
                 return results or []
             except Exception as exc:
-                logger.error("KB search in existing-doc planner failed: %s", exc, exc_info=True)
+                logger.error("KB search in planner failed: %s", exc, exc_info=True)
                 return []
 
 
-async def make_existing_doc_planner_deps(
+async def make_planner_deps(
     *,
     db_session,
     deliverable_id: int,
@@ -194,9 +179,9 @@ async def make_existing_doc_planner_deps(
     connection_id: str,
     section_context: str = "",
 ):
-    """Resolve existing-doc planner config and return ``BatchSectionAgentDeps``."""
+    """Resolve planner agent config and return ``BatchSectionAgentDeps``."""
     config_manager = AgentConfigManager(db_session)
-    config = await config_manager.get_agent_config(deliverable_id, EXISTING_DOC_PLANNER_AGENT_TYPE)
+    config = await config_manager.get_agent_config(deliverable_id, PLANNING_AGENT_TYPE)
     return BatchSectionAgentDeps(
         db_session=db_session,
         deliverable_id=deliverable_id,

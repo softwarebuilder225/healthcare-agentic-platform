@@ -18,7 +18,7 @@ from typing import List, Optional, TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents.generate.generate_existing_doc_agent import (
+from _agents._common.generate.generate_existing_doc_agent import (
     ExistingDocPlan,
     GenerateExistingDocAgent,
     make_existing_doc_planner_deps,
