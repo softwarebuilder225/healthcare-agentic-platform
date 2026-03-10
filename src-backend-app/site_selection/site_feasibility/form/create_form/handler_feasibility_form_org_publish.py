@@ -28,6 +28,23 @@ class PublishFeasibilityFormOrgForm(BaseModel):
 async def handler(form: PublishFeasibilityFormOrgForm, db: DBSession):
 	"""Publish a feasibility form definition for an organization (sets status to active)."""
 	try:
+		# ── Permission check ─────────────────────────────────────────────
+		checker = PermissionChecker(db)
+		has_access, _ = await checker.check_module_access(
+			user_id=form.user_id,
+			org_id=form.org_id,
+			trial_id=form.trial_id,
+			module_id=form.module_id,
+			required_level=AccessLevel.MEMBER,
+		)
+
+		if not has_access:
+			return StandardResponse(
+				status=ResponseStatus.ERROR,
+				message="Access denied: insufficient permissions to perform this action",
+				data=None,
+			)
+
 		stmt = select(FeasibilityFormTrial).where(
 			FeasibilityFormTrial.form_uq_id == form.form_uq_id,
 		)
@@ -37,23 +54,6 @@ async def handler(form: PublishFeasibilityFormOrgForm, db: DBSession):
 			return StandardResponse(
 				status=ResponseStatus.ERROR,
 				message="Form not found",
-				data=None,
-			)
-
-		# ── Permission check ─────────────────────────────────────────────
-		checker = PermissionChecker(db)
-		has_access, _ = await checker.check_module_access(
-			user_id=form.user_id,
-			org_id=form.org_id,
-			trial_id=row.trial_id,
-			module_id=row.module_id,
-			required_level=AccessLevel.MEMBER,
-		)
-
-		if not has_access:
-			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message="Access denied: insufficient permissions to perform this action",
 				data=None,
 			)
 
