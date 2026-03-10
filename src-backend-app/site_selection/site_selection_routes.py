@@ -68,7 +68,6 @@ async def get_site_selection_trial_list(
     form = SiteSelectionTrialListForm(
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"],
-        is_kitsa_admin=_is_kitsa_admin(user_context),
         search=search,
         status=status,
         tags=tags,

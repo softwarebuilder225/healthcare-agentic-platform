@@ -23,7 +23,10 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic_ai import Agent
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from common.utils.util_ml import get_bedrock_model_config
 
 from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStepStage,
@@ -60,6 +63,34 @@ class ConsistencyReport(BaseModel):
     issues: List[ConsistencyIssue] = Field(default_factory=list)
     overall_consistent: bool = True
     summary: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Private pydantic-ai output models + agent helper
+# ---------------------------------------------------------------------------
+
+_HAIKU_MODEL_PATH = "bedrock:anthropic.claude-3-5-haiku-20241022-v1:0"
+
+
+class _SectionCommitmentsOutput(BaseModel):
+    """Accepts any JSON fields the LLM returns for section commitments."""
+    model_config = ConfigDict(extra="allow")
+
+
+class _AdjacencyPairsOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pairs: List[List[str]] = Field(default_factory=list)
+
+
+class _DeepDiveOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    issues: List[ConsistencyIssue] = Field(default_factory=list)
+
+
+def _haiku_agent(output_type):
+    """Create a lightweight pydantic-ai Agent using Bedrock Haiku 3.5."""
+    _, model = get_bedrock_model_config(_HAIKU_MODEL_PATH)
+    return Agent(model=model, output_type=output_type, retries=1)
 
 
 # ============================================================================
@@ -166,9 +197,6 @@ async def _extract_commitments(
 ) -> Optional[Dict[str, Any]]:
     """Extract a compact commitment JSON for *section* via LLM."""
     try:
-        from common.utils.utils_litellm import LiteLLMClient
-        from common.utils.util_ml import ModelProvider
-
         section_json = json.dumps(section.model_dump(exclude={"uncertain_fields"}), default=str)
 
         prompt = f"""Extract key commitments from the '{section_name}' section as a compact JSON object.
@@ -181,17 +209,10 @@ Return ONLY a JSON object.
 Section JSON:
 {section_json[:4000]}
 """
-        client = LiteLLMClient(num_retries=1)
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: client.complete(
-                messages=[{"role": "user", "content": prompt}],
-                model=ModelProvider.BEDROCK_CLAUDE_HAIKU_3_5.value,
-                max_tokens=400,
-                response_format={"type": "json_object"},
-            ),
+        result = await _haiku_agent(_SectionCommitmentsOutput).run(
+            prompt, model_settings={"max_tokens": 400}
         )
-        commitments = json.loads(response) if isinstance(response, str) else response
+        commitments = result.output.model_dump()
         commitments["section_name"] = section_name
         return commitments
     except Exception as exc:
@@ -225,9 +246,6 @@ async def _reduce_consistency_check(
     await db.flush()
 
     try:
-        from common.utils.utils_litellm import LiteLLMClient
-        from common.utils.util_ml import ModelProvider
-
         commitments_text = json.dumps(commitments, indent=2)
 
         prompt = f"""Review the following section commitments from a regulatory document and identify
@@ -246,19 +264,10 @@ Common issues to check:
 Commitments:
 {commitments_text}
 """
-        client = LiteLLMClient(num_retries=1)
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: client.complete(
-                messages=[{"role": "user", "content": prompt}],
-                model=ModelProvider.BEDROCK_CLAUDE_HAIKU_3_5.value,
-                max_tokens=1200,
-                response_format={"type": "json_object"},
-            ),
+        result = await _haiku_agent(ConsistencyReport).run(
+            prompt, model_settings={"max_tokens": 1200}
         )
-        data = json.loads(response) if isinstance(response, str) else response
-        issues = [ConsistencyIssue(**i) for i in data.get("issues", [])]
-        report = ConsistencyReport(issues=issues, summary=data.get("summary", ""))
+        report = result.output
 
         step.status = AgentJobStepStatus.COMPLETED
         step.output_data = report.model_dump()
@@ -298,9 +307,6 @@ async def _identify_adjacency_pairs(
         return []
 
     try:
-        from common.utils.utils_litellm import LiteLLMClient
-        from common.utils.util_ml import ModelProvider
-
         section_names = list(commitments.keys())
         issues_text = json.dumps([i.model_dump() for i in issues if i.severity == "error"], indent=2)
 
@@ -313,18 +319,10 @@ Available sections: {json.dumps(section_names)}
 Issues found:
 {issues_text}
 """
-        client = LiteLLMClient(num_retries=1)
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: client.complete(
-                messages=[{"role": "user", "content": prompt}],
-                model=ModelProvider.BEDROCK_CLAUDE_HAIKU_3_5.value,
-                max_tokens=200,
-                response_format={"type": "json_object"},
-            ),
+        result = await _haiku_agent(_AdjacencyPairsOutput).run(
+            prompt, model_settings={"max_tokens": 200}
         )
-        data = json.loads(response) if isinstance(response, str) else response
-        pairs = [(p[0], p[1]) for p in data.get("pairs", []) if len(p) == 2]
+        pairs = [(p[0], p[1]) for p in result.output.pairs if len(p) == 2]
         # Deduplicate, keeping order
         seen: set = set()
         result = []
@@ -360,9 +358,6 @@ async def _adjacency_deepdive(
 ) -> List[ConsistencyIssue]:
     """Run a focused consistency check between two named sections."""
     try:
-        from common.utils.utils_litellm import LiteLLMClient
-        from common.utils.util_ml import ModelProvider
-
         a_json = json.dumps(sec_a.model_dump(exclude={"uncertain_fields"}), default=str)[:2000]
         b_json = json.dumps(sec_b.model_dump(exclude={"uncertain_fields"}), default=str)[:2000]
 
@@ -375,18 +370,10 @@ Section '{name_a}':
 Section '{name_b}':
 {b_json}
 """
-        client = LiteLLMClient(num_retries=1)
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: client.complete(
-                messages=[{"role": "user", "content": prompt}],
-                model=ModelProvider.BEDROCK_CLAUDE_HAIKU_3_5.value,
-                max_tokens=600,
-                response_format={"type": "json_object"},
-            ),
+        result = await _haiku_agent(_DeepDiveOutput).run(
+            prompt, model_settings={"max_tokens": 600}
         )
-        data = json.loads(response) if isinstance(response, str) else response
-        return [ConsistencyIssue(**i) for i in data.get("issues", [])]
+        return result.output.issues
     except Exception as exc:
         logger.warning("Adjacency deep-dive failed ('%s'↔'%s'): %s", name_a, name_b, exc)
         return []
