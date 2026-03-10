@@ -660,7 +660,6 @@ class ChatService:
                             
                             # Capture other tool results (like draft_formal_section)
                             if tool_result and isinstance(tool_result, str):
-                                assistant_text += "\n\n" + tool_result
                                 logger.info(f"✅ Captured tool result: {len(tool_result)} chars")
                         
                         # Accumulate tool arguments (builds complete JSON args)
