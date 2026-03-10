@@ -62,11 +62,15 @@ Connect to the WebSocket and send an action message. Live progress events stream
   "action": "my_trials_deliverables_generate_answer",
   "job_id": 7,
   "answers": {
-    "objectives_endpoints": "confirm",
-    "study_design": "reject"
+    "0": "<answer to question 0>",
+    "1": "<answer to question 1>"
   }
 }
 ```
+
+> ⚠ Answer keys are **string zero-based indices** (`"0"`, `"1"`, …) matching the position in the `questions[]` array from the `awaiting_user` / `generation_question` event.
+> For new-doc questions: values are free-text answers.
+> For existing-doc replacement confirmations: values are `"confirm"` or `"reject"`.
 
 ### Option B — REST (polling)
 
@@ -92,7 +96,7 @@ GET /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}
 **Submit answers when paused:**
 ```
 PATCH /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}/answer
-Body: { "answers": { "objectives_endpoints": "confirm", "study_design": "reject" } }
+Body: { "answers": { "0": "confirm", "1": "reject" } }
 ```
 
 ---
@@ -110,7 +114,7 @@ generate_routes.start_new_doc_generation()
         │  creates AgentJob (status=PENDING) immediately
         │
         ▼
-handler_doc_gen_pipeline.run_new_doc_pipeline()
+handler_doc_generate.run_new_doc_pipeline()
         │
         ├── STAGE 0: Data fetch
         │       get_protocol_information()        ← queries my_trials.my_trial_deliverables
@@ -119,7 +123,7 @@ handler_doc_gen_pipeline.run_new_doc_pipeline()
         │
         ├── STAGE 1: Planning  (status → PLANNING)
         │       stage_planner.run_planning_stage()
-        │           └── GenerateDocPlannerAgent.run()             ← _agents/generate/generation_planner.py
+        │           └── GenerateDocPlannerAgent.run()             ← _agents/_common/generate/generation_planner.py
         │               ├── Claude 3.5 Sonnet (Bedrock, extended thinking)
         │               ├── tool: search_knowledge_base          ← KnowledgeBaseService
         │               └── returns GenerationPlan
@@ -144,7 +148,7 @@ handler_doc_gen_pipeline.run_new_doc_pipeline()
         │               → generate via LLM + mark all fields uncertain
         │
         │           action = "generate_fresh"
-        │               → GenerateDocAgent(agent_type).run()  ← _agents/generate/generate_doc_agent.py
+        │               → GenerateDocAgent(agent_type).run()  ← _agents/_common/generate/generate_doc_agent.py
         │                   ├── Claude 3.5 Sonnet (extended thinking, budget_tokens=8000)
         │                   ├── tool: search_knowledge_base
         │                   ├── tool: validate_section_quality
@@ -203,7 +207,7 @@ handler_existing_doc_generate.run_existing_doc_pipeline()
         ├── STAGE 1: Planning  (status → PLANNING)
         │       agent_existing_doc_planner.run_existing_doc_planning_stage()
         │           ├── _extract_docx_text()  — downloads uploaded DOCX from S3, extracts plain text
-        │           └── GenerateExistingDocAgent.run()   ← _agents/generate/generate_existing_doc_agent.py
+        │           └── GenerateExistingDocAgent.run()   ← _agents/_common/generate/generate_existing_doc_agent.py
         │               ├── Claude 3.5 Sonnet (extended thinking)
         │               ├── Compares existing DOCX text with new approved DB content
         │               └── returns ExistingDocPlan
@@ -249,23 +253,23 @@ Both pipelines pause when they need user confirmation.  The job `status` becomes
   "action": "my_trials_deliverables_generate_answer",
   "job_id": 7,
   "answers": {
-    "objectives_endpoints": "confirm",
-    "study_design": "reject",
-    "eligibility_criteria": "confirm"
+    "0": "confirm",
+    "1": "reject",
+    "2": "confirm"
   }
 }
 ```
 → calls `handler_doc_generation_websocket.handler_generate_answer()`
-→ calls `handler_doc_gen_pipeline.resume_with_answers()`
-→ re-runs `run_new_doc_pipeline(job_id=7, ...)` from Stage 2
+→ calls `handler_doc_generate.resume_with_answers()`
+→ re-runs `handler_doc_generate.run_new_doc_pipeline(job_id=7, ...)` from Stage 2
 
 ### Via REST
 ```
 PATCH /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}/answer
-Body: { "answers": { "objectives_endpoints": "confirm", ... } }
+Body: { "answers": { "0": "confirm", "1": "reject", ... } }
 ```
 → persists answers in `job.result["user_answers"]`
-→ fires `_run_new_doc_bg` or `_run_existing_doc_bg` as a background task (calls `handler_doc_gen_pipeline.run_new_doc_pipeline`)
+→ fires `_run_new_doc_bg` or `_run_existing_doc_bg` as a background task (calls `handler_doc_generate.run_new_doc_pipeline`)
 
 ---
 
@@ -319,17 +323,22 @@ pending → planning → in_progress → reviewing → completed
 
 ## 7. WebSocket Event Reference
 
-| Event type | When fired | Key fields |
-|------------|-----------|------------|
-| `generation_started` | Pipeline begins | `job_id`, `deliverable_id` |
-| `generation_stage_start` | Each stage begins | `job_id`, `stage` |
-| `generation_stage_complete` | Each stage ends | `job_id`, `stage` |
-| `generation_section_start` | Each section agent starts | `job_id`, `section_type` |
-| `generation_section_complete` | Each section agent done | `job_id`, `section_type`, `uncertain_fields` |
-| `awaiting_user` | Planner has questions (new-doc) | `job_id`, `questions[]` |
-| `generation_question` | Planner proposes replacements (existing-doc) | `job_id`, `questions[]` |
-| `generation_complete` | Pipeline finished | `job_id`, `s3_key` |
-| `error` | Any exception | `job_id`, `message` |
+Every generation message carries **`type`**, **`action`**, and **`job_id`** on every event.
+`action` is `"my_trials_deliverables_generate_doc"` (new-doc) or `"my_trials_deliverables_generate_existing_doc"` (existing-doc).
+
+| Event type | When fired | Additional key fields |
+|------------|-----------|----------------------|
+| `generation_started` | New-doc pipeline begins | `deliverable_id` |
+| `generation_job_status` | Key LLM milestones | `status`, `stage`, `progress_pct` |
+| `generation_stage_start` | Each stage begins | `stage`, `section_name`\* |
+| `generation_tool_call` | AI uses a tool (KB search, validation) | `tool_name`, `input_summary`, `output_summary` |
+| `generation_stage_complete` | Each stage ends | `stage`, `section_name`\*, `confidence`, `uncertain_fields`, `issues_count` |
+| `awaiting_user` | Planner has questions (new-doc) | `questions[]` |
+| `generation_question` | Planner proposes replacements (existing-doc) | `questions[]` |
+| `generation_complete` | Pipeline finished successfully | `s3_key`, `sections_patched` |
+| `generation_error` | Any unhandled exception | `error` |
+
+\* `section_name` is only present when `stage = "section_generation"` — there is no separate `generation_section_start` / `generation_section_complete` event type; section progress is encoded in the `stage` field of `generation_stage_start` / `generation_stage_complete`.
 
 ---
 
@@ -362,7 +371,7 @@ src-backend-app/
 │   └── util/
 │       └── template_resolver.py             ← S3 template lookup
 │
-└── _agents/generate/
+└── _agents/_common/generate/
     ├── generate_doc_agent.py                 ← GenerateDocAgent (generic, all sections)
     ├── generation_planner.py                 ← GenerationPlannerAgent
     └── generate_existing_doc_agent.py        ← GenerateExistingDocAgent

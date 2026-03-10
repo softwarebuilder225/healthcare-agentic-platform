@@ -165,6 +165,7 @@ async def run_existing_doc_pipeline(
                 user_id=user_id,
                 message=Message(
                     type="generation_question",
+                    action="my_trials_deliverables_generate_existing_doc",
                     job_id=job.id,
                     questions=plan.questions_for_user,
                 ).to_dict(),
@@ -188,8 +189,10 @@ async def run_existing_doc_pipeline(
                 user_id=user_id,
                 message=Message(
                     type="generation_complete",
+                    action="my_trials_deliverables_generate_existing_doc",
                     job_id=job.id,
                     s3_key=None,
+                    sections_patched=0,
                     message="No replacements confirmed by user.",
                 ).to_dict(),
             )
@@ -255,6 +258,7 @@ async def run_existing_doc_pipeline(
             user_id=user_id,
             message=Message(
                 type="generation_error",
+                action="my_trials_deliverables_generate_existing_doc",
                 job_id=job.id if job else None,
                 error=str(exc),
             ).to_dict(),
@@ -297,6 +301,7 @@ async def _init_or_resume_job(
         user_id=user_id,
         message=Message(
             type="generation_job_status",
+            action="my_trials_deliverables_generate_existing_doc",
             job_id=job.id,
             status=job.status.value,
             stage="initialising",
@@ -385,7 +390,7 @@ async def _run_selective_patch_stage(
     await websocket_manager.send_to_user(
         org_id=org_id,
         user_id=user_id,
-        message=Message(type="generation_stage_start", job_id=job.id, stage="template_patching").to_dict(),
+        message=Message(type="generation_stage_start", action="my_trials_deliverables_generate_existing_doc", job_id=job.id, stage="template_patching").to_dict(),
     )
 
     try:
@@ -442,6 +447,7 @@ async def _run_selective_patch_stage(
             user_id=user_id,
             message=Message(
                 type="generation_complete",
+                action="my_trials_deliverables_generate_existing_doc",
                 job_id=job.id,
                 s3_key=output_s3_key,
                 sections_patched=list(confirmed_types),

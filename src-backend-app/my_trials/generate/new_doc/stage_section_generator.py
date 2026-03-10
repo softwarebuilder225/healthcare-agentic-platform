@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +60,7 @@ async def run_section_generation_stage(
     connection_id: str,
     user_id: int,
     org_id: int,
+    user_answers: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, DocumentSectionContent]:
     """
     Run all section agents concurrently and return a
@@ -114,6 +115,7 @@ async def run_section_generation_stage(
                 user_id=user_id,
                 org_id=org_id,
                 step_index=step_index,
+                user_answers=user_answers,
             )
         )
         step_index += 1
@@ -177,6 +179,7 @@ async def _run_one_section(
     user_id: int,
     org_id: int,
     step_index: int,
+    user_answers: Optional[Dict[str, Any]] = None,
 ) -> Optional[tuple[str, DocumentSectionContent]]:
     """Execute one section agent run, persist the step, broadcast events."""
     section_name = section_ctx.section_name
@@ -186,6 +189,7 @@ async def _run_one_section(
         user_id=user_id,
         message=Message(
             type="generation_stage_start",
+            action="my_trials_deliverables_generate_doc",
             job_id=job.id,
             stage="section_generation",
             section_name=section_name,
@@ -241,10 +245,10 @@ async def _run_one_section(
             connection_id=connection_id,
             agent_type=agent_type,
             section_id=section_ctx.section_id,
-            section_context=_build_section_context(protocol_info, section_ctx, strategy),
+            section_context=_build_section_context(protocol_info, section_ctx, strategy, user_answers=user_answers),
         )
 
-        prompt = _build_section_prompt(protocol_info, section_ctx, strategy)
+        prompt = _build_section_prompt(protocol_info, section_ctx, strategy, user_answers=user_answers)
         section, thinking_steps = await agent.run(deps, prompt)
 
         if uncertain_all:
@@ -277,6 +281,7 @@ async def _run_one_section(
             user_id=user_id,
             message=Message(
                 type="generation_stage_complete",
+                action="my_trials_deliverables_generate_doc",
                 job_id=job.id,
                 stage="section_generation",
                 section_name=section_name,
@@ -292,6 +297,7 @@ async def _run_one_section(
         user_id=user_id,
         message=Message(
             type="generation_stage_complete",
+            action="my_trials_deliverables_generate_doc",
             job_id=job.id,
             stage="section_generation",
             section_name=section_name,
@@ -310,6 +316,7 @@ def _build_section_context(
     protocol_info: "ProtocolInfo",
     section_ctx: "SectionContext",
     strategy: SectionStrategy,
+    user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
     parts = [
         f"Trial: {protocol_info.trial_title or 'Untitled'}",
@@ -320,6 +327,9 @@ def _build_section_context(
         parts.append(f"\nApproved draft:\n{section_ctx.content[:3000]}")
     if strategy.search_hints:
         parts.append(f"\nSuggested KB searches: {', '.join(strategy.search_hints)}")
+    if user_answers:
+        qa_lines = "\n".join(f"  Q{idx}: {answer}" for idx, answer in user_answers.items())
+        parts.append(f"\nUser-provided context:\n{qa_lines}")
     return "\n".join(parts)
 
 
@@ -327,6 +337,7 @@ def _build_section_prompt(
     protocol_info: "ProtocolInfo",
     section_ctx: "SectionContext",
     strategy: SectionStrategy,
+    user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
     section_name = section_ctx.section_name
     db_content = section_ctx.content or "(none — generate from trial context only)"
@@ -338,6 +349,11 @@ def _build_section_prompt(
 
     rationale = f"\nPlanning rationale: {strategy.rationale}" if strategy.rationale else ""
 
+    user_answers_section = ""
+    if user_answers:
+        qa_lines = "\n".join(f"  Q{idx}: {answer}" for idx, answer in user_answers.items())
+        user_answers_section = f"\n\n## User-Provided Context\nThe following answers were supplied by the user to fill gaps identified during planning.\nUse them as authoritative inputs when generating this section.\n{qa_lines}"
+
     return f"""Generate the '{section_name}' section for a regulatory document.
 
 ## Trial Context
@@ -347,7 +363,7 @@ def _build_section_prompt(
 - Organisation: {protocol_info.organization_name or 'Not specified'}
 
 ## Background
-{protocol_info.trial_info or 'No additional context.'}
+{protocol_info.trial_info or 'No additional context.'}{user_answers_section}
 
 ## Approved Draft from Database
 {db_content}
