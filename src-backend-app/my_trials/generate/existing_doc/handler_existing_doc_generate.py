@@ -55,7 +55,7 @@ class RunExistingDocPipelineForm(BaseModel):
     deliverable_id: int = Field(..., description="Deliverable to patch")
     uploaded_s3_key: str = Field(..., description="S3 key of the uploaded DOCX to patch")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
-    connection_id: str = Field(..., description="WebSocket connection ID for progress events")
+    connection_id: Optional[str] = Field("", description="Kept for backwards compat — events now go to all user connections via send_to_user")
     user_id: int
     org_id: int
 
@@ -113,7 +113,8 @@ async def run_existing_doc_pipeline(
             job_id=job_id,
             uploaded_s3_key=uploaded_s3_key,
             db=db_m,
-            connection_id=connection_id,
+            user_id=user_id,
+            org_id=org_id,
         )
         await db_m.commit()
 
@@ -159,13 +160,14 @@ async def run_existing_doc_pipeline(
             job.status = AgentJobStatus.AWAITING_USER
             await db_m.commit()
 
-            await websocket_manager.send_message(
-                connection_id,
-                Message(
+            await websocket_manager.send_to_user(
+                org_id=org_id,
+                user_id=user_id,
+                message=Message(
                     type="generation_question",
                     job_id=job.id,
                     questions=plan.questions_for_user,
-                ),
+                ).to_dict(),
             )
             return  # always pause — user must confirm replacements
 
@@ -181,14 +183,15 @@ async def run_existing_doc_pipeline(
             job.status = AgentJobStatus.COMPLETED
             job.completed_at = datetime.now(timezone.utc)
             await db_m.commit()
-            await websocket_manager.send_message(
-                connection_id,
-                Message(
+            await websocket_manager.send_to_user(
+                org_id=org_id,
+                user_id=user_id,
+                message=Message(
                     type="generation_complete",
                     job_id=job.id,
                     s3_key=None,
                     message="No replacements confirmed by user.",
-                ),
+                ).to_dict(),
             )
             return
 
@@ -233,7 +236,8 @@ async def run_existing_doc_pipeline(
                 section_contexts=section_contexts,
                 protocol_info=protocol_info,
                 db=db_m,
-                connection_id=connection_id,
+                user_id=user_id,
+                org_id=org_id,
             )
             await db_m.commit()
 
@@ -246,13 +250,14 @@ async def run_existing_doc_pipeline(
                 await db_m.commit()
             except Exception:
                 pass
-        await websocket_manager.send_message(
-            connection_id,
-            Message(
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(
                 type="generation_error",
                 job_id=job.id if job else None,
                 error=str(exc),
-            ),
+            ).to_dict(),
         )
 
 
@@ -266,7 +271,8 @@ async def _init_or_resume_job(
     job_id: Optional[int],
     uploaded_s3_key: str,
     db: AsyncSession,
-    connection_id: str,
+    user_id: int,
+    org_id: int,
 ) -> AgentJob:
     if job_id:
         result = await db.execute(select(AgentJob).where(AgentJob.id == job_id))
@@ -286,16 +292,17 @@ async def _init_or_resume_job(
         await db.flush()
         logger.info("Created existing-doc job %s for deliverable %s", job.id, deliverable_id)
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(
             type="generation_job_status",
             job_id=job.id,
             status=job.status.value,
             stage="initialising",
             progress_pct=0,
             can_resume=True,
-        ),
+        ).to_dict(),
     )
     return job
 
@@ -357,7 +364,8 @@ async def _run_selective_patch_stage(
     section_contexts: List[SectionContext],
     protocol_info: ProtocolInfo,
     db: AsyncSession,
-    connection_id: str,
+    user_id: int,
+    org_id: int,
 ) -> None:
     """
     Download the uploaded doc, apply patches only for confirmed sections,
@@ -374,9 +382,10 @@ async def _run_selective_patch_stage(
     db.add(step)
     await db.flush()
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(type="generation_stage_start", job_id=job.id, stage="template_patching"),
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(type="generation_stage_start", job_id=job.id, stage="template_patching").to_dict(),
     )
 
     try:
@@ -428,14 +437,15 @@ async def _run_selective_patch_stage(
         step.completed_at = datetime.now(timezone.utc)
         await db.flush()
 
-        await websocket_manager.send_message(
-            connection_id,
-            Message(
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(
                 type="generation_complete",
                 job_id=job.id,
                 s3_key=output_s3_key,
                 sections_patched=list(confirmed_types),
-            ),
+            ).to_dict(),
         )
 
     except Exception as exc:
@@ -453,7 +463,6 @@ if __name__ == "__main__":
         deliverable_id=42,
         uploaded_s3_key="uploads/42/my_draft.docx",
         job_id=None,
-        connection_id="test-connection",
         user_id=1,
         org_id=1,
     )

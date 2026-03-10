@@ -52,9 +52,10 @@ async def run_planning_stage(
     - Creates / updates an ``AgentJobStep`` row.
     - Broadcasts ``generation_stage_start`` / ``generation_stage_complete``.
     """
-    await websocket_manager.send_message(
-        connection_id,
-        Message(type="generation_stage_start", job_id=job.id, stage="planning"),
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(type="generation_stage_start", job_id=job.id, stage="planning").to_dict(),
     )
 
     # ── Create step row ───────────────────────────────────────────────────────
@@ -104,15 +105,16 @@ async def run_planning_stage(
         await db.flush()
         raise
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(
             type="generation_stage_complete",
             job_id=job.id,
             stage="planning",
             questions_count=len(plan.questions_for_user),
             overall_confidence=plan.overall_confidence,
-        ),
+        ).to_dict(),
     )
 
     return plan

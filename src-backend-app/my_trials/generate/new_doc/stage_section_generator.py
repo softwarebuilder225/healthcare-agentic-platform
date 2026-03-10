@@ -181,14 +181,15 @@ async def _run_one_section(
     """Execute one section agent run, persist the step, broadcast events."""
     section_name = section_ctx.section_name
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(
             type="generation_stage_start",
             job_id=job.id,
             stage="section_generation",
             section_name=section_name,
-        ),
+        ).to_dict(),
     )
 
     step = AgentJobStep(
@@ -271,9 +272,10 @@ async def _run_one_section(
             section_name=section_name,
             uncertain_fields=["subsections"],
         )
-        await websocket_manager.send_message(
-            connection_id,
-            Message(
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(
                 type="generation_stage_complete",
                 job_id=job.id,
                 stage="section_generation",
@@ -281,20 +283,21 @@ async def _run_one_section(
                 uncertain_fields=section.uncertain_fields,
                 confidence=0.0,
                 error=str(exc)[:200],
-            ),
+            ).to_dict(),
         )
         return section_name, section
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(
             type="generation_stage_complete",
             job_id=job.id,
             stage="section_generation",
             section_name=section_name,
             uncertain_fields=section.uncertain_fields if section else [],
             confidence=strategy.estimated_confidence,
-        ),
+        ).to_dict(),
     )
     return section_name, section
 
