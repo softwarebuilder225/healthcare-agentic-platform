@@ -105,6 +105,7 @@ async def run_consistency_review(
     connection_id: str,
     deliverable_id: int,
     org_id: int,
+    user_id: int,
 ) -> ConsistencyReport:
     """
     Run the full map-reduce consistency review.
@@ -114,9 +115,10 @@ async def run_consistency_review(
     - Broadcasts progress events.
     - Mutates ``section.uncertain_fields`` for inconsistent fields.
     """
-    await websocket_manager.send_message(
-        connection_id,
-        Message(type="generation_stage_start", job_id=job.id, stage="consistency_review"),
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(type="generation_stage_start", job_id=job.id, stage="consistency_review").to_dict(),
     )
 
     # ── Phase A: extract commitments per section (parallel) ──────────────────
@@ -170,15 +172,16 @@ async def run_consistency_review(
 
     report.overall_consistent = not any(i.severity == "error" for i in report.issues)
 
-    await websocket_manager.send_message(
-        connection_id,
-        Message(
+    await websocket_manager.send_to_user(
+        org_id=org_id,
+        user_id=user_id,
+        message=Message(
             type="generation_stage_complete",
             job_id=job.id,
             stage="consistency_review",
             issues_count=len(report.issues),
             has_errors=has_errors,
-        ),
+        ).to_dict(),
     )
     return report
 

@@ -87,9 +87,10 @@ async def handler_generate_new_doc(
         )
     except Exception as e:
         logger.error(f"generate_new_doc error: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type="error", message=f"Document generation failed: {str(e)}"),
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(type="error", message=f"Document generation failed: {str(e)}").to_dict(),
         )
 
 
@@ -118,9 +119,10 @@ async def handler_generate_existing_doc(
         )
     except Exception as e:
         logger.error(f"generate_existing_doc error: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type="error", message=f"Existing-doc generation failed: {str(e)}"),
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(type="error", message=f"Existing-doc generation failed: {str(e)}").to_dict(),
         )
 
 
@@ -151,7 +153,8 @@ async def handler_generate_answer(
         )
     except Exception as e:
         logger.error(f"generate_answer error: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type="error", message=f"Submitting answers failed: {str(e)}"),
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(type="error", message=f"Submitting answers failed: {str(e)}").to_dict(),
         )
