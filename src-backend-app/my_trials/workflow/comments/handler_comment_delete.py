@@ -95,11 +95,11 @@ async def handler(form: DeleteCommentForm, db: DBSession):
         assoc_result = await db.execute(
             select(StageContentAssociation).where(
                 StageContentAssociation.id == comment.association_id,
-                StageContentAssociation.stage_id == form.stage_id
+                StageContentAssociation.section_id == form.section_id
             )
         )
         if not assoc_result.scalar_one_or_none():
-            return StandardResponse(status=ResponseStatus.ERROR, message=f"{form.comment_type.value.title()} does not belong to this stage", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message=f"{form.comment_type.value.title()} does not belong to this section", data=None)
 
         # FEEDBACK: only the original author can delete
         if form.comment_type == CommentType.FEEDBACK and comment.created_by != form.user_id:
@@ -188,13 +188,13 @@ if __name__ == "__main__":
     # Test 2: Delete root comment (will automatically delete entire thread)
     print("\n=== Test 2: Delete Root Comment (Auto Thread Deletion) ===")
     delete_root_request = DeleteCommentForm(
-        org_id=1,
-        trial_id=1,
-        section_id=22,
-        stage_id=2,
-        user_id=1,
-        comment_type=CommentType.COMMENT,
-        comment_id=3   # Root comment (depth_level = 0)
+        org_id=159,
+        trial_id=5,
+        section_id=6,
+        stage_id=14,
+        user_id=73,
+        comment_type=CommentType.FEEDBACK,
+        comment_id=20   # Root comment (depth_level = 0)
     )
 
     result = test_handler(handler, delete_root_request, stage='dev', db='t')

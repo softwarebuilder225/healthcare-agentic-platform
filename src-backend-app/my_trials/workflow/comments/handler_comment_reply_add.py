@@ -90,16 +90,17 @@ async def handler(form: AddReplyCommentForm, db: DBSession):
                 data=None
             )
 
-        # Verify the parent comment's association belongs to this stage
+        # Verify the parent comment's association belongs to this section
+        # Use section_id so replies work across stage versions
         association_result = await db.execute(
             select(StageContentAssociation).where(
                 StageContentAssociation.id == parent_comment.association_id,
-                StageContentAssociation.stage_id == form.stage_id
+                StageContentAssociation.section_id == form.section_id
             )
         )
         association = association_result.scalar_one_or_none()
         if not association:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Parent comment does not belong to this stage", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Parent comment does not belong to this section", data=None)
     
         # Create new REPLY comment
         reply_comment = StageContentComment(
@@ -226,12 +227,13 @@ if __name__ == "__main__":
     # Test add reply to existing comment
     request = AddReplyCommentForm(
         org_id=1,
-        deliverable_id=1,
-        section_id=1,
-        parent_comment_id=3,  # ID of existing comment to reply to
-        user_id=55,
+        deliverable_id=6,
+        section_id=6,
+        parent_comment_id=11,  # ID of existing comment to reply to
+        user_id=33,
+        stage_id=14,
         comment_text="sure, I can provide more details on the methodology used for the primary endpoint.",
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db = 't')
     print("Add reply comment result:", result)
