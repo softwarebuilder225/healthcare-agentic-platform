@@ -108,6 +108,8 @@ class SectionContext(BaseModel):
     section_name: str
     section_number: int
     content: str
+    version_number: int = 1
+    status: str = "approved"
 
 
 # ============================================================================
@@ -168,6 +170,7 @@ async def get_section_contexts(
     result = await db.execute(
         select(
             StageContentAssociation.section_id,
+            StageContentAssociation.action,
             StageContent.content,
             MyTrialSection.section_name,
             MyTrialSection.section_type,
@@ -190,6 +193,7 @@ async def get_section_contexts(
             section_name=row.section_name,
             section_number=row.sequence_order,
             content=row.content,
+            status=row.action or "approved",
         )
         for row in result.fetchall()
     ]
@@ -498,9 +502,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     req = RunNewDocPipelineForm(
-        deliverable_id=42,
+        deliverable_id=20,
         job_id=None,
-        user_id=1,
+        user_id=41,
         org_id=1,
     )
 
