@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common.db.multi_db_session import get_multi_db_session
 from _agents._common.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
 from _agents._common.generate.generation_planner import GenerationPlan, SectionStrategy
 from common.sqlalchemy_models.my_trials._agent.agent import AgentMaster, SectionAgentSettings
@@ -56,6 +57,7 @@ async def run_section_generation_stage(
     protocol_info: "ProtocolInfo",
     section_contexts: List["SectionContext"],
     db: AsyncSession,
+    db_type: str = "portal",
     kb_service: "KnowledgeBaseService",
     connection_id: str,
     user_id: int,
@@ -109,7 +111,7 @@ async def run_section_generation_stage(
                 section_ctx=section_ctx,
                 agent_type=agent_type,
                 protocol_info=protocol_info,
-                db=db,
+                db_type=db_type,
                 kb_service=kb_service,
                 connection_id=connection_id,
                 user_id=user_id,
@@ -173,7 +175,7 @@ async def _run_one_section(
     section_ctx: "SectionContext",
     agent_type: str,
     protocol_info: "ProtocolInfo",
-    db: AsyncSession,
+    db_type: str,
     kb_service: "KnowledgeBaseService",
     connection_id: str,
     user_id: int,
@@ -181,7 +183,12 @@ async def _run_one_section(
     step_index: int,
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> Optional[tuple[str, DocumentSectionContent]]:
-    """Execute one section agent run, persist the step, broadcast events."""
+    """Execute one section agent run, persist the step, broadcast events.
+
+    Each concurrent call opens its own AsyncSession to avoid the
+    "Session is already flushing" error that occurs when multiple coroutines
+    share a single session inside asyncio.gather.
+    """
     section_name = section_ctx.section_name
 
     await websocket_manager.send_to_user(
@@ -196,86 +203,108 @@ async def _run_one_section(
         ).to_dict(),
     )
 
-    step = AgentJobStep(
-        job_id=job.id,
-        stage=AgentJobStepStage.SECTION_GENERATE,
-        step_name=f"section_{section_ctx.section_id}",
-        step_index=step_index,
-        status=AgentJobStepStatus.IN_PROGRESS,
-        started_at=datetime.now(timezone.utc),
-        input_data={
-            "section_id": section_ctx.section_id,
-            "section_name": section_name,
-            "agent_type": agent_type,
-            "action": strategy.action,
-        },
-    )
-    db.add(step)
-    await db.flush()
+    # Each concurrent task uses its own session to avoid "Session is already
+    # flushing" errors that occur when multiple coroutines share one session.
+    async with get_multi_db_session(db_type) as db:
+        step = AgentJobStep(
+            job_id=job.id,
+            stage=AgentJobStepStage.SECTION_GENERATE,
+            step_name=f"section_{section_ctx.section_id}",
+            step_index=step_index,
+            status=AgentJobStepStatus.IN_PROGRESS,
+            started_at=datetime.now(timezone.utc),
+            input_data={
+                "section_id": section_ctx.section_id,
+                "section_name": section_name,
+                "agent_type": agent_type,
+                "action": strategy.action,
+            },
+        )
+        db.add(step)
+        await db.flush()
 
-    section: Optional[DocumentSectionContent] = None
+        section: Optional[DocumentSectionContent] = None
 
-    try:
-        # ── copy_from_db path ──────────────────────────────────────────────────
-        if strategy.action == "copy_from_db":
-            section = DocumentSectionContent(
-                section_title=section_name,
-                section_name=section_name,
+        try:
+            # ── copy_from_db path ──────────────────────────────────────────────
+            if strategy.action == "copy_from_db":
+                section = DocumentSectionContent(
+                    section_title=section_name,
+                    section_name=section_name,
+                )
+                step.status = AgentJobStepStatus.COMPLETED
+                step.output_data = section.model_dump()
+                step.completed_at = datetime.now(timezone.utc)
+                await db.flush()
+                return section_name, section
+
+            uncertain_all = strategy.action == "flag_for_review"
+
+            # ── LLM generation path ────────────────────────────────────────────
+            agent = GenerateDocAgent(agent_type=agent_type)
+
+            deps = await make_doc_section_deps(
+                db_session=db,
+                deliverable_id=protocol_info.deliverable_id,
+                trial_id=trial_id,
+                org_id=org_id,
+                user_id=user_id,
+                job_id=job.id,
+                step_id=step.id,
+                kb_service=kb_service,
+                connection_id=connection_id,
+                agent_type=agent_type,
+                section_id=section_ctx.section_id,
+                section_context=_build_section_context(protocol_info, section_ctx, strategy, user_answers=user_answers),
             )
+
+            prompt = _build_section_prompt(protocol_info, section_ctx, strategy, user_answers=user_answers)
+            section, thinking_steps = await agent.run(deps, prompt)
+
+            if uncertain_all:
+                section.uncertain_fields = [
+                    f for f in section.model_fields
+                    if f not in ("section_title", "section_name", "uncertain_fields")
+                ]
+
             step.status = AgentJobStepStatus.COMPLETED
+            step.thinking_steps = thinking_steps
             step.output_data = section.model_dump()
             step.completed_at = datetime.now(timezone.utc)
             await db.flush()
+
+        except Exception as exc:
+            logger.error("Section generation failed for '%s': %s", section_name, exc, exc_info=True)
+            step.status = AgentJobStepStatus.FAILED
+            step.error_message = str(exc)
+            step.completed_at = datetime.now(timezone.utc)
+            try:
+                await db.flush()
+            except Exception:
+                pass
+
+            # Stub section with all fields uncertain, so pipeline continues
+            section = DocumentSectionContent(
+                section_title=section_name,
+                section_name=section_name,
+                uncertain_fields=["subsections"],
+            )
+            await websocket_manager.send_to_user(
+                org_id=org_id,
+                user_id=user_id,
+                message=Message(
+                    type="generation_stage_complete",
+                    action="my_trials_deliverables_generate_doc",
+                    job_id=job.id,
+                    stage="section_generation",
+                    section_name=section_name,
+                    uncertain_fields=section.uncertain_fields,
+                    confidence=0.0,
+                    error=str(exc)[:200],
+                ).to_dict(),
+            )
             return section_name, section
 
-        uncertain_all = strategy.action == "flag_for_review"
-
-        # ── LLM generation path ────────────────────────────────────────────────
-        agent = GenerateDocAgent(agent_type=agent_type)
-
-        deps = await make_doc_section_deps(
-            db_session=db,
-            deliverable_id=protocol_info.deliverable_id,
-            trial_id=trial_id,
-            org_id=org_id,
-            user_id=user_id,
-            job_id=job.id,
-            step_id=step.id,
-            kb_service=kb_service,
-            connection_id=connection_id,
-            agent_type=agent_type,
-            section_id=section_ctx.section_id,
-            section_context=_build_section_context(protocol_info, section_ctx, strategy, user_answers=user_answers),
-        )
-
-        prompt = _build_section_prompt(protocol_info, section_ctx, strategy, user_answers=user_answers)
-        section, thinking_steps = await agent.run(deps, prompt)
-
-        if uncertain_all:
-            section.uncertain_fields = [
-                f for f in section.model_fields
-                if f not in ("section_title", "section_name", "uncertain_fields")
-            ]
-
-        step.status = AgentJobStepStatus.COMPLETED
-        step.thinking_steps = thinking_steps
-        step.output_data = section.model_dump()
-        step.completed_at = datetime.now(timezone.utc)
-        await db.flush()
-
-    except Exception as exc:
-        logger.error("Section generation failed for '%s': %s", section_name, exc, exc_info=True)
-        step.status = AgentJobStepStatus.FAILED
-        step.error_message = str(exc)
-        step.completed_at = datetime.now(timezone.utc)
-        await db.flush()
-
-        # Stub section with all fields uncertain, so pipeline continues
-        section = DocumentSectionContent(
-            section_title=section_name,
-            section_name=section_name,
-            uncertain_fields=["subsections"],
-        )
         await websocket_manager.send_to_user(
             org_id=org_id,
             user_id=user_id,
@@ -285,27 +314,11 @@ async def _run_one_section(
                 job_id=job.id,
                 stage="section_generation",
                 section_name=section_name,
-                uncertain_fields=section.uncertain_fields,
-                confidence=0.0,
-                error=str(exc)[:200],
+                uncertain_fields=section.uncertain_fields if section else [],
+                confidence=strategy.estimated_confidence,
             ).to_dict(),
         )
         return section_name, section
-
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_complete",
-            action="my_trials_deliverables_generate_doc",
-            job_id=job.id,
-            stage="section_generation",
-            section_name=section_name,
-            uncertain_fields=section.uncertain_fields if section else [],
-            confidence=strategy.estimated_confidence,
-        ).to_dict(),
-    )
-    return section_name, section
 
 
 # ============================================================================
