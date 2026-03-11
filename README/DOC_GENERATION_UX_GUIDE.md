@@ -168,56 +168,20 @@ Base URL: `http://[host]`  Authentication: `kitsa_access_token` cookie (same as 
 
 ### 4.1 Document Generation APIs
 
-#### Start new-doc generation
+The generation API mirrors the chat API pattern: each flow has three operations — **enter** (page-load), **start** (force new job), and **detail** (load full history).
+
+---
+
+#### New-doc: Enter *(primary page-load call)*
 ```
 POST /my-trials/generate/new/{trial_id}/{deliverable_id}
-Content-Type: application/json
+```
+- If an active or completed job exists → returns it immediately (full `JobStatusResponse`)  
+- If no job exists → creates a `PENDING` job, starts the pipeline, returns the new job state  
 
-{}
-```
-Optional body to resume an existing job:
-```json
-{ "job_id": 7 }
-```
-Response:
-```json
-{
-  "status": "SUCCESS",
-  "message": "Generation pipeline started",
-  "data": { "job_id": 7, "deliverable_id": 42 }
-}
-```
-Store `job_id` — you need it to poll status and to resume after a refresh.
+You never need to store `job_id` across sessions — this endpoint always returns the current job.
 
----
-
-#### Start existing-doc patch
-```
-POST /my-trials/generate/existing/{trial_id}/{deliverable_id}
-Content-Type: application/json
-
-{ "uploaded_s3_key": "uploads/42/my_protocol_draft.docx" }
-```
-Optional to resume:
-```json
-{ "uploaded_s3_key": "...", "job_id": 8 }
-```
-Response:
-```json
-{
-  "status": "SUCCESS",
-  "message": "Existing-doc pipeline started",
-  "data": { "job_id": 8, "deliverable_id": 42, "uploaded_s3_key": "uploads/42/..." }
-}
-```
-
----
-
-#### Get job status *(use on page load to restore UI state)*
-```
-GET /my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}
-```
-Response:
+Response — **job exists (or just created):**
 ```json
 {
   "status": "SUCCESS",
@@ -227,6 +191,7 @@ Response:
     "status": "awaiting_user",
     "current_stage": "planning",
     "output_s3_key": null,
+    "uploaded_s3_key": null,
     "questions_for_user": [
       "What is Drug X and its mechanism of action?",
       "What is the primary endpoint?"
@@ -239,26 +204,133 @@ Response:
         "id": 1,
         "stage": "planning",
         "step_name": "generation_planning",
-        "step_index": 1,
+        "step_index": 0,
         "status": "completed",
-        "started_at": "...",
-        "completed_at": "...",
-        "uncertain_fields": []
+        "started_at": "2026-03-10T12:00:01+00:00",
+        "completed_at": "2026-03-10T12:00:45+00:00",
+        "uncertain_fields": [],
+        "thinking_steps": [
+          { "type": "thinking", "content": "The user wants to generate a Phase III protocol..." }
+        ]
       },
       {
         "id": 2,
         "stage": "section_generate",
         "step_name": "objectives_endpoints",
-        "step_index": 2,
+        "step_index": 1,
         "status": "completed",
-        "uncertain_fields": ["primary_endpoint", "sample_size_rationale"]
+        "uncertain_fields": ["primary_endpoint", "sample_size_rationale"],
+        "thinking_steps": [
+          { "type": "thinking", "content": "For the Objectives section I need to..." }
+        ]
       }
     ]
   }
 }
 ```
 
-`status` values and what to show:
+**Page-load decision tree:**
+```
+POST /new/enter  →  data: null (never happens — auto-creates job)
+                 →  status: "completed"     → show download button (output_s3_key set)
+                 →  status: "awaiting_user" → show answer modal (questions_for_user)
+                 →  status: "in_progress"   → open progress panel + connect WebSocket
+                 →  status: "failed"        → show error state + "Regenerate" button
+                 →  status: "cancelled"     → show "Regenerate" button
+                 →  status: "pending"       → connect WebSocket (pipeline starting soon)
+```
+
+For active jobs (`pending`, `planning`, `in_progress`, `reviewing`): after this call, connect to WebSocket. The `steps[]` from REST give you history; WebSocket events stream live progress going forward.
+
+---
+
+#### New-doc: Force start *(regenerate — user explicitly clicking "Regenerate")*
+```
+POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}
+```
+Cancels any active job (marks it `"cancelled"`) and immediately creates a new `PENDING` job and fires the pipeline.
+
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "message": "New generation job started",
+  "data": { "job_id": 9, "deliverable_id": 42 }
+}
+```
+After this call, connect to WebSocket using the returned `job_id`, or call the enter endpoint on next page load.
+
+---
+
+#### New-doc: Detail *(load full history without triggering pipeline)*
+```
+GET /my-trials/generate/new/detail/{trial_id}/{deliverable_id}
+```
+Returns the latest new-doc job + full step history (including `thinking_steps`).  
+Returns `data: null` if no job exists.
+
+Use this when you want a read-only snapshot without risking auto-creation (e.g. summary panels, analytics views).
+
+---
+
+#### Existing-doc: Enter *(primary page-load call)*
+```
+POST /my-trials/generate/existing/{trial_id}/{deliverable_id}
+```
+- If a job exists → returns it (active or completed)  
+- If no job exists → returns `data: null` (user needs to upload a file first)  
+
+Unlike new-doc, no job is auto-created here because `uploaded_s3_key` is required to start the pipeline.
+
+Response — **no job yet:**
+```json
+{
+  "status": "SUCCESS",
+  "message": "No existing-doc job found for this deliverable",
+  "data": null
+}
+```
+Show the file-upload screen. Once the user uploads, call `POST /existing/start`.
+
+Response — **job exists:** same `JobStatusResponse` shape as new-doc above, with `job_type: "patch_existing_doc"`.
+
+---
+
+#### Existing-doc: Force start *(upload + start)*
+```
+POST /my-trials/generate/existing/start/{trial_id}/{deliverable_id}
+Content-Type: application/json
+
+{ "uploaded_s3_key": "uploads/42/my_protocol_draft.docx" }
+```
+Cancels any active patch job, creates a new one with the uploaded file, and fires the pipeline.
+
+Response:
+```json
+{
+  "status": "SUCCESS",
+  "message": "Existing-doc patch pipeline started",
+  "data": { "job_id": 8, "deliverable_id": 42, "uploaded_s3_key": "uploads/42/my_protocol_draft.docx" }
+}
+```
+
+---
+
+#### Existing-doc: Detail *(load full history)*
+```
+GET /my-trials/generate/existing/detail/{trial_id}/{deliverable_id}
+```
+Same as new-doc detail — read-only snapshot of the latest patch job.
+
+---
+
+#### Get job status by ID *(when `job_id` is already known)*
+```
+GET /my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}
+```
+Same `JobStatusResponse` shape as the enter/detail endpoints above. Use this to poll a specific job (e.g. after submitting answers).
+
+**`status` field values:**
 
 | `status` | UI state |
 |---|---|
@@ -270,7 +342,17 @@ Response:
 | `"completed"` | Success state — `output_s3_key` is ready for download |
 | `"failed"` | Error state — `error` contains the message |
 
-`steps[]` gives you the per-section status. Use `uncertain_fields` to tell the user which sections need manual review.
+**`steps[]` fields:**
+
+| Field | Description |
+|---|---|
+| `stage` | `"planning"` / `"section_generate"` / `"consistency_review"` / `"template_patch"` |
+| `step_name` | Section type name (e.g. `"objectives_endpoints"`) or `"generation_planning"` |
+| `status` | `"pending"` / `"in_progress"` / `"completed"` / `"failed"` |
+| `uncertain_fields` | List of field names that will be yellow-highlighted in the DOCX |
+| `thinking_steps` | Array of `{type: "thinking", content: "..."}` objects — the AI's reasoning for this step |
+
+`thinking_steps` is what lets you reconstruct the "what the AI did" history panel after a page refresh.
 
 ---
 
@@ -1178,7 +1260,7 @@ Re-enable all document-edit controls after this event.
 └──────────────────────────────────────────┘
 ```
 
-**Try Again** re-sends the original generate action with the same `deliverable_id` (and optionally the same `job_id` to resume from where it failed, if supported by the backend).
+**Try Again** calls `POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}` (or the `/existing/start` variant), which cancels the failed job and immediately starts a fresh one.
 
 Mark the currently active stage step as ✗ failed.
 Re-enable the "Generate" button so the user is not stuck.
@@ -1334,21 +1416,23 @@ Receive:    generation_complete (s3_key="...", sections_patched=[...])  → Succ
 
 The WebSocket is closed on navigation. If the user refreshes mid-generation:
 
-1. On mount, check if there is a stored `job_id` for this `deliverable_id` (store it in local state / session storage when you receive `generation_started`).
-2. Fetch job status via REST:
+1. On mount, call the **enter** endpoint — no stored `job_id` required:
    ```
-   GET /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}
+   POST /my-trials/generate/new/{trial_id}/{deliverable_id}
    ```
-3. Act based on `status`:
+   (or `POST /existing/{...}` for the patch flow)
+2. Act based on `status` in the response:
 
 | `status` from REST | Action |
 |---|---|
-| `"awaiting_user"` | Re-show the questions modal. The questions are in `job.plan.questions_for_user` (from the REST response). |
-| `"in_progress"` or `"planning"` | Show "Generation is still running…" — reconnect to the WebSocket and continue listening. The backend broadcasts to all your connections so events resume immediately. |
+| `data: null` | No job yet — show initial screen (only possible for existing-doc enter). |
+| `"awaiting_user"` | Re-show the questions modal. Questions are in `questions_for_user`. |
+| `"in_progress"` or `"planning"` | Show "Generation is still running…" — reconnect to the WebSocket and continue listening. |
 | `"reviewing"` | Same as above. |
-| `"completed"` | Skip to success state. Show the download button with the `output_s3_key` from the REST response. |
-| `"failed"` | Show the error state. |
-| `"pending"` | The job was created but not started. Re-send the generate action. |
+| `"completed"` | Skip to success state. Show the download button with `output_s3_key`. |
+| `"failed"` | Show the error state + "Try Again" button. |
+| `"cancelled"` | Show "Regenerate" button. |
+| `"pending"` | Connect to WebSocket — pipeline starting soon. |
 
 ---
 
@@ -1390,9 +1474,13 @@ The WebSocket is closed on navigation. If the user refreshes mid-generation:
 
 | Method | URL | Purpose |
 |---|---|---|
-| `POST` | `/my-trials/generate/new/{trial_id}/{deliverable_id}` | Start new-doc generation |
-| `POST` | `/my-trials/generate/existing/{trial_id}/{deliverable_id}` | Start existing-doc patch |
-| `GET` | `/my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}` | Poll job status + steps |
+| `POST` | `/my-trials/generate/new/{trial_id}/{deliverable_id}` | Enter new-doc flow (page-load; auto-creates + starts if no job) |
+| `POST` | `/my-trials/generate/new/start/{trial_id}/{deliverable_id}` | Force-start new-doc (cancel active → create new) |
+| `GET` | `/my-trials/generate/new/detail/{trial_id}/{deliverable_id}` | Load latest new-doc job + full history (read-only) |
+| `POST` | `/my-trials/generate/existing/{trial_id}/{deliverable_id}` | Enter existing-doc flow (returns job or null) |
+| `POST` | `/my-trials/generate/existing/start/{trial_id}/{deliverable_id}` | Force-start existing-doc (requires `uploaded_s3_key`) |
+| `GET` | `/my-trials/generate/existing/detail/{trial_id}/{deliverable_id}` | Load latest existing-doc job + full history (read-only) |
+| `GET` | `/my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}` | Poll a specific job by ID |
 | `PATCH` | `/my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}` | Submit answers to paused job |
 | `GET` | `/my-trials/chat/enter/{deliverable_id}/{section_id}` | Open chat (get/create conversation + messages) |
 | `GET` | `/my-trials/chat/history/{deliverable_id}/{section_id}` | List all conversations for section |
