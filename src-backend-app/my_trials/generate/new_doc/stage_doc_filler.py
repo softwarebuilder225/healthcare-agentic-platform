@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -698,12 +698,19 @@ def apply_patches(doc, patches: dict):
 # Public entry point
 # ============================================================================
 
-def fill_document_template(document: RenderedDocument, trial_id: int, s3_template_key: str) -> str:
+def fill_document_template(
+    document: RenderedDocument,
+    trial_id: int,
+    s3_template_key: Union[str, bytes],
+) -> str:
     """
     Main entry point.
 
-    Downloads the DOCX template from S3, patches it section-by-section using
-    the generated content in ``document``, and uploads the result to S3.
+    Downloads the DOCX template from S3 (when *s3_template_key* is a ``str``),
+    or uses the supplied bytes directly as the template (when it is ``bytes``,
+    e.g. produced by ``build_fallback_template()``).  Patches it
+    section-by-section using the generated content in ``document``, and
+    uploads the result to S3.
 
     Returns the S3 key of the filled output document.
     """
@@ -711,20 +718,31 @@ def fill_document_template(document: RenderedDocument, trial_id: int, s3_templat
 
     sc = S3MediaStorage()
     sc.bucket = get_settings().DATASTORE_BUCKET
-    logger.info("downloading template — bucket=%s key=%s", sc.bucket, s3_template_key)
-    document_bytes = sc.download(s3_template_key)
-    if document_bytes is None:
-        raise RuntimeError(
-            f"Failed to download template from S3: {s3_template_key} (bucket={sc.bucket})"
-        )
-    logger.info("template downloaded: %d bytes", len(document_bytes))
+
+    if isinstance(s3_template_key, bytes):
+        # Programmatic fallback — template was built in-memory, no S3 download needed.
+        logger.info("using in-memory fallback template (%d bytes)", len(s3_template_key))
+        document_bytes = s3_template_key
+        source_label = "fallback_template"
+        template_prefix = f"protocol-documents/{trial_id}"
+    else:
+        logger.info("downloading template — bucket=%s key=%s", sc.bucket, s3_template_key)
+        document_bytes = sc.download(s3_template_key)
+        if document_bytes is None:
+            raise RuntimeError(
+                f"Failed to download template from S3: {s3_template_key} (bucket={sc.bucket})"
+            )
+        logger.info("template downloaded: %d bytes", len(document_bytes))
+        source_label = s3_template_key
+        template_prefix = s3_template_key.rsplit("/", 1)[0] if "/" in s3_template_key else ""
+
     template_stream = BytesIO(document_bytes)
 
     llm_client = LiteLLMClient(model_name=model.value)
     logger.info("stage_doc_filler starting — model=%s", model.value)
 
     logger.info("[1/4] loading document structure")
-    structure = create_doc_json(template_stream, source_label=s3_template_key)
+    structure = create_doc_json(template_stream, source_label=source_label)
     logger.info("document structure loaded: %d body elements", len(structure["body"]))
 
     logger.info("[2/4] splitting by Heading 1")
@@ -748,7 +766,6 @@ def fill_document_template(document: RenderedDocument, trial_id: int, s3_templat
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"{trial_id}_document_{timestamp}.docx"
-    template_prefix = s3_template_key.rsplit("/", 1)[0] if "/" in s3_template_key else ""
     output_key = f"{template_prefix}/{filename}" if template_prefix else filename
 
     uploaded = sc.upload(
