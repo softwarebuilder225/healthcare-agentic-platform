@@ -21,7 +21,7 @@ from common.utils.util_ml import get_bedrock_model_config
 
 logger = logging.getLogger(__name__)
 
-_HAIKU_MODEL_PATH = "bedrock:anthropic.claude-3-5-haiku-20241022-v1:0"
+_HAIKU_MODEL_PATH = "bedrock:us.anthropic.claude-3-5-haiku-20241022-v1:0"
 
 
 class _ChangedConcepts(BaseModel):
