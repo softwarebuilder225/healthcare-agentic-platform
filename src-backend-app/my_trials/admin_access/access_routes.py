@@ -14,7 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, Query
 
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
-from common.auth.dependencies import CurrentUserContext
+from common.auth.dependencies import CurrentUserContext, is_kitsa_admin
 
 # ── User handlers ────────────────────────────────────────────────────────────
 from my_trials.admin_access.users.handler_user_list                        import handler as list_users_handler, ListUsersForm
@@ -331,6 +331,7 @@ async def set_permission(
     """
     permission_data.user_id = user_context["user_id"]
     permission_data.org_id = user_context["active_org_id"]
+    permission_data.caller_is_kitsa_admin = is_kitsa_admin(user_context)
     return await set_permission_handler(permission_data, db_t)
 
 

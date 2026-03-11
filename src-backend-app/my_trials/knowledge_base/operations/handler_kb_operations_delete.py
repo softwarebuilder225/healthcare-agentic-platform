@@ -171,7 +171,6 @@ if __name__ == "__main__":
         module_id=10,
         deliverable_id=20,
         section_id=30,
-        is_kitsa_admin=False
     )
     
     result = test_handler(handler, request, stage='dev', db='t')
