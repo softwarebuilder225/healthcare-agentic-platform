@@ -30,7 +30,6 @@ class EditFeasibilityFormOrgForm(BaseModel):
 
 	user_id: int = Field(..., description="User id editing the form")
 	org_id: int = Field(..., description="Organization id owning the form")
-	is_kitsa_admin: bool = Field(False, description="Whether the user is a Kitsa admin")
 	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
 	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
 

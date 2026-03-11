@@ -35,12 +35,9 @@ class KScribeTrialListForm(BaseModel):
     Parameters for the KScribe trial list endpoint.
 
     user_id / org_id come from the authenticated JWT.
-    is_kitsa_admin is True when the caller has org_type == 'kitsa' and
-    role in ['admin', 'superadmin'] – they see every trial.
     """
     user_id: int
     org_id: int
-    is_kitsa_admin: bool = False
 
     # Optional filters
     search: Optional[str] = Field(None, description="Search in trial title or display ID")
@@ -54,7 +51,6 @@ class KScribeTrialListForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "is_kitsa_admin": False,
                 "search": "COMPASS",
                 "status": ["active"],
                 "pagination": {"page": 0, "limit": 20, "sort_by": "updated_at", "sort_dir": "desc"},
@@ -197,7 +193,6 @@ if __name__ == "__main__":
     request = KScribeTrialListForm(
         user_id=1,
         org_id=1,
-        is_kitsa_admin=True,
         search=None,
         status=None,
         tags=None,
