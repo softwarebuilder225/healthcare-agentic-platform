@@ -169,7 +169,7 @@ def _build_existing_doc_prompt(
     uploaded_doc_text: str,
 ) -> str:
     db_summaries = "\n".join(
-        f"\n### {sc.section_name} (v{sc.version_number}, {sc.status})\n{sc.content[:800]}"
+        f"\n### {sc.section_name} ({sc.section_type})\n{sc.content[:800]}"
         for sc in section_contexts
     ) or "(no approved sections found in database)"
 
