@@ -112,19 +112,22 @@ async def run_existing_doc_pipeline(
             deliverable_id=deliverable_id,
             job_id=job_id,
             uploaded_s3_key=uploaded_s3_key,
-            db=db_m,
+            db=db_t,
             user_id=user_id,
             org_id=org_id,
         )
-        await db_m.commit()
+        await db_t.commit()
 
-        protocol_info = await get_protocol_information(db_m, deliverable_id, org_id)
-        section_contexts = await get_section_contexts(db_m, deliverable_id)
-        kb_service = KnowledgeBaseService(db_m, deliverable_id)
+        protocol_info = await get_protocol_information(db_t, deliverable_id, org_id)
+        section_contexts = await get_section_contexts(db_t, deliverable_id)
+        kb_service = KnowledgeBaseService(db_t, deliverable_id)
 
+        _steps_result = await db_t.execute(
+            select(AgentJobStep).where(AgentJobStep.job_id == job.id)
+        )
         completed_stages = {
             step.stage
-            for step in (job.steps or [])
+            for step in _steps_result.scalars().all()
             if step.status == AgentJobStepStatus.COMPLETED
         }
 
@@ -136,7 +139,7 @@ async def run_existing_doc_pipeline(
 
             job.status = AgentJobStatus.PLANNING
             job.current_stage = AgentJobStepStage.PLANNING
-            await db_m.flush()
+            await db_t.flush()
 
             ctx_s3_key = (
                 uploaded_s3_key
@@ -149,7 +152,7 @@ async def run_existing_doc_pipeline(
                 protocol_info=protocol_info,
                 section_contexts=section_contexts,
                 uploaded_s3_key=ctx_s3_key,
-                db=db_m,
+                db=db_t,
                 kb_service=kb_service,
                 connection_id=connection_id,
                 user_id=user_id,
@@ -158,7 +161,7 @@ async def run_existing_doc_pipeline(
             job.plan = plan.model_dump()
             job.result = {**(job.result or {}), "uploaded_s3_key": ctx_s3_key}
             job.status = AgentJobStatus.AWAITING_USER
-            await db_m.commit()
+            await db_t.commit()
 
             await websocket_manager.send_to_user(
                 org_id=org_id,
@@ -183,7 +186,7 @@ async def run_existing_doc_pipeline(
             # Nothing to replace — mark complete
             job.status = AgentJobStatus.COMPLETED
             job.completed_at = datetime.now(timezone.utc)
-            await db_m.commit()
+            await db_t.commit()
             await websocket_manager.send_to_user(
                 org_id=org_id,
                 user_id=user_id,
@@ -223,8 +226,8 @@ async def run_existing_doc_pipeline(
                 completed_at=datetime.now(timezone.utc),
                 output_data=uncertain_by_section,
             )
-            db_m.add(step)
-            await db_m.commit()
+            db_t.add(step)
+            await db_t.commit()
         else:
             uncertain_by_section = (job.result or {}).get("uncertain_by_section", {})
             uploaded_s3_key_for_patch = (job.result or {}).get("uploaded_s3_key", uploaded_s3_key)
@@ -238,11 +241,11 @@ async def run_existing_doc_pipeline(
                 uploaded_s3_key=uploaded_s3_key_for_patch,
                 section_contexts=section_contexts,
                 protocol_info=protocol_info,
-                db=db_m,
+                db=db_t,
                 user_id=user_id,
                 org_id=org_id,
             )
-            await db_m.commit()
+            await db_t.commit()
 
     except Exception as exc:
         logger.error("Existing-doc pipeline failed: %s", exc, exc_info=True)
@@ -250,7 +253,7 @@ async def run_existing_doc_pipeline(
             try:
                 job.status = AgentJobStatus.FAILED
                 job.result = {**(job.result or {}), "error": str(exc)}
-                await db_m.commit()
+                await db_t.commit()
             except Exception:
                 pass
         await websocket_manager.send_to_user(
@@ -466,10 +469,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     req = RunExistingDocPipelineForm(
-        deliverable_id=42,
-        uploaded_s3_key="uploads/42/my_draft.docx",
+        deliverable_id=18,
+        uploaded_s3_key="protocol-documents/13/enem_part.docx",
         job_id=None,
-        user_id=1,
+        user_id=33,
         org_id=1,
     )
 
