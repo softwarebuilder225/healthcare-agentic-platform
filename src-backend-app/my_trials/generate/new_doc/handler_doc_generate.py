@@ -410,6 +410,7 @@ async def run_new_doc_pipeline(
             protocol_info=protocol_info,
             section_contexts=section_contexts,
             db=db_t,
+            db_type="portal",
             kb_service=kb_service,
             connection_id=connection_id,
             user_id=user_id,
@@ -438,7 +439,7 @@ async def run_new_doc_pipeline(
 
         output_key = await _run_template_patch_stage(
             job=job,
-            sections=reviewed_sections,
+            sections=sections,
             protocol_info=protocol_info,
             trial_id=trial_id,
             db=db_t,
