@@ -88,26 +88,25 @@ async def handler(form: KScribeSectionUpdateForm, db: AsyncSession) -> StandardR
             )
 
         # ── Step 3: Permission check ──────────────────────────────────────────
-        if not form.is_kitsa_admin:
-            checker = PermissionChecker(db)
-            has_access, access_level = await checker.check_section_access(
-                user_id=form.user_id,
-                org_id=form.org_id,
-                trial_id=form.trial_id,
-                module_id=form.module_id,
-                deliverable_id=form.deliverable_id,
-                section_id=form.section_id,
-                required_level=AccessLevel.MEMBER,
+        checker = PermissionChecker(db)
+        has_access, access_level = await checker.check_section_access(
+            user_id=form.user_id,
+            org_id=form.org_id,
+            trial_id=form.trial_id,
+            module_id=form.module_id,
+            deliverable_id=form.deliverable_id,
+            section_id=form.section_id,
+            required_level=AccessLevel.MEMBER,
+        )
+        if not has_access:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=(
+                    f"Insufficient permissions to update this section. "
+                    f"Required: MEMBER, Current: {access_level.value}"
+                ),
+                data=None,
             )
-            if not has_access:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=(
-                        f"Insufficient permissions to update this section. "
-                        f"Required: MEMBER, Current: {access_level.value}"
-                    ),
-                    data=None,
-                )
 
         # ── Step 4: Apply updates ─────────────────────────────────────────────
         if "status" in update_fields:
@@ -164,7 +163,6 @@ if __name__ == "__main__":
         module_id=1,
         user_id=41,
         org_id=1,
-        is_kitsa_admin=False,
         status="active",
         tags=["tag1", "tag2"],
         notes="Updated notes",

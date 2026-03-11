@@ -23,14 +23,6 @@ from kscribe.sections.handler_kscribe_sections_update         import handler as 
 kscribe_router = APIRouter()
 
 
-def _is_kitsa_admin(user_context: dict) -> bool:
-    """Return True when the caller is a Kitsa platform admin."""
-    return (
-        user_context.get("org_type") == "kitsa"
-        and user_context.get("role") in ("admin", "superadmin")
-    )
-
-
 # ---------------------------------------------------------------------------
 # Dashboard
 # ---------------------------------------------------------------------------
@@ -58,7 +50,6 @@ async def get_kscribe_trial_list(
     form = KScribeTrialListForm(
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"],
-        is_kitsa_admin=_is_kitsa_admin(user_context),
         search=search,
         status=status,
         tags=tags,

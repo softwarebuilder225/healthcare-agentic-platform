@@ -38,13 +38,13 @@ Trial
 
 | Rule | Description |
 |------|-------------|
-| **DENY wins absolutely** | Any DENY (user direct or team) blocks everything, including trial owner |
-| **Kitsa admin bypasses all** | `org_type == "kitsa"` + `role in ["admin","superadmin"]` → auto ADMIN everywhere, cannot be denied |
-| **Trial owner bypasses DENY** | `MyTrialUser.is_owner == True` → auto ADMIN on entire trial, DENY does NOT apply |
-| **Highest permission wins** | `final = max(user_direct, team_1, team_2, …)` — user gets the best of all sources |
-| **Specific beats general** | Section permission overrides inherited deliverable/module/trial permission |
+| **DENY cascades and wins absolutely** | A DENY at any level (trial, module, deliverable, section) blocks access to that resource AND all its children — no grant at any child level can override it |
+| **DENY overrides trial owners** | `MyTrialUser.is_owner == True` does NOT bypass a DENY — even trial owners can be denied access to specific modules/deliverables/sections or the trial itself |
+| **Highest permission wins (among non-DENY)** | `final = max(user_direct, team_1, team_2, …)` — user gets the best of all non-DENY sources |
+| **Specific beats general (among non-DENY)** | Most specific non-DENY grant wins (section > deliverable > module > trial) |
 | **Parent inherits down** | No explicit child permission → inherits from parent (section → deliverable → module → trial) |
 | **Team DENY also blocks** | A team can be given DENY; all team members are blocked regardless of their direct permissions |
+| **Only Kitsa admins can remove DENY** | Once a DENY is set, only a Kitsa admin (`org_type="kitsa"`, role `admin` or `superadmin`) can change or revoke it |
 
 ---
 
@@ -147,30 +147,31 @@ has, level = await checker.check_module_access(user_id, org_id, trial_id, module
 has, level = await checker.check_deliverable_access(user_id, org_id, trial_id, module_id, deliverable_id, AccessLevel.VIEW)
 has, level = await checker.check_section_access(user_id, org_id, trial_id, module_id, deliverable_id, section_id, AccessLevel.VIEW)
 
-# Get all trial IDs user has access to (for dashboard lists)
+# Get all trial IDs user has access to for a specific module (for dashboard lists)
 trial_ids: List[int] = await checker.get_accessible_trial_ids(
     user_id=user_id,
     org_id=org_id,
-    is_kitsa_admin=False,
+    module_type=ModuleType.KSCRIBE,  # required — scopes to one module type
 )
 
 # Get permission summary for a specific trial (for handler optimization)
 summary: Dict = await checker.get_trial_access_summary(user_id, org_id, trial_id)
-# Returns: {"broad_access": True}  OR  {"broad_access": False, "accessible_modules": [...], "accessible_deliverables": [...]}
+# Returns one of four shapes — see §10 for full documentation
+
+# Stage access (workflow system — separate from hierarchical permissions)
+has, level = await checker.check_stage_access(user_id, org_id, trial_id, section_id, stage_id, AccessLevel.MEMBER)
+stage_perms: Dict[int, AccessLevel] = await checker.get_section_stage_permissions(user_id, org_id, trial_id, section_id)
 
 # Cache invalidation (call after any permission grant/revoke)
 await checker.invalidate_user_cache(user_id, org_id, trial_id=None)  # trial_id=None clears all
 await checker.invalidate_user_cache(user_id, org_id, trial_id=123)    # Granular: clear single trial
 await checker.invalidate_team_cache(team_id, trial_id=None)           # Clear for all team members
+await checker.invalidate_stage_cache(user_id, org_id, trial_id, section_id=None)  # Clear stage cache
 ```
 
 ### How `_load_trial()` works — per-trial on-demand loading
 
-Each trial's permissions are loaded independently on first access. The method runs **exactly 5 DB queries per trial** (or 0 if Redis cache hit):
-
-### How `_load_trial()` works — per-trial on-demand loading
-
-Each trial's permissions are loaded independently on first access. The method runs **exactly 5 DB queries per trial** (or 0 if Redis cache hit):
+Each trial's permissions are loaded independently on first access. The method runs **5 base DB queries** plus up to 3 metadata queries (or 0 if Redis cache hit):
 
 | # | Query | What it fetches |
 |---|-------|-----------------|
@@ -197,7 +198,7 @@ class TrialPermissions:
     section_meta: Dict[int, Dict]           # section_id → {trial_id, deliverable_id, module_id, module_type}
 ```
 
-This structure is cached in Redis at `access:{org_id}:{user_id}:{trial_id}` for 7 days.
+This structure is cached in Redis at `access:user:{user_id}:{org_id}:trial:{trial_id}` for 7 days.
 
 All subsequent `check_*()` calls for the same trial read from Redis — zero additional DB queries.
 
@@ -219,25 +220,25 @@ check_section_access(trial_id, module_id, deliverable_id, section_id)
 
 | Layer | Scope | Lifetime | Notes |
 |-------|-------|----------|-------|
-| Redis per-trial | `access:{org_id}:{user_id}:{trial_id}` | 7-day TTL | Shared across ALL containers - granular invalidation |
-| Redis trial list | `access:trials:{org_id}:{user_id}` | 7-day TTL | List of accessible trial IDs for dashboard |
-| Redis admin trial list | `access:trials:admin:{org_id}` | 7-day TTL | All trials in org (kitsa admin fast path) |
+| Redis per-trial | `access:user:{user_id}:{org_id}:trial:{trial_id}` | 7-day TTL | Shared across ALL containers - granular invalidation |
+| Redis trial list (per module) | `access:user:{user_id}:{org_id}:trials:{module_type}` | 7-day TTL | List of accessible trial IDs per module type |
+| Redis stage permissions | `access:user:{user_id}:{org_id}:trial:{trial_id}:stages:{section_id}` | 7-day TTL | Stage assignments for a section |
 
 **No in-memory cache** — Redis only for multi-container consistency. Each container reads from shared Redis, ensuring instant propagation of permission changes.
 
 **Redis key patterns (hybrid per-trial caching):**
 ```
 # Per-trial permission data (granular)
-access:{org_id}:{user_id}:{trial_id}  → {is_owner, explicit, module_meta, deliv_meta, section_meta}
+access:user:{user_id}:{org_id}:trial:{trial_id}  → {is_owner, explicit, module_meta, deliv_meta, section_meta}
 
-# Trial list for dashboard
-access:trials:{org_id}:{user_id}      → [1, 2, 3, 5, 8]
+# Trial list per module type (for dashboards)
+access:user:{user_id}:{org_id}:trials:{module_type}  → [1, 2, 3, 5, 8]
 
-# Kitsa admin trial list (separate cache)
-access:trials:admin:{org_id}          → [all trial IDs in org]
+# Stage permissions for a section
+access:user:{user_id}:{org_id}:trial:{trial_id}:stages:{section_id}  → {stage_id: access_level}
 ```
 
-**What is stored under `access:{org_id}:{user_id}:{trial_id}`:**
+**What is stored under `access:user:{user_id}:{org_id}:trial:{trial_id}`:**
 ```json
 {
   "is_owner": true,
@@ -260,9 +261,10 @@ access:trials:admin:{org_id}          → [all trial IDs in org]
 ```
 
 **Invalidation strategies:**
-- **Granular:** `invalidate_user_cache(user_id, org_id, trial_id=123)` deletes only `access:{org_id}:{user_id}:{trial_id}` + trial list
-- **Global:** `invalidate_user_cache(user_id, org_id, trial_id=None)` deletes trial list + all per-trial keys via `keys()` pattern match
-- **Team:** `invalidate_team_cache(team_id, trial_id=...)` applies to all team members
+- **Granular:** `invalidate_user_cache(user_id, org_id, trial_id=123)` deletes only `access:user:{user_id}:{org_id}:trial:{trial_id}` + all module trial lists
+- **Global:** `invalidate_user_cache(user_id, org_id, trial_id=None)` deletes all per-trial keys + all module trial lists via SCAN
+- **Team:** `invalidate_team_cache(team_id, trial_id=...)` applies to all active team members
+- **Stage:** `invalidate_stage_cache(user_id, org_id, trial_id, section_id=None)` clears stage cache for one section or all sections in a trial
 
 Benefits of per-trial caching:
 - **Lazy loading:** Only cache trials the user actually accesses
@@ -296,30 +298,6 @@ async def get_something(
 Available factories: `require_trial_access`, `require_module_access`, `require_deliverable_access`, `require_section_access`
 
 All raise `HTTP 403` automatically if the level is insufficient.
-
-### Pattern B — Kitsa admin check in route (for dashboard/list endpoints)
-
-```python
-from common.auth.dependencies import CurrentUserContext
-from common.db.multi_db_dependencies import PortalDB
-
-def _is_kitsa_admin(user_context: dict) -> bool:
-    return (
-        user_context.get("org_type") == "kitsa"
-        and user_context.get("role") in ("admin", "superadmin")
-    )
-
-@router.get("/dashboard/trials")
-async def get_trials(user_context: CurrentUserContext, db: PortalDB):
-    checker = PermissionChecker(db)
-    trial_ids = await checker.get_accessible_trial_ids_for_module(
-        user_id=user_context["user_id"],
-        org_id=user_context["active_org_id"],
-        module_type=ModuleType.KSCRIBE.value,
-        is_kitsa_admin=_is_kitsa_admin(user_context),
-    )
-    ...
-```
 
 ### CurrentUserContext shape
 
@@ -358,17 +336,18 @@ kscribe_module = module_map.get(trial.id, {})
 Every module dashboard (`kscribe`, `site_selection`, `pre_screening`) follows the same structure:
 
 ```python
-# Step 1: Get all trials user has access to
+# Step 1: Get all trial IDs user has access to for this module type
+# get_accessible_trial_ids() requires module_type — it scopes discovery + cache to one module
 checker = PermissionChecker(db)
-all_accessible_trial_ids = await checker.get_accessible_trial_ids(
+accessible_trial_ids = await checker.get_accessible_trial_ids(
     user_id=form.user_id,
     org_id=form.org_id,
-    is_kitsa_admin=form.is_kitsa_admin,
+    module_type=ModuleType.KSCRIBE,
 )
 
-# Step 2: Filter to trials that have this module type
-module_map = await fetch_trial_module_map(db, all_accessible_trial_ids, ModuleType.KSCRIBE)
-accessible_trial_ids = list(module_map.keys())
+# Step 2: Fetch module metadata (module_id + status) for those trials
+# fetch_trial_module_map does NOT filter — all trial IDs already correspond to this module
+module_map = await fetch_trial_module_map(db, accessible_trial_ids, ModuleType.KSCRIBE)
 
 # Step 3: Apply additional filters (search, status, tags)
 query = select(MyTrial).where(MyTrial.id.in_(accessible_trial_ids))
@@ -404,51 +383,50 @@ GET /{module}/dashboard/trials
 
 ## 10. Core Permission Methods — Implementation Details
 
-### `get_accessible_trial_ids(user_id, org_id, is_kitsa_admin)`
+### `get_accessible_trial_ids(user_id, org_id, module_type)`
 
-Returns flat list of all trial IDs the user has VIEW+ access to. Used for dashboards and trial lists.
+Returns flat list of trial IDs the user has VIEW+ access to **for a specific module type**. Used for module dashboards.
 
-**For Kitsa admins:**
-1. Check admin cache: `access:trials:admin:{org_id}`
-2. If miss: `SELECT id FROM my_trials WHERE org_id = X`
-3. Cache result and return
+1. Check cache: `access:user:{user_id}:{org_id}:trials:{module_type}`
+2. If miss: Run a single UNION ALL that covers all grant sources, each arm already inner-joining to `my_trial_modules` filtered by `module_type`:
+   - Owner trials: `my_trial_users WHERE is_owner=True` JOIN `my_trial_modules WHERE module_type=X`
+   - User trial-level grants: JOIN `my_trial_modules WHERE module_type=X`
+   - Team trial-level grants: JOIN `my_trial_team_members` + `my_trial_modules WHERE module_type=X`
+   - User/team module-level grants: directly on `my_trial_modules WHERE module_type=X`
+   - User/team deliverable-level grants: JOIN `my_trial_deliverables` → `my_trial_modules WHERE module_type=X`
+   - User/team section-level grants: JOIN `my_trial_sections` → `my_trial_deliverables` → `my_trial_modules WHERE module_type=X`
+3. Deduplicate result set, **exclude any trial where user has a trial-level DENY** (user-direct or via team — runs as a second targeted query on the discovered set), cache at `access:user:{user_id}:{org_id}:trials:{module_type}`, and return
 
-**For normal users:**
-1. Check cache: `access:trials:{org_id}:{user_id}`
-2. If miss: Discover trials from all grant tables:
-   - Owner trials: `SELECT trial_id FROM my_trial_users WHERE user_id + is_owner=True`
-   - Trial-level grants: UNION user direct + team grants (WHERE access_level >= VIEW)
-   - Module-level grants: JOIN to `my_trial_modules`, get distinct trial_ids
-   - Deliverable-level grants: JOIN to `my_trial_deliverables`, get distinct trial_ids
-   - Section-level grants: JOIN to `my_trial_sections`, get distinct trial_ids
-3. Combine all, cache at `access:trials:{org_id}:{user_id}`, and return
-
-**Query count:** 1 (admin) or 5 UNION queries (normal user) on cold load, 0 on cache hit.
+**Query count:** 1 UNION ALL + 1 DENY-exclusion query on cold load, 0 on cache hit.
 
 ### `get_trial_access_summary(user_id, org_id, trial_id)`
 
 Returns permission summary for one trial. Optimized for handlers that need to filter resources within a trial.
 
-**Returns:**
+**Returns one of four shapes:**
 ```python
-# If user has trial-level or owner access:
-{"broad_access": True}
+# 1. Trial-level DENY — user (or owner) has no access to anything in this trial
+{"broad_access": False, "accessible_modules": [], "accessible_deliverables": [], "accessible_sections": []}
 
-# If user has only granular (module/deliverable) access:
-{
-    "broad_access": False,
-    "accessible_modules": [10, 20, 30],
-    "accessible_deliverables": [100, 200, 300]
-}
+# 2. Owner (no trial DENY) — broad access, but may have granular DENYs at child levels
+{"broad_access": True, "denied_modules": [10, ...], "denied_deliverables": [100, ...], "denied_sections": [1000, ...]}
+
+# 3. Non-owner with trial-level VIEW+ (no trial DENY) — broad access, granular DENYs listed
+{"broad_access": True, "denied_modules": [], "denied_deliverables": [], "denied_sections": []}
+
+# 4. Non-owner with only granular access
+{"broad_access": False, "accessible_modules": [10, ...], "accessible_deliverables": [100, ...], "accessible_sections": [1000, ...]}
 ```
 
 **Implementation:**
-1. Check cache: `access:{org_id}:{user_id}:{trial_id}`
-2. If miss: Call `_load_trial()` (5 queries)
+1. Check cache: `access:user:{user_id}:{org_id}:trial:{trial_id}`
+2. If miss: Call `_load_trial()` (5-8 queries)
 3. Compute summary:
-   - If `is_owner` or `explicit["trial:{trial_id}"] >= VIEW` → `broad_access: True`
-   - Else: collect module_ids and deliv_ids from `explicit` dict where level >= VIEW
-4. Cache summary and return
+   - Trial-level DENY? → shape 1 (blocks everyone including owner)
+   - `is_owner` and no trial DENY? → shape 2 (scan explicit for granular DENYs)
+   - Non-owner with `explicit["trial:{trial_id}"] >= VIEW`? → shape 3
+   - Else: → shape 4 (collect explicitly accessible module/deliverable/section IDs)
+4. Return computed summary (reads from the per-trial Redis key cached by `_load_trial()`)
 
 **Use case:** Data hub list handler uses this to pre-filter documents by accessible modules/deliverables.
 
@@ -499,7 +477,7 @@ can_edit_content = (
 
 **Workflow assignment UX note:** The dropdown to add a user to a workflow stage should only show users who have at least VIEW+ permission on that section (can't assign someone who can't even see the resource).
 
-**Kitsa admins and trial owners** bypass both the permission gate AND the workflow gate.
+**Trial owners** bypass both the permission gate AND the workflow gate.
 
 ---
 
@@ -516,20 +494,20 @@ These routes are to be implemented under `/my_trials/{trial_id}/permissions/` an
 | `GET` | `{team_id}/detail` | Team details + members + permissions | Team member / ADMIN |
 | `POST` | `{team_id}/members/add` | Add users to team | Team manager / ADMIN |
 | `DELETE` | `{team_id}/members/{user_id}` | Remove user from team | Team manager / ADMIN |
-| `POST` | `{team_id}/managers/add` | Promote user to team manager | Trial owner / Kitsa admin |
+| `POST` | `{team_id}/managers/add` | Promote user to team manager | Trial owner |
 
 ### Permission grants/revokes (`/my_trials/{trial_id}/permissions/`)
 
 | Method | Path | Body | Required permission |
 |--------|------|------|-------------------|
-| `GET` | `overview` | — | Trial owner / ADMIN / Kitsa admin |
+| `GET` | `overview` | — | Trial owner / ADMIN |
 | `GET` | `user/{user_id}` | — | Trial owner / ADMIN / self |
 | `POST` | `grant/user` | `{user_id, org_id, resource_type, resource_id, access_level, notes?}` | ADMIN at that resource |
 | `POST` | `grant/team` | `{team_id, resource_type, resource_id, access_level, notes?}` | ADMIN at that resource |
 | `DELETE` | `revoke/user` | `{user_id, org_id, resource_type, resource_id}` | ADMIN at that resource |
 | `DELETE` | `revoke/team` | `{team_id, resource_type, resource_id}` | ADMIN at that resource |
 | `GET` | `{resource_type}/{resource_id}/list` | — | ADMIN / Trial owner |
-| `GET` | `audit/logs` | query params: user_id, team_id, resource_type, action, date range, page | Trial owner / Kitsa admin |
+| `GET` | `audit/logs` | query params: user_id, team_id, resource_type, action, date range, page | Trial owner |
 
 **`resource_type` values:** `"trial"` | `"module"` | `"deliverable"` | `"section"`
 
@@ -546,13 +524,17 @@ await checker.invalidate_team_cache(team_id)
 
 - **Stages are workflow, not permissions.** Never add stage-level access to `PermissionChecker`.
 - **`MyTrialUserStageAccess` exists** but is for legacy/workflow membership, not the permission hierarchy.
-- **`MyTrialUser.is_owner`** is the source of truth for owner bypass — not `MyTrialUserTrialAccess.is_owner` (both columns exist; use `MyTrialUser`).
+- **DENY cascades absolutely.** A DENY at trial level blocks the owner and all users from accessing any resource in that trial. A DENY at module level blocks the user from all deliverables and sections in that module, regardless of what specific grants they may have at lower levels.
+- **DENY overrides trial owners.** `MyTrialUser.is_owner` grants ADMIN on the trial, but a DENY at any level in the checked chain overrides the owner bypass. The owner check in `check_*()` methods only fires after confirming no DENY is present.
+- **Only Kitsa admins can remove a DENY.** Once set, a DENY can only be changed or revoked by a user with `org_type="kitsa"` and role `admin` or `superadmin`. This is enforced in `handler_access_components_scope_set.py` — the route sets `caller_is_kitsa_admin` from the JWT; the handler rejects DENY removals otherwise.
+- **`MyTrialUser.is_owner`** is the source of truth for owner status — not `MyTrialUserTrialAccess.is_owner` (both columns exist; use `MyTrialUser`).
 - **All permission tables use `is_active` soft-delete.** Always filter `is_active == True`.
 - **`org_id` is always required** for user permission lookups (users from different orgs can collaborate on the same trial).
 - **Teams have no `org_id`** — the team itself is trial-scoped and cross-org; `MyTrialTeamMember.org_id` tracks which org each member represents.
 - **Redis-only caching (no in-memory).** Multi-container deployment requires shared cache. All containers read from Redis to ensure consistency.
-- **Per-trial caching.** Each trial cached independently at `access:{org_id}:{user_id}:{trial_id}` for granular invalidation.
-- **Trial list cached separately** at `access:trials:{org_id}:{user_id}` for efficient dashboard queries.
+- **Per-trial caching.** Each trial cached independently at `access:user:{user_id}:{org_id}:trial:{trial_id}` for granular invalidation.
+- **Trial list cached per module type** at `access:user:{user_id}:{org_id}:trials:{module_type}` — one key per module, not one global list.
+- **Stage permissions cached separately** at `access:user:{user_id}:{org_id}:trial:{trial_id}:stages:{section_id}` — invalidated via `invalidate_stage_cache()`.
 - **PermissionChecker is per-request.** Created via `Depends(get_permission_checker)` — FastAPI reuses it within one request but never across requests.
 
 ---
@@ -579,9 +561,9 @@ In production, multiple FastAPI containers run behind a load balancer. Each cont
 
 | Operation | Cold (no cache) | Warm (Redis hit) | Notes |
 |-----------|----------------|------------------|-------|
-| `check_trial_access()` | ~50-100ms (5 queries) | ~1-2ms | First check loads trial, subsequent checks use Redis |
+| `check_trial_access()` | ~50-100ms (5-8 queries) | ~1-2ms | First check loads trial, subsequent checks use Redis |
 | `check_deliverable_access()` | ~50-100ms | ~1-2ms | Loads entire trial permission structure |
-| `get_accessible_trial_ids()` | ~100-200ms (5 UNIONs) | ~1-2ms | Discovers all accessible trials |
+| `get_accessible_trial_ids()` | ~100-200ms (1 UNION ALL) | ~1-2ms | Discovers accessible trials for one module type |
 | `get_trial_access_summary()` | ~50-100ms | ~1-2ms | Optimized for filtering within a trial |
 
 **Cache hit rate:** Typically >95% in production (7-day TTL, only missed after permission changes or cold start)
@@ -592,13 +574,13 @@ In production, multiple FastAPI containers run behind a load balancer. Each cont
 
 **Granular (recommended for most permission changes):**
 ```python
-# Only clears one trial + trial list
+# Clears one trial + all module trial-list keys for that user
 await checker.invalidate_user_cache(user_id, org_id, trial_id=123)
 ```
 
 **Global (use when user joins/leaves a team):**
 ```python
-# Clears all trials + trial list for the user
+# Clears all per-trial keys + all module trial-list keys for the user (via SCAN)
 await checker.invalidate_user_cache(user_id, org_id, trial_id=None)
 ```
 
@@ -606,6 +588,12 @@ await checker.invalidate_user_cache(user_id, org_id, trial_id=None)
 ```python
 # Clears for all active team members
 await checker.invalidate_team_cache(team_id, trial_id=123)  # or trial_id=None for all
+```
+
+**Stage invalidation:**
+```python
+# Clears stage cache for one section, or all sections in the trial
+await checker.invalidate_stage_cache(user_id, org_id, trial_id, section_id=None)
 ```
 
 ### Scalability
