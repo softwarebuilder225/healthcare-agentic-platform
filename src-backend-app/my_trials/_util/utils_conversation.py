@@ -205,7 +205,8 @@ async def get_messages_paginated(
             "content": msg.content,
             "created_at": msg.created_at.isoformat(),
             "token_count": msg.token_count,
-            "metadata": msg.additional_metadata or {}
+            "metadata": msg.additional_metadata or {},
+            "thinking_steps": msg.thinking_steps if isinstance(msg.thinking_steps, list) else [],
         }
         for msg in reversed(messages)
     ]

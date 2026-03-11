@@ -88,10 +88,16 @@ Body: { "uploaded_s3_key": "uploads/42/draft.docx" }
 Response: { "data": { "job_id": 8, "deliverable_id": 42 } }
 ```
 
-**Poll job status:**
+**Poll job status (when job_id is known):**
 ```
-GET /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}
+GET /my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}
 ```
+
+**Get latest job on page load (when job_id is not known):**
+```
+GET /my-trials/generate/latest/{trial_id}/{deliverable_id}
+```
+Returns the most recent `AgentJob` for the deliverable including all `AgentJobStep` records with `thinking_steps`.  Returns `data: null` if no job exists yet.
 
 **Submit answers when paused:**
 ```
