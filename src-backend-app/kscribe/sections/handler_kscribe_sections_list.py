@@ -21,7 +21,7 @@ import logging
 from typing import List
 
 from pydantic import BaseModel
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, cast, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -56,7 +56,7 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
             .join(MyTrialDeliverable, MyTrialSection.deliverable_id == MyTrialDeliverable.id)
             .outerjoin(RefSections, and_(
                 RefSections.section_type == MyTrialSection.section_type,
-                RefSections.deliverable_uq_id == MyTrialDeliverable.deliverable_type,
+                RefSections.deliverable_uq_id == cast(MyTrialDeliverable.deliverable_type, String),
             ))
             .where(
                 MyTrialSection.deliverable_id == form.deliverable_id,
@@ -134,10 +134,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = KScribeSectionListForm(
-        trial_id=4,
-        module_id=15,
-        deliverable_id=18,
-        user_id=43,
+        trial_id=5,
+        module_id=18,
+        deliverable_id=20,
+        user_id=73,
         org_id=159,
         is_kitsa_admin=False,
     )
