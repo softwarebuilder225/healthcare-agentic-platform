@@ -4,7 +4,6 @@ KScribe – Section List Handler
 Returns all sections within a deliverable that the user can see.
 
 Visibility rules (checked in order, first match wins):
-  1. Kitsa admin               → sees ALL sections (no checks)
   2. Section-level DENY        → blocked, even if deliverable/module/trial grants VIEW+
   3. Section-level VIEW+       → sees that section
   4. Deliverable/module/trial VIEW+ (inherited) → sees section
@@ -21,7 +20,7 @@ import logging
 from typing import List
 
 from pydantic import BaseModel
-from sqlalchemy import select, and_, cast, String
+from sqlalchemy import select, and_, or_, cast, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -56,7 +55,10 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
             .join(MyTrialDeliverable, MyTrialSection.deliverable_id == MyTrialDeliverable.id)
             .outerjoin(RefSections, and_(
                 RefSections.section_type == MyTrialSection.section_type,
-                RefSections.deliverable_uq_id == cast(MyTrialDeliverable.deliverable_type, String),
+                or_(
+                    RefSections.deliverable_uq_id == cast(MyTrialDeliverable.deliverable_type, String),
+                    RefSections.deliverable_uq_id == '__all__',
+                ),
             ))
             .where(
                 MyTrialSection.deliverable_id == form.deliverable_id,
@@ -134,12 +136,11 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = KScribeSectionListForm(
-        trial_id=5,
-        module_id=18,
-        deliverable_id=20,
-        user_id=73,
-        org_id=159,
-        is_kitsa_admin=False,
+        trial_id=3,
+        module_id=20,
+        deliverable_id=30,
+        user_id=1,
+        org_id=1,
     )
 
     result = test_handler(handler, request, stage='dev', db='t')
