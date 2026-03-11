@@ -6,7 +6,7 @@ Create one or more sections for a deliverable
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 import logging
 
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -96,7 +96,10 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
             # Look up reference section
             ref_section_result = await db.execute(
                 select(RefSections).where(
-                    RefSections.deliverable_uq_id == deliverable.deliverable_type,
+                    or_(
+                        RefSections.deliverable_uq_id == deliverable.deliverable_type.value,
+                        RefSections.deliverable_uq_id == '__all__',
+                    ),
                     RefSections.section_type == section_type
                 )
             )
@@ -206,13 +209,13 @@ if __name__ == "__main__":
     
     # Create sections with automatic agent initialization
     request = CreateSectionForm(
-        trial_id=1,
-        module_id=1,
-        deliverable_id=17,
+        trial_id=4,
+        module_id=15,
+        deliverable_id=18,
         sections=[
             "objectives_endpoints",
         ],
-        user_id=1,
+        user_id=33,
         org_id=1
     )
     

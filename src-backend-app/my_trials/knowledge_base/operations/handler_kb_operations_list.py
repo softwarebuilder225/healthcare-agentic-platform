@@ -191,6 +191,9 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
             )
 
             has_broad = summary.get("broad_access", False)
+            denied_modules = set(summary.get("denied_modules", []))
+            denied_deliverables = set(summary.get("denied_deliverables", []))
+            denied_sections = set(summary.get("denied_sections", []))
 
             if not has_broad:
                 # User has granular access - filter by accessible hierarchy
@@ -219,6 +222,25 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
                     if accessible:
                         filtered_rows.append(row)
                 
+                rows = filtered_rows
+
+            elif denied_modules or denied_deliverables or denied_sections:
+                # Broad access (owner/trial-level grant) but with granular DENYs on specific resources.
+                # Exclude rows where the specific resource is explicitly denied.
+                filtered_rows = []
+                for row in rows:
+                    if row.section_id is not None:
+                        if row.section_id not in denied_sections:
+                            filtered_rows.append(row)
+                    elif row.deliverable_id is not None:
+                        if row.deliverable_id not in denied_deliverables:
+                            filtered_rows.append(row)
+                    elif row.module_id is not None:
+                        if row.module_id not in denied_modules:
+                            filtered_rows.append(row)
+                    else:
+                        # Trial-wide — always accessible under broad access
+                        filtered_rows.append(row)
                 rows = filtered_rows
 
         # ── Pagination ────────────────────────────────────────────────────
