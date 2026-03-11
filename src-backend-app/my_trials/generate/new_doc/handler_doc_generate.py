@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, select
@@ -258,7 +258,39 @@ async def _run_template_patch_stage(
     )
 
     s3_client = S3MediaStorage()
-    template_key = await resolve_template_key(trial_id, s3_client)
+    try:
+        template_key: Union[str, bytes] = await resolve_template_key(trial_id, s3_client)
+    except RuntimeError:
+        logger.warning(
+            "No S3 template found for trial %s — building fallback template programmatically",
+            trial_id,
+        )
+        from datetime import date
+        from my_trials.generate.new_doc.doc_models import (
+            ClinicalTrialProtocol,
+            Section_ObjectivesEndpoints,
+            Section_StudyDesign,
+            Section_EligibilityCriteria,
+            Section_StudyIntervention,
+            Section_ScheduleOfActivities,
+            Section_StatisticalConsiderations,
+        )
+        from my_trials.generate.util.template_resolver import build_fallback_template
+
+        fallback_protocol = ClinicalTrialProtocol(
+            protocol_number=protocol_info.protocol_uq_id,
+            protocol_version=protocol_info.protocol_version_name,
+            protocol_date=date.today(),
+            study_title=protocol_info.trial_title or f"Trial {trial_id}",
+            sponsor=protocol_info.organization_name or "Unknown Sponsor",
+            section_objectives_endpoints=Section_ObjectivesEndpoints(),
+            section_study_design=Section_StudyDesign(),
+            section_eligibility_criteria=Section_EligibilityCriteria(),
+            section_study_intervention=Section_StudyIntervention(),
+            section_schedule_activities=Section_ScheduleOfActivities(),
+            section_statistical=Section_StatisticalConsiderations(),
+        )
+        template_key = build_fallback_template(fallback_protocol)
 
     loop = asyncio.get_event_loop()
     output_key: str = await loop.run_in_executor(
