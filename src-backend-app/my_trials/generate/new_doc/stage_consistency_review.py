@@ -69,7 +69,7 @@ class ConsistencyReport(BaseModel):
 # Private pydantic-ai output models + agent helper
 # ---------------------------------------------------------------------------
 
-_HAIKU_MODEL_PATH = "bedrock:anthropic.claude-3-5-haiku-20241022-v1:0"
+_HAIKU_MODEL_PATH = "bedrock:us.anthropic.claude-3-5-haiku-20241022-v1:0"
 
 
 class _SectionCommitmentsOutput(BaseModel):
