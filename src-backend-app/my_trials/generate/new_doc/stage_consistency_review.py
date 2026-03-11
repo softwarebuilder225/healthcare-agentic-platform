@@ -106,7 +106,7 @@ async def run_consistency_review(
     deliverable_id: int,
     org_id: int,
     user_id: int,
-) -> ConsistencyReport:
+) -> Dict[str, Any]:
     """
     Run the full map-reduce consistency review.
 
@@ -114,6 +114,8 @@ async def run_consistency_review(
     - Creates ``AgentJobStep`` rows for each phase.
     - Broadcasts progress events.
     - Mutates ``section.uncertain_fields`` for inconsistent fields.
+
+    Returns the (mutated) ``sections`` dict for use in the next pipeline stage.
     """
     await websocket_manager.send_to_user(
         org_id=org_id,
@@ -189,7 +191,7 @@ async def run_consistency_review(
             has_errors=has_errors,
         ).to_dict(),
     )
-    return report
+    return sections
 
 
 # ============================================================================
