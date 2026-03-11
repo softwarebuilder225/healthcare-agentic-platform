@@ -591,7 +591,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_knowledge_base_associations_module_id', 'knowledge_base_associations', ['module_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_associations_deliverable_id', 'knowledge_base_associations', ['deliverable_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_associations_section_id', 'knowledge_base_associations', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_associations_scope', 'knowledge_base_associations', ['scope'], 'my_trials')
     
     # GIN index for tags array
     op.execute("""
