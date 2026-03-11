@@ -96,7 +96,7 @@ async def handler(form: CreateSectionForm, db: AsyncSession) -> StandardResponse
             # Look up reference section
             ref_section_result = await db.execute(
                 select(RefSections).where(
-                    RefSections.deliverable_uq_id == deliverable.deliverable_type,
+                    RefSections.deliverable_uq_id == deliverable.deliverable_type.value,
                     RefSections.section_type == section_type
                 )
             )
@@ -206,13 +206,13 @@ if __name__ == "__main__":
     
     # Create sections with automatic agent initialization
     request = CreateSectionForm(
-        trial_id=1,
-        module_id=1,
-        deliverable_id=17,
+        trial_id=4,
+        module_id=15,
+        deliverable_id=18,
         sections=[
             "objectives_endpoints",
         ],
-        user_id=1,
+        user_id=33,
         org_id=1
     )
     
