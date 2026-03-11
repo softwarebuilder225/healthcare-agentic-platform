@@ -10,14 +10,6 @@ from general.filter_values.handler_general_filter_values import handler as handl
 general_router = APIRouter()
 
 
-def _is_kitsa_admin(user_context: dict) -> bool:
-    """Return True when the caller is a Kitsa platform admin."""
-    return (
-        user_context.get("org_type") == "kitsa"
-        and user_context.get("role") in ("admin", "superadmin")
-    )
-
-
 # Filter Values Route
 @general_router.get("/filter_values", summary="Get filter values for various modules")
 async def get_filter_values(
@@ -52,7 +44,6 @@ async def get_filter_values(
         module=module,
         active_org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
-        is_kitsa_admin=_is_kitsa_admin(user_context),
         deliverable_id=deliverable_id
     )
     

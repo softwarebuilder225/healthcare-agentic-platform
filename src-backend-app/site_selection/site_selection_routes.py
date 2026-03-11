@@ -31,15 +31,6 @@ site_selection_router.include_router(site_feasibility_activity_router)
 site_selection_router.include_router(site_feasibility_forms_router)
 
 
-
-def _is_kitsa_admin(user_context: dict) -> bool:
-    """Return True when the caller is a Kitsa platform admin."""
-    return (
-        user_context.get("org_type") == "kitsa"
-        and user_context.get("role") in ("admin", "superadmin")
-    )
-
-
 # ------------------------------------------------
 # Dashboard
 # ------------------------------------------------

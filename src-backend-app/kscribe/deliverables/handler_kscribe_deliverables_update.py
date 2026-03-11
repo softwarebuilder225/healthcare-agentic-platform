@@ -158,7 +158,6 @@ if __name__ == "__main__":
         module_id=1,
         user_id=41,
         org_id=1,
-        is_kitsa_admin=False,
         status="active",
         tags=["tag1", "tag2"],
         notes="Updated notes",
