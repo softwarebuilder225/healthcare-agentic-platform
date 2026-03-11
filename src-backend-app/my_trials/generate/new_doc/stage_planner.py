@@ -137,8 +137,7 @@ def _build_planning_prompt(
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
     section_inventory = "\n".join(
-        f"  - {sc.section_type.value}: '{sc.section_name}' "
-        f"(v{sc.version_number}, status={sc.status}, ~{len(sc.content)} chars)"
+        f"  - {sc.section_type.value}: '{sc.section_name}' (~{len(sc.content)} chars)"
         for sc in section_contexts
     )
     if not section_inventory:
