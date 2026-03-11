@@ -193,9 +193,9 @@ def _build_job_response(job: AgentJob) -> JobStatusResponse:
     )
 
 
-async def _get_latest_job(db_m, deliverable_id: int, job_type: AgentJobType) -> Optional[AgentJob]:
+async def _get_latest_job(db_t, deliverable_id: int, job_type: AgentJobType) -> Optional[AgentJob]:
     """Return the most recent job for a deliverable+type, eagerly loading steps."""
-    result = await db_m.execute(
+    result = await db_t.execute(
         select(AgentJob)
         .options(selectinload(AgentJob.steps))
         .where(
@@ -208,9 +208,9 @@ async def _get_latest_job(db_m, deliverable_id: int, job_type: AgentJobType) -> 
     return result.scalar_one_or_none()
 
 
-async def _cancel_active_jobs(db_m, deliverable_id: int, job_type: AgentJobType) -> None:
+async def _cancel_active_jobs(db_t, deliverable_id: int, job_type: AgentJobType) -> None:
     """Mark any active jobs for this deliverable as CANCELLED."""
-    result = await db_m.execute(
+    result = await db_t.execute(
         select(AgentJob).where(
             AgentJob.deliverable_id == deliverable_id,
             AgentJob.job_type == job_type,
@@ -247,10 +247,11 @@ async def enter_new_doc(
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
 
-        existing = await _get_latest_job(db_m, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
+        existing = await _get_latest_job(db_t, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
         if existing:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
+                message="Existing generation job found",
                 data=_build_job_response(existing).model_dump(),
             )
 
@@ -261,10 +262,10 @@ async def enter_new_doc(
             status=AgentJobStatus.PENDING,
             started_at=datetime.now(timezone.utc),
         )
-        db_m.add(job)
-        await db_m.flush()
+        db_t.add(job)
+        await db_t.flush()
         job_id = job.id
-        await db_m.commit()
+        await db_t.commit()
 
         background_tasks.add_task(
             _run_new_doc_bg,
@@ -276,7 +277,7 @@ async def enter_new_doc(
         )
 
         # Re-fetch with steps (empty at this point, but keeps response shape consistent)
-        created = await _get_latest_job(db_m, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
+        created = await _get_latest_job(db_t, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Generation pipeline started",
@@ -308,7 +309,7 @@ async def force_start_new_doc(
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
 
-        await _cancel_active_jobs(db_m, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
+        await _cancel_active_jobs(db_t, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
 
         job = AgentJob(
             deliverable_id=deliverable_id,
@@ -316,10 +317,10 @@ async def force_start_new_doc(
             status=AgentJobStatus.PENDING,
             started_at=datetime.now(timezone.utc),
         )
-        db_m.add(job)
-        await db_m.flush()
+        db_t.add(job)
+        await db_t.flush()
         job_id = job.id
-        await db_m.commit()
+        await db_t.commit()
 
         background_tasks.add_task(
             _run_new_doc_bg,
@@ -357,7 +358,7 @@ async def get_new_doc_detail(
     Use this to reload history after a page refresh when job_id is not in local state.
     """
     try:
-        job = await _get_latest_job(db_m, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
+        job = await _get_latest_job(db_t, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
         if not job:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -366,6 +367,7 @@ async def get_new_doc_detail(
             )
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
+            message="Generation job detail retrieved",
             data=_build_job_response(job).model_dump(),
         )
     except HTTPException:
@@ -398,7 +400,7 @@ async def enter_existing_doc(
     (``uploaded_s3_key``) is required before the pipeline can run.
     """
     try:
-        job = await _get_latest_job(db_m, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
+        job = await _get_latest_job(db_t, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
         if not job:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -407,6 +409,7 @@ async def enter_existing_doc(
             )
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
+            message="Existing patch job found",
             data=_build_job_response(job).model_dump(),
         )
     except HTTPException:
@@ -436,7 +439,7 @@ async def force_start_existing_doc(
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
 
-        await _cancel_active_jobs(db_m, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
+        await _cancel_active_jobs(db_t, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
 
         job = AgentJob(
             deliverable_id=deliverable_id,
@@ -445,10 +448,10 @@ async def force_start_existing_doc(
             result={"uploaded_s3_key": request.uploaded_s3_key},
             started_at=datetime.now(timezone.utc),
         )
-        db_m.add(job)
-        await db_m.flush()
+        db_t.add(job)
+        await db_t.flush()
         job_id = job.id
-        await db_m.commit()
+        await db_t.commit()
 
         background_tasks.add_task(
             _run_existing_doc_bg,
@@ -485,7 +488,7 @@ async def get_existing_doc_detail(
     Returns ``data: null`` if none exists.
     """
     try:
-        job = await _get_latest_job(db_m, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
+        job = await _get_latest_job(db_t, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
         if not job:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -494,6 +497,7 @@ async def get_existing_doc_detail(
             )
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
+            message="Existing-doc job detail retrieved",
             data=_build_job_response(job).model_dump(),
         )
     except HTTPException:
@@ -518,7 +522,7 @@ async def get_job_status(
 ) -> StandardResponse:
     """Return the current status of a specific job by ID (including steps + thinking_steps)."""
     try:
-        result = await db_m.execute(
+        result = await db_t.execute(
             select(AgentJob)
             .options(selectinload(AgentJob.steps))
             .where(AgentJob.id == job_id)
@@ -531,6 +535,7 @@ async def get_job_status(
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
+            message="Job status retrieved",
             data=_build_job_response(job).model_dump(),
         )
     except HTTPException:
@@ -559,7 +564,7 @@ async def submit_answers(
     - Existing-doc jobs: answers are 'confirm' or 'reject', keyed by string index
     """
     try:
-        result = await db_m.execute(select(AgentJob).where(AgentJob.id == job_id))
+        result = await db_t.execute(select(AgentJob).where(AgentJob.id == job_id))
         job: Optional[AgentJob] = result.scalar_one_or_none()
         if not job:
             raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
@@ -573,7 +578,7 @@ async def submit_answers(
 
         job.result = {**(job.result or {}), "user_answers": request.answers}
         job.status = AgentJobStatus.IN_PROGRESS
-        await db_m.commit()
+        await db_t.commit()
 
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
