@@ -23,7 +23,6 @@ class GeneralFilterValuesForm(BaseModel):
     module              : str = Field(..., description="Module name to get filter values for")
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
     user_id             : Optional[int] = Field(None, description="User ID")
-    is_kitsa_admin      : bool = Field(False, description="Whether the user is a Kitsa admin")
     trial_id            : Optional[int] = Field(None, description="Trial ID to filter by")
     deliverable_id      : Optional[int] = Field(None, description="Selected Deliverable ID")
 
@@ -354,7 +353,6 @@ if __name__ == "__main__":
                     module="my_trials_dashboard",
                     active_org_id=1,
                     user_id=1,
-                    is_kitsa_admin=False,
                 )
                 print("\nTesting my_trials_dashboard:")
                 result = await handler(request_my_trials, db_m, db_t)

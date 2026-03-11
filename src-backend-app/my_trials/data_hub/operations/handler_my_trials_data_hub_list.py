@@ -81,6 +81,8 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 		)
 
 		has_broad = summary.get("broad_access", False)
+		denied_modules = set(summary.get("denied_modules", []))
+		denied_deliverables = set(summary.get("denied_deliverables", []))
 
 		if not has_broad and items:
 			# User has granular access - filter items by accessible modules/deliverables
@@ -129,6 +131,40 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 				
 				if accessible:
 					filtered.append(item)
+			
+			items = filtered
+
+		elif (denied_modules or denied_deliverables) and items:
+			# Broad access (owner/trial-level grant) but with granular DENYs on specific resources.
+			# Exclude items where every association points to a denied module/deliverable.
+			item_ids = [i.id for i in items]
+			assoc_rows = (await db.execute(
+				select(MyTrialDataHubAssociations).where(
+					MyTrialDataHubAssociations.data_hub_id.in_(item_ids)
+				)
+			)).scalars().all()
+
+			item_assoc_map: dict = {}
+			for a in assoc_rows:
+				item_assoc_map.setdefault(a.data_hub_id, []).append(a)
+
+			filtered = []
+			for item in items:
+				assocs = item_assoc_map.get(item.id, [])
+				if not assocs:
+					filtered.append(item)
+					continue
+				# Include if ANY association is not denied
+				for a in assocs:
+					if a.module_id is None and a.deliverable_id is None:
+						filtered.append(item)
+						break
+					elif a.module_id is not None and a.module_id not in denied_modules:
+						filtered.append(item)
+						break
+					elif a.deliverable_id is not None and a.deliverable_id not in denied_deliverables:
+						filtered.append(item)
+						break
 			
 			items = filtered
 
@@ -241,7 +277,6 @@ if __name__ == "__main__":
 	req = ListDataHubItemsForm(user_id=1, 
 							org_id=1, 
 							my_trials_id=5,
-							is_kitsa_admin=True,
 							page=1, 
 							page_size=10, 
 							associated_deliverable_id=None)

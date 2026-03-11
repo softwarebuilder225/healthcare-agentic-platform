@@ -17,7 +17,7 @@ Workflow:
 from pydantic import BaseModel, Field
 from typing import Optional, Literal
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.permissions.permission_checker import PermissionChecker
@@ -73,6 +73,9 @@ class SetPermissionsForm(BaseModel):
     target_org_id: Optional[int] = Field(None, description="Org ID of the target user")
     target_team_id: Optional[int] = Field(None, description="Team ID to update permissions for")
 
+    # Set by the route from JWT — not sent by the client
+    caller_is_kitsa_admin: bool = False
+
     user_id: Optional[int] = None
     org_id: Optional[int] = None
 
@@ -112,7 +115,25 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
 
     is_team = form.target_team_id is not None
 
-    # Build parent_id lookups from the components list so we can derive
+    # ── DENY-removal guard ────────────────────────────────────────────────────
+    # DENY is a hard lock. Only Kitsa admins are allowed to remove it.
+    # Pre-check: find any component being changed AWAY from DENY (new value != "deny")
+    # that currently holds an active DENY in the DB.
+    if not form.caller_is_kitsa_admin:
+        blocked = await _find_deny_removals(form, is_team, db)
+        if blocked:
+            component_list = ", ".join(f"{t}:{cid}" for t, cid in blocked)
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=(
+                    f"Only Kitsa admins can remove a DENY permission. "
+                    f"Blocked components (type:id): {component_list}"
+                ),
+                data=None,
+            )
+    # ── End DENY-removal guard ────────────────────────────────────────────────
+
+    # Build parent-ID lookup maps from the components list so we can derive
     # module_id / deliverable_id for deeper levels without extra DB queries.
     # Keep separate maps to avoid ID collisions between component types.
     deliverable_parent_map: dict[int, Optional[int]] = {
@@ -318,6 +339,78 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
             message=f"Failed to update permissions: {str(e)}",
             data=None
         )
+
+
+# ── DENY-REMOVAL DETECTOR ─────────────────────────────────────────────────────
+
+async def _find_deny_removals(
+    form: "SetPermissionsForm",
+    is_team: bool,
+    db: AsyncSession,
+) -> list[tuple[str, int]]:
+    """
+    Return a list of (component_type, component_id) tuples that currently hold
+    an active DENY and are being set to something other than \"deny\" (or revoked).
+
+    Only called when caller_is_kitsa_admin is False. Batches all lookups by
+    component type to avoid N+1 queries.
+    """
+    # Split components being changed away from DENY by type
+    candidates: dict[str, list[int]] = {
+        "trial": [], "module": [], "deliverable": [], "section": []
+    }
+    for c in form.components:
+        if c.access_level != "deny":  # being set to something else, or revoked (None)
+            candidates[c.component_type].append(c.component_id)
+
+    blocked: list[tuple[str, int]] = []
+
+    async def _check_deny(model_user, model_team, id_col_user, id_col_team, ctype: str, ids: list[int]):
+        if not ids:
+            return
+        if is_team:
+            rows = (await db.execute(
+                select(id_col_team).where(
+                    id_col_team.in_(ids),
+                    model_team.team_id == form.target_team_id,
+                    model_team.access_level == "deny",
+                    model_team.is_active == True,
+                )
+            )).scalars().all()
+        else:
+            rows = (await db.execute(
+                select(id_col_user).where(
+                    id_col_user.in_(ids),
+                    model_user.user_id == form.target_user_id,
+                    model_user.org_id == form.target_org_id,
+                    model_user.access_level == "deny",
+                    model_user.is_active == True,
+                )
+            )).scalars().all()
+        blocked.extend((ctype, row) for row in rows)
+
+    await _check_deny(
+        MyTrialUserTrialAccess, MyTrialTeamTrialAccess,
+        MyTrialUserTrialAccess.trial_id, MyTrialTeamTrialAccess.trial_id,
+        "trial", candidates["trial"],
+    )
+    await _check_deny(
+        MyTrialUserModuleAccess, MyTrialTeamModuleAccess,
+        MyTrialUserModuleAccess.module_id, MyTrialTeamModuleAccess.module_id,
+        "module", candidates["module"],
+    )
+    await _check_deny(
+        MyTrialUserDeliverableAccess, MyTrialTeamDeliverableAccess,
+        MyTrialUserDeliverableAccess.deliverable_id, MyTrialTeamDeliverableAccess.deliverable_id,
+        "deliverable", candidates["deliverable"],
+    )
+    await _check_deny(
+        MyTrialUserSectionAccess, MyTrialTeamSectionAccess,
+        MyTrialUserSectionAccess.section_id, MyTrialTeamSectionAccess.section_id,
+        "section", candidates["section"],
+    )
+
+    return blocked
 
 
 # ── SHARED UPSERT/REVOKE HELPER ───────────────────────────────────────────────

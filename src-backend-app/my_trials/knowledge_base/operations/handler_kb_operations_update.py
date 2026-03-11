@@ -190,7 +190,6 @@ if __name__ == "__main__":
         section_id=30,
         tags=["oncology", "phase-3", "updated"],
         notes="Updated notes for this KB entry",
-        is_kitsa_admin=False
     )
     
     result = test_handler(handler, request, stage='dev', db='t')
