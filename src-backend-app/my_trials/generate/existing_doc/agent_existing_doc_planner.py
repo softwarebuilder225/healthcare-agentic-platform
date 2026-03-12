@@ -143,13 +143,11 @@ async def run_existing_doc_planning_stage(
 async def _extract_docx_text(s3_key: str) -> str:
     """Download the uploaded DOCX from S3 and extract plain text."""
     try:
-        from common.media.storage import S3MediaStorage
-        from common.utils.config_settings import get_settings
+        from common.media.storage import MediaBucketS3Storage
         from docx import Document
 
         def _download_and_extract() -> str:
-            sc = S3MediaStorage()
-            sc.bucket = get_settings().DATASTORE_BUCKET
+            sc = MediaBucketS3Storage()
             doc_bytes = sc.download(s3_key)
             if not doc_bytes:
                 raise RuntimeError(f"Failed to download uploaded doc: {s3_key}")

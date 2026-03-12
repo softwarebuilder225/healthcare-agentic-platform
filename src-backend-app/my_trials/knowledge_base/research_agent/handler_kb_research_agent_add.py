@@ -33,7 +33,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.llm.util_bedrock_embed import BedrockEmbedder
 from common.llm.util_document_embed import EmbeddingItem, process_file, embed_parallel
 from common.utils.config_settings import get_settings
-from common.utils.util_general import download_from_s3, upload_to_s3, s3_key_exists, download_url, filename_from_url
+from common.utils.util_general import download_url, filename_from_url
+from common.media.storage import MediaBucketS3Storage
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -106,15 +107,16 @@ async def _process_research_agent_results(form: AddResearchAgentToKBForm, db_t) 
             settings  = get_settings()
             loop      = asyncio.get_event_loop()
             url_hash  = hashlib.sha256(url.encode('utf-8')).hexdigest()
-            s3_key    = ra_record.s3_key if (ra_record and ra_record.s3_key) else f"research-agent/{url_hash}/{filename}"
+            s3_key    = ra_record.s3_key if (ra_record and ra_record.s3_key) else f"authenticated/my_trials/research-agent/{url_hash}/{filename}"
 
+            _storage = MediaBucketS3Storage()
             already_in_s3 = await loop.run_in_executor(
-                None, s3_key_exists, settings.MEDIALIBRARY_BUCKET, s3_key
+                None, _storage.exists, s3_key
             )
 
             if already_in_s3:
                 file_bytes   = await loop.run_in_executor(
-                    None, download_from_s3, settings.MEDIALIBRARY_BUCKET, s3_key
+                    None, _storage.download, s3_key
                 )
                 content_hash = ra_record.source_content_hash if (ra_record and ra_record.source_content_hash) else hashlib.sha256(file_bytes).hexdigest()
                 logger.info(f"[{result_id}] Loaded {len(file_bytes)} bytes from S3 ({s3_key})")
@@ -122,7 +124,7 @@ async def _process_research_agent_results(form: AddResearchAgentToKBForm, db_t) 
                 file_bytes   = await loop.run_in_executor(None, download_url, url)
                 content_hash = hashlib.sha256(file_bytes).hexdigest()
                 await loop.run_in_executor(
-                    None, upload_to_s3, settings.MEDIALIBRARY_BUCKET, s3_key, file_bytes
+                    None, _storage.upload, file_bytes, s3_key, "application/octet-stream"
                 )
                 logger.info(f"[{result_id}] Fetched {len(file_bytes)} bytes from URL, uploaded to S3 ({s3_key})")
 
