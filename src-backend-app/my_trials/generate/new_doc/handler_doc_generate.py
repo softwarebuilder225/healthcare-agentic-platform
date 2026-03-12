@@ -40,9 +40,11 @@ from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialSection,
 )
 from common.sqlalchemy_models.user.org import Organization
+from common.utils.config_settings import get_settings
 from common.utils.utils_websocket import websocket_manager, Message
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 # ============================================================================
@@ -459,6 +461,7 @@ async def run_new_doc_pipeline(
                 job_id=job.id,
                 deliverable_id=deliverable_id,
                 s3_key=output_key,
+                file_path=settings.s3_key_to_datastore_url(output_key),
             ).to_dict(),
         )
     except Exception as exc:

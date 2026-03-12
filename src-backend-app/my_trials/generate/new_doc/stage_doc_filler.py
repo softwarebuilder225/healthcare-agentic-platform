@@ -22,7 +22,7 @@ PATCH FORMAT (what the per-section LLM returns):
 
 Public API
 ----------
-fill_document_template(document, trial_id, s3_template_key) -> str (S3 output key)
+fill_document_template(document, trial_id, s3_template_key, org_id, deliverable_id) -> str (S3 output key, stored in MEDIALIBRARY_BUCKET)
 """
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ from docx.text.paragraph import Paragraph as DocxParagraph
 
 from common.media.storage import S3MediaStorage
 from common.utils.config_settings import get_settings
+from common.utils.utils_documents import upload_document_to_s3
 from common.utils.utils_litellm import LiteLLMClient, ModelProvider
 from my_trials.generate.new_doc.doc_models import RenderedDocument
 from my_trials.generate.new_doc.doc_header_footer_filler import fill_header_footer
@@ -710,7 +711,9 @@ def fill_document_template(
     or uses the supplied bytes directly as the template (when it is ``bytes``,
     e.g. produced by ``build_fallback_template()``).  Patches it
     section-by-section using the generated content in ``document``, and
-    uploads the result to S3.
+    uploads the result to S3 (DATASTORE_BUCKET).
+
+    Output key: ``protocol-documents/{trial_id}/{trial_id}_document_{timestamp}.docx``
 
     Returns the S3 key of the filled output document.
     """
@@ -766,17 +769,17 @@ def fill_document_template(
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"{trial_id}_document_{timestamp}.docx"
-    output_key = f"{template_prefix}/{filename}" if template_prefix else filename
+    output_key = f"protocol-documents/{trial_id}/{filename}"
 
-    uploaded = sc.upload(
-        doc_bytes.getvalue(),
-        output_key,
+    uploaded = upload_document_to_s3(
+        file_data=doc_bytes.getvalue(),
+        key=output_key,
         content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
     if not uploaded:
         raise RuntimeError(
-            f"Failed to upload filled document to S3: {output_key} (bucket={sc.bucket})"
+            f"Failed to upload generated document to S3: {output_key} (bucket={get_settings().MEDIALIBRARY_BUCKET})"
         )
 
-    logger.info("stage_doc_filler complete — output key: %s (bucket: %s)", output_key, sc.bucket)
+    logger.info("stage_doc_filler complete — output key: %s (bucket: %s)", output_key, get_settings().MEDIALIBRARY_BUCKET)
     return output_key
