@@ -158,26 +158,46 @@ async def handler(form: GetKnowledgeBaseForm, db: DBSession) -> StandardResponse
         # Apply all filters
         query = query.where(and_(*filters))
 
-        # Apply sorting
-        sort_by = form.pagination.sort_by
-        sort_dir = form.pagination.sort_dir
-        
-        if sort_by == "document_name":
-            sort_column = KnowledgeBase.title
-        elif sort_by == "source_type":
-            sort_column = KnowledgeBaseSource.source_type
-        elif hasattr(KnowledgeBaseAssociations, sort_by):
-            sort_column = getattr(KnowledgeBaseAssociations, sort_by)
-        else:
-            # Default to association id for sorting
-            sort_column = KnowledgeBaseAssociations.id
-        
-        if sort_dir.lower() == "desc":
-            sort_column = desc(sort_column)
-        
-        query = query.order_by(sort_column)
+        # ── Deduplicate at SQL level ──────────────────────────────────────
+        # A KB item can have multiple association rows at different hierarchy
+        # levels (e.g. deliverable-level + several section-level). Use
+        # ROW_NUMBER() to pick the most specific row per kb_id in the DB,
+        # avoiding Python-level dedup over large result sets.
+        # Specificity: section (0) > deliverable (1) > module (2) > trial (3)
+        specificity_expr = case(
+            (KnowledgeBaseAssociations.section_id.isnot(None), 0),
+            (KnowledgeBaseAssociations.deliverable_id.isnot(None), 1),
+            (KnowledgeBaseAssociations.module_id.isnot(None), 2),
+            else_=3
+        )
+        inner_q = query.add_columns(
+            func.row_number().over(
+                partition_by=KnowledgeBase.id,
+                order_by=specificity_expr
+            ).label('rn')
+        ).subquery('deduped')
 
-        # Execute query (get all matching records for trial)
+        query = select(inner_q).where(inner_q.c.rn == 1)
+
+        # Apply sorting on outer query
+        sort_by = form.pagination.sort_by or ""
+        sort_dir = form.pagination.sort_dir or "asc"
+
+        if sort_by == "document_name":
+            sort_col = inner_q.c.title
+        elif sort_by == "source_type":
+            sort_col = inner_q.c.source_type
+        elif sort_by and hasattr(inner_q.c, sort_by):
+            sort_col = getattr(inner_q.c, sort_by)
+        else:
+            sort_col = inner_q.c.assoc_id
+
+        if sort_dir.lower() == "desc":
+            sort_col = desc(sort_col)
+
+        query = query.order_by(sort_col)
+
+        # Execute query
         result = await db.execute(query)
         rows = result.all()
 
@@ -312,8 +332,8 @@ if __name__ == "__main__":
     request = GetKnowledgeBaseForm(
         user_id=1,
         org_id=1,
-        trial_id=1,
-        deliverable_id=6,
+        trial_id=3,
+        deliverable_id=30,
         # document_name="clinical",
         # source_type="research_agent",
         # tags=["oncology"],

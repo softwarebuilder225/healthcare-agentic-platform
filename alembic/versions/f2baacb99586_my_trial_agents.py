@@ -174,6 +174,7 @@ def upgrade() -> None:
         sa.Column('is_current', sa.Boolean(), nullable=True, server_default='true'),
         sa.Column('is_edited', sa.Boolean(), nullable=True, server_default='false'),
         sa.Column('edit_history', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('thinking_steps', postgresql.JSONB(), server_default='[]', nullable=True),
         sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -509,7 +510,6 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('knowledge_base_id', 'source_type', 'source_data_hub_id', 'source_ctgov_content_id', 'source_research_agent_id', name='uq_kb_source'),
         sa.ForeignKeyConstraint(['knowledge_base_id'], ['my_trials.knowledge_base.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['source_data_hub_id'], ['my_trials.my_trial_data_hub.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['source_ctgov_content_id'], ['my_trials.ctgov_content.id'], ondelete='CASCADE'),
@@ -536,7 +536,6 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('knowledge_base_id', 'trial_id', 'module_id', 'deliverable_id', 'section_id', name='uq_kb_assoc_hierarchy'),
         sa.ForeignKeyConstraint(['knowledge_base_id'], ['my_trials.knowledge_base.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
@@ -634,12 +633,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Add thinking_steps to conversation_messages
-    op.add_column(
-        'conversation_messages',
-        sa.Column('thinking_steps', postgresql.JSONB(), server_default='[]', nullable=True),
-        schema='my_trials'
-    )
 
 
 
