@@ -16,10 +16,9 @@ from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import 
 from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
 from common.sqlalchemy_models.sites.site import KitsaSite
 from common.utils.config_settings import get_settings
-from common.utils.utils_documents import (
-    validate_document_file, upload_document_to_s3,
-    generate_random_key, get_site_activity_prefix
-)
+from common.utils.utils_general import validate_document_file, generate_random_key
+from common.media.storage import MediaBucketS3Storage
+from common.media.s3_paths import get_s3_paths
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -196,17 +195,18 @@ async def handler(
                         raise ValueError(f"File exceeds {max_mb:.1f}MB limit")
                     
                     upload_key = generate_random_key()
-                    s3_prefix = get_site_activity_prefix(
-                        org_id=form.org_id,
-                        site_selection=form.module_id,
+                    s3_prefix = get_s3_paths(
+                        "trial_site_activity",
+                        trial_id=form.trial_id,
+                        module_id=form.module_id,
                         site_id=site_selection_site.site_id,
                         activity_id=new_activity.id
-                    )
+                    ).scan_prefix
                     s3_key = f"{s3_prefix}{upload_key}_{file.filename}"
                     
-                    upload_success = upload_document_to_s3(
-                        file_data=file_data,
-                        key=s3_key,
+                    upload_success = MediaBucketS3Storage().upload(
+                        file_data,
+                        s3_key,
                         content_type=file.content_type or "application/octet-stream"
                     )
                     

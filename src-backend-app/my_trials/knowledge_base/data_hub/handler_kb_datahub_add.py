@@ -28,7 +28,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.llm.util_bedrock_embed import BedrockEmbedder
 from common.llm.util_document_embed import EmbeddingItem, process_file, embed_parallel
 from common.utils.config_settings import get_settings
-from common.utils.util_general import download_from_s3
+from common.media.storage import MediaBucketS3Storage
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -83,9 +83,9 @@ async def _process_data_hub_items(form: AddDataHubToKBForm, db_t) -> dict:
 
             # 2. Download from S3 (offload blocking IO to thread)
             loop       = asyncio.get_event_loop()
-            settings   = get_settings()
+            _storage   = MediaBucketS3Storage()
             file_bytes = await loop.run_in_executor(
-                None, download_from_s3, settings.MEDIALIBRARY_BUCKET, dh.s3_url
+                None, _storage.download, dh.s3_url
             )
             content_hash = hashlib.sha256(file_bytes).hexdigest()
 

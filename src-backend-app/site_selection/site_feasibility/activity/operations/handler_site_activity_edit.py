@@ -15,11 +15,9 @@ from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import 
     SiteSelectionActivityDocument
 )
 from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
-from common.utils.utils_documents import (
-    validate_document_file, upload_document_to_s3, 
-    list_document_objects, delete_s3_objects, generate_random_key,
-    get_site_activity_prefix
-)
+from common.utils.utils_general import validate_document_file, generate_random_key
+from common.media.storage import MediaBucketS3Storage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 
 
@@ -250,7 +248,7 @@ async def handler(
                 s3_keys_to_delete = [doc.file_path for doc in docs_to_delete]
                 if s3_keys_to_delete:
                     logger.info(f"Deleting {len(s3_keys_to_delete)} documents from S3")
-                    delete_s3_objects(s3_keys_to_delete)
+                    MediaBucketS3Storage().delete_objects(s3_keys_to_delete)
                     logger.info("S3 documents deleted successfully")
                 
                 # Delete from database
@@ -284,18 +282,19 @@ async def handler(
 
                 try:
                     # upload the file to s3 and add an entry in the documents table
-                    s3_prefix = get_site_activity_prefix(
-                        org_id=form.org_id,
-                        site_selection=site_selection_site.module_id,
+                    s3_prefix = get_s3_paths(
+                        "trial_site_activity",
+                        trial_id=form.trial_id,
+                        module_id=site_selection_site.module_id,
                         site_id=site_selection_site.site_id,
                         activity_id=activity.id
-                    )
+                    ).scan_prefix
                     s3_key = f"{s3_prefix}{upload_key}_{file.filename}"
 
                     # Upload to S3
-                    upload_success = upload_document_to_s3(
-                        file_data=file_data,
-                        key=s3_key,
+                    upload_success = MediaBucketS3Storage().upload(
+                        file_data,
+                        s3_key,
                         content_type=file.content_type or "application/octet-stream"
                     )
 

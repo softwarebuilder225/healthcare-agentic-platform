@@ -22,7 +22,7 @@ PATCH FORMAT (what the per-section LLM returns):
 
 Public API
 ----------
-fill_document_template(document, trial_id, s3_template_key) -> str (S3 output key)
+fill_document_template(document, trial_id, s3_template_key, org_id, deliverable_id) -> str (S3 output key, stored in MEDIALIBRARY_BUCKET)
 """
 from __future__ import annotations
 
@@ -44,7 +44,8 @@ from docx.shared import RGBColor
 from docx.table import Table
 from docx.text.paragraph import Paragraph as DocxParagraph
 
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage, MediaBucketS3Storage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 from common.utils.utils_litellm import LiteLLMClient, ModelProvider
 from my_trials.generate.new_doc.doc_models import RenderedDocument
@@ -702,6 +703,8 @@ def fill_document_template(
     document: RenderedDocument,
     trial_id: int,
     s3_template_key: Union[str, bytes],
+    deliverable_id: int = 0,
+    module_id: int = 0,
 ) -> str:
     """
     Main entry point.
@@ -710,14 +713,15 @@ def fill_document_template(
     or uses the supplied bytes directly as the template (when it is ``bytes``,
     e.g. produced by ``build_fallback_template()``).  Patches it
     section-by-section using the generated content in ``document``, and
-    uploads the result to S3.
+    uploads the result to S3 (MEDIALIBRARY_BUCKET).
+
+    Output key: ``authenticated/my_trials/{trial_id}/modules/{module_id}/deliverables/{deliverable_id}/generated-documents/{trial_id}_document_{timestamp}.docx``
 
     Returns the S3 key of the filled output document.
     """
     model = ModelProvider.BEDROCK_CLAUDE_SONNET_4_6
 
-    sc = S3MediaStorage()
-    sc.bucket = get_settings().DATASTORE_BUCKET
+    sc = MediaBucketS3Storage()
 
     if isinstance(s3_template_key, bytes):
         # Programmatic fallback — template was built in-memory, no S3 download needed.
@@ -766,17 +770,23 @@ def fill_document_template(
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"{trial_id}_document_{timestamp}.docx"
-    output_key = f"{template_prefix}/{filename}" if template_prefix else filename
+    output_key = get_s3_paths(
+        "trial_generated_doc",
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        filename=filename,
+    ).key
 
-    uploaded = sc.upload(
+    uploaded = MediaBucketS3Storage().upload(
         doc_bytes.getvalue(),
         output_key,
         content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
     if not uploaded:
         raise RuntimeError(
-            f"Failed to upload filled document to S3: {output_key} (bucket={sc.bucket})"
+            f"Failed to upload generated document to S3: {output_key} (bucket={get_settings().MEDIALIBRARY_BUCKET})"
         )
 
-    logger.info("stage_doc_filler complete — output key: %s (bucket: %s)", output_key, sc.bucket)
+    logger.info("stage_doc_filler complete — output key: %s (bucket: %s)", output_key, get_settings().MEDIALIBRARY_BUCKET)
     return output_key

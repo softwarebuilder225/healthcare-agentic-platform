@@ -13,7 +13,8 @@ from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import 
     SiteSelectionActivity,
     SiteSelectionActivityDocument
 )
-from common.utils.utils_documents import list_document_objects, delete_s3_objects, get_site_activity_prefix
+from common.media.storage import MediaBucketS3Storage
+from common.media.s3_paths import get_s3_paths
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -105,22 +106,23 @@ async def handler(form: DeleteSiteSelectionActivityForm, db: DBSession = None):
             logger.info(f"Found {len(documents)} documents to delete from S3 for activity {form.activity_id}")
             
             # Get S3 prefix for this activity
-            s3_prefix = get_site_activity_prefix(
-                org_id=form.org_id,
-                site_selection=site_selection_site.module_id,
+            s3_prefix = get_s3_paths(
+                "trial_site_activity",
+                trial_id=form.trial_id,
+                module_id=site_selection_site.module_id,
                 site_id=site_selection_site.site_id,
                 activity_id=form.activity_id
-            )
+            ).scan_prefix
             
             logger.info(f"Listing objects with prefix: {s3_prefix}")
             
             # List all objects with this prefix
-            s3_objects = list_document_objects(s3_prefix)
+            s3_objects = MediaBucketS3Storage().list_objects(s3_prefix)
             
             if s3_objects:
                 logger.info(f"Deleting {len(s3_objects)} objects from S3")
                 # Delete all S3 objects
-                delete_s3_objects(s3_objects)
+                MediaBucketS3Storage().delete_objects(s3_objects)
                 logger.info("S3 objects deleted successfully")
             else:
                 logger.info("No S3 objects found to delete")
