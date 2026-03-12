@@ -35,6 +35,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
 from common.utils.utils_websocket import websocket_manager, Message
+from common.utils.config_settings import get_settings
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials.generate.new_doc.handler_doc_generate import (
     ProtocolInfo,
@@ -44,6 +45,7 @@ from my_trials.generate.new_doc.handler_doc_generate import (
 )
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 # ============================================================================
@@ -433,7 +435,11 @@ async def _run_selective_patch_stage(
 
         output_s3_key = await asyncio.get_event_loop().run_in_executor(
             None,
-            lambda: fill_document_template(document, protocol_info.trial_id, template_key),
+            lambda: fill_document_template(
+                document,
+                protocol_info.trial_id,
+                template_key,
+            ),
         )
 
         job.status = AgentJobStatus.COMPLETED
@@ -453,6 +459,7 @@ async def _run_selective_patch_stage(
                 action="my_trials_deliverables_generate_existing_doc",
                 job_id=job.id,
                 s3_key=output_s3_key,
+                file_path=settings.s3_key_to_datastore_url(output_s3_key),
                 sections_patched=list(confirmed_types),
             ).to_dict(),
         )
