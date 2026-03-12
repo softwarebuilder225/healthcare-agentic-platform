@@ -8,7 +8,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialModule
-from common.utils.utils_documents import generate_random_key, upload_document_to_s3, validate_document_file
+from common.utils.utils_general import generate_random_key, validate_document_file
+from common.media.storage import MediaBucketS3Storage
 from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -76,11 +77,9 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 
 		metadata = dict(form.additional_metadata or {})
 
-		# Generate S3 key/path in format: {org_id}/data_hub/{my_trials_id}/{random_key}/
+		# Generate S3 key: authenticated/my_trials/{my_trials_id}/data_hub/{random_key}/{filename}
 		random_key = generate_random_key()
-		s3_key = settings.get_org_s3_key(
-			f"{form.org_id}/data_hub/{form.my_trials_id}/{random_key}/{form.file_name or 'document'}"
-		)
+		s3_key = f"authenticated/my_trials/{form.my_trials_id}/data_hub/{random_key}/{form.file_name or 'document'}"
 
 		# If FastAPI UploadFile provided, validate and upload to S3 using the same pattern as site activity handler
 		if form.upload_file is not None:
@@ -120,9 +119,9 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 				raise ValueError(f"File exceeds {max_mb:.1f}MB limit")
 
 			content_type = (form.mime_type or file.content_type or form.file_type or "application/octet-stream")
-			upload_ok = upload_document_to_s3(
-				file_data=file_data,
-				key=s3_key,
+			upload_ok = MediaBucketS3Storage().upload(
+				file_data,
+				s3_key,
 				content_type=content_type
 			)
 			if not upload_ok:

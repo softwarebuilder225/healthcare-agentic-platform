@@ -3,7 +3,7 @@ from typing import Optional, List
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
-from common.utils.utils_documents import upload_document_to_s3, delete_s3_objects
+from common.media.storage import MediaBucketS3Storage
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -115,9 +115,9 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
                 # Log and continue; deletion failure should not prevent update attempt
                 logger.warning(f"Failed to delete original S3 object '{original_s3_url}': {_del_err}")
 
-            upload_ok = upload_document_to_s3(
-                file_data=form.file_bytes,
-                key=item.s3_url,
+            upload_ok = MediaBucketS3Storage().upload(
+                form.file_bytes,
+                item.s3_url,
                 content_type=content_type
             )
             if not upload_ok:

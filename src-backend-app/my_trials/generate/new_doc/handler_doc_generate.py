@@ -40,9 +40,11 @@ from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialSection,
 )
 from common.sqlalchemy_models.user.org import Organization
+from common.utils.config_settings import get_settings
 from common.utils.utils_websocket import websocket_manager, Message
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 # ============================================================================
@@ -91,6 +93,7 @@ class ProtocolInfo(BaseModel):
     deliverable_id: int
     protocol_uq_id: str
     trial_id: str
+    module_id: int
     protocol_version_name: str
     status: str
     tags: List[str]
@@ -149,6 +152,7 @@ async def get_protocol_information(
         deliverable_id=deliverable.id,
         protocol_uq_id=f"PROT-{deliverable.id}",
         trial_id=str(deliverable.trial_id),
+        module_id=int(deliverable.module_id),
         protocol_version_name=deliverable.deliverable_name,
         status=deliverable.status.value,
         tags=deliverable.tags or [],
@@ -230,6 +234,8 @@ async def _run_template_patch_stage(
     sections: Dict[str, Any],
     protocol_info: ProtocolInfo,
     trial_id: int,
+    module_id: int,
+    deliverable_id: int,
     db: AsyncSession,
     connection_id: str,
 ) -> str:
@@ -241,7 +247,7 @@ async def _run_template_patch_stage(
     from my_trials.generate.new_doc.doc_models import RenderedDocument, DocumentSectionContent
     from my_trials.generate.new_doc.stage_doc_filler import fill_document_template
     from my_trials.generate.util.template_resolver import resolve_template_key
-    from common.media.storage import S3MediaStorage
+    from common.media.storage import MediaBucketS3Storage
 
     # Build the RenderedDocument from generated section content
     ordered_sections: List[DocumentSectionContent] = [
@@ -257,9 +263,9 @@ async def _run_template_patch_stage(
         sections=ordered_sections,
     )
 
-    s3_client = S3MediaStorage()
+    s3_client = MediaBucketS3Storage()
     try:
-        template_key: Union[str, bytes] = await resolve_template_key(trial_id, s3_client)
+        template_key: Union[str, bytes] = await resolve_template_key(trial_id, module_id, deliverable_id, s3_client)
     except RuntimeError:
         logger.warning(
             "No S3 template found for trial %s — building fallback template programmatically",
@@ -294,7 +300,7 @@ async def _run_template_patch_stage(
 
     loop = asyncio.get_event_loop()
     output_key: str = await loop.run_in_executor(
-        None, lambda: fill_document_template(document, trial_id, template_key)
+        None, lambda: fill_document_template(document, trial_id, template_key, deliverable_id, module_id)
     )
     return output_key
 
@@ -441,6 +447,8 @@ async def run_new_doc_pipeline(
             sections=reviewed_sections,
             protocol_info=protocol_info,
             trial_id=trial_id,
+            module_id=int(protocol_info.module_id),
+            deliverable_id=deliverable_id,
             db=db_t,
             connection_id=connection_id,
         )
@@ -459,6 +467,7 @@ async def run_new_doc_pipeline(
                 job_id=job.id,
                 deliverable_id=deliverable_id,
                 s3_key=output_key,
+                file_path=settings.s3_key_to_medialibrary_url(output_key),
             ).to_dict(),
         )
     except Exception as exc:

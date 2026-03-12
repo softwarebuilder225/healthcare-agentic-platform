@@ -5,7 +5,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 # Import routers
 from general.general_routes                 import general_router
-from document.routes                        import document_router
+from document.document_routes                  import document_router
 from kitsa_admin.kitsa_admin_routes         import kitsa_admin_router
 from site_selection.site_selection_routes   import site_selection_router
 from my_trials.my_trials_routes             import my_trials_router

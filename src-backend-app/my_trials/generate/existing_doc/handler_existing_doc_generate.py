@@ -35,6 +35,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
 from common.utils.utils_websocket import websocket_manager, Message
+from common.utils.config_settings import get_settings
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials.generate.new_doc.handler_doc_generate import (
     ProtocolInfo,
@@ -44,6 +45,7 @@ from my_trials.generate.new_doc.handler_doc_generate import (
 )
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 # ============================================================================
@@ -241,6 +243,7 @@ async def run_existing_doc_pipeline(
                 uploaded_s3_key=uploaded_s3_key_for_patch,
                 section_contexts=section_contexts,
                 protocol_info=protocol_info,
+                deliverable_id=deliverable_id,
                 db=db_t,
                 user_id=user_id,
                 org_id=org_id,
@@ -344,13 +347,11 @@ async def _extract_section_texts_from_doc(s3_key: str) -> Dict[str, str]:
     In a future iteration this could use heading-based splitting.
     """
     try:
-        from common.media.storage import S3MediaStorage
-        from common.utils.config_settings import get_settings
+        from common.media.storage import MediaBucketS3Storage
         from docx import Document
 
         def _do():
-            sc = S3MediaStorage()
-            sc.bucket = get_settings().DATASTORE_BUCKET
+            sc = MediaBucketS3Storage()
             doc_bytes = sc.download(s3_key)
             if not doc_bytes:
                 return {}
@@ -371,6 +372,7 @@ async def _run_selective_patch_stage(
     uploaded_s3_key: str,
     section_contexts: List[SectionContext],
     protocol_info: ProtocolInfo,
+    deliverable_id: int,
     db: AsyncSession,
     user_id: int,
     org_id: int,
@@ -397,8 +399,7 @@ async def _run_selective_patch_stage(
     )
 
     try:
-        from common.media.storage import S3MediaStorage
-        from common.utils.config_settings import get_settings
+        from common.media.storage import MediaBucketS3Storage
         from common.utils.utils_litellm import LiteLLMClient
         from docx import Document
         from my_trials.generate.new_doc.stage_doc_filler import fill_document_template
@@ -428,12 +429,18 @@ async def _run_selective_patch_stage(
             sections=ordered_sections,
         )
 
-        s3 = S3MediaStorage()
-        template_key = await resolve_template_key(protocol_info.trial_id, s3)
+        s3 = MediaBucketS3Storage()
+        template_key = await resolve_template_key(protocol_info.trial_id, protocol_info.module_id, deliverable_id, s3)
 
         output_s3_key = await asyncio.get_event_loop().run_in_executor(
             None,
-            lambda: fill_document_template(document, protocol_info.trial_id, template_key),
+            lambda: fill_document_template(
+                document,
+                protocol_info.trial_id,
+                template_key,
+                deliverable_id,
+                protocol_info.module_id,
+            ),
         )
 
         job.status = AgentJobStatus.COMPLETED
@@ -453,6 +460,7 @@ async def _run_selective_patch_stage(
                 action="my_trials_deliverables_generate_existing_doc",
                 job_id=job.id,
                 s3_key=output_s3_key,
+                file_path=settings.s3_key_to_medialibrary_url(output_s3_key),
                 sections_patched=list(confirmed_types),
             ).to_dict(),
         )
