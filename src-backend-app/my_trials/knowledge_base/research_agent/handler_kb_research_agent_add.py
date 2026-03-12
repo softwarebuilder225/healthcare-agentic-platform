@@ -26,7 +26,7 @@ import logging
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select, delete, update
+from sqlalchemy import select, delete, update, text
 from sqlalchemy.dialects.postgresql import insert
 
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -275,35 +275,41 @@ async def _process_research_agent_results(form: AddResearchAgentToKBForm, db_t) 
                     )
 
             # 8. Source link
-            await db_t.execute(
-                insert(KnowledgeBaseSource).values(
-                    knowledge_base_id=kb_id,
-                    source_type=KnowledgeBaseType.RESEARCH_AGENT,
-                    source_research_agent_id=ra_id,
-                ).on_conflict_do_nothing(
-                    index_elements=[
-                        'knowledge_base_id', 'source_type',
-                        'source_data_hub_id', 'source_ctgov_content_id',
-                        'source_research_agent_id',
-                    ]
+            existing_source = await db_t.execute(
+                select(KnowledgeBaseSource.id).where(
+                    KnowledgeBaseSource.knowledge_base_id == kb_id,
+                    KnowledgeBaseSource.source_research_agent_id == ra_id,
                 )
             )
+            if not existing_source.scalar():
+                await db_t.execute(
+                    insert(KnowledgeBaseSource).values(
+                        knowledge_base_id=kb_id,
+                        source_type=KnowledgeBaseType.RESEARCH_AGENT,
+                        source_research_agent_id=ra_id,
+                    )
+                )
 
-            # 9. Hierarchical association
-            await db_t.execute(
-                insert(KnowledgeBaseAssociations).values(
-                    knowledge_base_id=kb_id,
-                    trial_id=form.trial_id,
-                    module_id=form.module_id,
-                    deliverable_id=form.deliverable_id,
-                    section_id=form.section_id,
-                ).on_conflict_do_nothing(
-                    index_elements=[
-                        'knowledge_base_id', 'trial_id', 'module_id',
-                        'deliverable_id', 'section_id',
-                    ]
+            # 9. Hierarchical association (NULL-safe existence check)
+            existing_assoc = await db_t.execute(
+                select(KnowledgeBaseAssociations.id).where(
+                    KnowledgeBaseAssociations.knowledge_base_id == kb_id,
+                    KnowledgeBaseAssociations.trial_id == form.trial_id,
+                    KnowledgeBaseAssociations.module_id == form.module_id,
+                    KnowledgeBaseAssociations.deliverable_id == form.deliverable_id,
+                    KnowledgeBaseAssociations.section_id == form.section_id,
                 )
             )
+            if not existing_assoc.scalar():
+                await db_t.execute(
+                    insert(KnowledgeBaseAssociations).values(
+                        knowledge_base_id=kb_id,
+                        trial_id=form.trial_id,
+                        module_id=form.module_id,
+                        deliverable_id=form.deliverable_id,
+                        section_id=form.section_id,
+                    )
+                )
 
             # 10. Mark result as added to KB
             await db_t.execute(

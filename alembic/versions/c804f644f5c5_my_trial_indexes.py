@@ -577,7 +577,23 @@ def upgrade() -> None:
     """)
 
     # knowledge_base_sources table indexes (source tracking)
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_sources', 'my_trials')
+    # Partial unique indexes replace the broken multi-column UniqueConstraint: PostgreSQL
+    # NULL != NULL semantics mean nullable FK columns cannot enforce uniqueness that way.
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_source_ctgov
+            ON my_trials.knowledge_base_sources (knowledge_base_id, source_ctgov_content_id)
+            WHERE source_type = 'ctgov'
+    """)
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_source_data_hub
+            ON my_trials.knowledge_base_sources (knowledge_base_id, source_data_hub_id)
+            WHERE source_type = 'data_hub'
+    """)
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_source_research_agent
+            ON my_trials.knowledge_base_sources (knowledge_base_id, source_research_agent_id)
+            WHERE source_type = 'research_agent'
+    """)
     create_index_if_not_exists('idx_my_trials_knowledge_base_sources_kb_id', 'knowledge_base_sources', ['knowledge_base_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_sources_source_type', 'knowledge_base_sources', ['source_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_sources_data_hub_id', 'knowledge_base_sources', ['source_data_hub_id'], 'my_trials')
@@ -585,7 +601,18 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_knowledge_base_sources_research_agent_id', 'knowledge_base_sources', ['source_research_agent_id'], 'my_trials')
 
     # knowledge_base_associations table indexes (junction table for hierarchy)
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_associations', 'my_trials')
+    # COALESCE replaces NULLs with 0 so the functional index can enforce uniqueness.
+    # A plain UniqueConstraint on nullable columns fails because NULL != NULL in PostgreSQL.
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_kb_assoc_hierarchy
+            ON my_trials.knowledge_base_associations (
+                knowledge_base_id,
+                trial_id,
+                COALESCE(module_id, 0),
+                COALESCE(deliverable_id, 0),
+                COALESCE(section_id, 0)
+            )
+    """)
     create_index_if_not_exists('idx_my_trials_knowledge_base_associations_kb_id', 'knowledge_base_associations', ['knowledge_base_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_associations_trial_id', 'knowledge_base_associations', ['trial_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_associations_module_id', 'knowledge_base_associations', ['module_id'], 'my_trials')
