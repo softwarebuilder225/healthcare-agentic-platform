@@ -113,8 +113,8 @@ def validate_path_security(s3_key: str) -> bool:
         return False
     
     # Check that it's a supported path under organization scope
-    # Allowed: site_selection/* and data_hub/*
-    if ('site_selection' not in s3_key) and ('data_hub' not in s3_key):
+    # Allowed: site_selection/*, data_hub/*, protocol-documents/*
+    if ('site_selection' not in s3_key) and ('data_hub' not in s3_key) and ('protocol-documents' not in s3_key):
         return False
     
     return True
@@ -303,19 +303,33 @@ async def get_document(
                 detail="Invalid file path"
             )
         
-        # Validate organization access based on path
-        if not validate_org_access_from_path(extracted_path, active_org_id):
-            logger.warning(
-                f"User {user_id} from org {active_org_id} attempted to access "
-                f"document from different organization: {extracted_path}"
-            )
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied to this organization's documents"
-            )
+        # protocol-documents are trial-scoped (not org-scoped).
+        # The CloudFront URL carries an 'authenticated/' prefix which is a
+        # CloudFront behaviour prefix, NOT part of the S3 key — strip it.
+        is_protocol_doc = 'protocol-documents' in extracted_path
+        if is_protocol_doc:
+            # Strip leading access-level prefix (e.g. "authenticated/")
+            if '/' in extracted_path:
+                prefix = extracted_path.split('/')[0]
+                if prefix in ('authenticated', 'public', 'private', 'org'):
+                    s3_key = extracted_path[len(prefix) + 1:]
+                else:
+                    s3_key = extracted_path
+            else:
+                s3_key = extracted_path
+        else:
+            # Validate organization access based on path
+            if not validate_org_access_from_path(extracted_path, active_org_id):
+                logger.warning(
+                    f"User {user_id} from org {active_org_id} attempted to access "
+                    f"document from different organization: {extracted_path}"
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied to this organization's documents"
+                )
+            s3_key = extracted_path
         
-        # Use the extracted S3 key directly (it already has 'org/' prefix)
-        s3_key = extracted_path
         logger.debug(f"S3 key for document retrieval: {s3_key}")
         
         # Extract filename from path for content-type detection
