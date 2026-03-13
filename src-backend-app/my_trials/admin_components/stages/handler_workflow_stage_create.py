@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefStages
 
 
@@ -106,6 +106,16 @@ async def handler(form: CreateWorkflowStageForm, db: AsyncSession) -> StandardRe
 
         await db.commit()
 
+        # Update the section's workflow_id and workflow_type to match what was just created
+        section_result = await db.execute(
+            select(MyTrialSection).where(MyTrialSection.id == form.section_id)
+        )
+        section = section_result.scalars().first()
+        if section:
+            section.workflow_id = form.workflow_id
+            section.workflow_type = ref_stages[0].workflow_type
+            await db.commit()
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message=f"Created {len(created_stages)} stages for workflow {form.workflow_id}",
@@ -130,11 +140,11 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = CreateWorkflowStageForm(
-        section_id=22,
         trial_id=1,
         module_id=1,
-        deliverable_id=17,
-        workflow_id=1,
+        deliverable_id=29,
+        section_id=59,
+        workflow_id=2,
         user_id=1,
         org_id=1
     )

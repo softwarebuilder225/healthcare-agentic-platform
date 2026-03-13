@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefStages
-from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType
+from common.sqlalchemy_models.my_trials._main.enum import WorkflowStageType, WorkflowType
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy import select
 
@@ -65,17 +65,24 @@ async def handler(form: InitializeRefStagesForm, db: DBSession):
                 workflow_id = stage_config["workflow_id"]
                 stage_name = stage_config["stage_name"]
                 stage_type_str = stage_config["stage_type"]
-                
-                # Validate enum
+                workflow_type_str = stage_config["workflow_type"]
+
+                # Validate enums
                 try:
                     stage_type_enum = WorkflowStageType(stage_type_str)
                 except ValueError as e:
                     raise ValueError(f"Invalid stage_type: {str(e)}")
+
+                try:
+                    workflow_type_enum = WorkflowType(workflow_type_str)
+                except ValueError as e:
+                    raise ValueError(f"Invalid workflow_type: {str(e)}")
                 
                 # Create stage dict
                 new_stage_dict = {
                     "workflow_id": workflow_id,
                     "stage_type": stage_type_enum,
+                    "workflow_type": workflow_type_enum,
                     "sequence_order": stage_config["sequence_order"],
                     "stage_name": stage_name,
                     "description": stage_config.get("description"),
