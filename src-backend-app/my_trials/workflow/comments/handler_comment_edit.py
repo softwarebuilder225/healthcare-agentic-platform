@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.approval import StageContentComment, StageContentAssociation, StageContentCommentAnchor
+from common.sqlalchemy_models.my_trials._main.workflow import StageContentComment, StageContentAssociation, StageContentCommentAnchor
 from common.sqlalchemy_models.my_trials._main.enum import CommentType, AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
