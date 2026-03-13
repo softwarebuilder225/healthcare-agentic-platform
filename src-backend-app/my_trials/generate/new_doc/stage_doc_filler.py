@@ -22,7 +22,7 @@ PATCH FORMAT (what the per-section LLM returns):
 
 Public API
 ----------
-fill_document_template(document, trial_id, s3_template_key, org_id, deliverable_id) -> str (S3 output key, stored in MEDIALIBRARY_BUCKET)
+fill_document_template(document, trial_id, s3_template_key) -> str (S3 output key)
 """
 from __future__ import annotations
 
@@ -54,6 +54,7 @@ from my_trials.generate.new_doc.doc_header_footer_filler import fill_header_foot
 logger = logging.getLogger(__name__)
 
 HEADING_STYLES = {"Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5"}
+TOC_STYLE_PREFIXES = ("TOC ", "Contents ", "toc ", "Table of Contents")
 
 ALIGN_MAP = {
     "center":  WD_ALIGN_PARAGRAPH.CENTER,
@@ -296,12 +297,36 @@ PATCH FORMAT — return a JSON array, one object per element to change:
 
 STRICT RULES:
   - NEVER patch any element whose style starts with "Heading".
+  - NEVER patch any element whose style starts with "TOC" or "Contents" — these are auto-managed by Word's TOC field.
+  - NEVER add or prepend section/subsection numbers (e.g. "7.0", "6.9") to element text.
   - NEVER alter ids — copy them verbatim.
   - If an element already has complete, formal text → omit it.
   - Title-page metadata → "align":"center".
   - Multi-line content → use \\n between items.
   - Do NOT invent data not present in global_context; use [TBD] for unknowns.
   - Return ONLY a valid JSON array. No markdown fences. No commentary.
+"""
+
+SURGICAL_REPLACE_SYSTEM_PROMPT = """\
+You are a medical writing expert performing SURGICAL section replacement in an existing regulatory document.
+
+You receive:
+  - "global_context"  : approved reference content in "relevant_sections" for this section only.
+  - "section_heading" : the Heading 1 title of the section.
+  - "elements"        : every paragraph and table cell in this section, each with "id", "style", "text".
+
+YOUR TASK: Replace the body paragraph text in this section with the content from relevant_sections.
+Distribute the reference content naturally across the existing paragraph slots.
+
+STRICT RULES:
+  - NEVER patch elements whose style starts with "Heading".
+  - NEVER change or add section/subsection numbers (e.g. "6.9", "8.0") — do NOT emit numbers as text.
+  - NEVER add new structural elements, subsection headers, or bullet prefixes not in the reference.
+  - NEVER change bold/italic/color/alignment — omit those keys from patches entirely.
+  - ONLY patch body paragraph elements (Normal style or equivalent content styles).
+  - If multiple paragraphs exist, spread content across them logically.
+  - If reference content is longer than available paragraphs, consolidate into the last paragraph.
+  - Return ONLY a valid JSON array of {"id": "...", "text": "..."} objects. No markdown. No commentary.
 """
 
 
@@ -463,6 +488,11 @@ def flatten_elements(section: dict, section_number: str = "") -> List[dict]:
         parts = [section_number] + [str(sub[i]) for i in range(level + 1)]
         return ".".join(parts)
 
+    def _is_toc_style(style: str) -> bool:
+        if not style:
+            return False
+        return any(style.startswith(prefix) for prefix in TOC_STYLE_PREFIXES)
+
     flat = []
     for item in section["elements"]:
         if item["type"] == "paragraph":
@@ -470,13 +500,18 @@ def flatten_elements(section: dict, section_number: str = "") -> List[dict]:
             runs_text = "".join(r.get("text", "") for r in item.get("runs", []))
             if style in HEADING_LEVEL:
                 current_num = _advance(HEADING_LEVEL[style])
+            if _is_toc_style(style):
+                continue  # Never expose TOC entries to the LLM
             flat.append({"id": item["id"], "style": style, "text": runs_text, "section_number": current_num})
         elif item["type"] == "table":
             for row in item.get("data", []):
                 for cell in row.get("cells", []):
                     for p in cell.get("paragraphs", []):
+                        p_style = p.get("style", "")
+                        if _is_toc_style(p_style):
+                            continue  # Skip TOC table cells too
                         runs_text = "".join(r.get("text", "") for r in p.get("runs", []))
-                        flat.append({"id": p["id"], "style": p.get("style"), "text": runs_text, "section_number": current_num})
+                        flat.append({"id": p["id"], "style": p_style, "text": runs_text, "section_number": current_num})
     return flat
 
 
@@ -489,6 +524,7 @@ def call_llm_for_section(
     document: RenderedDocument,
     precomputed_section_names: Optional[List[str]] = None,
     llm_client: LiteLLMClient = None,
+    system_prompt_override: Optional[str] = None,
 ) -> tuple[str, List[dict]]:
     """
     Returns ``(section_heading, patches_list)``.
@@ -514,7 +550,7 @@ def call_llm_for_section(
         heading[:50], len(flat), len(prompt) // 4, matched or ["(metadata only)"],
     )
 
-    raw = llm_client.generate_response(prompt, system_prompt=SYSTEM_PROMPT)
+    raw = llm_client.generate_response(prompt, system_prompt=system_prompt_override or SYSTEM_PROMPT)
     raw = re.sub(r"^```json\s*", "", raw)
     raw = re.sub(r"^```\s*", "", raw)
     raw = re.sub(r"\s*```\s*$", "", raw)
@@ -536,6 +572,8 @@ def get_all_patches(
     sections: List[dict],
     document: RenderedDocument,
     llm_client: LiteLLMClient = None,
+    skip_metadata_only_sections: bool = False,
+    system_prompt_override: Optional[str] = None,
 ) -> dict:
     """
     Runs one LLM call per template section in parallel.
@@ -543,6 +581,11 @@ def get_all_patches(
 
     Pre-computes the section → generated content mapping in a single batched
     call so each parallel worker has context ready.
+
+    When *skip_metadata_only_sections* is ``True``, any section that the
+    classifier maps to no content sections (i.e. would be "(metadata only)")
+    is skipped entirely — no LLM call, no patches.  Use this for surgical
+    existing-doc replacement so only confirmed content sections are touched.
     """
     import threading
     all_patches: dict = {}
@@ -552,6 +595,13 @@ def get_all_patches(
     logger.info("classifier: running semantic section classifier")
     section_mappings = precompute_section_mappings(sections, document, llm_client)
 
+    sections_to_process = sections
+    if skip_metadata_only_sections:
+        sections_to_process = [s for s in sections if section_mappings.get(s["heading"])]
+        skipped = len(sections) - len(sections_to_process)
+        if skipped:
+            logger.info("skip_metadata_only_sections=True: skipping %d section(s) with no matched content", skipped)
+
     with ThreadPoolExecutor(max_workers=6) as executor:
         futures = {
             executor.submit(
@@ -560,8 +610,9 @@ def get_all_patches(
                 document,
                 section_mappings.get(sec["heading"]),
                 llm_client,
+                system_prompt_override,
             ): sec["heading"]
-            for sec in sections
+            for sec in sections_to_process
         }
         for future in as_completed(futures):
             heading = futures[future]
@@ -600,6 +651,13 @@ def _inject_yellow_highlight(run) -> None:
 def set_para_text(para, text: str, bold=None, italic=None,
                   align: str = None, color: str = None,
                   runs: list = None, highlight: bool = False):
+    # Capture original run-level font before clearing so new runs preserve it
+    orig_font_name = orig_font_size = None
+    if para.runs:
+        _r0 = para.runs[0]
+        orig_font_name = _r0.font.name
+        orig_font_size = _r0.font.size
+
     for run in para.runs:
         run._element.getparent().remove(run._element)
     run_specs = runs if runs else markdown_to_runs(text)
@@ -607,6 +665,10 @@ def set_para_text(para, text: str, bold=None, italic=None,
         r = para.add_run(spec["text"])
         r.bold = spec.get("bold", bold)
         r.italic = spec.get("italic", italic)
+        if orig_font_name:
+            r.font.name = orig_font_name
+        if orig_font_size:
+            r.font.size = orig_font_size
         if color and color.startswith("#") and len(color) == 7:
             rv, gv, bv = int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
             r.font.color.rgb = RGBColor(rv, gv, bv)
@@ -619,6 +681,13 @@ def set_para_text(para, text: str, bold=None, italic=None,
 def clone_after(ref_para, text: str, bold=None, italic=None,
                 align: str = None, color: str = None,
                 runs: list = None, highlight: bool = False):
+    # Capture original font from source paragraph before cloning
+    orig_font_name = orig_font_size = None
+    if ref_para.runs:
+        _r0 = ref_para.runs[0]
+        orig_font_name = _r0.font.name
+        orig_font_size = _r0.font.size
+
     new_elem = copy.deepcopy(ref_para._element)
     ref_para._element.addnext(new_elem)
     new_para = DocxParagraph(new_elem, ref_para._parent)
@@ -629,6 +698,10 @@ def clone_after(ref_para, text: str, bold=None, italic=None,
         r = new_para.add_run(spec["text"])
         r.bold = spec.get("bold", bold)
         r.italic = spec.get("italic", italic)
+        if orig_font_name:
+            r.font.name = orig_font_name
+        if orig_font_size:
+            r.font.size = orig_font_size
         if color and color.startswith("#") and len(color) == 7:
             rv, gv, bv = int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
             r.font.color.rgb = RGBColor(rv, gv, bv)
@@ -674,6 +747,13 @@ def apply_patches(doc, patches: dict):
             skipped += 1
             continue
 
+        # Guard: never modify TOC entries (they are auto-managed by Word's TOC field)
+        para_style = para.style.name if para.style else ""
+        if any(para_style.startswith(prefix) for prefix in TOC_STYLE_PREFIXES):
+            logger.debug("skipping TOC element '%s' (style=%s)", pid, para_style)
+            skipped += 1
+            continue
+
         text      = patch.get("text", para.text)
         bold      = patch.get("bold")
         italic    = patch.get("italic")
@@ -705,6 +785,8 @@ def fill_document_template(
     s3_template_key: Union[str, bytes],
     deliverable_id: int = 0,
     module_id: int = 0,
+    skip_metadata_only_sections: bool = False,
+    system_prompt_override: Optional[str] = None,
 ) -> str:
     """
     Main entry point.
@@ -714,6 +796,9 @@ def fill_document_template(
     e.g. produced by ``build_fallback_template()``).  Patches it
     section-by-section using the generated content in ``document``, and
     uploads the result to S3 (MEDIALIBRARY_BUCKET).
+
+    Set *skip_metadata_only_sections* to ``True`` for surgical existing-doc
+    replacement — sections with no matched content are left completely intact.
 
     Output key: ``authenticated/my_trials/{trial_id}/modules/{module_id}/deliverables/{deliverable_id}/generated-documents/{trial_id}_document_{timestamp}.docx``
 
@@ -753,7 +838,9 @@ def fill_document_template(
     sections = split_by_heading1(structure["body"])
 
     logger.info("[3/4] calling LLM for each section (parallel)")
-    all_patches = get_all_patches(sections, document, llm_client=llm_client)
+    all_patches = get_all_patches(sections, document, llm_client=llm_client,
+                                  skip_metadata_only_sections=skip_metadata_only_sections,
+                                  system_prompt_override=system_prompt_override)
     logger.info("total unique patches collected: %d", len(all_patches))
 
     logger.info("[4/5] applying patches to document")
@@ -763,6 +850,11 @@ def fill_document_template(
 
     logger.info("[5/5] filling header/footer")
     fill_header_footer(doc, document, llm_client)
+
+    # Tell Word to refresh all fields (including TOC) the next time the document is opened
+    update_fields = OxmlElement("w:updateFields")
+    update_fields.set(qn("w:val"), "true")
+    doc.settings.element.append(update_fields)
 
     doc_bytes = BytesIO()
     doc.save(doc_bytes)
