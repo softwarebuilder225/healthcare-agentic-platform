@@ -10,7 +10,7 @@ from common.sqlalchemy_models.my_trials._main.approval import (
     StageContentComment,
     StageContentCommentAnchor,
 )
-from common.sqlalchemy_models.my_trials._main.enum import CommentType, AccessLevel
+from common.sqlalchemy_models.my_trials._main.enum import CommentType
 from common.utils.utils_user_details import _get_user_details
 from common.permissions.permission_checker import PermissionChecker
 
@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 class GetCommentsForm(BaseModel):
     comment_type    : CommentType            = Field(...)
     trial_id        : int                    = Field(...)
+    module_id       : int                    = Field(...)
+    deliverable_id  : int                    = Field(...)
     section_id      : int                    = Field(...)
     stage_id        : int                    = Field(...)
     association_id  : Optional[int]          = Field(None, description="Optionally filter to a single association")
@@ -150,16 +152,16 @@ def _build_tree(rows, user_details: dict) -> List[CommentEntry]:
 async def handler(form: GetCommentsForm, db: DBSession):
     try:
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_stage_access(
+        has_access, _ = await checker.check_section_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=form.trial_id,
-            section_id=form.section_id,
-            stage_id=form.stage_id,
-            required_level=AccessLevel.VIEW
+            module_id=form.module_id,
+            deliverable_id=form.deliverable_id,
+            section_id=form.section_id
         )
         if not has_access:
-            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
+            return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this section", data=None)
 
         # Scope to section via join; outerjoin anchor so COMMENT rows get anchor_data, FEEDBACK rows get nulls
         query = (

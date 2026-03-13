@@ -71,23 +71,29 @@ async def handler(form: GetStageListForm, db: DBSession):
 
         if not stages:
             return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="No workflow stages found for this section",
-                data=None
+                status=ResponseStatus.SUCCESS,
+                message="Workflow not yet assigned",
+                data=StageListResponse(
+                    deliverable_id=form.deliverable_id,
+                    section_id=form.section_id,
+                    workflow_stages=[]
+                ).model_dump()
             )
 
         first = stages[0]
         checker = PermissionChecker(db)
-        stage_perms = await checker.get_section_stage_permissions(
+        has_access, _ = await checker.check_section_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=first.trial_id,
+            module_id=first.module_id,
+            deliverable_id=form.deliverable_id,
             section_id=form.section_id
         )
-        if not stage_perms:
+        if not has_access:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Access denied: you are not assigned to any stage in this section",
+                message="Access denied: you do not have access to this section",
                 data=None
             )
 
@@ -180,8 +186,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GetStageListForm(
-        deliverable_id=17,
-        section_id=22,
+        deliverable_id=29,
+        section_id=58,
         user_id=1,
         org_id=1
     )

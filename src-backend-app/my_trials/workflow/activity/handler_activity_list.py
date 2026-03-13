@@ -8,7 +8,6 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
 from common.sqlalchemy_models.my_trials._main.approval import StageContentAssociation
-from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.utils.utils_user_details import _get_user_details
 from common.permissions.permission_checker import PermissionChecker
 
@@ -16,11 +15,13 @@ logger = logging.getLogger(__name__)
 
 
 class GetActivityListForm(BaseModel):
-    section_id  : int = Field(...)
-    stage_id    : int = Field(...)
-    trial_id    : int = Field(...)
-    org_id      : int = Field(...)
-    user_id     : int = Field(...)
+    trial_id        : int = Field(...)
+    module_id       : int = Field(...)
+    deliverable_id  : int = Field(...)
+    section_id      : int = Field(...)
+    stage_id        : int = Field(...)
+    org_id          : int = Field(...)
+    user_id         : int = Field(...)
 
 
 def _make_label(action: str, stage_name: Optional[str], from_stage_name: Optional[str]) -> str:
@@ -67,13 +68,13 @@ class ActivityEntry(BaseModel):
 async def handler(form: GetActivityListForm, db: DBSession):
     try:
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_stage_access(
+        has_access, _ = await checker.check_section_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=form.trial_id,
-            section_id=form.section_id,
-            stage_id=form.stage_id,
-            required_level=AccessLevel.VIEW
+            module_id=form.module_id,
+            deliverable_id=form.deliverable_id,
+            section_id=form.section_id
         )
         if not has_access:
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied", data=None)

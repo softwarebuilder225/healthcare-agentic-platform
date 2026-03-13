@@ -13,7 +13,7 @@ from common.sqlalchemy_models.my_trials._main.approval import (
     StageContentComment,
     StageContentCommentAnchor,
 )
-from common.sqlalchemy_models.my_trials._main.enum import AccessLevel, CommentType
+from common.sqlalchemy_models.my_trials._main.enum import CommentType
 from common.utils.utils_user_details import _get_user_details
 from common.permissions.permission_checker import PermissionChecker
 
@@ -26,9 +26,11 @@ logger = logging.getLogger(__name__)
 
 class GetActivityDetailForm(BaseModel):
     association_id   : int  = Field(...)
+    trial_id         : int  = Field(...)
+    module_id        : int  = Field(...)
+    deliverable_id   : int  = Field(...)
     section_id       : int  = Field(...)
     stage_id         : int  = Field(...)
-    trial_id         : int  = Field(...)
     include_comments : bool = Field(default=False, description="Include inline comment and feedback snapshot up to this activity")
     org_id           : int  = Field(...)
     user_id          : int  = Field(...)
@@ -85,13 +87,13 @@ async def _fetch_snapshot(db, section_id: int, comment_type: CommentType, snapsh
 async def handler(form: GetActivityDetailForm, db: DBSession):
     try:
         checker = PermissionChecker(db)
-        has_access, _ = await checker.check_stage_access(
+        has_access, _ = await checker.check_section_access(
             user_id=form.user_id,
             org_id=form.org_id,
             trial_id=form.trial_id,
-            section_id=form.section_id,
-            stage_id=form.stage_id,
-            required_level=AccessLevel.VIEW
+            module_id=form.module_id,
+            deliverable_id=form.deliverable_id,
+            section_id=form.section_id
         )
         if not has_access:
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied", data=None)
