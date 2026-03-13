@@ -18,6 +18,7 @@ Resume: ``run_existing_doc_pipeline(job_id=existing_id, ...)``
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from datetime import datetime, timezone
 from io import BytesIO
@@ -34,6 +35,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobType,
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.utils.utils_websocket import websocket_manager, Message
 from common.utils.config_settings import get_settings
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
@@ -48,6 +50,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+
 # ============================================================================
 # Request form
 # ============================================================================
@@ -55,7 +58,7 @@ settings = get_settings()
 class RunExistingDocPipelineForm(BaseModel):
     """Request form for the existing-document surgical-replacement pipeline."""
     deliverable_id: int = Field(..., description="Deliverable to patch")
-    uploaded_s3_key: str = Field(..., description="S3 key of the uploaded DOCX to patch")
+    data_hub_id: int = Field(..., description="Data hub record ID whose S3 document is used as the existing DOCX to patch")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
     connection_id: Optional[str] = Field("", description="Kept for backwards compat — events now go to all user connections via send_to_user")
     user_id: int
@@ -74,15 +77,22 @@ async def handler(
     Testable entry point.  Called with ``db='t'`` via ``test_handler``.
     Uses the portal session for both ``db_t`` and ``db_m``.
     """
+    from sqlalchemy import select as sa_select
+    dh_result = await db_t.execute(sa_select(MyTrialDataHub).where(MyTrialDataHub.id == form.data_hub_id))
+    dh_record = dh_result.scalar_one_or_none()
+    if not dh_record:
+        raise ValueError(f"Data hub record {form.data_hub_id} not found")
+
     await run_existing_doc_pipeline(
         deliverable_id=form.deliverable_id,
-        uploaded_s3_key=form.uploaded_s3_key,
+        uploaded_s3_key=dh_record.s3_url,
         job_id=form.job_id,
         db_m=db_t,
         db_t=db_t,
         connection_id=form.connection_id,
         user_id=form.user_id,
         org_id=form.org_id,
+        data_hub_id=form.data_hub_id,
     )
 
 
@@ -100,6 +110,7 @@ async def run_existing_doc_pipeline(
     connection_id: str,
     user_id: int,
     org_id: int,
+    data_hub_id: Optional[int] = None,
 ) -> None:
     """
     Orchestrate the existing-document surgical-replacement pipeline.
@@ -248,6 +259,47 @@ async def run_existing_doc_pipeline(
                 user_id=user_id,
                 org_id=org_id,
             )
+
+            # ── Save output document to the data hub ──────────────────────────
+            output_s3_key: Optional[str] = (job.result or {}).get("output_s3_key")
+            if output_s3_key:
+                trial_id = int(protocol_info.trial_id)
+                output_filename = output_s3_key.rsplit("/", 1)[-1]
+
+                # Hash the actual document bytes for dedup and content integrity.
+                from common.media.storage import MediaBucketS3Storage
+                def _hash_doc() -> str:
+                    doc_bytes = MediaBucketS3Storage().download(output_s3_key)
+                    return hashlib.sha256(doc_bytes or b"").hexdigest()
+                content_hash = await asyncio.get_event_loop().run_in_executor(None, _hash_doc)
+
+                existing_dh = await db_t.execute(
+                    select(MyTrialDataHub).where(
+                        MyTrialDataHub.trial_id == trial_id,
+                        MyTrialDataHub.source_content_hash == content_hash,
+                    )
+                )
+                if existing_dh.scalar_one_or_none() is None:
+                    data_hub_entry = MyTrialDataHub(
+                        trial_id=trial_id,
+                        source_id_hash=hashlib.sha256(f"patched:{deliverable_id}:{output_s3_key}".encode()).hexdigest(),
+                        s3_url=output_s3_key,
+                        source_content_hash=content_hash,
+                        title=f"Patched document — {protocol_info.protocol_version_name}",
+                        file_name=output_filename,
+                        file_type="docx",
+                        category="Regulatory Document",
+                        source="System",
+                    )
+                    db_t.add(data_hub_entry)
+                    await db_t.flush()
+                    db_t.add(MyTrialDataHubAssociations(
+                        data_hub_id=data_hub_entry.id,
+                        trial_id=trial_id,
+                        module_id=int(protocol_info.module_id),
+                        deliverable_id=deliverable_id,
+                    ))
+
             await db_t.commit()
 
     except Exception as exc:
@@ -399,16 +451,11 @@ async def _run_selective_patch_stage(
     )
 
     try:
-        from common.media.storage import MediaBucketS3Storage
-        from common.utils.utils_litellm import LiteLLMClient
-        from docx import Document
         from my_trials.generate.new_doc.stage_doc_filler import fill_document_template
         from my_trials.generate.new_doc.doc_models import RenderedDocument, DocumentSectionContent
-        from my_trials.generate.util.template_resolver import resolve_template_key
 
         # Build section content objects for patching (only confirmed replacement sections)
         confirmed_types = {r["section_type"] for r in confirmed_replacements}
-        ctx_by_type = {sc.section_type.value: sc for sc in section_contexts}
 
         ordered_sections: list[DocumentSectionContent] = []
         for sc in section_contexts:
@@ -429,8 +476,9 @@ async def _run_selective_patch_stage(
             sections=ordered_sections,
         )
 
-        s3 = MediaBucketS3Storage()
-        template_key = await resolve_template_key(protocol_info.trial_id, protocol_info.module_id, deliverable_id, s3)
+        # The uploaded document (from the data hub) is the template to patch into.
+        # No separate S3 template lookup is needed — we patch the existing file in-place.
+        template_key = uploaded_s3_key
 
         output_s3_key = await asyncio.get_event_loop().run_in_executor(
             None,
@@ -478,7 +526,7 @@ if __name__ == "__main__":
 
     req = RunExistingDocPipelineForm(
         deliverable_id=18,
-        uploaded_s3_key="protocol-documents/13/enem_part.docx",
+        data_hub_id=21,
         job_id=None,
         user_id=33,
         org_id=1,

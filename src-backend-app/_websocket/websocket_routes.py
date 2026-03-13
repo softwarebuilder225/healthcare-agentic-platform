@@ -23,6 +23,7 @@ from _websocket.chat.handler_doc_generation_websocket import (
     handler_generate_new_doc, GenerateNewDocForm,
     handler_generate_existing_doc, GenerateExistingDocForm,
     handler_generate_answer, GenerateAnswerForm,
+    handler_generate_existing_doc_answer, GenerateExistingDocAnswerForm,
 )
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,10 @@ async def unified_websocket(
             elif action == 'my_trials_deliverables_generate_answer':
                 asyncio.create_task(
                     handle_generate_answer(client_message, connection_id, user_id, org_id)
+                )
+            elif action == 'my_trials_deliverables_generate_existing_doc_answer':
+                asyncio.create_task(
+                    handle_generate_existing_doc_answer(client_message, connection_id, user_id, org_id)
                 )
             else:
                 await websocket_manager.send_message(
@@ -388,5 +393,41 @@ async def handle_generate_answer(
         await websocket_manager.send_message(
             connection_id,
             Message(type='error', message=f'Submitting answers failed: {str(e)}')
+        )
+
+
+async def handle_generate_existing_doc_answer(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle my_trials_deliverables_generate_existing_doc_answer action.
+    Submits user confirm/reject answers to a paused existing-doc job and resumes the pipeline.
+
+    Expected action:
+    {
+        "action": "my_trials_deliverables_generate_existing_doc_answer",
+        "job_id": 42,
+        "answers": {"objectives_endpoints": "confirm", "study_design": "reject"}
+    }
+    """
+    try:
+        async with get_multi_db_session("website") as db_m:
+            async with get_multi_db_session("portal") as db_t:
+                form = GenerateExistingDocAnswerForm(**message)
+                await handler_generate_existing_doc_answer(form, db_m, db_t, connection_id, user_id, org_id)
+    except ValidationError as e:
+        logger.warning(f"Validation error for generate_existing_doc_answer: {e}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Invalid request: {str(e)}')
+        )
+    except Exception as e:
+        logger.error(f"Error handling generate_existing_doc_answer: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Submitting existing-doc answers failed: {str(e)}')
         )
 
