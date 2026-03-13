@@ -31,17 +31,16 @@ async def handler(form: CreateWorkflowStageForm, db: AsyncSession) -> StandardRe
     Looks up ref_stages by workflow_id and bulk-creates MyTrialStage records.
     """
     try:
-        # Check if stages for this workflow already exist on this section
+        # Check if any stages already exist on this section (a section can only have one workflow)
         existing = await db.execute(
             select(MyTrialStage).where(
-                MyTrialStage.section_id == form.section_id,
-                MyTrialStage.workflow_id == form.workflow_id
+                MyTrialStage.section_id == form.section_id
             )
         )
         if existing.scalars().first():
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Workflow {form.workflow_id} is already assigned to this section",
+                message=f"Section {form.section_id} already has a workflow assigned. Remove existing stages before assigning a new workflow.",
                 data=None
             )
 
