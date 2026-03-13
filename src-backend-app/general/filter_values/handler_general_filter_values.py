@@ -324,68 +324,33 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             }
 
         elif module == 'data_hub_dashboard':
-            if not form.trial_id:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="trial_id is required for data_hub_dashboard",
-                    data=None
-                )
+            # Build base queries — optionally scoped to a specific trial
+            categories_q = select(MyTrialDataHub.category).where(MyTrialDataHub.category.isnot(None))
+            sources_q = select(MyTrialDataHub.source).where(MyTrialDataHub.source.isnot(None))
+            file_types_q = select(MyTrialDataHub.file_type).where(MyTrialDataHub.file_type.isnot(None))
+            tags_q = select(func.lower(func.unnest(MyTrialDataHub.tags)))
+
+            if form.trial_id:
+                categories_q = categories_q.where(MyTrialDataHub.trial_id == form.trial_id)
+                sources_q = sources_q.where(MyTrialDataHub.trial_id == form.trial_id)
+                file_types_q = file_types_q.where(MyTrialDataHub.trial_id == form.trial_id)
+                tags_q = tags_q.where(MyTrialDataHub.trial_id == form.trial_id)
 
             # Unique categories
-            categories_result = await db.execute(
-                select(MyTrialDataHub.category)
-                .where(
-                    MyTrialDataHub.trial_id == form.trial_id,
-                    MyTrialDataHub.category.isnot(None),
-                )
-                .distinct()
-                .order_by(MyTrialDataHub.category)
-            )
-            unique_categories = [
-                row[0] for row in categories_result.fetchall()
-                if row[0] and row[0].strip()
-            ]
+            categories_result = await db.execute(categories_q.distinct().order_by(MyTrialDataHub.category))
+            unique_categories = [row[0] for row in categories_result.fetchall() if row[0] and row[0].strip()]
 
             # Unique sources
-            sources_result = await db.execute(
-                select(MyTrialDataHub.source)
-                .where(
-                    MyTrialDataHub.trial_id == form.trial_id,
-                    MyTrialDataHub.source.isnot(None),
-                )
-                .distinct()
-                .order_by(MyTrialDataHub.source)
-            )
-            unique_sources = [
-                row[0] for row in sources_result.fetchall()
-                if row[0] and row[0].strip()
-            ]
+            sources_result = await db.execute(sources_q.distinct().order_by(MyTrialDataHub.source))
+            unique_sources = [row[0] for row in sources_result.fetchall() if row[0] and row[0].strip()]
 
             # Unique file_types
-            file_types_result = await db.execute(
-                select(MyTrialDataHub.file_type)
-                .where(
-                    MyTrialDataHub.trial_id == form.trial_id,
-                    MyTrialDataHub.file_type.isnot(None),
-                )
-                .distinct()
-                .order_by(MyTrialDataHub.file_type)
-            )
-            unique_file_types = [
-                row[0] for row in file_types_result.fetchall()
-                if row[0] and row[0].strip()
-            ]
+            file_types_result = await db.execute(file_types_q.distinct().order_by(MyTrialDataHub.file_type))
+            unique_file_types = [row[0] for row in file_types_result.fetchall() if row[0] and row[0].strip()]
 
             # Unique tags (unnest ARRAY column)
-            tags_result = await db.execute(
-                select(func.lower(func.unnest(MyTrialDataHub.tags)))
-                .where(MyTrialDataHub.trial_id == form.trial_id)
-                .distinct()
-            )
-            unique_tags = sorted([
-                row[0] for row in tags_result.fetchall()
-                if row[0] and row[0].strip()
-            ])
+            tags_result = await db.execute(tags_q.distinct())
+            unique_tags = sorted([row[0] for row in tags_result.fetchall() if row[0] and row[0].strip()])
 
             output = {
                 'categories': unique_categories,
