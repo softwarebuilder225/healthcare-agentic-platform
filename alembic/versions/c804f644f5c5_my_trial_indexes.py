@@ -137,6 +137,8 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_my_trial_sections_status', 'my_trial_sections', ['status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_sequence_order', 'my_trial_sections', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_is_active', 'my_trial_sections', ['is_active'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_sections_workflow_id', 'my_trial_sections', ['workflow_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_sections_workflow_type', 'my_trial_sections', ['workflow_type'], 'my_trials')
     
     # GIN indexes for JSONB and array fields
     op.execute("""
@@ -266,6 +268,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_ref_stages_workflow_id', 'ref_stages', ['workflow_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_stages_stage_type', 'ref_stages', ['stage_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_stages_sequence_order', 'ref_stages', ['sequence_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_stages_workflow_type', 'ref_stages', ['workflow_type'], 'my_trials')
     
     # GIN index for workflow_actions JSONB
     op.execute("""
@@ -691,6 +694,32 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_my_trial_team_section_access_is_active', 'my_trial_team_section_access', ['is_active'], 'my_trials')
     # Composite: WHERE team_id=X AND section_id IN(...) AND is_active=True
     create_index_if_not_exists('idx_my_trials_my_trial_team_section_access_team_section', 'my_trial_team_section_access', ['team_id', 'section_id', 'is_active'], 'my_trials')
+
+    # --------------------------------------------
+    # Indexes for My Trials Schema - Direct Content Tables
+    # --------------------------------------------
+
+    # direct_content_blocks table indexes
+    create_index_if_not_exists('idx_my_trials_direct_content_blocks_section_id', 'direct_content_blocks', ['section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_direct_content_blocks_section_current', 'direct_content_blocks', ['section_id', 'is_current', 'sequence_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_direct_content_blocks_is_current', 'direct_content_blocks', ['is_current'], 'my_trials')
+
+    # GIN index for block_metadata JSONB
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_direct_content_blocks_block_metadata_gin 
+        ON my_trials.direct_content_blocks USING GIN (block_metadata)
+    """)
+
+    # direct_content_activity table indexes
+    create_index_if_not_exists('idx_my_trials_direct_content_activity_block_id', 'direct_content_activity', ['block_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_direct_content_activity_section_id', 'direct_content_activity', ['section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_direct_content_activity_user_id', 'direct_content_activity', ['user_id'], 'my_trials')
+
+    # GIN index for action_metadata JSONB
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_direct_content_activity_action_metadata_gin 
+        ON my_trials.direct_content_activity USING GIN (action_metadata)
+    """)
 
 
 def downgrade() -> None:

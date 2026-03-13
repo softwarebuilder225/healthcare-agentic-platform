@@ -30,9 +30,9 @@ def upgrade() -> None:
                        name='moduletype', schema='my_trials', create_type=False)
     access_level = ENUM('deny', 'none', 'view', 'member', 'admin',
                         name='accesslevel', schema='my_trials', create_type=False)
-    section_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 
+    section_type = ENUM('general_information', 'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 
                         'schedule_activities', 'statistical_considerations',
-                        'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
+                        'csr_general_information', 'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
                         'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
                         'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', 
                         name='sectiontype', schema='my_trials', create_type=False)
@@ -48,7 +48,7 @@ def upgrade() -> None:
                            'nonclinical_overview_24', 'nonclinical_summaries_26', 'quality_overall_summary', 
                            'labeling_pack', 'adcom_briefing_book',
                            name='deliverabletype', schema='my_trials', create_type=False)
-    workflow_type = ENUM('section_approval', 'protocol_approval', 
+    workflow_type = ENUM('approval', 'direct', 
                          name='workflowtype', schema='my_trials', create_type=False)
     workflow_stage_type = ENUM('author', 'review', 'approve', 
                                name='workflowstagetype', schema='my_trials', create_type=False)
@@ -290,6 +290,7 @@ def upgrade() -> None:
     create_table_safely('ref_stages',
     [
         sa.Column('workflow_id', sa.Integer(), nullable=False),
+        sa.Column('workflow_type', workflow_type, nullable=False, server_default='approval'),
         sa.Column('stage_type', workflow_stage_type, nullable=False),
         sa.Column('sequence_order', sa.Integer(), nullable=True),
         sa.Column('stage_name', sa.String(255), nullable=False),
@@ -418,6 +419,8 @@ def upgrade() -> None:
         sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
         sa.Column('status', trial_status, nullable=False, server_default='initialized'),
         sa.Column('sequence_order', sa.Integer(), nullable=True),
+        sa.Column('workflow_id', sa.Integer(), nullable=True),
+        sa.Column('workflow_type', workflow_type, nullable=True),
         sa.Column('section_config', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
@@ -764,9 +767,61 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
+    # =============================================================================
+    # Direct Content Tables
+    # =============================================================================
+
+    create_table_safely('direct_content_blocks',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('section_id', sa.BigInteger(), nullable=False),
+        sa.Column('title', sa.String(500), nullable=True),
+        sa.Column('content', sa.Text(), nullable=False, server_default=''),
+        sa.Column('block_type', sa.String(50), nullable=False, server_default='text'),
+        sa.Column('sequence_order', sa.Integer(), nullable=False, server_default='0'),
+        sa.Column('is_current', sa.Boolean(), nullable=False, server_default='true'),
+        sa.Column('is_ai_generated', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('block_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
+    create_table_safely('direct_content_activity',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('block_id', sa.BigInteger(), nullable=False),
+        sa.Column('section_id', sa.BigInteger(), nullable=False),
+        sa.Column('action', sa.String(100), nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=True),
+        sa.Column('previous_content', sa.Text(), nullable=True),
+        sa.Column('action_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['block_id'], ['my_trials.direct_content_blocks.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='SET NULL'),
+    ],
+        schema='my_trials'
+    )
+
 
 def downgrade() -> None:
     # Drop tables in reverse dependency order
+    op.drop_table('direct_content_activity', schema='my_trials')
+    op.drop_table('direct_content_blocks', schema='my_trials')
     op.drop_table('stage_content_comment_anchors', schema='my_trials')
     op.drop_table('stage_content_comments', schema='my_trials')
     op.drop_table('stage_content_associations', schema='my_trials')
