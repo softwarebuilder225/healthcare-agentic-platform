@@ -7,8 +7,7 @@ in MEDIALIBRARY_BUCKET with trial-scoped paths.
 
 Storage Pattern:
 - Site Selection: S3 key format authenticated/my_trials/{trial_id}/modules/{module_id}/site_selection/sites/{site_id}/activities/{activity_id}/{uuid}_{filename}
-- Data Hub (new): S3 key format authenticated/my_trials/{trial_id}/data_hub/{uuid}/{filename}
-- Data Hub (legacy): S3 key format org/{org_id}/data_hub/{trial_id}/{uuid}/{filename}
+- Data Hub: S3 key format authenticated/my_trials/{trial_id}/data_hub/{uuid}/{filename}
 - Generated Docs: S3 key format authenticated/my_trials/{trial_id}/deliverables/{deliverable_id}/generated-documents/{filename}
 - Stored in: MEDIALIBRARY_BUCKET
 
@@ -61,8 +60,8 @@ def validate_path_security(s3_key: str) -> bool:
     if '..' in s3_key or s3_key.startswith('/'):
         return False
     
-    # All document paths must be trial-scoped (new format) or org-scoped (legacy data hub format)
-    if not s3_key.startswith('authenticated/my_trials/') and not s3_key.startswith('org/'):
+    # All document paths must be trial-scoped
+    if not s3_key.startswith('authenticated/my_trials/'):
         return False
     
     return True

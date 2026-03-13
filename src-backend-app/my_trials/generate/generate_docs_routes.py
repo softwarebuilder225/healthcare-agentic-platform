@@ -26,7 +26,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Body, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, desc
 from sqlalchemy.orm import selectinload
@@ -35,6 +35,7 @@ from common.auth.dependencies import CurrentUserContext
 from common.db.multi_db_dependencies import PortalDB, WebsiteDB
 from common.db.multi_db_session import get_multi_db_session
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
 from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStatus,
     AgentJobStepStatus,
@@ -90,6 +91,7 @@ async def _run_existing_doc_bg(
     connection_id: str,
     user_id: int,
     org_id: int,
+    data_hub_id: Optional[int] = None,
 ) -> None:
     """Background task: opens fresh DB sessions and runs the existing-doc pipeline."""
     from my_trials.generate.existing_doc.handler_existing_doc_generate import run_existing_doc_pipeline
@@ -103,17 +105,13 @@ async def _run_existing_doc_bg(
             connection_id=connection_id,
             user_id=user_id,
             org_id=org_id,
+            data_hub_id=data_hub_id,
         )
 
 
 # ============================================================================
 # Request / Response models
 # ============================================================================
-
-class StartExistingDocRequest(BaseModel):
-    """Body for POST /existing/start — uploaded_s3_key is required."""
-    uploaded_s3_key: str = Field(..., description="S3 key of the uploaded DOCX to patch")
-
 
 class SubmitAnswersRequest(BaseModel):
     """Body for PATCH /answer/{job_id}"""
@@ -298,16 +296,28 @@ async def force_start_new_doc(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    data_hub_id: int = Body(..., description="Data hub record ID whose S3 document is used as the DOCX template"),
 ) -> StandardResponse:
     """
     Force-start a fresh new-document generation job.
 
     Any currently active job is marked CANCELLED before the new job is created.
     Use when the user explicitly clicks "Regenerate" on a completed or failed job.
+    ``data_hub_id`` must point to a data hub record; its S3 document is used as
+    the DOCX template.
     """
     try:
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
+
+        # Validate the data hub record exists and resolve the S3 key upfront.
+        dh_result = await db_t.execute(
+            select(MyTrialDataHub).where(MyTrialDataHub.id == data_hub_id)
+        )
+        dh_record = dh_result.scalar_one_or_none()
+        if not dh_record:
+            raise HTTPException(status_code=404, detail=f"Data hub record {data_hub_id} not found")
+        template_s3_key: str = dh_record.s3_url
 
         await _cancel_active_jobs(db_t, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
 
@@ -315,6 +325,7 @@ async def force_start_new_doc(
             deliverable_id=deliverable_id,
             job_type=AgentJobType.GENERATE_NEW_DOC,
             status=AgentJobStatus.PENDING,
+            result={"data_hub_id": data_hub_id, "template_s3_key": template_s3_key},
             started_at=datetime.now(timezone.utc),
         )
         db_t.add(job)
@@ -334,7 +345,7 @@ async def force_start_new_doc(
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="New generation job started",
-            data={"job_id": job_id, "deliverable_id": deliverable_id},
+            data={"job_id": job_id, "deliverable_id": deliverable_id, "data_hub_id": data_hub_id},
         )
     except HTTPException:
         raise
@@ -423,21 +434,31 @@ async def enter_existing_doc(
 async def force_start_existing_doc(
     trial_id: int,
     deliverable_id: int,
-    request: StartExistingDocRequest,
     background_tasks: BackgroundTasks,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
+    data_hub_id: int = Body(..., description="Data hub record ID whose S3 document is used as the existing DOCX to patch"),
 ) -> StandardResponse:
     """
     Force-start a fresh existing-document patch job.
 
     Any currently active patch job is marked CANCELLED.
-    ``uploaded_s3_key`` must point to the DOCX already uploaded to S3.
+    ``data_hub_id`` must point to a data hub record; its S3 document is used as
+    the existing DOCX to patch.
     """
     try:
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
+
+        # Resolve the S3 key from the data hub record.
+        dh_result = await db_t.execute(
+            select(MyTrialDataHub).where(MyTrialDataHub.id == data_hub_id)
+        )
+        dh_record = dh_result.scalar_one_or_none()
+        if not dh_record:
+            raise HTTPException(status_code=404, detail=f"Data hub record {data_hub_id} not found")
+        uploaded_s3_key: str = dh_record.s3_url
 
         await _cancel_active_jobs(db_t, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
 
@@ -445,7 +466,7 @@ async def force_start_existing_doc(
             deliverable_id=deliverable_id,
             job_type=AgentJobType.PATCH_EXISTING_DOC,
             status=AgentJobStatus.PENDING,
-            result={"uploaded_s3_key": request.uploaded_s3_key},
+            result={"uploaded_s3_key": uploaded_s3_key, "data_hub_id": data_hub_id},
             started_at=datetime.now(timezone.utc),
         )
         db_t.add(job)
@@ -456,17 +477,18 @@ async def force_start_existing_doc(
         background_tasks.add_task(
             _run_existing_doc_bg,
             deliverable_id=deliverable_id,
-            uploaded_s3_key=request.uploaded_s3_key,
+            uploaded_s3_key=uploaded_s3_key,
             job_id=job_id,
             connection_id="",
             user_id=user_id,
             org_id=org_id,
+            data_hub_id=data_hub_id,
         )
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Existing-doc patch pipeline started",
-            data={"job_id": job_id, "deliverable_id": deliverable_id, "uploaded_s3_key": request.uploaded_s3_key},
+            data={"job_id": job_id, "deliverable_id": deliverable_id, "data_hub_id": data_hub_id},
         )
     except HTTPException:
         raise
@@ -594,6 +616,8 @@ async def submit_answers(
             )
         elif job.job_type == AgentJobType.PATCH_EXISTING_DOC:
             uploaded_s3_key = (job.result or {}).get("uploaded_s3_key", "")
+            stored_data_hub_id = (job.result or {}).get("data_hub_id")
+            logger.info("Scheduling existing-doc background task with data_hub_id=%s", stored_data_hub_id)
             background_tasks.add_task(
                 _run_existing_doc_bg,
                 deliverable_id=deliverable_id,
@@ -602,6 +626,7 @@ async def submit_answers(
                 connection_id="",
                 user_id=user_id,
                 org_id=org_id,
+                data_hub_id=stored_data_hub_id,
             )
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported job type: {job.job_type.value}")
