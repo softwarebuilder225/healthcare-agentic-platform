@@ -1,6 +1,18 @@
 {
   "reference_sections": [
     {
+      "section_uq_id": "csr_general_information",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "clinical_study_report",
+      "section_type": "csr_general_information",
+      "section_number": "0.0",
+      "title": "General Information",
+      "description": "Capture key study identification details including the CSR title, protocol number, study phase, sponsor name, investigational product, study dates, and a list of responsible parties including principal investigators and regulatory contacts.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 0
+    },
+    {
       "section_uq_id": "csr_synopsis",
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "clinical_study_report",
