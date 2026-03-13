@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialStage
 from common.sqlalchemy_models.my_trials._main.workflow import StageContentAssociation, DirectContentBlock
-from common.sqlalchemy_models.my_trials._main.enum import WorkflowType
+from common.sqlalchemy_models.my_trials._main.enum import WorkflowType, AccessLevel
 from common.sqlalchemy_models.user.user import User
 from common.permissions.permission_checker import PermissionChecker
 
@@ -88,8 +88,20 @@ async def handler(form: GetSectionWorkflowForm, db: DBSession):
             stage_type_to_id: Dict[str, int] = {
                 s.stage_type.value: s.id for s in stages if s.stage_type
             }
+            stage_type_to_sequence: Dict[str, int] = {
+                s.stage_type.value: s.sequence_order for s in stages if s.stage_type
+            }
 
             stage_ids = [s.id for s in stages]
+
+            # Get per-stage permissions for the requesting user (single cached call)
+            stage_perms = await checker.get_section_stage_permissions(
+                user_id=form.user_id,
+                org_id=form.org_id,
+                trial_id=form.trial_id,
+                section_id=form.section_id,
+            )
+
             assoc_map: Dict[int, StageContentAssociation] = {}
             if stage_ids:
                 assoc_result = await db.execute(
@@ -109,12 +121,19 @@ async def handler(form: GetSectionWorkflowForm, db: DBSession):
                 ]
                 enriched_actions = None
                 if stage.workflow_actions:
-                    enriched_actions = [
-                        {**action, "stage_id": stage_type_to_id.get(action.get("stage_type"))}
-                        for action in stage.workflow_actions
-                    ]
+                    enriched_actions = sorted(
+                        [
+                            {**action, "stage_id": stage_type_to_id.get(action.get("stage_type"))}
+                            for action in stage.workflow_actions
+                        ],
+                        key=lambda a: stage_type_to_sequence.get(a.get("stage_type"), 0),
+                    )
                 assoc = assoc_map.get(stage.id)
-                workflow_stages.append({
+                has_stage_access = (
+                    stage.id in stage_perms
+                    and stage_perms[stage.id] >= AccessLevel.MEMBER
+                )
+                stage_entry = {
                     "stage_id": stage.id,
                     "workflow_id": stage.workflow_id,
                     "stage_name": stage.stage_name,
@@ -124,7 +143,6 @@ async def handler(form: GetSectionWorkflowForm, db: DBSession):
                     "is_current": stage.is_current,
                     "is_locked": stage.is_locked,
                     "locked_by": stage.locked_by,
-                    "is_editable": stage.is_editable,
                     "needs_feedback": stage.needs_feedback,
                     "needs_comment": stage.needs_comment,
                     "needs_content": stage.needs_content,
@@ -133,10 +151,12 @@ async def handler(form: GetSectionWorkflowForm, db: DBSession):
                     "members": members,
                     "min_approvers": stage.min_approvers,
                     "max_approvers": stage.max_approvers,
-                    "workflow_actions": enriched_actions,
                     "content_id": assoc.content_id if assoc else None,
                     "association_id": assoc.id if assoc else None,
-                })
+                    "is_editable": stage.is_editable if has_stage_access else False,
+                    "workflow_actions": enriched_actions if has_stage_access else None,
+                }
+                workflow_stages.append(stage_entry)
 
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
@@ -210,6 +230,6 @@ if __name__ == "__main__":
         trial_id=1,
         module_id=1,
         deliverable_id=29,
-        section_id=59,
+        section_id=57,
     )
     print(test_handler(handler, req, stage='dev', db='t'))
