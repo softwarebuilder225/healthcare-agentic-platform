@@ -296,7 +296,7 @@ async def force_start_new_doc(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    data_hub_id: int = Body(..., description="Data hub record ID whose S3 document is used as the DOCX template"),
+    data_hub_id: int = Body(..., embed=True, description="Data hub record ID whose S3 document is used as the DOCX template"),
 ) -> StandardResponse:
     """
     Force-start a fresh new-document generation job.
@@ -438,7 +438,7 @@ async def force_start_existing_doc(
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    data_hub_id: int = Body(..., description="Data hub record ID whose S3 document is used as the existing DOCX to patch"),
+    data_hub_id: int = Body(..., embed=True, description="Data hub record ID whose S3 document is used as the existing DOCX to patch"),
 ) -> StandardResponse:
     """
     Force-start a fresh existing-document patch job.
