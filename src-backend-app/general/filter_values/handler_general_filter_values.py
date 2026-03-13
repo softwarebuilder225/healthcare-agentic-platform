@@ -14,6 +14,7 @@ from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBas
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, PriorityType
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             'site_selection',
             'site_selection_dashboard',
             'site_feasibility_dashboard',
+            'data_hub_dashboard',
         }
         db = db_t if module in _portal_modules else db_m
         
@@ -321,6 +323,42 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                 'deliverable_type': deliverable_uq_id
             }
 
+        elif module == 'data_hub_dashboard':
+            # Build base queries — optionally scoped to a specific trial
+            categories_q = select(MyTrialDataHub.category).where(MyTrialDataHub.category.isnot(None))
+            sources_q = select(MyTrialDataHub.source).where(MyTrialDataHub.source.isnot(None))
+            file_types_q = select(MyTrialDataHub.file_type).where(MyTrialDataHub.file_type.isnot(None))
+            tags_q = select(func.lower(func.unnest(MyTrialDataHub.tags)))
+
+            if form.trial_id:
+                categories_q = categories_q.where(MyTrialDataHub.trial_id == form.trial_id)
+                sources_q = sources_q.where(MyTrialDataHub.trial_id == form.trial_id)
+                file_types_q = file_types_q.where(MyTrialDataHub.trial_id == form.trial_id)
+                tags_q = tags_q.where(MyTrialDataHub.trial_id == form.trial_id)
+
+            # Unique categories
+            categories_result = await db.execute(categories_q.distinct().order_by(MyTrialDataHub.category))
+            unique_categories = [row[0] for row in categories_result.fetchall() if row[0] and row[0].strip()]
+
+            # Unique sources
+            sources_result = await db.execute(sources_q.distinct().order_by(MyTrialDataHub.source))
+            unique_sources = [row[0] for row in sources_result.fetchall() if row[0] and row[0].strip()]
+
+            # Unique file_types
+            file_types_result = await db.execute(file_types_q.distinct().order_by(MyTrialDataHub.file_type))
+            unique_file_types = [row[0] for row in file_types_result.fetchall() if row[0] and row[0].strip()]
+
+            # Unique tags (unnest ARRAY column)
+            tags_result = await db.execute(tags_q.distinct())
+            unique_tags = sorted([row[0] for row in tags_result.fetchall() if row[0] and row[0].strip()])
+
+            output = {
+                'categories': unique_categories,
+                'sources': unique_sources,
+                'file_types': unique_file_types,
+                'tags': unique_tags,
+            }
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
@@ -413,6 +451,17 @@ if __name__ == "__main__":
                 )
                 print("\nTesting content_sections (CSR):")
                 result = await handler(request_content_sections_csr, db_m, db_t)
+                print(result)
+
+                # Test data_hub_dashboard
+                request_data_hub_dashboard = GeneralFilterValuesForm(
+                    module="data_hub_dashboard",
+                    active_org_id=1,
+                    user_id=41,
+                    trial_id=5,
+                )
+                print("\nTesting data_hub_dashboard:")
+                result = await handler(request_data_hub_dashboard, db_m, db_t)
                 print(result)
 
     asyncio.run(run())
