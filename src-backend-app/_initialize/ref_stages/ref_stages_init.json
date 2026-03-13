@@ -2,6 +2,7 @@
   "reference_stages": [
     {
       "workflow_id": 1,
+      "workflow_type": "approval",
       "sequence_order": 1,
       "is_editable": true,
       "stage_type": "author",
@@ -13,6 +14,7 @@
     },
     {
       "workflow_id": 1,
+      "workflow_type": "approval",
       "sequence_order": 2,
       "stage_type": "review",
       "stage_name": "Reviewer",
@@ -21,9 +23,10 @@
         {"stage_type": "approve", "action_label": "Submit for Approval"},
         {"stage_type": "author", "action_label": "Request Changes"}
       ]
-      },
+    },
     {
       "workflow_id": 1,
+      "workflow_type": "approval",
       "sequence_order": 3,
       "stage_type": "approve",
       "stage_name": "Approver",
@@ -31,7 +34,17 @@
       "workflow_actions": [
         {"stage_type": "review", "action_label": "Send Back to Review"},
         {"stage_type": "approve", "action_label": "Approve"}
+      ]
+    },
+    {
+      "workflow_id": 2,
+      "workflow_type": "direct",
+      "sequence_order": 1,
+      "is_editable": true,
+      "stage_type": "author",
+      "stage_name": "Author",
+      "description": "Direct content authoring — no approval stages",
+      "workflow_actions": []
+    }
   ]
-  }
-]
 }

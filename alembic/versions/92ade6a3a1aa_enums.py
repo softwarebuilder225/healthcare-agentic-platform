@@ -31,8 +31,8 @@ def upgrade() -> None:
     create_enum_if_not_exists('accesslevel', ['deny', 'none', 'view', 'member', 'admin'], schema='my_trials')
     
     create_enum_if_not_exists('sectiontype', [
-        'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
-        'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
+        'general_information', 'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
+        'csr_general_information', 'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
         'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing',
         'generate_documents', 'generate_existing_documents', 'generate_documents_planner'
     ], schema='my_trials')
@@ -48,7 +48,7 @@ def upgrade() -> None:
         'quality_overall_summary', 'labeling_pack', 'adcom_briefing_book'
     ], schema='my_trials')
     
-    create_enum_if_not_exists('workflowtype', ['section_approval', 'protocol_approval'], schema='my_trials')
+    create_enum_if_not_exists('workflowtype', ['approval', 'direct'], schema='my_trials')
     
     create_enum_if_not_exists('workflowstagetype', ['author', 'review', 'approve'], schema='my_trials')
     

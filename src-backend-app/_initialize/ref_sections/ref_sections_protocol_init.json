@@ -1,6 +1,18 @@
 {
   "reference_sections": [
     {
+      "section_uq_id": "full_protocol_general_information",
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "full_protocol",
+      "section_type": "general_information",
+      "section_number": "0.0",
+      "title": "General Information",
+      "description": "Capture essential trial identification details including protocol title, version, date, sponsor information, investigational product name, and a list of responsible parties such as investigators and regulatory contacts.",
+      "is_virtual": false,
+      "auto_initialize": false,
+      "sequence_order": 0
+    },
+    {
       "section_uq_id": "full_protocol_objectives_endpoints",
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "full_protocol",

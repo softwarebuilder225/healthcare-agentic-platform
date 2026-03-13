@@ -6,7 +6,7 @@ from sqlalchemy import select, desc
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
-from common.sqlalchemy_models.my_trials._main.approval import StageContent, StageContentAssociation
+from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation
 from common.permissions.permission_checker import PermissionChecker
 
 logger = logging.getLogger(__name__)

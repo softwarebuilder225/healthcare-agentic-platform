@@ -7,7 +7,7 @@ from sqlalchemy.orm import aliased
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
-from common.sqlalchemy_models.my_trials._main.approval import StageContentAssociation
+from common.sqlalchemy_models.my_trials._main.workflow import StageContentAssociation
 from common.utils.utils_user_details import _get_user_details
 from common.permissions.permission_checker import PermissionChecker
 

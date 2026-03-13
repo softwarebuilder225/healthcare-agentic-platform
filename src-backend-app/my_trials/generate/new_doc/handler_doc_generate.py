@@ -31,7 +31,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobType,
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
-from common.sqlalchemy_models.my_trials._main.approval import StageContent, StageContentAssociation
+from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation
 from common.sqlalchemy_models.my_trials._main.enum import SectionType
 from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialDeliverable,
