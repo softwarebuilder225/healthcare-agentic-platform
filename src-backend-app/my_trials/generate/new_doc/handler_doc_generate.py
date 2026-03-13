@@ -17,6 +17,7 @@ resume_with_answers(...)          → None  (WS resume helper)
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Union
@@ -33,6 +34,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
 from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation
 from common.sqlalchemy_models.my_trials._main.enum import SectionType
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialDeliverable,
     MyTrialDeliverableContext,
@@ -58,6 +60,7 @@ class RunNewDocPipelineForm(BaseModel):
     connection_id: Optional[str] = Field("", description="Kept for backwards compat — events now go to all user connections via send_to_user")
     user_id: int
     org_id: int
+    data_hub_id: Optional[int] = Field(None, description="Data hub record ID whose S3 document is used as the DOCX template")
 
 
 # ============================================================================
@@ -72,6 +75,9 @@ async def handler(
     Testable entry point.  Called with ``db='t'`` via ``test_handler``.
     Uses the portal session for both ``db_t`` and ``db_m``.
     """
+    template_s3_key: Optional[str] = None
+    if form.data_hub_id is not None:
+        template_s3_key = await _resolve_data_hub_template(db_t, form.data_hub_id)
     await run_new_doc_pipeline(
         deliverable_id=form.deliverable_id,
         job_id=form.job_id,
@@ -80,6 +86,7 @@ async def handler(
         connection_id=form.connection_id,
         user_id=form.user_id,
         org_id=form.org_id,
+        template_s3_key=template_s3_key,
     )
 
 
@@ -228,6 +235,25 @@ async def _init_or_resume_job(
     return job
 
 
+async def _resolve_data_hub_template(db: AsyncSession, data_hub_id: int) -> str:
+    """
+    Return the S3 key stored in a MyTrialDataHub record.
+
+    Data hub uploads always go to MediaBucketS3Storage (MEDIALIBRARY_BUCKET) via
+    handler_my_trials_data_hub_add, so the s3_url field is always a media-library key.
+    fill_document_template downloads from that bucket when given a str key, so we
+    simply return the key here.
+
+    Raises ValueError if the record does not exist.
+    """
+    result = await db.execute(select(MyTrialDataHub).where(MyTrialDataHub.id == data_hub_id))
+    record = result.scalar_one_or_none()
+    if not record:
+        raise ValueError(f"Data hub record {data_hub_id} not found")
+    logger.info("Using data hub template — id=%s s3_key=%s", data_hub_id, record.s3_url)
+    return record.s3_url
+
+
 async def _run_template_patch_stage(
     *,
     job: AgentJob,
@@ -238,6 +264,7 @@ async def _run_template_patch_stage(
     deliverable_id: int,
     db: AsyncSession,
     connection_id: str,
+    data_hub_template_key: Optional[str] = None,
 ) -> str:
     """
     Assemble a RenderedDocument from the generated sections, resolve the DOCX
@@ -264,39 +291,43 @@ async def _run_template_patch_stage(
     )
 
     s3_client = MediaBucketS3Storage()
-    try:
-        template_key: Union[str, bytes] = await resolve_template_key(trial_id, module_id, deliverable_id, s3_client)
-    except RuntimeError:
-        logger.warning(
-            "No S3 template found for trial %s — building fallback template programmatically",
-            trial_id,
-        )
-        from datetime import date
-        from my_trials.generate.new_doc.doc_models import (
-            ClinicalTrialProtocol,
-            Section_ObjectivesEndpoints,
-            Section_StudyDesign,
-            Section_EligibilityCriteria,
-            Section_StudyIntervention,
-            Section_ScheduleOfActivities,
-            Section_StatisticalConsiderations,
-        )
-        from my_trials.generate.util.template_resolver import build_fallback_template
+    if data_hub_template_key is not None:
+        # Template explicitly selected from the data hub — use it directly.
+        template_key: Union[str, bytes] = data_hub_template_key
+    else:
+        try:
+            template_key = await resolve_template_key(trial_id, module_id, deliverable_id, s3_client)
+        except RuntimeError:
+            logger.warning(
+                "No S3 template found for trial %s — building fallback template programmatically",
+                trial_id,
+            )
+            from datetime import date
+            from my_trials.generate.new_doc.doc_models import (
+                ClinicalTrialProtocol,
+                Section_ObjectivesEndpoints,
+                Section_StudyDesign,
+                Section_EligibilityCriteria,
+                Section_StudyIntervention,
+                Section_ScheduleOfActivities,
+                Section_StatisticalConsiderations,
+            )
+            from my_trials.generate.util.template_resolver import build_fallback_template
 
-        fallback_protocol = ClinicalTrialProtocol(
-            protocol_number=protocol_info.protocol_uq_id,
-            protocol_version=protocol_info.protocol_version_name,
-            protocol_date=date.today(),
-            study_title=protocol_info.trial_title or f"Trial {trial_id}",
-            sponsor=protocol_info.organization_name or "Unknown Sponsor",
-            section_objectives_endpoints=Section_ObjectivesEndpoints(),
-            section_study_design=Section_StudyDesign(),
-            section_eligibility_criteria=Section_EligibilityCriteria(),
-            section_study_intervention=Section_StudyIntervention(),
-            section_schedule_activities=Section_ScheduleOfActivities(),
-            section_statistical=Section_StatisticalConsiderations(),
-        )
-        template_key = build_fallback_template(fallback_protocol)
+            fallback_protocol = ClinicalTrialProtocol(
+                protocol_number=protocol_info.protocol_uq_id,
+                protocol_version=protocol_info.protocol_version_name,
+                protocol_date=date.today(),
+                study_title=protocol_info.trial_title or f"Trial {trial_id}",
+                sponsor=protocol_info.organization_name or "Unknown Sponsor",
+                section_objectives_endpoints=Section_ObjectivesEndpoints(),
+                section_study_design=Section_StudyDesign(),
+                section_eligibility_criteria=Section_EligibilityCriteria(),
+                section_study_intervention=Section_StudyIntervention(),
+                section_schedule_activities=Section_ScheduleOfActivities(),
+                section_statistical=Section_StatisticalConsiderations(),
+            )
+            template_key = build_fallback_template(fallback_protocol)
 
     loop = asyncio.get_event_loop()
     output_key: str = await loop.run_in_executor(
@@ -318,6 +349,7 @@ async def run_new_doc_pipeline(
     connection_id: str,
     user_id: int,
     org_id: int,
+    template_s3_key: Optional[str] = None,
 ) -> None:
     """
     Orchestrate the new-document generation pipeline.
@@ -442,6 +474,9 @@ async def run_new_doc_pipeline(
         job.current_stage = AgentJobStepStage.TEMPLATE_PATCH
         await db_t.flush()
 
+        # Use explicit key passed in, or fall back to snapshot in job.result (WebSocket resume path).
+        resolved_template_key: Optional[str] = template_s3_key or (job.result or {}).get("template_s3_key")
+
         output_key = await _run_template_patch_stage(
             job=job,
             sections=reviewed_sections,
@@ -451,12 +486,38 @@ async def run_new_doc_pipeline(
             deliverable_id=deliverable_id,
             db=db_t,
             connection_id=connection_id,
+            data_hub_template_key=resolved_template_key,
         )
 
         # ── Done ───────────────────────────────────────────────────────────────
         job.status = AgentJobStatus.COMPLETED
         job.completed_at = datetime.now(timezone.utc)
         job.result = {**(job.result or {}), "output_s3_key": output_key}
+
+        # ── Save generated document to the data hub ────────────────────────────
+        output_filename = output_key.rsplit("/", 1)[-1]
+        content_hash = hashlib.sha256(output_key.encode()).hexdigest()
+        data_hub_entry = MyTrialDataHub(
+            trial_id=trial_id,
+            source_id_hash=hashlib.sha256(f"generated:{deliverable_id}:{output_key}".encode()).hexdigest(),
+            s3_url=output_key,
+            source_content_hash=content_hash,
+            title=f"Generated document — {protocol_info.protocol_version_name}",
+            file_name=output_filename,
+            file_type="docx",
+            category="Regulatory Document",
+            source="System",
+        )
+        db_t.add(data_hub_entry)
+        await db_t.flush()  # populate data_hub_entry.id
+
+        db_t.add(MyTrialDataHubAssociations(
+            data_hub_id=data_hub_entry.id,
+            trial_id=trial_id,
+            module_id=int(protocol_info.module_id),
+            deliverable_id=deliverable_id,
+        ))
+
         await db_t.commit()
         await websocket_manager.send_to_user(
             org_id=org_id,
@@ -543,6 +604,7 @@ if __name__ == "__main__":
         job_id=None,
         user_id=1,
         org_id=1,
+        data_hub_id=21,
     )
 
     result = test_handler(handler, req, stage='dev', db='t')
