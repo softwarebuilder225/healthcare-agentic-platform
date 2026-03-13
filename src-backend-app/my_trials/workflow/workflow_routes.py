@@ -67,12 +67,14 @@ async def advance_stage(
     return await stage_advance_handler(request_data, db_t)
 
 
-@workflow_router.get("/activity/list/{section_id}/{stage_id}/{trial_id}")
+@workflow_router.get("/activity/list/{trial_id}/{module_id}/{deliverable_id}/{section_id}/{stage_id}")
 async def get_activity_list(
     user_context: CurrentUserContext,
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    trial_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB,
 ):
@@ -80,20 +82,24 @@ async def get_activity_list(
     request_data = GetActivityListForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
         section_id=section_id,
         stage_id=stage_id,
-        trial_id=trial_id,
     )
     return await activity_list_handler(request_data, db_t)
 
 
-@workflow_router.get("/activity/detail/{association_id}/{section_id}/{stage_id}/{trial_id}")
+@workflow_router.get("/activity/detail/{association_id}/{trial_id}/{module_id}/{deliverable_id}/{section_id}/{stage_id}")
 async def get_activity_detail(
     user_context: CurrentUserContext,
     association_id: int,
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    trial_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB,
     include_comments: bool = False,
@@ -103,9 +109,11 @@ async def get_activity_detail(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
         association_id=association_id,
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
         section_id=section_id,
         stage_id=stage_id,
-        trial_id=trial_id,
         include_comments=include_comments,
     )
     return await activity_detail_handler(request_data, db_t)
@@ -155,9 +163,11 @@ async def unlock_stage(
 # CONTENT ROUTES
 # ================================================
 
-@workflow_router.get("/content/detail/{deliverable_id}/{section_id}/{stage_id}")
+@workflow_router.get("/content/detail/{trial_id}/{module_id}/{deliverable_id}/{section_id}/{stage_id}")
 async def get_content_detail(
     user_context: CurrentUserContext,
+    trial_id: int,
+    module_id: int,
     deliverable_id: int,
     section_id: int,
     stage_id: int,
@@ -169,6 +179,8 @@ async def get_content_detail(
     request_data = GetContentForm(
         user_id=user_context['user_id'],
         org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
         deliverable_id=deliverable_id,
         section_id=section_id,
         stage_id=stage_id,
@@ -267,12 +279,14 @@ async def delete_section_comment(
     return await delete_comment_handler(request_data, db_t)
 
 
-@workflow_router.get("/comments/detail/{section_id}/{stage_id}/{trial_id}")
+@workflow_router.get("/comments/detail/{trial_id}/{module_id}/{deliverable_id}/{section_id}/{stage_id}")
 async def get_section_comments(
     user_context: CurrentUserContext,
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    trial_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB,
     association_id: Optional[int] = None,
@@ -284,6 +298,8 @@ async def get_section_comments(
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
         trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
         section_id=section_id,
         stage_id=stage_id,
         association_id=association_id,
@@ -292,12 +308,14 @@ async def get_section_comments(
     return await get_comments_handler(request_data, db_t)
 
 
-@workflow_router.get("/feedback/detail/{section_id}/{stage_id}/{trial_id}")
+@workflow_router.get("/feedback/detail/{trial_id}/{module_id}/{deliverable_id}/{section_id}/{stage_id}")
 async def get_section_feedbacks(
     user_context: CurrentUserContext,
+    trial_id: int,
+    module_id: int,
+    deliverable_id: int,
     section_id: int,
     stage_id: int,
-    trial_id: int,
     db_m: WebsiteDB,
     db_t: PortalDB,
     association_id: Optional[int] = None,
@@ -309,6 +327,8 @@ async def get_section_feedbacks(
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
         trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
         section_id=section_id,
         stage_id=stage_id,
         association_id=association_id,
