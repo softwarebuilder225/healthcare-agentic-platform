@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.my_trial_team_access import MyTrialTeamMember
 
 
@@ -33,6 +34,7 @@ async def handler(form: RemoveTeamMemberForm, db: AsyncSession) -> StandardRespo
     Returns:
         StandardResponse confirming removal
     """
+    checker = PermissionChecker(db)
     try:
         result = await db.execute(
             select(MyTrialTeamMember).where(
@@ -52,6 +54,7 @@ async def handler(form: RemoveTeamMemberForm, db: AsyncSession) -> StandardRespo
 
         member.is_active = False
         await db.commit()
+        await checker.invalidate_user_cache(form.target_user_id, form.target_org_id, form.trial_id)
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -76,11 +79,11 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = RemoveTeamMemberForm(
-        trial_id=1,
-        team_id=1,
-        target_user_id=1,
+        trial_id=5,
+        team_id=7,
+        target_user_id=33,
         target_org_id=1,
-        user_id=1,
+        user_id=61,
         org_id=1
     )
 
