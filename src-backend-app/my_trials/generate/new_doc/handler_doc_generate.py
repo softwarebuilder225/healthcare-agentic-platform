@@ -7,9 +7,9 @@ Public exports
 --------------
 RunNewDocPipelineForm             — request form DTO
 handler(form, db_t, db_m)         — testable entry point (use db='mt' with test_handler)
-ProtocolInfo                      — protocol metadata DTO
+TrialInfo                         — trial metadata DTO
 SectionContext                    — per-section content DTO (from DB)
-get_protocol_information(...)     → Optional[ProtocolInfo]
+get_trial_information(...)        → Optional[Tuple[TrialInfo, int]]
 get_section_contexts(...)         → List[SectionContext]
 run_new_doc_pipeline(...)         → None  (called by handler)
 resume_with_answers(...)          → None  (WS resume helper)
@@ -20,7 +20,7 @@ import asyncio
 import hashlib
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, select
@@ -32,8 +32,8 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobType,
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
-from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation
-from common.sqlalchemy_models.my_trials._main.enum import SectionType
+from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation, DirectContentBlock
+from common.sqlalchemy_models.my_trials._main.enum import SectionType, WorkflowType
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import (
     MyTrialDeliverable,
@@ -95,12 +95,12 @@ async def handler(
 # DTOs  (imported by stage modules and the existing-doc pipeline)
 # ============================================================================
 
-class ProtocolInfo(BaseModel):
-    """Protocol metadata DTO."""
+class TrialInfo(BaseModel):
+    """Trial metadata DTO."""
     deliverable_id: int
+    deliverable_type: str
     protocol_uq_id: str
     trial_id: str
-    module_id: int
     protocol_version_name: str
     status: str
     tags: List[str]
@@ -124,12 +124,12 @@ class SectionContext(BaseModel):
 # DB helpers
 # ============================================================================
 
-async def get_protocol_information(
+async def get_trial_information(
     db: AsyncSession,
     deliverable_id: int,
     org_id: int,
-) -> Optional[ProtocolInfo]:
-    """Fetch protocol metadata from the database."""
+) -> Optional[Tuple[TrialInfo, int]]:
+    """Fetch trial metadata from the database. Returns (TrialInfo, module_id)."""
     deliverable_result = await db.execute(
         select(MyTrialDeliverable).where(MyTrialDeliverable.id == deliverable_id)
     )
@@ -147,28 +147,29 @@ async def get_protocol_information(
         tc.info_content for tc in trial_contexts if tc.info_content and tc.info_content.strip()
     ]
 
-    trial_info_result = await db.execute(
+    my_trial_result = await db.execute(
         select(MyTrial).where(MyTrial.id == deliverable.trial_id)
     )
-    trial_info = trial_info_result.scalar_one_or_none()
+    my_trial = my_trial_result.scalar_one_or_none()
 
     org_result = await db.execute(select(Organization.name).where(Organization.id == org_id))
     org_name = org_result.scalars().first()
 
-    return ProtocolInfo(
+    trial_info = TrialInfo(
         deliverable_id=deliverable.id,
+        deliverable_type=deliverable.deliverable_type.value,
         protocol_uq_id=f"PROT-{deliverable.id}",
         trial_id=str(deliverable.trial_id),
-        module_id=int(deliverable.module_id),
         protocol_version_name=deliverable.deliverable_name,
         status=deliverable.status.value,
         tags=deliverable.tags or [],
         notes=deliverable.notes,
-        trial_title=trial_info.trial_title if trial_info else None,
-        conditions=trial_info.conditions or [] if trial_info else [],
+        trial_title=my_trial.trial_title if my_trial else None,
+        conditions=my_trial.conditions or [] if my_trial else [],
         trial_info="\n\n".join(trial_info_parts) or None,
         organization_name=org_name,
     )
+    return trial_info, int(deliverable.module_id)
 
 
 async def get_section_contexts(
@@ -204,6 +205,72 @@ async def get_section_contexts(
         )
         for row in result.fetchall()
     ]
+
+
+async def get_direct_section_contexts(
+    db: AsyncSession,
+    deliverable_id: int,
+) -> List[SectionContext]:
+    """Fetch all current direct-workflow content blocks for this deliverable.
+
+    Sections with ``workflow_type = 'direct'`` store their content as ordered
+    ``DirectContentBlock`` rows instead of ``StageContent``.  Each block has an
+    optional ``title`` and a ``content`` body.  This helper serialises all
+    current blocks for each such section into a single formatted string and
+    returns them as ``SectionContext`` objects so downstream stages receive them
+    identically to approval-workflow sections.
+    """
+    result = await db.execute(
+        select(
+            MyTrialSection.id.label("section_id"),
+            MyTrialSection.section_type,
+            MyTrialSection.section_name,
+            MyTrialSection.sequence_order,
+            DirectContentBlock.title,
+            DirectContentBlock.content,
+            DirectContentBlock.sequence_order.label("block_order"),
+        )
+        .join(DirectContentBlock, DirectContentBlock.section_id == MyTrialSection.id)
+        .where(
+            and_(
+                MyTrialSection.deliverable_id == deliverable_id,
+                MyTrialSection.workflow_type == WorkflowType.DIRECT,
+                DirectContentBlock.is_current == True,  # noqa: E712
+            )
+        )
+        .order_by(MyTrialSection.sequence_order, DirectContentBlock.sequence_order)
+    )
+    rows = result.fetchall()
+
+    # Group blocks by section, preserving section ordering
+    from collections import OrderedDict
+    sections_map: OrderedDict = OrderedDict()
+    for row in rows:
+        if row.section_id not in sections_map:
+            sections_map[row.section_id] = {
+                "section_type": row.section_type,
+                "section_name": row.section_name,
+                "section_number": row.sequence_order,
+                "blocks": [],
+            }
+        sections_map[row.section_id]["blocks"].append((row.title, row.content))
+
+    contexts = []
+    for section_id, meta in sections_map.items():
+        block_parts = [
+            f"## {title}\n{content}" if title else content
+            for title, content in meta["blocks"]
+        ]
+        contexts.append(
+            SectionContext(
+                section_id=section_id,
+                section_type=meta["section_type"],
+                section_name=meta["section_name"],
+                section_number=meta["section_number"],
+                content="\n\n".join(block_parts),
+            )
+        )
+    return contexts
 
 
 # ============================================================================
@@ -258,7 +325,7 @@ async def _run_template_patch_stage(
     *,
     job: AgentJob,
     sections: Dict[str, Any],
-    protocol_info: ProtocolInfo,
+    trial_info: TrialInfo,
     trial_id: int,
     module_id: int,
     deliverable_id: int,
@@ -283,51 +350,19 @@ async def _run_template_patch_stage(
     ]
 
     document = RenderedDocument(
-        document_title=protocol_info.trial_title,
-        document_number=protocol_info.protocol_uq_id,
-        document_version=protocol_info.protocol_version_name,
-        sponsor=protocol_info.organization_name,
+        document_title=trial_info.trial_title,
+        document_number=trial_info.protocol_uq_id,
+        document_version=trial_info.protocol_version_name,
+        sponsor=trial_info.organization_name,
         sections=ordered_sections,
     )
 
     s3_client = MediaBucketS3Storage()
     if data_hub_template_key is not None:
         # Template explicitly selected from the data hub — use it directly.
-        template_key: Union[str, bytes] = data_hub_template_key
+        template_key: str = data_hub_template_key
     else:
-        try:
-            template_key = await resolve_template_key(trial_id, module_id, deliverable_id, s3_client)
-        except RuntimeError:
-            logger.warning(
-                "No S3 template found for trial %s — building fallback template programmatically",
-                trial_id,
-            )
-            from datetime import date
-            from my_trials.generate.new_doc.doc_models import (
-                ClinicalTrialProtocol,
-                Section_ObjectivesEndpoints,
-                Section_StudyDesign,
-                Section_EligibilityCriteria,
-                Section_StudyIntervention,
-                Section_ScheduleOfActivities,
-                Section_StatisticalConsiderations,
-            )
-            from my_trials.generate.util.template_resolver import build_fallback_template
-
-            fallback_protocol = ClinicalTrialProtocol(
-                protocol_number=protocol_info.protocol_uq_id,
-                protocol_version=protocol_info.protocol_version_name,
-                protocol_date=date.today(),
-                study_title=protocol_info.trial_title or f"Trial {trial_id}",
-                sponsor=protocol_info.organization_name or "Unknown Sponsor",
-                section_objectives_endpoints=Section_ObjectivesEndpoints(),
-                section_study_design=Section_StudyDesign(),
-                section_eligibility_criteria=Section_EligibilityCriteria(),
-                section_study_intervention=Section_StudyIntervention(),
-                section_schedule_activities=Section_ScheduleOfActivities(),
-                section_statistical=Section_StatisticalConsiderations(),
-            )
-            template_key = build_fallback_template(fallback_protocol)
+        template_key = await resolve_template_key(trial_info.deliverable_type, s3_client)
 
     loop = asyncio.get_event_loop()
     output_key: str = await loop.run_in_executor(
@@ -372,12 +407,15 @@ async def run_new_doc_pipeline(
     job: Optional[AgentJob] = None
     try:
         # ── Stage 0: data fetch ───────────────────────────────────────────────
-        protocol_info = await get_protocol_information(db_t, deliverable_id, org_id)
-        if not protocol_info:
-            raise ValueError(f"Protocol not found for deliverable {deliverable_id}")
+        result = await get_trial_information(db_t, deliverable_id, org_id)
+        if not result:
+            raise ValueError(f"Trial not found for deliverable {deliverable_id}")
+        trial_info, module_id = result
 
-        trial_id = int(protocol_info.trial_id)
+        trial_id = int(trial_info.trial_id)
         section_contexts = await get_section_contexts(db_t, deliverable_id)
+        direct_contexts = await get_direct_section_contexts(db_t, deliverable_id)
+        section_contexts = section_contexts + direct_contexts
 
         job = await _init_or_resume_job(
             db=db_t,
@@ -410,7 +448,7 @@ async def run_new_doc_pipeline(
         plan = await run_planning_stage(
             job=job,
             trial_id=trial_id,
-            protocol_info=protocol_info,
+            trial_info=trial_info,
             section_contexts=section_contexts,
             db=db_t,
             kb_service=kb_service,
@@ -445,7 +483,7 @@ async def run_new_doc_pipeline(
             job=job,
             trial_id=trial_id,
             plan=plan,
-            protocol_info=protocol_info,
+            trial_info=trial_info,
             section_contexts=section_contexts,
             db=db_t,
             kb_service=kb_service,
@@ -480,9 +518,9 @@ async def run_new_doc_pipeline(
         output_key = await _run_template_patch_stage(
             job=job,
             sections=reviewed_sections,
-            protocol_info=protocol_info,
+            trial_info=trial_info,
             trial_id=trial_id,
-            module_id=int(protocol_info.module_id),
+            module_id=module_id,
             deliverable_id=deliverable_id,
             db=db_t,
             connection_id=connection_id,
@@ -502,7 +540,7 @@ async def run_new_doc_pipeline(
             source_id_hash=hashlib.sha256(f"generated:{deliverable_id}:{output_key}".encode()).hexdigest(),
             s3_url=output_key,
             source_content_hash=content_hash,
-            title=f"Generated document — {protocol_info.protocol_version_name}",
+            title=f"Generated document — {trial_info.protocol_version_name}",
             file_name=output_filename,
             file_type="docx",
             category="Regulatory Document",
@@ -514,7 +552,7 @@ async def run_new_doc_pipeline(
         db_t.add(MyTrialDataHubAssociations(
             data_hub_id=data_hub_entry.id,
             trial_id=trial_id,
-            module_id=int(protocol_info.module_id),
+            module_id=module_id,
             deliverable_id=deliverable_id,
         ))
 

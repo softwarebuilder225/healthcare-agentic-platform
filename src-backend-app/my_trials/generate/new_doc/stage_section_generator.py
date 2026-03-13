@@ -40,7 +40,7 @@ from my_trials.generate.new_doc.doc_models import DocumentSectionContent
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-    from my_trials.generate.new_doc.handler_doc_generate import ProtocolInfo, SectionContext
+    from my_trials.generate.new_doc.handler_doc_generate import TrialInfo, SectionContext
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ async def run_section_generation_stage(
     job: "AgentJob",
     trial_id: int,
     plan: GenerationPlan,
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     db: AsyncSession,
     db_type: str = "portal",
@@ -80,7 +80,7 @@ async def run_section_generation_stage(
     # Resolve agent_type from DB for each section_id we know about
     agent_type_by_section_id = await _resolve_agent_types(
         db=db,
-        deliverable_id=protocol_info.deliverable_id,
+        deliverable_id=trial_info.deliverable_id,
         section_ids=[sc.section_id for sc in section_contexts],
     )
 
@@ -110,7 +110,7 @@ async def run_section_generation_stage(
                 strategy=strategy,
                 section_ctx=section_ctx,
                 agent_type=agent_type,
-                protocol_info=protocol_info,
+                trial_info=trial_info,
                 db_type=db_type,
                 kb_service=kb_service,
                 connection_id=connection_id,
@@ -174,7 +174,7 @@ async def _run_one_section(
     strategy: SectionStrategy,
     section_ctx: "SectionContext",
     agent_type: str,
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     db_type: str,
     kb_service: "KnowledgeBaseService",
     connection_id: str,
@@ -245,7 +245,7 @@ async def _run_one_section(
 
             deps = await make_doc_section_deps(
                 db_session=db,
-                deliverable_id=protocol_info.deliverable_id,
+                deliverable_id=trial_info.deliverable_id,
                 trial_id=trial_id,
                 org_id=org_id,
                 user_id=user_id,
@@ -255,10 +255,10 @@ async def _run_one_section(
                 connection_id=connection_id,
                 agent_type=agent_type,
                 section_id=section_ctx.section_id,
-                section_context=_build_section_context(protocol_info, section_ctx, strategy, user_answers=user_answers),
+                section_context=_build_section_context(trial_info, section_ctx, strategy, user_answers=user_answers),
             )
 
-            prompt = _build_section_prompt(protocol_info, section_ctx, strategy, user_answers=user_answers)
+            prompt = _build_section_prompt(trial_info, section_ctx, strategy, user_answers=user_answers)
             section, thinking_steps = await agent.run(deps, prompt)
 
             if uncertain_all:
@@ -326,16 +326,16 @@ async def _run_one_section(
 # ============================================================================
 
 def _build_section_context(
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_ctx: "SectionContext",
     strategy: SectionStrategy,
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
-    parts = [
-        f"Trial: {protocol_info.trial_title or 'Untitled'}",
-        f"Conditions: {', '.join(protocol_info.conditions) if protocol_info.conditions else 'N/A'}",
-        f"Section: {section_ctx.section_name}",
-    ]
+    parts = [f"Section: {section_ctx.section_name}"]
+    if trial_info.trial_title:
+        parts.insert(0, f"Trial: {trial_info.trial_title}")
+    if trial_info.conditions:
+        parts.insert(1 if trial_info.trial_title else 0, f"Conditions: {', '.join(trial_info.conditions)}")
     if section_ctx.content:
         parts.append(f"\nApproved draft:\n{section_ctx.content[:3000]}")
     if strategy.search_hints:
@@ -347,7 +347,7 @@ def _build_section_context(
 
 
 def _build_section_prompt(
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_ctx: "SectionContext",
     strategy: SectionStrategy,
     user_answers: Optional[Dict[str, Any]] = None,
@@ -367,16 +367,20 @@ def _build_section_prompt(
         qa_lines = "\n".join(f"  Q{idx}: {answer}" for idx, answer in user_answers.items())
         user_answers_section = f"\n\n## User-Provided Context\nThe following answers were supplied by the user to fill gaps identified during planning.\nUse them as authoritative inputs when generating this section.\n{qa_lines}"
 
+    ctx_lines = []
+    if trial_info.trial_title:
+        ctx_lines.append(f"- Title      : {trial_info.trial_title}")
+    if trial_info.conditions:
+        ctx_lines.append(f"- Conditions : {', '.join(trial_info.conditions)}")
+    trial_ctx_block = "\n".join(ctx_lines)
+
     return f"""Generate the '{section_name}' section for a regulatory document.
 
 ## Trial Context
-- Title      : {protocol_info.trial_title or 'Not specified'}
-- Document ID: {protocol_info.protocol_uq_id}
-- Conditions : {', '.join(protocol_info.conditions) if protocol_info.conditions else 'Not specified'}
-- Organisation: {protocol_info.organization_name or 'Not specified'}
+{trial_ctx_block}
 
 ## Background
-{protocol_info.trial_info or 'No additional context.'}{user_answers_section}
+{trial_info.trial_info or 'No additional context.'}{user_answers_section}
 
 ## Approved Draft from Database
 {db_content}

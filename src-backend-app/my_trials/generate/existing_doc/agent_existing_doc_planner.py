@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     from my_trials.generate.new_doc.handler_doc_generate import (
-        ProtocolInfo,
+        TrialInfo,
         SectionContext,
     )
 
@@ -45,7 +45,7 @@ async def run_existing_doc_planning_stage(
     *,
     job: "AgentJob",
     trial_id: int,
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     uploaded_s3_key: str,
     db: AsyncSession,
@@ -89,12 +89,12 @@ async def run_existing_doc_planning_stage(
         doc_text = await _extract_docx_text(uploaded_s3_key)
 
         # ── Build comparison prompt ───────────────────────────────────────────
-        prompt = _build_existing_doc_prompt(protocol_info, section_contexts, doc_text)
+        prompt = _build_existing_doc_prompt(trial_info, section_contexts, doc_text)
 
-        # ── Run the planning agent ────────────────────────────────────────────
+        # ── Run the planning agent ────────────────────────────────────────────────
         deps = await make_existing_doc_planner_deps(
             db_session=db,
-            deliverable_id=protocol_info.deliverable_id,
+            deliverable_id=trial_info.deliverable_id,
             trial_id=trial_id,
             org_id=org_id,
             user_id=user_id,
@@ -162,7 +162,7 @@ async def _extract_docx_text(s3_key: str) -> str:
 
 
 def _build_existing_doc_prompt(
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     uploaded_doc_text: str,
 ) -> str:
@@ -174,9 +174,7 @@ def _build_existing_doc_prompt(
     return f"""You are a medical-writing expert performing a surgical document review.
 
 ## Trial Information
-- Title    : {protocol_info.trial_title or 'Not specified'}
-- Protocol : {protocol_info.protocol_uq_id}
-- Version  : {protocol_info.protocol_version_name}
+- Title    : {trial_info.trial_title or 'Not specified'}
 
 ## Uploaded Document (extracted text)
 {uploaded_doc_text[:8000]}

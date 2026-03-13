@@ -40,10 +40,11 @@ from common.utils.utils_websocket import websocket_manager, Message
 from common.utils.config_settings import get_settings
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials.generate.new_doc.handler_doc_generate import (
-    ProtocolInfo,
+    TrialInfo,
     SectionContext,
-    get_protocol_information,
+    get_trial_information,
     get_section_contexts,
+    get_direct_section_contexts,
 )
 
 logger = logging.getLogger(__name__)
@@ -131,8 +132,13 @@ async def run_existing_doc_pipeline(
         )
         await db_t.commit()
 
-        protocol_info = await get_protocol_information(db_t, deliverable_id, org_id)
+        result = await get_trial_information(db_t, deliverable_id, org_id)
+        if not result:
+            raise ValueError(f"Trial not found for deliverable {deliverable_id}")
+        trial_info, module_id = result
         section_contexts = await get_section_contexts(db_t, deliverable_id)
+        direct_contexts = await get_direct_section_contexts(db_t, deliverable_id)
+        section_contexts = section_contexts + direct_contexts
         kb_service = KnowledgeBaseService(db_t, deliverable_id)
 
         _steps_result = await db_t.execute(
@@ -161,8 +167,8 @@ async def run_existing_doc_pipeline(
 
             plan = await run_existing_doc_planning_stage(
                 job=job,
-                trial_id=protocol_info.trial_id,
-                protocol_info=protocol_info,
+                trial_id=trial_info.trial_id,
+                trial_info=trial_info,
                 section_contexts=section_contexts,
                 uploaded_s3_key=ctx_s3_key,
                 db=db_t,
@@ -253,7 +259,8 @@ async def run_existing_doc_pipeline(
                 uncertain_by_section=uncertain_by_section,
                 uploaded_s3_key=uploaded_s3_key_for_patch,
                 section_contexts=section_contexts,
-                protocol_info=protocol_info,
+                trial_info=trial_info,
+                module_id=module_id,
                 deliverable_id=deliverable_id,
                 db=db_t,
                 user_id=user_id,
@@ -263,8 +270,9 @@ async def run_existing_doc_pipeline(
             # ── Save output document to the data hub ──────────────────────────
             output_s3_key: Optional[str] = (job.result or {}).get("output_s3_key")
             if output_s3_key:
-                trial_id = int(protocol_info.trial_id)
+                trial_id = int(trial_info.trial_id)
                 output_filename = output_s3_key.rsplit("/", 1)[-1]
+                source_doc_name = uploaded_s3_key_for_patch.rsplit("/", 1)[-1]
 
                 # Hash the actual document bytes for dedup and content integrity.
                 from common.media.storage import MediaBucketS3Storage
@@ -285,7 +293,7 @@ async def run_existing_doc_pipeline(
                         source_id_hash=hashlib.sha256(f"patched:{deliverable_id}:{output_s3_key}".encode()).hexdigest(),
                         s3_url=output_s3_key,
                         source_content_hash=content_hash,
-                        title=f"Patched document — {protocol_info.protocol_version_name}",
+                        title=f"Patched document — {source_doc_name}",
                         file_name=output_filename,
                         file_type="docx",
                         category="Regulatory Document",
@@ -296,7 +304,7 @@ async def run_existing_doc_pipeline(
                     db_t.add(MyTrialDataHubAssociations(
                         data_hub_id=data_hub_entry.id,
                         trial_id=trial_id,
-                        module_id=int(protocol_info.module_id),
+                        module_id=module_id,
                         deliverable_id=deliverable_id,
                     ))
 
@@ -423,7 +431,8 @@ async def _run_selective_patch_stage(
     uncertain_by_section: Dict[str, List[str]],
     uploaded_s3_key: str,
     section_contexts: List[SectionContext],
-    protocol_info: ProtocolInfo,
+    trial_info: TrialInfo,
+    module_id: int,
     deliverable_id: int,
     db: AsyncSession,
     user_id: int,
@@ -469,10 +478,10 @@ async def _run_selective_patch_stage(
             ordered_sections.append(sec)
 
         document = RenderedDocument(
-            document_title=protocol_info.trial_title or "Clinical Trial Protocol",
-            document_number=protocol_info.protocol_uq_id,
-            document_version=protocol_info.protocol_version_name,
-            sponsor=protocol_info.organization_name or "Sponsor",
+            document_title=trial_info.trial_title or "Clinical Trial Protocol",
+            document_number=trial_info.protocol_uq_id,
+            document_version=trial_info.protocol_version_name,
+            sponsor=trial_info.organization_name or "Sponsor",
             sections=ordered_sections,
         )
 
@@ -484,10 +493,10 @@ async def _run_selective_patch_stage(
             None,
             lambda: fill_document_template(
                 document,
-                protocol_info.trial_id,
+                trial_info.trial_id,
                 template_key,
                 deliverable_id,
-                protocol_info.module_id,
+                module_id,
             ),
         )
 

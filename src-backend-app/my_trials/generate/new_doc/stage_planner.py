@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     from my_trials.generate.new_doc.handler_doc_generate import (
-        ProtocolInfo, SectionContext
+        TrialInfo, SectionContext
     )
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ async def run_planning_stage(
     *,
     job: "AgentJob",
     trial_id: int,
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     db: AsyncSession,
     kb_service: "KnowledgeBaseService",
@@ -72,19 +72,19 @@ async def run_planning_stage(
         step_index=_STEP_INDEX,
         status=AgentJobStepStatus.IN_PROGRESS,
         started_at=datetime.now(timezone.utc),
-        input_data={"protocol_id": protocol_info.deliverable_id, "section_count": len(section_contexts)},
+        input_data={"protocol_id": trial_info.deliverable_id, "section_count": len(section_contexts)},
     )
     db.add(step)
     await db.flush()  # assigns step.id without committing
 
     try:
         # ── Build prompt ──────────────────────────────────────────────────────
-        prompt = _build_planning_prompt(protocol_info, section_contexts, user_answers=user_answers)
+        prompt = _build_planning_prompt(trial_info, section_contexts, user_answers=user_answers)
 
-        # ── Resolve deps and run ──────────────────────────────────────────────
+        # ── Resolve deps and run ────────────────────────────────────────────────
         deps = await make_planner_deps(
             db_session=db,
-            deliverable_id=protocol_info.deliverable_id,
+            deliverable_id=trial_info.deliverable_id,
             trial_id=trial_id,
             org_id=org_id,
             user_id=user_id,
@@ -132,7 +132,7 @@ async def run_planning_stage(
 # ---------------------------------------------------------------------------
 
 def _build_planning_prompt(
-    protocol_info: "ProtocolInfo",
+    trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
@@ -151,20 +151,24 @@ def _build_planning_prompt(
         )
         user_answers_section = f"\n\n## User-Provided Answers\nThe user has already answered the following questions raised during planning.\nUse these answers to inform the GenerationPlan strategies — do NOT repeat\nthese as questions_for_user.\n{qa_lines}"
 
+    trial_info_lines = [f"- Trial ID     : {trial_info.trial_id}"]
+    if trial_info.trial_title:
+        trial_info_lines.append(f"- Title        : {trial_info.trial_title}")
+    if trial_info.conditions:
+        trial_info_lines.append(f"- Conditions   : {', '.join(trial_info.conditions)}")
+    if trial_info.organization_name:
+        trial_info_lines.append(f"- Sponsor      : {trial_info.organization_name}")
+    trial_info_block = "\n".join(trial_info_lines)
+
     return f"""You are a medical-writing planning expert. Analyse the trial context and
 the available approved section drafts, then produce a GenerationPlan that guides
 the parallel section-generation agents.
 
 ## Trial Information
-- Protocol ID  : {protocol_info.protocol_uq_id}
-- Trial ID     : {protocol_info.trial_id}
-- Version      : {protocol_info.protocol_version_name}
-- Title        : {protocol_info.trial_title or 'Not specified'}
-- Conditions   : {', '.join(protocol_info.conditions) if protocol_info.conditions else 'Not specified'}
-- Organisation : {protocol_info.organization_name or 'Not specified'}
+{trial_info_block}
 
 ## Trial Context
-{protocol_info.trial_info or 'No additional trial context provided.'}{user_answers_section}
+{trial_info.trial_info or 'No additional trial context provided.'}{user_answers_section}
 
 ## Approved Section Inventory
 {section_inventory}
