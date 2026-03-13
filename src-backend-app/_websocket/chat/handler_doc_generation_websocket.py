@@ -36,7 +36,7 @@ class GenerateNewDocForm(BaseModel):
 class GenerateExistingDocForm(BaseModel):
     action: str
     deliverable_id: int = Field(..., description="Target deliverable")
-    uploaded_s3_key: str = Field(..., description="S3 key of the uploaded DOCX")
+    data_hub_id: int = Field(..., description="Data hub record ID whose S3 document is used as the existing DOCX to patch")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume")
 
     class Config:
@@ -47,6 +47,15 @@ class GenerateAnswerForm(BaseModel):
     action: str
     job_id: int = Field(..., description="Job ID to answer")
     answers: dict = Field(..., description="User answers keyed by question index or section_type")
+
+    class Config:
+        extra = "ignore"
+
+
+class GenerateExistingDocAnswerForm(BaseModel):
+    action: str
+    job_id: int = Field(..., description="Existing-doc job ID to answer")
+    answers: dict = Field(..., description="User answers keyed by section_type: 'confirm' or 'reject'")
 
     class Config:
         extra = "ignore"
@@ -104,18 +113,27 @@ async def handler_generate_existing_doc(
 ):
     """Start or resume the existing-document surgical replacement pipeline."""
     try:
+        from sqlalchemy import select
+        from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
         from my_trials.generate.existing_doc.handler_existing_doc_generate import (
             run_existing_doc_pipeline,
         )
+
+        dh_result = await db_t.execute(select(MyTrialDataHub).where(MyTrialDataHub.id == form.data_hub_id))
+        dh_record = dh_result.scalar_one_or_none()
+        if not dh_record:
+            raise ValueError(f"Data hub record {form.data_hub_id} not found")
+
         await run_existing_doc_pipeline(
             deliverable_id=form.deliverable_id,
-            uploaded_s3_key=form.uploaded_s3_key,
+            uploaded_s3_key=dh_record.s3_url,
             job_id=form.job_id,
             db_m=db_m,
             db_t=db_t,
             user_id=user_id,
             org_id=org_id,
             connection_id=connection_id,
+            data_hub_id=form.data_hub_id,
         )
     except Exception as e:
         logger.error(f"generate_existing_doc error: {e}", exc_info=True)
@@ -135,8 +153,8 @@ async def handler_generate_answer(
     org_id: Optional[int],
 ):
     """
-    Accept user answers for a job that is paused in 'awaiting_user' status,
-    persist them, and resume the appropriate pipeline.
+    Accept user answers for a new-doc job that is paused in 'awaiting_user' status,
+    persist them, and resume the new-doc pipeline.
     """
     try:
         from my_trials.generate.new_doc.handler_doc_generate import (
@@ -157,4 +175,56 @@ async def handler_generate_answer(
             org_id=org_id,
             user_id=user_id,
             message=Message(type="error", message=f"Submitting answers failed: {str(e)}").to_dict(),
+        )
+
+
+async def handler_generate_existing_doc_answer(
+    form: GenerateExistingDocAnswerForm,
+    db_m,
+    db_t,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int],
+):
+    """
+    Accept user answers (confirm/reject per section) for an existing-doc job paused
+    in 'awaiting_user' status, persist them, and resume the existing-doc pipeline.
+    """
+    try:
+        from sqlalchemy import select
+        from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStatus
+        from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+        from my_trials.generate.existing_doc.handler_existing_doc_generate import (
+            run_existing_doc_pipeline,
+        )
+
+        result = await db_t.execute(select(AgentJob).where(AgentJob.id == form.job_id))
+        job = result.scalar_one_or_none()
+        if not job:
+            raise ValueError(f"Job {form.job_id} not found")
+
+        job.result = {**(job.result or {}), "user_answers": form.answers}
+        job.status = AgentJobStatus.IN_PROGRESS
+        await db_t.commit()
+
+        uploaded_s3_key = (job.result or {}).get("uploaded_s3_key", "")
+        data_hub_id = (job.result or {}).get("data_hub_id")
+
+        await run_existing_doc_pipeline(
+            deliverable_id=job.deliverable_id,
+            uploaded_s3_key=uploaded_s3_key,
+            job_id=job.id,
+            db_m=db_m,
+            db_t=db_t,
+            user_id=user_id,
+            org_id=org_id,
+            connection_id=connection_id,
+            data_hub_id=data_hub_id,
+        )
+    except Exception as e:
+        logger.error(f"generate_existing_doc_answer error: {e}", exc_info=True)
+        await websocket_manager.send_to_user(
+            org_id=org_id,
+            user_id=user_id,
+            message=Message(type="error", message=f"Submitting existing-doc answers failed: {str(e)}").to_dict(),
         )
