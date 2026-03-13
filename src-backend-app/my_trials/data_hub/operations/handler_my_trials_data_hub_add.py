@@ -10,6 +10,7 @@ from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, My
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialModule
 from common.utils.utils_general import generate_random_key, validate_document_file
 from common.media.storage import MediaBucketS3Storage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -77,9 +78,14 @@ async def handler(form: AddDataHubItemForm, db: DBSession):
 
 		metadata = dict(form.additional_metadata or {})
 
-		# Generate S3 key: authenticated/my_trials/{my_trials_id}/data_hub/{random_key}/{filename}
+		# Generate S3 key via centralised path definitions
 		random_key = generate_random_key()
-		s3_key = f"authenticated/my_trials/{form.my_trials_id}/data_hub/{random_key}/{form.file_name or 'document'}"
+		s3_key = get_s3_paths(
+			"trial_data_hub_file",
+			trial_id=form.my_trials_id,
+			uuid=random_key,
+			filename=form.file_name or "document",
+		).key
 
 		# If FastAPI UploadFile provided, validate and upload to S3 using the same pattern as site activity handler
 		if form.upload_file is not None:

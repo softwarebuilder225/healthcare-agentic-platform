@@ -35,6 +35,7 @@ from common.llm.util_document_embed import EmbeddingItem, process_file, embed_pa
 from common.utils.config_settings import get_settings
 from common.utils.util_general import download_url, filename_from_url
 from common.media.storage import MediaBucketS3Storage
+from common.media.s3_paths import get_s3_paths
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -107,7 +108,11 @@ async def _process_research_agent_results(form: AddResearchAgentToKBForm, db_t) 
             settings  = get_settings()
             loop      = asyncio.get_event_loop()
             url_hash  = hashlib.sha256(url.encode('utf-8')).hexdigest()
-            s3_key    = ra_record.s3_key if (ra_record and ra_record.s3_key) else f"authenticated/my_trials/research-agent/{url_hash}/{filename}"
+            s3_key    = ra_record.s3_key if (ra_record and ra_record.s3_key) else get_s3_paths(
+                "trial_research_agent",
+                url_hash=url_hash,
+                filename=filename,
+            ).key
 
             _storage = MediaBucketS3Storage()
             already_in_s3 = await loop.run_in_executor(
