@@ -460,22 +460,87 @@ async def _run_selective_patch_stage(
     )
 
     try:
-        from my_trials.generate.new_doc.stage_doc_filler import fill_document_template
-        from my_trials.generate.new_doc.doc_models import RenderedDocument, DocumentSectionContent
+        import re as _re
+        from my_trials.generate.new_doc.stage_doc_filler import fill_document_template, SURGICAL_REPLACE_SYSTEM_PROMPT
+        from my_trials.generate.new_doc.doc_models import RenderedDocument, DocumentSectionContent, SubSection, Para
 
-        # Build section content objects for patching (only confirmed replacement sections)
+        def _has_meaningful_content(content: Optional[str]) -> bool:
+            """Return True only when content has actual text beyond HTML/whitespace."""
+            if not content:
+                return False
+            return bool(_re.sub(r"<[^>]+>", "", content).strip())
+
+        def _parse_subsections(content: str) -> list[SubSection]:
+            """
+            Split markdown content on ## headings into SubSection objects.
+            Each ## heading becomes a SubSection with its body as a single Para.
+            Content before the first ## heading (if any) is treated as an
+            untitled subsection. Falls back to a single subsection when there
+            are no ## headings.
+            """
+            # Split on full heading lines so the title is not duplicated in the body
+            parts = _re.split(r"(?m)^#{1,3}\s+.+\n?", content)
+            headings = _re.findall(r"(?m)^#{1,3}\s+(.+)", content)
+
+            subsections: list[SubSection] = []
+            # parts[0] is text before the first heading (often empty)
+            if parts[0].strip():
+                subsections.append(SubSection(paragraphs=[Para(content=parts[0].strip())]))
+
+            for title, body in zip(headings, parts[1:]):
+                body = body.strip()
+                subsections.append(SubSection(
+                    title=title.strip(),
+                    paragraphs=[Para(content=body)] if body else [],
+                ))
+
+            if not subsections:
+                subsections = [SubSection(paragraphs=[Para(content=content)])]
+            return subsections
+
+        # Build section content objects for patching.
+        # Only include sections that have actual content — empty sections pollute
+        # the classifier catalogue and cause it to return zero matches.
+        #
+        # For sections with multiple ## subsections (e.g. general_information with
+        # Dosing, Medication, Safety …) each subsection becomes its own
+        # DocumentSectionContent using the subsection title as section_name.
+        # This mirrors the normal pipeline where each section has a meaningful,
+        # classifiable name, so the semantic classifier can map template headings
+        # to individual topics rather than a single generic "General Information".
         confirmed_types = {r["section_type"] for r in confirmed_replacements}
+        uncertain = uncertain_by_section  # short alias
 
         ordered_sections: list[DocumentSectionContent] = []
         for sc in section_contexts:
             if sc.section_type.value not in confirmed_types:
                 continue
-            sec = DocumentSectionContent(
-                section_title=sc.section_name,
-                section_name=sc.section_name,
-            )
-            sec.uncertain_fields = uncertain_by_section.get(sc.section_type.value, [])
-            ordered_sections.append(sec)
+            if not _has_meaningful_content(sc.content):
+                continue
+
+            subsections = _parse_subsections(sc.content)
+            named = [ss for ss in subsections if ss.title]
+
+            if named:
+                # Expand: one DocumentSectionContent per titled subsection so the
+                # classifier can match each topic independently.
+                for ss in named:
+                    sub_sec = DocumentSectionContent(
+                        section_title=ss.title,
+                        section_name=ss.title,
+                        subsections=[ss],
+                    )
+                    sub_sec.uncertain_fields = uncertain.get(sc.section_type.value, [])
+                    ordered_sections.append(sub_sec)
+            else:
+                # No ## headings — treat as a single section the normal way.
+                sec = DocumentSectionContent(
+                    section_title=sc.section_name,
+                    section_name=sc.section_name,
+                    subsections=subsections,
+                )
+                sec.uncertain_fields = uncertain.get(sc.section_type.value, [])
+                ordered_sections.append(sec)
 
         document = RenderedDocument(
             document_title=trial_info.trial_title or "Clinical Trial Protocol",
@@ -497,6 +562,8 @@ async def _run_selective_patch_stage(
                 template_key,
                 deliverable_id,
                 module_id,
+                skip_metadata_only_sections=False,
+                system_prompt_override=SURGICAL_REPLACE_SYSTEM_PROMPT,
             ),
         )
 
