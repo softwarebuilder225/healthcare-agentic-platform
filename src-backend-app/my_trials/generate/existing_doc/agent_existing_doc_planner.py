@@ -161,13 +161,36 @@ async def _extract_docx_text(s3_key: str) -> str:
         return "(failed to extract document text)"
 
 
+def _summarise_section_content(content: str) -> str:
+    """
+    Produce a compact but complete summary of a section's content for the
+    planning prompt.  When the content contains ## sub-headings (e.g. a
+    general_information block with Dosing, Medication, Safety, …) each
+    sub-heading is listed with a short excerpt so the planner sees every
+    topic, not just the first 800 characters.
+    """
+    import re
+    headings = re.findall(r"(?m)^#{1,3}\s+(.+)", content)
+    if not headings:
+        return content[:800]
+
+    parts = re.split(r"(?m)^#{1,3}\s+.+\n?", content)
+    bodies = parts[1:] if len(parts) > 1 else []
+
+    lines = []
+    for title, body in zip(headings, bodies):
+        excerpt = body.strip()[:150].replace("\n", " ")
+        lines.append(f"  - **{title}**: {excerpt}…" if excerpt else f"  - **{title}**")
+    return "\n".join(lines)
+
+
 def _build_existing_doc_prompt(
     trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     uploaded_doc_text: str,
 ) -> str:
     db_summaries = "\n".join(
-        f"\n### {sc.section_name} ({sc.section_type})\n{sc.content[:800]}"
+        f"\n### {sc.section_name} ({sc.section_type})\n{_summarise_section_content(sc.content) if sc.content else '(empty)'}"
         for sc in section_contexts
     ) or "(no approved sections found in database)"
 
