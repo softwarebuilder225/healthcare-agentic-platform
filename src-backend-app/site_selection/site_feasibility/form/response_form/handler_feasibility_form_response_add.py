@@ -33,16 +33,16 @@ class FeasibilityFormResponseInput(BaseModel):
 class AddFeasibilityFormResponseForm(BaseModel):
 	"""Request model for bulk-saving responses for a feasibility form submission."""
 
-	sent_id: int = Field(..., description="FeasibilityFormSent id")
-	responses: List[FeasibilityFormResponseInput] = Field(..., description="List of responses")
+	sent_id: 	Optional[int] = Field(None, description="FeasibilityFormSent id")
+	responses: 	List[FeasibilityFormResponseInput] = Field(..., description="List of responses")
 
 	# When called from a Submit button, we typically want to mark sent record as submitted.
 	mark_submitted: bool = Field(True, description="If true, sets sent.status=submitted and sets responded_at")
 
-	user_id: int = Field(..., description="User id submitting the responses")
-	org_id: int = Field(..., description="Active org id (must be the response org)")
-	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
-	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+	user_id: 	int = Field(..., description="User id submitting the responses")
+	org_id: 	int = Field(..., description="Active org id (must be the response org)")
+	trial_id: 	Optional[int] = Field(None, description="Trial ID (for permission check)")
+	module_id: 	Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
 
 	@model_validator(mode="after")
 	def _validate_unique_question_ids(self):
@@ -64,7 +64,6 @@ class AddFeasibilityFormResponseForm(BaseModel):
 class AddFeasibilityFormResponseRequest(BaseModel):
 	"""API request model (frontend payload). user_id/org_id are set from user_context."""
 
-	sent_id: int = Field(..., description="FeasibilityFormSent id")
 	responses: List[FeasibilityFormResponseInput] = Field(..., description="List of responses")
 	mark_submitted: bool = Field(True, description="If true, sets sent.status=submitted and sets responded_at")
 
@@ -204,8 +203,8 @@ if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
 	request = AddFeasibilityFormResponseForm(
-		org_id=2,
-		user_id=41,
+		org_id=39,
+		user_id=69,
 		sent_id=1,
 		mark_submitted=True,
 		responses=[
@@ -213,4 +212,4 @@ if __name__ == "__main__":
 			FeasibilityFormResponseInput(question_id="pi_experience", response_data="yes"),
 		],
 	)
-	print(test_handler(handler, request, stage="dev"))
+	print(test_handler(handler, request, stage="dev", db="t"))
