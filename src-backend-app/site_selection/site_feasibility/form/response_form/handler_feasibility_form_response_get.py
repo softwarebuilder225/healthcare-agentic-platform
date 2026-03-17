@@ -49,7 +49,6 @@ class FeasibilityFormResponseGetResponse(BaseModel):
 	sent_id: int
 	form_uq_id: str
 	site_selection_id: Optional[int] = None
-	sender_org_id: int
 	response_org_id: int
 	responses: List[FeasibilityFormResponseItem] = []
 
@@ -74,10 +73,7 @@ async def handler(form: GetFeasibilityFormResponseForm, db: DBSession):
 			)
 		sent_stmt = select(FeasibilityFormSent).where(
 			FeasibilityFormSent.id == form.sent_id,
-			or_(
-				FeasibilityFormSent.sender_org_id == form.org_id,
-				FeasibilityFormSent.response_org_id == form.org_id,
-			),
+			FeasibilityFormSent.response_org_id == form.org_id,
 		)
 		sent_res = await db.execute(sent_stmt)
 		sent_row = sent_res.scalar_one_or_none()
@@ -90,7 +86,6 @@ async def handler(form: GetFeasibilityFormResponseForm, db: DBSession):
 
 		filters = and_(
 			FeasibilityFormResponse.form_uq_id == sent_row.form_uq_id,
-			FeasibilityFormResponse.sender_org_id == sent_row.sender_org_id,
 			FeasibilityFormResponse.response_org_id == sent_row.response_org_id,
 		)
 
@@ -143,8 +138,7 @@ async def handler(form: GetFeasibilityFormResponseForm, db: DBSession):
 		payload = FeasibilityFormResponseGetResponse(
 			sent_id=sent_row.id,
 			form_uq_id=sent_row.form_uq_id,
-			site_selection_id=sent_row.site_selection_id,
-			sender_org_id=sent_row.sender_org_id,
+			site_selection_id=sent_row.module_id,
 			response_org_id=sent_row.response_org_id,
 			responses=items,
 		)
@@ -168,9 +162,11 @@ if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
 	request = GetFeasibilityFormResponseForm(
-		org_id=1,
-		user_id=41,
+		org_id=39,
+		user_id=69,
 		sent_id=1,
+		trial_id=1,
+		module_id=22,
 		include_questions=True,
 	)
-	print(test_handler(handler, request, stage="dev"))
+	print(test_handler(handler, request, stage="dev", db="t"))
