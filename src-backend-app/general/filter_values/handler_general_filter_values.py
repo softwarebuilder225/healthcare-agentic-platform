@@ -12,7 +12,7 @@ from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
 from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase, KnowledgeBaseSource, KnowledgeBaseAssociations
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity
-from common.sqlalchemy_models.my_trials.site_selection.enum import SiteSelectionStatus, SiteStatus, PriorityType
+from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus, PriorityType
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
 
@@ -43,12 +43,11 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
         org_id = form.active_org_id
         module = form.module
 
-        # Use portal DB for my_trials / site_selection modules, website DB for all others
+        # Use portal DB for my_trials / site_selection_dashboard modules, website DB for all others
         _portal_modules = {
             'my_trials_dashboard',
             'content_sections',
             'knowledge_base_dashboard',
-            'site_selection',
             'site_selection_dashboard',
             'site_feasibility_dashboard',
             'data_hub_dashboard',
@@ -129,35 +128,6 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in TrialStatus
-                ]
-            }
-
-        elif module == 'site_selection':
-            # Get accessible trial IDs for this org/user
-            checker = PermissionChecker(db)
-            from common.sqlalchemy_models.my_trials._main.enum import ModuleType
-            accessible_trial_ids = await checker.get_accessible_trial_ids(
-                user_id=form.user_id,
-                org_id=org_id,
-                module_type=ModuleType.SITE_SELECTION,
-            )
-
-            # Get unique tags from accessible trials
-            tags_query = select(
-                func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(MyTrial.tags, ','),
-                    ','
-                )))
-            ).where(MyTrial.id.in_(accessible_trial_ids)).distinct()
-
-            tags_result = await db.execute(tags_query)
-            unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
-
-            output = {
-                'tags': unique_tags,
-                'status': [
-                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
-                    for status in SiteSelectionStatus
                 ]
             }
 
@@ -394,15 +364,6 @@ if __name__ == "__main__":
                 )
                 print("\nTesting my_trials_dashboard:")
                 result = await handler(request_my_trials, db_m, db_t)
-                print(result)
-
-                # Test site_selection
-                request_site_selection = GeneralFilterValuesForm(
-                    module="site_selection",
-                    active_org_id=1,
-                )
-                print("\nTesting site_selection:")
-                result = await handler(request_site_selection, db_m, db_t)
                 print(result)
 
                 # Test site_selection_dashboard
