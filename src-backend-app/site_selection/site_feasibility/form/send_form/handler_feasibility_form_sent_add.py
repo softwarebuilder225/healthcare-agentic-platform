@@ -135,6 +135,7 @@ async def handler(form: AddFeasibilityFormSentForm, db: DBSession):
 		for response_org_id in to_create:
 			row = FeasibilityFormSent(
 				form_uq_id=form.form_uq_id,
+				trial_id=form.trial_id,
 				module_id=form.module_id,
 				response_org_id=response_org_id,
 				status=status_value,
