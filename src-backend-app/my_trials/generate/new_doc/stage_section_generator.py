@@ -221,7 +221,7 @@ async def _run_one_section(
             },
         )
         db.add(step)
-        await db.flush()
+        await db.commit()  # flush + commit: release FK KEY SHARE lock on agent_jobs before the long LLM call
 
         section: Optional[DocumentSectionContent] = None
 
