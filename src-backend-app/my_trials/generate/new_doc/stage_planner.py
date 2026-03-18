@@ -75,7 +75,7 @@ async def run_planning_stage(
         input_data={"protocol_id": trial_info.deliverable_id, "section_count": len(section_contexts)},
     )
     db.add(step)
-    await db.flush()  # assigns step.id without committing
+    await db.commit()  # flush + commit: release FK KEY SHARE lock on agent_jobs before the LLM call
 
     try:
         # ── Build prompt ──────────────────────────────────────────────────────
