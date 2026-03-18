@@ -422,9 +422,11 @@ async def delete_feasibility_form_sent(
 # Feasibility Form Responses APIs
 # ------------------------------------------------
 
-@site_feasibility_forms_router.get("/feasibility/form/response/get/{sent_id}")
+@site_feasibility_forms_router.get("/feasibility/form/response/{trial_id}/{module_id}/{sent_id}/get")
 async def get_feasibility_form_response(
     sent_id: int,
+    trial_id: int,
+    module_id: int,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
     db_t: PortalDB,
@@ -433,6 +435,8 @@ async def get_feasibility_form_response(
     """Get all responses for a sent feasibility form."""
     form = GetFeasibilityFormResponseForm(
         sent_id=sent_id,
+        trial_id=trial_id,
+        module_id=module_id,
         include_questions=include_questions,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
@@ -440,8 +444,11 @@ async def get_feasibility_form_response(
     return await get_feasibility_form_response_handler(form, db_t)
 
 
-@site_feasibility_forms_router.post("/feasibility/form/response/add")
+@site_feasibility_forms_router.post("/feasibility/form/response/{trial_id}/{module_id}/{sent_id}/add")
 async def add_feasibility_form_response(
+    trial_id: int,
+    module_id: int,
+    sent_id: int,
     payload: AddFeasibilityFormResponseRequest,
     user_context: CurrentUserContext,
     db_m: WebsiteDB,
@@ -452,12 +459,17 @@ async def add_feasibility_form_response(
         **payload.model_dump(),
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
+        trial_id=trial_id,
+        module_id=module_id,
+        sent_id=sent_id,
     )
     return await add_feasibility_form_response_handler(validated_form, db_t)
 
 
-@site_feasibility_forms_router.patch("/feasibility/form/response/update/{sent_id}")
+@site_feasibility_forms_router.patch("/feasibility/form/response/{trial_id}/{module_id}/{sent_id}/update")
 async def update_feasibility_form_response(
+    trial_id: int,
+    module_id: int,
     sent_id: int,
     payload: UpdateFeasibilityFormResponseRequest,
     user_context: CurrentUserContext,
@@ -467,6 +479,8 @@ async def update_feasibility_form_response(
     """Bulk PATCH upsert for a subset of responses."""
     validated_form = UpdateFeasibilityFormResponseForm(
         **payload.model_dump(exclude_unset=True),
+        trial_id=trial_id,
+        module_id=module_id,
         sent_id=sent_id,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
@@ -474,8 +488,10 @@ async def update_feasibility_form_response(
     return await update_feasibility_form_response_handler(validated_form, db_t)
 
 
-@site_feasibility_forms_router.put("/feasibility/form/response/edit/{sent_id}")
+@site_feasibility_forms_router.put("/feasibility/form/response/{trial_id}/{module_id}/{sent_id}/edit")
 async def edit_feasibility_form_response(
+    trial_id: int,
+    module_id: int,
     sent_id: int,
     payload: EditFeasibilityFormResponseRequest,
     user_context: CurrentUserContext,
@@ -485,6 +501,8 @@ async def edit_feasibility_form_response(
     """Replace all responses for a sent feasibility form."""
     validated_form = EditFeasibilityFormResponseForm(
         **payload.model_dump(exclude_unset=True),
+        trial_id=trial_id,
+        module_id=module_id,
         sent_id=sent_id,
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),

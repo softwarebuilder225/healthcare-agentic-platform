@@ -81,10 +81,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 			)
 		sent_stmt = select(FeasibilityFormSent).where(
 			FeasibilityFormSent.id == form.sent_id,
-			or_(
-				FeasibilityFormSent.sender_org_id == form.org_id,
-				FeasibilityFormSent.response_org_id == form.org_id,
-			),
+			FeasibilityFormSent.response_org_id == form.org_id,
 		)
 		sent_res = await db.execute(sent_stmt)
 		sent_row = sent_res.scalar_one_or_none()
@@ -118,7 +115,6 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 
 		filters = and_(
 			FeasibilityFormResponse.form_uq_id == sent_row.form_uq_id,
-			FeasibilityFormResponse.sender_org_id == sent_row.sender_org_id,
 			FeasibilityFormResponse.response_org_id == sent_row.response_org_id,
 			FeasibilityFormResponse.question_id.in_(question_ids),
 		)
@@ -137,8 +133,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 				row = FeasibilityFormResponse(
 					form_uq_id=sent_row.form_uq_id,
 					question_id=item.question_id,
-					site_selection_id=sent_row.site_selection_id,
-					sender_org_id=sent_row.sender_org_id,
+					module_id=sent_row.module_id,
 					response_org_id=sent_row.response_org_id,
 					response_data=item.response_data,
 					responded_by=form.user_id,
