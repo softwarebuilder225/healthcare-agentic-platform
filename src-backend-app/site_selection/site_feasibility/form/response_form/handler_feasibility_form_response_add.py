@@ -33,16 +33,16 @@ class FeasibilityFormResponseInput(BaseModel):
 class AddFeasibilityFormResponseForm(BaseModel):
 	"""Request model for bulk-saving responses for a feasibility form submission."""
 
-	sent_id: int = Field(..., description="FeasibilityFormSent id")
-	responses: List[FeasibilityFormResponseInput] = Field(..., description="List of responses")
+	sent_id: 	Optional[int] = Field(None, description="FeasibilityFormSent id")
+	responses: 	List[FeasibilityFormResponseInput] = Field(..., description="List of responses")
 
 	# When called from a Submit button, we typically want to mark sent record as submitted.
 	mark_submitted: bool = Field(True, description="If true, sets sent.status=submitted and sets responded_at")
 
-	user_id: int = Field(..., description="User id submitting the responses")
-	org_id: int = Field(..., description="Active org id (must be the response org)")
-	trial_id: Optional[int] = Field(None, description="Trial ID (for permission check)")
-	module_id: Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
+	user_id: 	int = Field(..., description="User id submitting the responses")
+	org_id: 	int = Field(..., description="Active org id (must be the response org)")
+	trial_id: 	Optional[int] = Field(None, description="Trial ID (for permission check)")
+	module_id: 	Optional[int] = Field(None, description="Site Selection module ID (for permission check)")
 
 	@model_validator(mode="after")
 	def _validate_unique_question_ids(self):
@@ -64,7 +64,6 @@ class AddFeasibilityFormResponseForm(BaseModel):
 class AddFeasibilityFormResponseRequest(BaseModel):
 	"""API request model (frontend payload). user_id/org_id are set from user_context."""
 
-	sent_id: int = Field(..., description="FeasibilityFormSent id")
 	responses: List[FeasibilityFormResponseInput] = Field(..., description="List of responses")
 	mark_submitted: bool = Field(True, description="If true, sets sent.status=submitted and sets responded_at")
 
@@ -89,10 +88,7 @@ async def handler(form: AddFeasibilityFormResponseForm, db: DBSession):
 			)
 		sent_stmt = select(FeasibilityFormSent).where(
 			FeasibilityFormSent.id == form.sent_id,
-			or_(
-				FeasibilityFormSent.sender_org_id == form.org_id,
-				FeasibilityFormSent.response_org_id == form.org_id,
-			),
+			FeasibilityFormSent.response_org_id == form.org_id,
 		)
 		sent_res = await db.execute(sent_stmt)
 		sent_row = sent_res.scalar_one_or_none()
@@ -128,7 +124,6 @@ async def handler(form: AddFeasibilityFormResponseForm, db: DBSession):
 		# Fetch existing responses for this sent record and these questions
 		filters = and_(
 			FeasibilityFormResponse.form_uq_id == sent_row.form_uq_id,
-			FeasibilityFormResponse.sender_org_id == sent_row.sender_org_id,
 			FeasibilityFormResponse.response_org_id == sent_row.response_org_id,
 			FeasibilityFormResponse.question_id.in_(question_ids),
 		)
@@ -140,8 +135,6 @@ async def handler(form: AddFeasibilityFormResponseForm, db: DBSession):
 		created_count = 0
 		updated_count = 0
 
-		site_selection_id_value = sent_row.site_selection_id
-
 		for item in form.responses:
 			qid = str(item.question_id)
 			existing = existing_by_qid.get(qid)
@@ -149,8 +142,7 @@ async def handler(form: AddFeasibilityFormResponseForm, db: DBSession):
 				row = FeasibilityFormResponse(
 					form_uq_id=sent_row.form_uq_id,
 					question_id=item.question_id,
-					site_selection_id=site_selection_id_value,
-					sender_org_id=sent_row.sender_org_id,
+					module_id=sent_row.module_id,
 					response_org_id=sent_row.response_org_id,
 					response_data=item.response_data,
 					responded_by=form.user_id,
@@ -204,8 +196,8 @@ if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
 	request = AddFeasibilityFormResponseForm(
-		org_id=2,
-		user_id=41,
+		org_id=39,
+		user_id=69,
 		sent_id=1,
 		mark_submitted=True,
 		responses=[
@@ -213,4 +205,4 @@ if __name__ == "__main__":
 			FeasibilityFormResponseInput(question_id="pi_experience", response_data="yes"),
 		],
 	)
-	print(test_handler(handler, request, stage="dev"))
+	print(test_handler(handler, request, stage="dev", db="t"))
