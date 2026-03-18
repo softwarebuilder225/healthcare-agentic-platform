@@ -82,7 +82,7 @@ async def run_existing_doc_planning_stage(
         input_data={"uploaded_s3_key": uploaded_s3_key},
     )
     db.add(step)
-    await db.flush()
+    await db.commit()  # flush + commit: release FK KEY SHARE lock on agent_jobs before the LLM call
 
     try:
         # ── Download and extract text from the uploaded DOCX ─────────────────
