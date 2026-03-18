@@ -451,7 +451,7 @@ async def _run_selective_patch_stage(
         started_at=datetime.now(timezone.utc),
     )
     db.add(step)
-    await db.flush()
+    await db.commit()  # flush + commit: release FK KEY SHARE lock on agent_jobs before S3/DOCX operations
 
     await websocket_manager.send_to_user(
         org_id=org_id,

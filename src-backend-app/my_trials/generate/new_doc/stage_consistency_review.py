@@ -254,7 +254,7 @@ async def _reduce_consistency_check(
         input_data={"sections_checked": list(commitments.keys())},
     )
     db.add(step)
-    await db.flush()
+    await db.commit()  # flush + commit: release FK KEY SHARE lock on agent_jobs before the LLM call
 
     try:
         commitments_text = json.dumps(commitments, indent=2)
