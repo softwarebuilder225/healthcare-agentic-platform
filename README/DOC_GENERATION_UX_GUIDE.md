@@ -28,9 +28,9 @@ There are two generation flows:
 | Flow | How pipeline starts | WebSocket action role | Pauses for input? |
 |------|--------------------|-----------------------|-------------------|
 | **New document** | REST API call | Replay state for reconnecting clients | Sometimes — if the AI needs clarifying info |
-| **Patch existing document** | WebSocket action | Starts the pipeline directly | Always — user must confirm each proposed replacement |
+| **Patch existing document** | REST API call | Replay state for reconnecting clients | Always — user must confirm each proposed replacement |
 
-> **Important:** For new-doc, the pipeline is always **started via REST**. The `my_trials_deliverables_generate_doc` WebSocket action is only for state restoration (replaying past events to a reconnecting client). For existing-doc, the WebSocket action itself starts the pipeline.
+> **Important:** Both flows are **started via REST**. The WebSocket actions (`my_trials_deliverables_generate_doc` and `my_trials_deliverables_generate_existing_doc`) are only for state restoration — they replay past events to a reconnecting client so the frontend can reconstruct the full UI state. They do not start a pipeline.
 
 Live progress for both flows arrives as WebSocket push messages. There is no polling.
 
