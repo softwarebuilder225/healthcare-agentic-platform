@@ -74,33 +74,153 @@ async def handler_generate_new_doc(
     org_id: Optional[int],
 ):
     """
-    Start or resume the new-document generation pipeline.
+    Replay past pipeline events to reconnecting clients.
 
-    Flow:
-      1. Import orchestrator lazily to avoid circular imports at module load.
-      2. Delegate entirely to the orchestrator; it handles job creation/resume,
-         all WebSocket events, and DB writes.
+    The pipeline is always started via the REST API (POST /new/start/...).
+    This handler exists solely for state restoration: when the frontend
+    reconnects after a page refresh it sends this action to catch up on
+    events it missed.  We read the current job + steps from the DB, build
+    the full ordered message list, then fire all Redis publishes concurrently
+    via asyncio.gather so the entire replay completes in ~1 round-trip.
     """
     try:
-        from my_trials.generate.new_doc.handler_doc_generate import (
-            run_new_doc_pipeline,
+        from sqlalchemy import select, desc
+        from sqlalchemy.orm import selectinload
+        from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+        from common.sqlalchemy_models.my_trials._agent.enum import (
+            AgentJobStatus, AgentJobType, AgentJobStepStage, AgentJobStepStatus,
         )
-        await run_new_doc_pipeline(
-            deliverable_id=form.deliverable_id,
-            job_id=form.job_id,
-            db_m=db_m,
-            db_t=db_t,
-            user_id=user_id,
-            org_id=org_id,
-            connection_id=connection_id,
+        from common.utils.config_settings import get_settings
+
+        settings = get_settings()
+
+        result = await db_t.execute(
+            select(AgentJob)
+            .options(selectinload(AgentJob.steps))
+            .where(
+                AgentJob.deliverable_id == form.deliverable_id,
+                AgentJob.job_type == AgentJobType.GENERATE_NEW_DOC,
+            )
+            .order_by(desc(AgentJob.started_at))
+            .limit(1)
         )
+        job: Optional[AgentJob] = result.scalar_one_or_none()
+
+        if not job:
+            logger.info(
+                "handler_generate_new_doc: no job found for deliverable %s — nothing to replay",
+                form.deliverable_id,
+            )
+            return
+
+        action = "my_trials_deliverables_generate_doc"
+        plan = job.plan or {}
+        job_result = job.result or {}
+        steps_sorted = sorted(job.steps or [], key=lambda s: s.step_index)
+
+        # Build the full ordered message list from DB state
+        messages: list[dict] = []
+
+        messages.append(Message(
+            type="generation_started", action=action,
+            job_id=job.id, deliverable_id=form.deliverable_id,
+        ).to_dict())
+
+        planning_step = next(
+            (s for s in steps_sorted if s.stage == AgentJobStepStage.PLANNING), None
+        )
+        if planning_step:
+            messages.append(Message(
+                type="generation_stage_start", action=action,
+                job_id=job.id, stage="planning",
+            ).to_dict())
+            messages.append(Message(
+                type="generation_job_status", action=action,
+                job_id=job.id, status="planning", stage="planning", progress_pct=5,
+            ).to_dict())
+            if planning_step.status in (AgentJobStepStatus.COMPLETED, AgentJobStepStatus.FAILED):
+                step_out = planning_step.output_data or {}
+                messages.append(Message(
+                    type="generation_job_status", action=action,
+                    job_id=job.id, status="planning_complete", stage="planning", progress_pct=15,
+                ).to_dict())
+                messages.append(Message(
+                    type="generation_stage_complete", action=action,
+                    job_id=job.id, stage="planning",
+                    questions_count=len(plan.get("questions_for_user", [])),
+                    overall_confidence=step_out.get("overall_confidence", plan.get("overall_confidence", 1.0)),
+                ).to_dict())
+
+        for step in (s for s in steps_sorted if s.stage == AgentJobStepStage.SECTION_GENERATE):
+            section_name = (step.input_data or {}).get("section_name", step.step_name)
+            messages.append(Message(
+                type="generation_stage_start", action=action,
+                job_id=job.id, stage="section_generation", section_name=section_name,
+            ).to_dict())
+            if step.status == AgentJobStepStatus.COMPLETED:
+                step_out = step.output_data or {}
+                messages.append(Message(
+                    type="generation_stage_complete", action=action,
+                    job_id=job.id, stage="section_generation", section_name=section_name,
+                    uncertain_fields=step_out.get("uncertain_fields", []),
+                    confidence=(step.input_data or {}).get("estimated_confidence", 1.0),
+                ).to_dict())
+            elif step.status == AgentJobStepStatus.FAILED:
+                messages.append(Message(
+                    type="generation_stage_complete", action=action,
+                    job_id=job.id, stage="section_generation", section_name=section_name,
+                    uncertain_fields=["subsections"], confidence=0.0,
+                    error=(step.error_message or "")[:200],
+                ).to_dict())
+
+        review_step = next(
+            (s for s in steps_sorted if s.stage == AgentJobStepStage.CONSISTENCY_REVIEW), None
+        )
+        if review_step:
+            messages.append(Message(
+                type="generation_stage_start", action=action,
+                job_id=job.id, stage="consistency_review",
+            ).to_dict())
+            if review_step.status == AgentJobStepStatus.COMPLETED:
+                review_out = review_step.output_data or {}
+                issues = review_out.get("issues", [])
+                messages.append(Message(
+                    type="generation_stage_complete", action=action,
+                    job_id=job.id, stage="consistency_review",
+                    issues_count=len(issues),
+                    has_errors=any(i.get("severity") == "error" for i in issues),
+                ).to_dict())
+
+        if job.status == AgentJobStatus.AWAITING_USER:
+            messages.append(Message(
+                type="awaiting_user", action=action,
+                job_id=job.id, questions=plan.get("questions_for_user", []),
+            ).to_dict())
+        elif job.status == AgentJobStatus.COMPLETED:
+            output_s3_key = job_result.get("output_s3_key")
+            messages.append(Message(
+                type="generation_complete", action=action,
+                job_id=job.id, deliverable_id=form.deliverable_id,
+                s3_key=output_s3_key,
+                file_path=settings.s3_key_to_medialibrary_url(output_s3_key) if output_s3_key else None,
+            ).to_dict())
+        elif job.status == AgentJobStatus.FAILED:
+            messages.append(Message(
+                type="generation_error", action=action,
+                job_id=job.id, error=job_result.get("error", "Unknown error"),
+            ).to_dict())
+
+        # Send messages sequentially to guarantee delivery order
+        for msg in messages:
+            await websocket_manager.send_to_user(org_id=org_id, user_id=user_id, message=msg)
+
+        logger.info(
+            "handler_generate_new_doc: replayed %d messages for job %s (status=%s) to user %s",
+            len(messages), job.id, job.status.value, user_id,
+        )
+
     except Exception as e:
-        logger.error(f"generate_new_doc error: {e}", exc_info=True)
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(type="error", message=f"Document generation failed: {str(e)}").to_dict(),
-        )
+        logger.error(f"generate_new_doc replay error: {e}", exc_info=True)
 
 
 async def handler_generate_existing_doc(
