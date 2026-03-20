@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 class GenerateNewDocForm(BaseModel):
     action: str
     deliverable_id: int = Field(..., description="Target deliverable")
-    job_id: Optional[int] = Field(None, description="Existing job ID to resume")
+    job_id: int = Field(..., description="Job ID to replay")
 
     class Config:
         extra = "ignore"
@@ -80,13 +80,13 @@ async def handler_generate_new_doc(
     This handler exists solely for state restoration: when the frontend
     reconnects after a page refresh it sends this action to catch up on
     events it missed.  We read the current job + steps from the DB, build
-    the full ordered message list, then fire all Redis publishes concurrently
-    via asyncio.gather so the entire replay completes in ~1 round-trip.
+    the full ordered message list, then send all messages sequentially to
+    guarantee delivery order.
     """
     try:
-        from sqlalchemy import select, desc
-        from sqlalchemy.orm import selectinload
-        from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+        from sqlalchemy import select
+        from sqlalchemy.orm import contains_eager
+        from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
         from common.sqlalchemy_models.my_trials._agent.enum import (
             AgentJobStatus, AgentJobType, AgentJobStepStage, AgentJobStepStatus,
         )
@@ -96,21 +96,26 @@ async def handler_generate_new_doc(
 
         result = await db_t.execute(
             select(AgentJob)
-            .options(selectinload(AgentJob.steps))
+            .outerjoin(AgentJobStep, AgentJobStep.job_id == AgentJob.id)
+            .options(contains_eager(AgentJob.steps))
             .where(
+                AgentJob.id == form.job_id,
                 AgentJob.deliverable_id == form.deliverable_id,
                 AgentJob.job_type == AgentJobType.GENERATE_NEW_DOC,
             )
-            .order_by(desc(AgentJob.started_at))
-            .limit(1)
         )
-        job: Optional[AgentJob] = result.scalar_one_or_none()
+        job: Optional[AgentJob] = result.unique().scalar_one_or_none()
 
         if not job:
-            logger.info(
-                "handler_generate_new_doc: no job found for deliverable %s — nothing to replay",
-                form.deliverable_id,
+            logger.warning(
+                "handler_generate_new_doc: job %s not found for deliverable %s",
+                form.job_id, form.deliverable_id,
             )
+            await websocket_manager.send_to_user(org_id=org_id, user_id=user_id, message=Message(
+                type="error",
+                action="my_trials_deliverables_generate_doc",
+                message=f"Job {form.job_id} not found.",
+            ).to_dict())
             return
 
         action = "my_trials_deliverables_generate_doc"
@@ -140,6 +145,11 @@ async def handler_generate_new_doc(
             ).to_dict())
             if planning_step.status in (AgentJobStepStatus.COMPLETED, AgentJobStepStatus.FAILED):
                 step_out = planning_step.output_data or {}
+                # On failure, step_out is empty and plan may also be empty; default to 0.0, not 1.0
+                overall_confidence = step_out.get(
+                    "overall_confidence",
+                    plan.get("overall_confidence", 0.0 if planning_step.status == AgentJobStepStatus.FAILED else 1.0),
+                )
                 messages.append(Message(
                     type="generation_job_status", action=action,
                     job_id=job.id, status="planning_complete", stage="planning", progress_pct=15,
@@ -148,7 +158,7 @@ async def handler_generate_new_doc(
                     type="generation_stage_complete", action=action,
                     job_id=job.id, stage="planning",
                     questions_count=len(plan.get("questions_for_user", [])),
-                    overall_confidence=step_out.get("overall_confidence", plan.get("overall_confidence", 1.0)),
+                    overall_confidence=overall_confidence,
                 ).to_dict())
 
         for step in (s for s in steps_sorted if s.stage == AgentJobStepStage.SECTION_GENERATE):
@@ -172,6 +182,14 @@ async def handler_generate_new_doc(
                     uncertain_fields=["subsections"], confidence=0.0,
                     error=(step.error_message or "")[:200],
                 ).to_dict())
+            elif step.status == AgentJobStepStatus.IN_PROGRESS:
+                # Pipeline crashed mid-section; close the stage so the frontend doesn't spin forever
+                messages.append(Message(
+                    type="generation_stage_complete", action=action,
+                    job_id=job.id, stage="section_generation", section_name=section_name,
+                    uncertain_fields=["subsections"], confidence=0.0,
+                    error="Section generation did not complete.",
+                ).to_dict())
 
         review_step = next(
             (s for s in steps_sorted if s.stage == AgentJobStepStage.CONSISTENCY_REVIEW), None
@@ -189,6 +207,13 @@ async def handler_generate_new_doc(
                     job_id=job.id, stage="consistency_review",
                     issues_count=len(issues),
                     has_errors=any(i.get("severity") == "error" for i in issues),
+                ).to_dict())
+            elif review_step.status in (AgentJobStepStatus.FAILED, AgentJobStepStatus.IN_PROGRESS):
+                messages.append(Message(
+                    type="generation_stage_complete", action=action,
+                    job_id=job.id, stage="consistency_review",
+                    issues_count=0, has_errors=True,
+                    error=(review_step.error_message or "Consistency review did not complete.")[:200],
                 ).to_dict())
 
         if job.status == AgentJobStatus.AWAITING_USER:
@@ -209,6 +234,8 @@ async def handler_generate_new_doc(
                 type="generation_error", action=action,
                 job_id=job.id, error=job_result.get("error", "Unknown error"),
             ).to_dict())
+        # PENDING / PLANNING / IN_PROGRESS / REVIEWING: pipeline is still running.
+        # No terminal message — the live pipeline will push subsequent events itself.
 
         # Send messages sequentially to guarantee delivery order
         for msg in messages:
