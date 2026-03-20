@@ -25,12 +25,14 @@
 
 There are two generation flows:
 
-| Flow | User trigger | Pauses for input? |
-|------|-------------|-------------------|
-| **New document** | Click "Generate Document" | Sometimes — if the AI needs clarifying info |
-| **Patch existing document** | Upload a DOCX + click "Analyse & Patch" | Always — user must confirm each proposed replacement |
+| Flow | How pipeline starts | WebSocket action role | Pauses for input? |
+|------|--------------------|-----------------------|-------------------|
+| **New document** | REST API call | Replay state for reconnecting clients | Sometimes — if the AI needs clarifying info |
+| **Patch existing document** | REST API call | Replay state for reconnecting clients | Always — user must confirm each proposed replacement |
 
-Both flows are fully driven by WebSocket events. There is no polling — everything arrives as a push message.
+> **Important:** Both flows are **started via REST**. The WebSocket actions (`my_trials_deliverables_generate_doc` and `my_trials_deliverables_generate_existing_doc`) are only for state restoration — they replay past events to a reconnecting client so the frontend can reconstruct the full UI state. They do not start a pipeline.
+
+Live progress for both flows arrives as WebSocket push messages. There is no polling.
 
 ---
 
@@ -62,34 +64,30 @@ All messages you send over the WebSocket are JSON with an `"action"` field.
 
 ### 3.1 Generation actions
 
-#### Start a new-document generation
+#### Reconnect / replay new-doc state *(call after connecting or reconnecting to WebSocket)*
 ```json
 {
   "action": "my_trials_deliverables_generate_doc",
   "deliverable_id": 42
 }
 ```
+This action does **not** start a pipeline. It instructs the backend to replay all past events for the latest job on this deliverable — in the correct order — so the frontend can reconstruct the full UI state.
 
-#### Resume a paused new-doc job
-*(Only needed if the user navigates away and comes back. The `job_id` comes from the `generation_started` event you stored.)*
-```json
-{
-  "action": "my_trials_deliverables_generate_doc",
-  "deliverable_id": 42,
-  "job_id": 7
-}
-```
+Send this immediately after connecting (or reconnecting) to the WebSocket whenever the user is on the generation page. The backend finds the latest job automatically; `job_id` is not needed.
+
+> **To start the pipeline**, use the REST API: `POST /my-trials/generate/new/{trial_id}/{deliverable_id}` (enter) or `POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}` (force new job).
 
 #### Start an existing-document patch
 ```json
 {
   "action": "my_trials_deliverables_generate_existing_doc",
   "deliverable_id": 42,
-  "uploaded_s3_key": "uploads/42/my_protocol_draft.docx"
+  "data_hub_id": 8
 }
 ```
+`data_hub_id` — the ID of the Data Hub record whose S3 document will be used as the existing DOCX to patch. The backend resolves the S3 key internally.
 
-#### Submit answers to a paused job (`awaiting_user` or `generation_question`)
+#### Submit answers to a paused new-doc job (`awaiting_user`)
 ```json
 {
   "action": "my_trials_deliverables_generate_answer",
@@ -101,10 +99,24 @@ All messages you send over the WebSocket are JSON with an `"action"` field.
   }
 }
 ```
-Keys are **string indices** (`"0"`, `"1"`, …) matching the position of each question in the `questions` array that arrived in the `awaiting_user` or `generation_question` event.
+Keys are **string indices** (`"0"`, `"1"`, …) matching the position of each question in the `questions` array that arrived in the `awaiting_user` event.
+Values are **free-text answers** from the user.
 
-For `awaiting_user` (new-doc): values are **free-text answers** from the user.
-For `generation_question` (existing-doc): values are `"confirm"` or `"reject"`.
+#### Submit confirm/reject answers to a paused existing-doc job (`generation_question`)
+```json
+{
+  "action": "my_trials_deliverables_generate_existing_doc_answer",
+  "job_id": 8,
+  "answers": {
+    "Section 11.1 DOSING": "confirm",
+    "Section 7.0 OBJECTIVES": "reject"
+  }
+}
+```
+Keys are the **section labels from the question text** (i.e. the identifiers the AI uses in each question string).
+Values are **`"confirm"`** or **`"reject"`** only.
+
+> **Note:** These are two **separate** WebSocket actions — use `my_trials_deliverables_generate_answer` for new-doc and `my_trials_deliverables_generate_existing_doc_answer` for existing-doc.
 
 ---
 
@@ -184,7 +196,7 @@ You never need to store `job_id` across sessions — this endpoint always return
 Response — **job exists (or just created):**
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "data": {
     "job_id": 7,
     "job_type": "generate_new_doc",
@@ -247,15 +259,20 @@ For active jobs (`pending`, `planning`, `in_progress`, `reviewing`): after this 
 #### New-doc: Force start *(regenerate — user explicitly clicking "Regenerate")*
 ```
 POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}
+Content-Type: application/json
+
+{ "data_hub_id": 8 }
 ```
+`data_hub_id` — the Data Hub record whose S3 document is used as the DOCX template for the new generation.
+
 Cancels any active job (marks it `"cancelled"`) and immediately creates a new `PENDING` job and fires the pipeline.
 
 Response:
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "message": "New generation job started",
-  "data": { "job_id": 9, "deliverable_id": 42 }
+  "data": { "job_id": 9, "deliverable_id": 42, "data_hub_id": 8 }
 }
 ```
 After this call, connect to WebSocket using the returned `job_id`, or call the enter endpoint on next page load.
@@ -280,12 +297,12 @@ POST /my-trials/generate/existing/{trial_id}/{deliverable_id}
 - If a job exists → returns it (active or completed)  
 - If no job exists → returns `data: null` (user needs to upload a file first)  
 
-Unlike new-doc, no job is auto-created here because `uploaded_s3_key` is required to start the pipeline.
+Unlike new-doc, no job is auto-created here because a Data Hub record (`data_hub_id`) pointing to the file to patch is required before the pipeline can start.
 
 Response — **no job yet:**
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "message": "No existing-doc job found for this deliverable",
   "data": null
 }
@@ -301,16 +318,18 @@ Response — **job exists:** same `JobStatusResponse` shape as new-doc above, wi
 POST /my-trials/generate/existing/start/{trial_id}/{deliverable_id}
 Content-Type: application/json
 
-{ "uploaded_s3_key": "uploads/42/my_protocol_draft.docx" }
+{ "data_hub_id": 8 }
 ```
+`data_hub_id` — the Data Hub record whose S3 document is the existing DOCX to patch. The backend resolves the S3 key internally.
+
 Cancels any active patch job, creates a new one with the uploaded file, and fires the pipeline.
 
 Response:
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "message": "Existing-doc patch pipeline started",
-  "data": { "job_id": 8, "deliverable_id": 42, "uploaded_s3_key": "uploads/42/my_protocol_draft.docx" }
+  "data": { "job_id": 8, "deliverable_id": 42, "data_hub_id": 8 }
 }
 ```
 
@@ -341,6 +360,7 @@ Same `JobStatusResponse` shape as the enter/detail endpoints above. Use this to 
 | `"awaiting_user"` | Show blocking modal — `questions_for_user` contains the questions |
 | `"completed"` | Success state — `output_s3_key` is ready for download |
 | `"failed"` | Error state — `error` contains the message |
+| `"cancelled"` | Job was cancelled (e.g. by a force-start) — show "Regenerate" button |
 
 **`steps[]` fields:**
 
@@ -370,7 +390,7 @@ Content-Type: application/json
 ```
 Response:
 ```json
-{ "status": "SUCCESS", "message": "Answers submitted; pipeline resuming", "data": { "job_id": 7 } }
+{ "status": "success", "message": "Answers submitted; pipeline resuming", "data": { "job_id": 7 } }
 ```
 The pipeline resumes as a background task. Connect (or re-connect) to the WebSocket to receive live progress events from that point.
 
@@ -387,7 +407,7 @@ GET /my-trials/chat/enter/{deliverable_id}/{section_id}
 Response:
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "data": {
     "conversation_id": 123,
     "is_new": false,
@@ -420,7 +440,7 @@ GET /my-trials/chat/history/{deliverable_id}/{section_id}
 Response:
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "data": [
     { "conversation_id": 123, "title": "...", "status": "active", "message_count": 14 },
     { "conversation_id": 99,  "title": "...", "status": "active", "message_count": 5 }
@@ -439,7 +459,7 @@ GET /my-trials/chat/detail/{deliverable_id}/{conversation_id}?limit=50&before_ti
 Response:
 ```json
 {
-  "status": "SUCCESS",
+  "status": "success",
   "data": {
     "messages": [ ... ],
     "has_more": true,
@@ -495,7 +515,7 @@ Every generation message has these fields present on every event:
 |-------|------|----------------|-------------|
 | `type` | string | ✅ | Identifies the event (see below) |
 | `action` | string | ✅ | Which pipeline: `my_trials_deliverables_generate_doc` or `my_trials_deliverables_generate_existing_doc` |
-| `job_id` | int | ✅ | The job being run. Store this — you need it to submit answers and to resume |
+| `job_id` | int | ✅ | The job being run. Store this — you need it to submit answers via REST PATCH `/answer/...` |
 
 ---
 
@@ -670,7 +690,7 @@ The pipeline will not move forward until you send back `my_trials_deliverables_g
 }
 ```
 
-Send back answers as `"confirm"` or `"reject"` for each index.
+Send back answers using **`my_trials_deliverables_generate_existing_doc_answer`** (not `my_trials_deliverables_generate_answer`) with `"confirm"` or `"reject"` as values, keyed by the section label from each question string.
 
 ---
 
@@ -684,9 +704,11 @@ Send back answers as `"confirm"` or `"reject"` for each index.
   "action": "my_trials_deliverables_generate_doc",
   "job_id": 7,
   "deliverable_id": 42,
-  "s3_key": "generated/42/protocol_v1_20260310.docx"
+  "s3_key": "generated/42/protocol_v1_20260310.docx",
+  "file_path": "https://media.example.com/authenticated/my_trials/42/protocol_v1_20260310.docx"
 }
 ```
+`file_path` — pre-built media library URL. Use this directly as the download href (no need to generate a signed URL separately). `null` if `s3_key` is `null`.
 
 **Existing-doc:**
 ```json
@@ -706,10 +728,11 @@ If the user rejected all replacements:
   "action": "my_trials_deliverables_generate_existing_doc",
   "job_id": 8,
   "s3_key": null,
-  "sections_patched": 0,
+  "sections_patched": [],
   "message": "No replacements confirmed by user."
 }
 ```
+> `sections_patched` is always an **array** — empty `[]` when no replacements were applied, or a list of section names when patches were made. (`s3_key` is `null` in the no-replacement case.)
 
 Use `s3_key` to generate a signed download URL via the REST API.
 
@@ -1196,14 +1219,15 @@ Default state for each card: **Replace** (pre-selected).
 **On submit**, send:
 ```json
 {
-  "action": "my_trials_deliverables_generate_answer",
+  "action": "my_trials_deliverables_generate_existing_doc_answer",
   "job_id": 8,
   "answers": {
-    "0": "confirm",
-    "1": "reject"
+    "Section 11.1 DOSING": "confirm",
+    "Section 7.0 OBJECTIVES": "reject"
   }
 }
 ```
+Keys are the section labels extracted from each question string; values are `"confirm"` or `"reject"`.
 
 ---
 
@@ -1346,7 +1370,11 @@ Prepend returned messages above the existing ones. Preserve scroll position.
 ### New-doc — happy path (no questions)
 
 ```
-You send:   my_trials_deliverables_generate_doc
+You call:   REST POST /my-trials/generate/new/{trial_id}/{deliverable_id}
+            (pipeline starts in background)
+
+You send:   my_trials_deliverables_generate_doc { deliverable_id }
+            (triggers replay of all events so far + live events going forward)
 
 Receive:    generation_started                 → Open progress panel
 Receive:    generation_stage_start (planning)  → Planning step = ⏳
@@ -1372,7 +1400,8 @@ Receive:    generation_complete                → Success state, download butto
 ### New-doc — with questions (pipeline pauses)
 
 ```
-You send:   my_trials_deliverables_generate_doc
+You call:   REST POST /my-trials/generate/new/{trial_id}/{deliverable_id}
+You send:   my_trials_deliverables_generate_doc { deliverable_id }
 
 Receive:    generation_started
 Receive:    generation_stage_start (planning)
@@ -1383,7 +1412,11 @@ Receive:    awaiting_user (questions=[...])    → SHOW BLOCKING MODAL
 
 User fills in answers and clicks "Continue Generation"
 
-You send:   my_trials_deliverables_generate_answer (job_id=7, answers={...})
+You call:   REST PATCH /my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}
+            { "answers": {"0": "...", "1": "..."} }
+
+You send:   my_trials_deliverables_generate_doc { deliverable_id }
+            (reconnect replay to receive remaining live events)
 
 Receive:    generation_started                 → Progress panel resets
             ... (continues from section generation stage) ...
@@ -1405,7 +1438,7 @@ Receive:    generation_question (questions=[...])   → SHOW REPLACEMENT PANEL
 
 User confirms / rejects each replacement and submits
 
-You send:   my_trials_deliverables_generate_answer (job_id=8, answers={"0":"confirm","1":"reject",...})
+You send:   my_trials_deliverables_generate_existing_doc_answer (job_id=8, answers={"Section 11.1 DOSING":"confirm","Section 7.0 OBJECTIVES":"reject",...})
 
 Receive:    generation_complete (s3_key="...", sections_patched=[...])  → Success ✅
 ```
@@ -1422,6 +1455,14 @@ The WebSocket is closed on navigation. If the user refreshes mid-generation:
    ```
    (or `POST /existing/{...}` for the patch flow)
 2. Act based on `status` in the response:
+   *(See table below)*
+3. For active new-doc jobs (`in_progress`, `planning`, `reviewing`, `pending`, `awaiting_user`) — after connecting to the WebSocket, send the replay action:
+   ```json
+   { "action": "my_trials_deliverables_generate_doc", "deliverable_id": 42 }
+   ```
+   The backend reads the DB and re-emits every past event in sequence (`generation_started` → planning → sections → review → current state). This reconstructs the full progress panel UI without any stored local state.
+
+
 
 | `status` from REST | Action |
 |---|---|
@@ -1475,10 +1516,10 @@ The WebSocket is closed on navigation. If the user refreshes mid-generation:
 | Method | URL | Purpose |
 |---|---|---|
 | `POST` | `/my-trials/generate/new/{trial_id}/{deliverable_id}` | Enter new-doc flow (page-load; auto-creates + starts if no job) |
-| `POST` | `/my-trials/generate/new/start/{trial_id}/{deliverable_id}` | Force-start new-doc (cancel active → create new) |
+| `POST` | `/my-trials/generate/new/start/{trial_id}/{deliverable_id}` | Force-start new-doc (cancel active → create new; body: `{"data_hub_id": int}`) |
 | `GET` | `/my-trials/generate/new/detail/{trial_id}/{deliverable_id}` | Load latest new-doc job + full history (read-only) |
 | `POST` | `/my-trials/generate/existing/{trial_id}/{deliverable_id}` | Enter existing-doc flow (returns job or null) |
-| `POST` | `/my-trials/generate/existing/start/{trial_id}/{deliverable_id}` | Force-start existing-doc (requires `uploaded_s3_key`) |
+| `POST` | `/my-trials/generate/existing/start/{trial_id}/{deliverable_id}` | Force-start existing-doc (body: `{"data_hub_id": int}`) |
 | `GET` | `/my-trials/generate/existing/detail/{trial_id}/{deliverable_id}` | Load latest existing-doc job + full history (read-only) |
 | `GET` | `/my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}` | Poll a specific job by ID |
 | `PATCH` | `/my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}` | Submit answers to paused job |
