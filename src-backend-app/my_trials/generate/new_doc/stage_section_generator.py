@@ -236,6 +236,19 @@ async def _run_one_section(
                 step.output_data = section.model_dump()
                 step.completed_at = datetime.now(timezone.utc)
                 await db.flush()
+                await websocket_manager.send_to_user(
+                    org_id=org_id,
+                    user_id=user_id,
+                    message=Message(
+                        type="generation_stage_complete",
+                        action="my_trials_deliverables_generate_doc",
+                        job_id=job.id,
+                        stage="section_generation",
+                        section_name=section_name,
+                        uncertain_fields=[],
+                        confidence=1.0,
+                    ).to_dict(),
+                )
                 return section_name, section
 
             uncertain_all = strategy.action == "flag_for_review"
