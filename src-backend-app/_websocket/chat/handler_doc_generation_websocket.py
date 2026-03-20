@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 class GenerateNewDocForm(BaseModel):
     action: str
     deliverable_id: int = Field(..., description="Target deliverable")
-    job_id: Optional[int] = Field(None, description="Existing job ID to resume")
+    job_id: int = Field(..., description="Job ID to replay")
 
     class Config:
         extra = "ignore"
@@ -84,8 +84,8 @@ async def handler_generate_new_doc(
     via asyncio.gather so the entire replay completes in ~1 round-trip.
     """
     try:
-        from sqlalchemy import select, desc
-        from sqlalchemy.orm import selectinload
+        from sqlalchemy import select
+        from sqlalchemy.orm import contains_eager
         from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
         from common.sqlalchemy_models.my_trials._agent.enum import (
             AgentJobStatus, AgentJobType, AgentJobStepStage, AgentJobStepStatus,
@@ -96,21 +96,26 @@ async def handler_generate_new_doc(
 
         result = await db_t.execute(
             select(AgentJob)
-            .options(selectinload(AgentJob.steps))
+            .join(AgentJob.steps)
+            .options(contains_eager(AgentJob.steps))
             .where(
+                AgentJob.id == form.job_id,
                 AgentJob.deliverable_id == form.deliverable_id,
                 AgentJob.job_type == AgentJobType.GENERATE_NEW_DOC,
             )
-            .order_by(desc(AgentJob.started_at))
-            .limit(1)
         )
-        job: Optional[AgentJob] = result.scalar_one_or_none()
+        job: Optional[AgentJob] = result.unique().scalar_one_or_none()
 
         if not job:
-            logger.info(
-                "handler_generate_new_doc: no job found for deliverable %s — nothing to replay",
-                form.deliverable_id,
+            logger.warning(
+                "handler_generate_new_doc: job %s not found for deliverable %s",
+                form.job_id, form.deliverable_id,
             )
+            await websocket_manager.send_to_connection(connection_id, Message(
+                type="error",
+                action="my_trials_deliverables_generate_doc",
+                message=f"Job {form.job_id} not found.",
+            ).to_dict())
             return
 
         action = "my_trials_deliverables_generate_doc"
