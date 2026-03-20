@@ -14,8 +14,17 @@ import logging
 from typing import Optional
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import contains_eager
 
+from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
+from common.sqlalchemy_models.my_trials._agent.enum import (
+    AgentJobStatus, AgentJobType, AgentJobStepStage, AgentJobStepStatus,
+)
+from common.utils.config_settings import get_settings
 from common.utils.utils_websocket import websocket_manager, Message
+from my_trials.generate.new_doc.handler_doc_generate import resume_with_answers
+from my_trials.generate.existing_doc.handler_existing_doc_generate import run_existing_doc_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +45,7 @@ class GenerateNewDocForm(BaseModel):
 class GenerateExistingDocForm(BaseModel):
     action: str
     deliverable_id: int = Field(..., description="Target deliverable")
-    data_hub_id: int = Field(..., description="Data hub record ID whose S3 document is used as the existing DOCX to patch")
-    job_id: Optional[int] = Field(None, description="Existing job ID to resume")
+    job_id: int = Field(..., description="Job ID to replay")
 
     class Config:
         extra = "ignore"
@@ -84,14 +92,6 @@ async def handler_generate_new_doc(
     guarantee delivery order.
     """
     try:
-        from sqlalchemy import select
-        from sqlalchemy.orm import contains_eager
-        from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
-        from common.sqlalchemy_models.my_trials._agent.enum import (
-            AgentJobStatus, AgentJobType, AgentJobStepStage, AgentJobStepStatus,
-        )
-        from common.utils.config_settings import get_settings
-
         settings = get_settings()
 
         result = await db_t.execute(
@@ -258,37 +258,123 @@ async def handler_generate_existing_doc(
     user_id: int,
     org_id: Optional[int],
 ):
-    """Start or resume the existing-document surgical replacement pipeline."""
+    """
+    Replay past pipeline events to reconnecting clients.
+
+    The pipeline is always started via the REST API (POST /existing/start/...).
+    This handler exists solely for state restoration: when the frontend
+    reconnects after a page refresh it sends this action to catch up on
+    events it missed.
+    """
     try:
-        from sqlalchemy import select
-        from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
-        from my_trials.generate.existing_doc.handler_existing_doc_generate import (
-            run_existing_doc_pipeline,
+        settings = get_settings()
+        action = "my_trials_deliverables_generate_existing_doc"
+
+        result = await db_t.execute(
+            select(AgentJob)
+            .outerjoin(AgentJobStep, AgentJobStep.job_id == AgentJob.id)
+            .options(contains_eager(AgentJob.steps))
+            .where(
+                AgentJob.id == form.job_id,
+                AgentJob.deliverable_id == form.deliverable_id,
+                AgentJob.job_type == AgentJobType.PATCH_EXISTING_DOC,
+            )
+        )
+        job: Optional[AgentJob] = result.unique().scalar_one_or_none()
+
+        if not job:
+            logger.warning(
+                "handler_generate_existing_doc: job %s not found for deliverable %s",
+                form.job_id, form.deliverable_id,
+            )
+            await websocket_manager.send_to_user(org_id=org_id, user_id=user_id, message=Message(
+                type="error",
+                action=action,
+                message=f"Job {form.job_id} not found.",
+            ).to_dict())
+            return
+
+        job_result = job.result or {}
+        plan = job.plan or {}
+        steps_sorted = sorted(job.steps or [], key=lambda s: s.step_index)
+
+        messages: list[dict] = []
+
+        messages.append(Message(
+            type="generation_started", action=action,
+            job_id=job.id, deliverable_id=form.deliverable_id,
+        ).to_dict())
+        messages.append(Message(
+            type="generation_job_status", action=action,
+            job_id=job.id, status=job.status.value,
+            stage="initialising", progress_pct=0, can_resume=True,
+        ).to_dict())
+
+        # Planning step completed → replay the proposed replacements question
+        planning_step = next(
+            (s for s in steps_sorted if s.stage == AgentJobStepStage.PLANNING), None
+        )
+        if planning_step and planning_step.status in (AgentJobStepStatus.COMPLETED, AgentJobStepStatus.FAILED):
+            messages.append(Message(
+                type="generation_question", action=action,
+                job_id=job.id, questions=plan.get("questions_for_user", []),
+            ).to_dict())
+
+        # Template patching step
+        patch_step = next(
+            (s for s in steps_sorted if s.stage == AgentJobStepStage.TEMPLATE_PATCH), None
+        )
+        if patch_step:
+            messages.append(Message(
+                type="generation_stage_start", action=action,
+                job_id=job.id, stage="template_patching",
+            ).to_dict())
+            if patch_step.status == AgentJobStepStatus.COMPLETED:
+                output_s3_key = job_result.get("output_s3_key")
+                messages.append(Message(
+                    type="generation_complete", action=action,
+                    job_id=job.id,
+                    s3_key=output_s3_key,
+                    file_path=settings.s3_key_to_medialibrary_url(output_s3_key) if output_s3_key else None,
+                ).to_dict())
+            elif patch_step.status in (AgentJobStepStatus.FAILED, AgentJobStepStatus.IN_PROGRESS):
+                # IN_PROGRESS means the pipeline crashed mid-patch
+                messages.append(Message(
+                    type="generation_error", action=action,
+                    job_id=job.id,
+                    error=(patch_step.error_message or "Template patching did not complete.")[:200],
+                ).to_dict())
+        else:
+            # No patch step yet — handle terminal job states
+            if job.status == AgentJobStatus.COMPLETED:
+                # Completed with no replacements confirmed
+                output_s3_key = job_result.get("output_s3_key")
+                messages.append(Message(
+                    type="generation_complete", action=action,
+                    job_id=job.id,
+                    s3_key=output_s3_key,
+                    file_path=settings.s3_key_to_medialibrary_url(output_s3_key) if output_s3_key else None,
+                ).to_dict())
+            elif job.status == AgentJobStatus.FAILED:
+                messages.append(Message(
+                    type="generation_error", action=action,
+                    job_id=job.id, error=job_result.get("error", "Unknown error"),
+                ).to_dict())
+            # PENDING / PLANNING / AWAITING_USER / IN_PROGRESS: pipeline is still
+            # running or waiting for user input. generation_question was already
+            # appended above for AWAITING_USER (planning step completed).
+            # No additional terminal message needed.
+
+        for msg in messages:
+            await websocket_manager.send_to_user(org_id=org_id, user_id=user_id, message=msg)
+
+        logger.info(
+            "handler_generate_existing_doc: replayed %d messages for job %s (status=%s) to user %s",
+            len(messages), job.id, job.status.value, user_id,
         )
 
-        dh_result = await db_t.execute(select(MyTrialDataHub).where(MyTrialDataHub.id == form.data_hub_id))
-        dh_record = dh_result.scalar_one_or_none()
-        if not dh_record:
-            raise ValueError(f"Data hub record {form.data_hub_id} not found")
-
-        await run_existing_doc_pipeline(
-            deliverable_id=form.deliverable_id,
-            uploaded_s3_key=dh_record.s3_url,
-            job_id=form.job_id,
-            db_m=db_m,
-            db_t=db_t,
-            user_id=user_id,
-            org_id=org_id,
-            connection_id=connection_id,
-            data_hub_id=form.data_hub_id,
-        )
     except Exception as e:
-        logger.error(f"generate_existing_doc error: {e}", exc_info=True)
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(type="error", message=f"Existing-doc generation failed: {str(e)}").to_dict(),
-        )
+        logger.error(f"generate_existing_doc replay error: {e}", exc_info=True)
 
 
 async def handler_generate_answer(
@@ -304,9 +390,6 @@ async def handler_generate_answer(
     persist them, and resume the new-doc pipeline.
     """
     try:
-        from my_trials.generate.new_doc.handler_doc_generate import (
-            resume_with_answers,
-        )
         await resume_with_answers(
             job_id=form.job_id,
             answers=form.answers,
@@ -338,13 +421,6 @@ async def handler_generate_existing_doc_answer(
     in 'awaiting_user' status, persist them, and resume the existing-doc pipeline.
     """
     try:
-        from sqlalchemy import select
-        from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStatus
-        from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
-        from my_trials.generate.existing_doc.handler_existing_doc_generate import (
-            run_existing_doc_pipeline,
-        )
-
         result = await db_t.execute(select(AgentJob).where(AgentJob.id == form.job_id))
         job = result.scalar_one_or_none()
         if not job:
