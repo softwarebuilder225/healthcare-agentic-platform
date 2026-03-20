@@ -111,7 +111,7 @@ async def handler_generate_new_doc(
                 "handler_generate_new_doc: job %s not found for deliverable %s",
                 form.job_id, form.deliverable_id,
             )
-            await websocket_manager.send_to_connection(connection_id, Message(
+            await websocket_manager.send_to_user(org_id=org_id, user_id=user_id, message=Message(
                 type="error",
                 action="my_trials_deliverables_generate_doc",
                 message=f"Job {form.job_id} not found.",
