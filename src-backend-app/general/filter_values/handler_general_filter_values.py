@@ -15,6 +15,7 @@ from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import 
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus, PriorityType
 from common.sqlalchemy_models.my_trials._main.enum import TrialStatus, SectionType
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
+from common.models.site_models import RecruitmentStatus, StatusDisplayManager, SiteStatusManager
 
 logger = logging.getLogger(__name__)
 
@@ -156,13 +157,19 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
 
             tags_result = await db.execute(tags_query)
             unique_tags = sorted([tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()])
+            
+            recruitment_statuses = [
+                {"value": status.value, "label": StatusDisplayManager.get_display_text(status.value)}
+                for status in SiteStatusManager.STATUS_PRIORITY
+            ]
 
             output = {
                 'tags': unique_tags,
                 'status': [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SiteStatus
-                ]
+                ],
+                "recruitment_statuses": recruitment_statuses,
             }
 
         elif module == 'site_feasibility_dashboard':

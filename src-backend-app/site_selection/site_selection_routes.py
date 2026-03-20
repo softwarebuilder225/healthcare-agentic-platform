@@ -114,6 +114,7 @@ async def get_site_selection_sites(
     conditions: Optional[List[str]] = Query(None, description="Filter by medical conditions", alias="conditions[]"),
     sponsors: Optional[List[str]] = Query(None, description="Filter by sponsors", alias="sponsors[]"),
     facility_name: Optional[str] = Query(None, description="Filter by facility name"),
+    recruit_status: Optional[str] = Query(None, description="Filter by recruitment status (e.g. RECRUITING, COMPLETED)"),
     page: int = Query(0, description="Page number (0-based)"),
     limit: int = Query(20, description="Max number of results"),
     sort_by: str = Query("created_at", description="Sort field"),
@@ -134,6 +135,7 @@ async def get_site_selection_sites(
         conditions=conditions,
         sponsors=sponsors,
         facility_name=facility_name,
+        recruit_status=recruit_status,
         pagination={
             "page": page,
             "limit": limit,
