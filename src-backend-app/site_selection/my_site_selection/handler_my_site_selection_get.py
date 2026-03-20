@@ -12,9 +12,11 @@ from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus
 
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation, KitsaCtGovSiteMapping
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.user.org import Organization
+from common.sqlalchemy_models.ctgov_clone import Facilities
+from common.models.site_models import SiteStatusManager
 
 
 logger = logging.getLogger(__name__)
@@ -36,6 +38,7 @@ class SiteSelectionSitesListForm(BaseModel):
     conditions      : Optional[List[str]]   = Field(None, description="Filter by medical conditions")
     sponsors        : Optional[List[str]]   = Field(None, description="Filter by sponsors")
     facility_name   : Optional[str]         = Field(None, description="Filter by facility name")
+    recruit_status  : Optional[str]         = Field(None, description="Filter by recruitment status (e.g. RECRUITING, COMPLETED)")
     pagination      : PaginationRequest     = Field(default_factory=PaginationRequest, description="Pagination parameters")
 
     model_config = {
@@ -54,6 +57,7 @@ class SiteSelectionSitesListForm(BaseModel):
                 "conditions": ["Breast Cancer", "Lung Cancer"],
                 "sponsors": ["Pfizer", "Johnson & Johnson"],
                 "facility_name": "Memorial Hospital",
+                "recruit_status": "RECRUITING",
                 "pagination": {
                     "page": 0,
                     "limit": 20,
@@ -214,6 +218,7 @@ async def handler(form: SiteSelectionSitesListForm, db_t: AsyncSession, db_m: As
         has_m_filters = any([
             form.city, form.state, form.country,
             form.facility_name, form.conditions, form.sponsors,
+            form.recruit_status,
         ])
 
         # Shared dicts populated by whichever db_m query runs
@@ -270,6 +275,17 @@ async def handler(form: SiteSelectionSitesListForm, db_t: AsyncSession, db_m: As
                 ))
             if m_filters:
                 m_query = m_query.where(and_(*m_filters))
+
+            if form.recruit_status:
+                recruit_status_upper = form.recruit_status.upper()
+                if SiteStatusManager.is_valid_status(recruit_status_upper):
+                    recruit_status_subq = (
+                        select(KitsaCtGovSiteMapping.site_id)
+                        .join(Facilities, KitsaCtGovSiteMapping.ctgov_facility_id == Facilities.id)
+                        .where(func.upper(Facilities.status) == recruit_status_upper)
+                        .distinct()
+                    )
+                    m_query = m_query.where(KitsaSite.id.in_(recruit_status_subq))
 
             _collect_m_rows((await db_m.execute(m_query)).all())
             filtered_site_ids = [sid for sid in all_site_ids if sid in site_data_by_id]
@@ -413,16 +429,18 @@ async def handler(form: SiteSelectionSitesListForm, db_t: AsyncSession, db_m: As
 
 if __name__ == "__main__":
     import os
-    # os.environ['TYPE'] = 'portal'
-    from common.utils.utils_test import test_handler
+    import asyncio
+    from common.utils.utils_test import run_handler_test
 
+    os.environ["STAGE"] = "dev"
+
+    # ── Test: recruit_status filter ───────────────────────────────────────
     request = SiteSelectionSitesListForm(
-        user_id=1,
+        user_id=41,
         org_id=1,
-        trial_id=1,
-        module_id=1,
-        # status=["shortlisted"],
-        # city="New York",
+        trial_id=5,
+        module_id=19,
+        recruit_status="RECRUITING",
         pagination={
             "page": 0,
             "limit": 10,
@@ -431,5 +449,8 @@ if __name__ == "__main__":
         }
     )
 
-    result = test_handler(handler, request, stage='dev', db='mt')
-    print("Site selection sites result:", result)
+    async def main():
+        result = await run_handler_test(handler, request, dual_db=True)
+        print("recruit_status filter result:", result)
+
+    asyncio.run(main())
