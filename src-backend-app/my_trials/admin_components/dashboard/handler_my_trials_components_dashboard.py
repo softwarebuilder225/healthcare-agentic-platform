@@ -105,7 +105,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
             if stage is not None:
                 sections_map[section.id]["stages"].append({
                     "id": stage.id,
-                    "stage_uq_id": stage.stage_type,
+                    "stage_type": stage.stage_type.value if stage.stage_type else None,
                     "name": stage.stage_name,
                     "sequence_order": stage.sequence_order if stage.sequence_order is not None else 0,
                 })

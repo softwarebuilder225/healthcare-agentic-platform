@@ -20,7 +20,7 @@ import logging
 from typing import List
 
 from pydantic import BaseModel
-from sqlalchemy import select, and_, or_, cast, String
+from sqlalchemy import select, and_, or_, cast, String, exists, literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -50,16 +50,26 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
         checker = PermissionChecker(db)
 
         # ── Step 2: Fetch all sections for this deliverable ───────────────
-        rows = (await db.execute(
-            select(MyTrialSection, RefSections.is_virtual)
-            .join(MyTrialDeliverable, MyTrialSection.deliverable_id == MyTrialDeliverable.id)
-            .outerjoin(RefSections, and_(
+        # Use a correlated EXISTS subquery for is_virtual to avoid fan-out
+        # from the OR join condition (specific deliverable_uq_id OR '__all__').
+        is_virtual_subq = (
+            select(literal(1))
+            .where(
                 RefSections.section_type == MyTrialSection.section_type,
                 or_(
                     RefSections.deliverable_uq_id == cast(MyTrialDeliverable.deliverable_uq_id, String),
                     RefSections.deliverable_uq_id == '__all__',
                 ),
-            ))
+                RefSections.is_virtual == True,
+            )
+            .correlate(MyTrialSection, MyTrialDeliverable)
+            .exists()
+            .label('is_virtual')
+        )
+
+        rows = (await db.execute(
+            select(MyTrialSection, is_virtual_subq)
+            .join(MyTrialDeliverable, MyTrialSection.deliverable_id == MyTrialDeliverable.id)
             .where(
                 MyTrialSection.deliverable_id == form.deliverable_id,
                 MyTrialSection.module_id == form.module_id,
@@ -136,9 +146,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = KScribeSectionListForm(
-        trial_id=3,
-        module_id=20,
-        deliverable_id=30,
+        trial_id=2,
+        module_id=1,
+        deliverable_id=1,
         user_id=1,
         org_id=1,
     )
