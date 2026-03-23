@@ -54,7 +54,7 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
             
             # Convert module_uq_id to ModuleType enum for storage
             try:
-                module_type = ModuleType(module_uq_id)
+                module_uq_id_enum = ModuleType(module_uq_id)
             except ValueError:
                 await db.rollback()
                 return StandardResponse(
@@ -72,7 +72,7 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
             existing_check = await db.execute(
                 select(MyTrialModule).where(
                     MyTrialModule.trial_id == form.trial_id,
-                    MyTrialModule.module_type == module_type
+                    MyTrialModule.module_uq_id == module_uq_id_enum
                 )
             )
             if existing_check.scalar_one_or_none():
@@ -86,7 +86,7 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
             # Create module
             module = MyTrialModule(
                 trial_id=form.trial_id,
-                module_type=module_type,
+                module_uq_id=module_uq_id_enum,
                 module_name=module_name,
                 module_description=module_description,
                 sequence_order=sequence_order,
@@ -99,7 +99,7 @@ async def handler(form: CreateModuleForm, db: AsyncSession) -> StandardResponse:
             created_modules.append({
                 "id": module.id,
                 "trial_id": module.trial_id,
-                "module_type": module.module_type.value if module.module_type else None,
+                "module_uq_id": module.module_uq_id.value if module.module_uq_id else None,
                 "module_name": module.module_name,
                 "module_description": module.module_description
             })
@@ -126,7 +126,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = CreateModuleForm(
-        trial_id=1,
+        trial_id=2,
         modules=[
             "kscribe",
             "site_selection",

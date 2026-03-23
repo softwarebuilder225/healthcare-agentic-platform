@@ -70,7 +70,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
             if module.id not in modules_map:
                 modules_map[module.id] = {
                     "id": module.id,
-                    "module_uq_id": module.module_type.value if module.module_type else None,
+                    "module_uq_id": module.module_uq_id.value if module.module_uq_id else None,
                     "name": module.module_name,
                     "sequence_order": module.sequence_order if module.sequence_order is not None else 0,
                     "deliverables": [],
@@ -81,7 +81,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
             if deliverable.id not in deliverables_map:
                 d_entry = {
                     "id": deliverable.id,
-                    "deliverable_uq_id": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
+                    "deliverable_uq_id": deliverable.deliverable_uq_id.value if deliverable.deliverable_uq_id else None,
                     "name": deliverable.deliverable_name,
                     "sequence_order": deliverable.sequence_order if deliverable.sequence_order is not None else 0,
                     "sections": [],
@@ -145,8 +145,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = TrialComponentsForm(
-        trial_id=5,
-        user_id=41,
+        trial_id=2,
+        user_id=1,
         org_id=1
     )
     

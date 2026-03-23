@@ -80,7 +80,7 @@ async def handler(form: KScribeTrialListForm, db: AsyncSession) -> StandardRespo
         accessible_trial_ids = await checker.get_accessible_trial_ids(
             user_id=form.user_id,
             org_id=form.org_id,
-            module_type=ModuleType.KSCRIBE,
+            module_uq_id=ModuleType.KSCRIBE,
         )
 
         if not accessible_trial_ids:

@@ -82,7 +82,7 @@ async def handler(form: UpdateModuleForm, db: AsyncSession) -> StandardResponse:
             data={
                 "id": module.id,
                 "trial_id": module.trial_id,
-                "module_type": module.module_type.value if module.module_type else None,
+                "module_uq_id": module.module_uq_id.value if module.module_uq_id else None,
                 "module_name": module.module_name,
                 "module_description": module.module_description,
                 "status": module.status.value if module.status else None,

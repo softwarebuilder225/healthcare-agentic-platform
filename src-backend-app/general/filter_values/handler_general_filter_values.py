@@ -63,7 +63,7 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                module_type=ModuleType.KSCRIBE,
+                module_uq_id=ModuleType.KSCRIBE,
             )
 
             # Get unique tags from accessible trials, optionally filtered by a specific trial_id
@@ -137,7 +137,7 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                module_type=ModuleType.SITE_SELECTION,
+                module_uq_id=ModuleType.SITE_SELECTION,
             )
 
             # Get unique tags from MySiteSelectionSites scoped to accessible trials
@@ -171,7 +171,7 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             accessible_trial_ids = await checker.get_accessible_trial_ids(
                 user_id=form.user_id,
                 org_id=org_id,
-                module_type=ModuleType.SITE_SELECTION,
+                module_uq_id=ModuleType.SITE_SELECTION,
             )
 
             # Shared join: SiteSelectionActivity → MySiteSelectionSites

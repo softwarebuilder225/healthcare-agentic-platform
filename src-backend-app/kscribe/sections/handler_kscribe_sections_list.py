@@ -56,7 +56,7 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
             .outerjoin(RefSections, and_(
                 RefSections.section_type == MyTrialSection.section_type,
                 or_(
-                    RefSections.deliverable_uq_id == cast(MyTrialDeliverable.deliverable_type, String),
+                    RefSections.deliverable_uq_id == cast(MyTrialDeliverable.deliverable_uq_id, String),
                     RefSections.deliverable_uq_id == '__all__',
                 ),
             ))

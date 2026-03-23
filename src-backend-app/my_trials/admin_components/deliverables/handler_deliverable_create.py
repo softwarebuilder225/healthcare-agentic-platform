@@ -77,7 +77,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
             
             # Convert to DeliverableType enum for storage
             try:
-                deliverable_type = DeliverableType(deliverable_uq_id)
+                deliverable_uq_id_enum = DeliverableType(deliverable_uq_id)
             except ValueError:
                 await db.rollback()
                 return StandardResponse(
@@ -90,7 +90,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
             existing_check = await db.execute(
                 select(MyTrialDeliverable).where(
                     MyTrialDeliverable.module_id == form.module_id,
-                    MyTrialDeliverable.deliverable_type == deliverable_type
+                    MyTrialDeliverable.deliverable_uq_id == deliverable_uq_id_enum
                 )
             )
             if existing_check.scalar_one_or_none():
@@ -112,7 +112,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
             deliverable = MyTrialDeliverable(
                 trial_id=form.trial_id,
                 module_id=form.module_id,
-                deliverable_type=deliverable_type,
+                deliverable_uq_id=deliverable_uq_id_enum,
                 deliverable_name=deliverable_name,
                 deliverable_description=deliverable_description,
                 stage=ref_deliv.stage,
@@ -142,7 +142,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
 
             ref_sections_result = await db.execute(
                 select(RefSections).where(
-                    RefSections.module_uq_id == module.module_type.value,
+                    RefSections.module_uq_id == module.module_uq_id.value,
                     RefSections.deliverable_uq_id.in_([deliverable_uq_id, '__all__']),
                     RefSections.auto_initialize == True
                 ).order_by(RefSections.sequence_order)
@@ -194,7 +194,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                 "id": deliverable.id,
                 "trial_id": deliverable.trial_id,
                 "module_id": deliverable.module_id,
-                "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
+                "deliverable_uq_id": deliverable.deliverable_uq_id.value if deliverable.deliverable_uq_id else None,
                 "deliverable_name": deliverable.deliverable_name,
                 "deliverable_description": deliverable.deliverable_description,
                 "stage": deliverable.stage,

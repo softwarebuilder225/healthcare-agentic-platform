@@ -165,7 +165,7 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
                 "id": deliverable.id,
                 "deliverable_name": deliverable.deliverable_name,
                 "deliverable_description": deliverable.deliverable_description,
-                "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
+                "deliverable_uq_id": deliverable.deliverable_uq_id.value if deliverable.deliverable_uq_id else None,
                 "status": deliverable.status.value if deliverable.status else None,
                 "stage": deliverable.stage,
                 "category": deliverable.category,

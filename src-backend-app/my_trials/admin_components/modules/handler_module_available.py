@@ -59,19 +59,19 @@ async def handler(form: AvailableModulesForm, db: AsyncSession) -> StandardRespo
                 MyTrialModule.trial_id == form.trial_id
             )
             existing_result = await db.execute(existing_query)
-            existing_modules = {m.module_type: m for m in existing_result.scalars().all()}
+            existing_modules = {m.module_uq_id: m for m in existing_result.scalars().all()}
         
         # Build response with is_added flag
         available_modules = []
         for ref_module in ref_modules:
             # Convert string to enum for comparison
             try:
-                module_type = ModuleType(ref_module.module_uq_id)
+                module_uq_id_enum = ModuleType(ref_module.module_uq_id)
             except ValueError:
                 # Skip if invalid module type
                 continue
             
-            is_added = module_type in existing_modules
+            is_added = module_uq_id_enum in existing_modules
             
             available_modules.append(
                 AvailableModuleItem(
@@ -80,7 +80,7 @@ async def handler(form: AvailableModulesForm, db: AsyncSession) -> StandardRespo
                     description=ref_module.description,
                     sequence_order=ref_module.sequence_order,
                     is_added=is_added,
-                    module_id=existing_modules[module_type].id if is_added else None
+                    module_id=existing_modules[module_uq_id_enum].id if is_added else None
                 )
             )
         
@@ -115,7 +115,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AvailableModulesForm(
-        trial_id=1,  # optional - omit to get all without is_added check
+        trial_id=2,  # optional - omit to get all without is_added check
         user_id=1,
         org_id=1
     )
