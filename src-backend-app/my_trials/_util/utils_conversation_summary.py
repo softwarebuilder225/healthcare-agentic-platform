@@ -57,13 +57,13 @@ async def should_create_summary(db_session: AsyncSession, conversation_id: int) 
             raise ValueError(f"Agent '{stats.agent_id}' has no max_tokens configured — update agent_model_list")
         max_context = agent_config.max_tokens
 
-        # Create summary when tokens exceed 25% of context window
-        should_summarize = stats.total_tokens > max_context * 0.25
+        # Create summary when tokens exceed 75% of context window
+        should_summarize = stats.total_tokens > max_context * 0.75
 
         if should_summarize:
             logger.info(
                 f"Summarization needed for conversation {conversation_id}: "
-                f"{stats.total_tokens} tokens > {max_context * 0.25} (25% of {max_context})"
+                f"{stats.total_tokens} tokens > {max_context * 0.75} (75% of {max_context})"
             )
 
         return should_summarize
