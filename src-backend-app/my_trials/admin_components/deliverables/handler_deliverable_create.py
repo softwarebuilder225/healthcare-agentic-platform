@@ -12,7 +12,6 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialModule, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefDeliverables, RefSections
 from common.sqlalchemy_models.my_trials._main.enum import DeliverableType
-from my_trials.admin_components.sections.util_section_initialize import initialize_deliverable_agent
 import logging
 
 logger = logging.getLogger(__name__)
@@ -42,7 +41,6 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
     """
     created_deliverables = []
     total_sections_created = 0
-    total_agents_created = 0
     
     try:
         # Verify module exists once
@@ -124,18 +122,6 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
             db.add(deliverable)
             await db.flush()  # Flush to get ID
 
-            # Assign the default orchestrator agent for this deliverable type
-            try:
-                agent_result = await initialize_deliverable_agent(
-                    db=db,
-                    deliverable_id=deliverable.id,
-                    deliverable_type=deliverable_uq_id,
-                )
-                agents_created = agent_result["agents_created"]
-            except Exception as e:
-                logger.warning(f"Failed to assign agent for deliverable '{deliverable_uq_id}': {str(e)}")
-                agents_created = 0
-
             # Auto-initialize sections marked with auto_initialize=true in RefSections
             sections_created = 0
             auto_init_sections = []
@@ -188,8 +174,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                 )
 
             total_sections_created += sections_created
-            total_agents_created += agents_created
-            
+
             created_deliverables.append({
                 "id": deliverable.id,
                 "trial_id": deliverable.trial_id,
@@ -202,7 +187,6 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                 "sequence_order": deliverable.sequence_order,
                 "auto_initialized_sections": auto_init_sections,
                 "sections_count": sections_created,
-                "agents_count": agents_created
             })
         
         # Commit all successful creates
@@ -212,9 +196,7 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
         message = f"Successfully created {len(created_deliverables)} deliverable(s)"
         if total_sections_created > 0:
             message += f" with {total_sections_created} auto-initialized section(s)"
-        if total_agents_created > 0:
-            message += f" and {total_agents_created} agent(s)"
-        
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message=message,
@@ -223,7 +205,6 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                 "summary": {
                     "deliverables_created": len(created_deliverables),
                     "sections_created": total_sections_created,
-                    "agents_created": total_agents_created
                 }
             }
         )
@@ -241,7 +222,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = CreateDeliverableForm(
-        trial_id=1,
+        trial_id=2,
         module_id=1,
         deliverables=[
             "full_protocol",

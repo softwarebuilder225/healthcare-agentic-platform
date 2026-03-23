@@ -59,7 +59,6 @@ from fastapi import HTTPException
 from pydantic_ai import UsageLimits
 
 from my_trials._util.utils_section_agents import (
-    get_agent_id_for_deliverable,
     get_section_uq_id_from_section_id,
     get_latest_conversation_for_section
 )
@@ -123,25 +122,21 @@ class ChatService:
                     "message_count": existing.message_count
                 }
 
-        # Get agent for this deliverable (only when creating new conversation)
-        agent_id = await get_agent_id_for_deliverable(
-            self.db_session, self.deliverable_id
-        )
-        if not agent_id:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No agent found for deliverable {self.deliverable_id}"
-            )
-
-        # Resolve section identity using section_uq_id
+        # Resolve section identity and agent from section row
         from sqlalchemy import select as _select
         from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-        _sec_stmt = _select(MyTrialSection.section_name, MyTrialSection.section_description, MyTrialSection.section_uq_id).where(MyTrialSection.id == section_id)
+        _sec_stmt = _select(MyTrialSection.section_name, MyTrialSection.section_description, MyTrialSection.section_uq_id, MyTrialSection.agent_id).where(MyTrialSection.id == section_id)
         _sec_result = await self.db_session.execute(_sec_stmt)
         _sec_row = _sec_result.first()
         section_name = (_sec_row.section_name if _sec_row and _sec_row.section_name else "Section").replace('_', ' ').title()
         section_description = _sec_row.section_description if _sec_row else None
         section_uq_id = _sec_row.section_uq_id if _sec_row else None
+        agent_id = _sec_row.agent_id if _sec_row else None
+        if not agent_id:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No agent configured for section {section_id}"
+            )
         conversation_title = title or f"{section_name} Development"
 
         conversation = await create_conversation(
@@ -160,7 +155,7 @@ class ChatService:
         
         # Send initial greeting message
         try:
-            await self._send_initial_message(conversation.id, section_name, section_description, section_uq_id)
+            await self._send_initial_message(conversation.id, section_name, section_description, section_uq_id, agent_id)
             
             # Mark conversation as active now that initialization is complete
             from sqlalchemy import update
@@ -284,9 +279,9 @@ class ChatService:
 
         section_uq_id = conversation.section.section_uq_id if conversation.section else None
 
-        # Get orchestrator config (respects DeliverableAgentAssignment overrides)
-        config = await cached_agent_service.get_orchestrator_config(
-            self.deliverable_id, self.db_session
+        # Get orchestrator config from section's assigned agent
+        config = await cached_agent_service.get_agent_config(
+            conversation.section.agent_id, self.db_session
         )
 
         # Build orchestrator agent
@@ -420,9 +415,9 @@ class ChatService:
 
         section_uq_id = conversation.section.section_uq_id if conversation.section else None
 
-        # Get orchestrator config (respects DeliverableAgentAssignment overrides)
-        config = await cached_agent_service.get_orchestrator_config(
-            self.deliverable_id, self.db_session
+        # Get orchestrator config from section's assigned agent
+        config = await cached_agent_service.get_agent_config(
+            conversation.section.agent_id, self.db_session
         )
 
         # Build orchestrator agent
@@ -865,15 +860,16 @@ class ChatService:
         section_name: str,
         section_description: Optional[str],
         section_uq_id: Optional[str],
+        agent_id: str,
     ):
         """Send the initial greeting message for a new conversation."""
         try:
-            config = await cached_agent_service.get_orchestrator_config(
-                self.deliverable_id, self.db_session
+            config = await cached_agent_service.get_agent_config(
+                agent_id, self.db_session
             )
             model_id = config.model_id
         except Exception as e:
-            logger.warning(f"Orchestrator config unavailable, falling back to model_id=1: {e}")
+            logger.warning(f"Agent config unavailable, falling back to model_id=1: {e}")
             model_id = 1
 
         greeting = f"Hello! I'm here to help you with **{section_name}**."
