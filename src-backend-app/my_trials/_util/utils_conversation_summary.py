@@ -33,30 +33,41 @@ async def should_create_summary(db_session: AsyncSession, conversation_id: int) 
         True if summary should be created
     """
     try:
+        from my_trials._util.cached_agent_service import cached_agent_service
+
         query = select(
             Conversation.message_count,
             Conversation.total_tokens,
-            Conversation.max_context_length
+            Conversation.agent_id,
         ).where(Conversation.id == conversation_id)
-        
+
         result = await db_session.execute(query)
         stats = result.first()
-        
+
         if not stats:
             logger.warning(f"No conversation found for {conversation_id}")
             return False
-        
-        # Create summary when tokens exceed 80% of context window
-        should_summarize = stats.total_tokens > stats.max_context_length * 0.25
-        
+
+        # Get context window from cached agent config (zero extra DB queries on cache hit)
+        if not stats.agent_id:
+            raise ValueError(f"Conversation {conversation_id} has no agent_id — cannot determine context window")
+
+        agent_config = await cached_agent_service.get_agent_config(stats.agent_id, db_session)
+        if not agent_config.max_tokens:
+            raise ValueError(f"Agent '{stats.agent_id}' has no max_tokens configured — update agent_model_list")
+        max_context = agent_config.max_tokens
+
+        # Create summary when tokens exceed 25% of context window
+        should_summarize = stats.total_tokens > max_context * 0.25
+
         if should_summarize:
             logger.info(
                 f"Summarization needed for conversation {conversation_id}: "
-                f"{stats.total_tokens} tokens > {stats.max_context_length * 0.25} (25% threshold)"
+                f"{stats.total_tokens} tokens > {max_context * 0.25} (25% of {max_context})"
             )
-        
+
         return should_summarize
-        
+
     except Exception as e:
         logger.error(f"Error checking summary need: {e}", exc_info=True)
         return False
