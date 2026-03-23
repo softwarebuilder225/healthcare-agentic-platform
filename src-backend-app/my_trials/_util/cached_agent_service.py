@@ -177,10 +177,7 @@ class CachedAgentService:
         self, agent_type: str, db_session: AsyncSession
     ) -> CachedAgentConfig:
         """
-        Get orchestrator config from Redis → DB fallback.
-        NOTE: This loads the default config for the agent_type.
-              For deliverable-specific resolution (model/temperature overrides),
-              use get_orchestrator_config(deliverable_id, db_session).
+        Get agent config from Redis → DB fallback.
         """
         key = f"agent:{agent_type}"
         raw = await self._redis_get(key)
@@ -192,24 +189,6 @@ class CachedAgentService:
         cfg = await self._load_agent_from_db(agent_type, db_session)
         await self._redis_set(key, json.dumps(cfg.to_dict()))
         return cfg
-
-    async def get_orchestrator_config(
-        self, deliverable_id: int, db_session: AsyncSession
-    ) -> CachedAgentConfig:
-        """
-        Get the fully-resolved orchestrator config for a deliverable.
-        Respects model/temperature overrides on DeliverableAgentAssignment.
-        Always reads system_prompt live from AgentMaster (never cached by deliverable_id).
-        """
-        mgr = AgentConfigManager(db_session)
-        runtime = await mgr.get_orchestrator_config(deliverable_id)
-        # Cache by agent_type so the default config is warm for future calls
-        key = f"agent:{runtime.agent_type}"
-        raw = await self._redis_get(key)
-        if raw is None:
-            cached = CachedAgentConfig.from_runtime(runtime)
-            await self._redis_set(key, json.dumps(cached.to_dict()))
-        return CachedAgentConfig.from_runtime(runtime)
 
     async def _load_agent_from_db(
         self, agent_type: str, db_session: AsyncSession

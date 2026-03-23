@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from common.sqlalchemy_models.my_trials._agent.agent import (
     AgentMaster, AgentMasterTool, AgentAvailableTools,
-    DeliverableAgentAssignment, AgentModelList,
+    AgentModelList,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,91 +57,6 @@ class AgentConfigManager:
 
     def __init__(self, db_session: AsyncSession):
         self.db_session = db_session
-
-    async def get_orchestrator_config(self, deliverable_id: int) -> AgentRuntimeConfig:
-        """
-        Return the orchestrator config for a deliverable.
-
-        Resolution order:
-          1. DeliverableAgentAssignment  (per-deliverable override)
-          2. AgentMaster default_model_id / default_system_prompt
-
-        The system prompt is ALWAYS read live from AgentMaster — never copied.
-        """
-        # 1. Look up the assignment row (may have model/temperature overrides)
-        assignment_stmt = (
-            select(DeliverableAgentAssignment)
-            .where(
-                DeliverableAgentAssignment.deliverable_id == deliverable_id,
-            )
-        )
-        result = await self.db_session.execute(assignment_stmt)
-        assignment = result.scalar_one_or_none()
-
-        if assignment is None:
-            raise AgentConfigurationError(
-                f"No active DeliverableAgentAssignment for deliverable_id={deliverable_id}. "
-                "Create one via the deliverable_agent_defaults flow."
-            )
-
-        agent_type = assignment.agent_id
-
-        # 2. Fetch AgentMaster + its default model in one join
-        master_stmt = (
-            select(AgentMaster, AgentModelList)
-            .outerjoin(AgentModelList, AgentMaster.default_model_id == AgentModelList.model_id)
-            .where(AgentMaster.agent_id == agent_type)
-        )
-        result = await self.db_session.execute(master_stmt)
-        row = result.first()
-
-        if row is None:
-            raise AgentConfigurationError(
-                f"AgentMaster '{agent_type}' not found or inactive."
-            )
-
-        master, default_model = row
-
-        # 3. Resolve model — per-deliverable override wins
-        model = default_model
-        if assignment.model_override_id:
-            override_result = await self.db_session.execute(
-                select(AgentModelList).where(AgentModelList.model_id == assignment.model_override_id)
-            )
-            override_model = override_result.scalar_one_or_none()
-            if override_model:
-                model = override_model
-
-        if model is None:
-            raise AgentConfigurationError(
-                f"No model configured for AgentMaster '{agent_type}'. "
-                "Set default_model_id on AgentMaster or model_override_id on DeliverableAgentAssignment."
-            )
-
-        if not master.default_system_prompt:
-            raise AgentConfigurationError(
-                f"AgentMaster '{agent_type}' has no default_system_prompt. "
-                "Update the record via the admin initialize endpoint."
-            )
-
-        temperature = (
-            assignment.temperature_override
-            if assignment.temperature_override is not None
-            else master.default_temperature
-        )
-
-        return AgentRuntimeConfig(
-            agent_type=agent_type,
-            model_id=model.model_id,
-            model_name=model.model_name,
-            model_path=model.model_path,
-            system_prompt=master.default_system_prompt,
-            temperature=temperature,
-            max_tokens=master.default_max_tokens,
-            max_output_tokens=model.max_output_tokens,
-            supports_tools=model.supports_tools,
-            supports_streaming=model.supports_streaming,
-        )
 
     async def get_agent_tools(self, agent_type: str) -> List[ToolRuntimeConfig]:
         """

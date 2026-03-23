@@ -368,13 +368,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_agent_available_tools_tool_id', 'agent_available_tools', ['tool_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_agent_available_tools_sequence_order', 'agent_available_tools', ['agent_id', 'sequence_order'], 'my_trials')
 
-    # deliverable_agent_default table indexes
-    create_index_if_not_exists('idx_my_trials_deliverable_agent_default_agent_id', 'deliverable_agent_default', ['agent_id'], 'my_trials')
-
-    # deliverable_agent_assignment table indexes
-    create_index_if_not_exists('idx_my_trials_deliverable_agent_assignment_agent_id', 'deliverable_agent_assignment', ['agent_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_deliverable_agent_assignment_model_override_id', 'deliverable_agent_assignment', ['model_override_id'], 'my_trials')
-
     # conversations table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'conversations', 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_deliverable_id', 'conversations', ['deliverable_id'], 'my_trials')

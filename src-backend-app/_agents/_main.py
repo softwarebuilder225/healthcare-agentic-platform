@@ -1,8 +1,8 @@
 """
-Agent Registry — New Orchestrator + Tool Library architecture.
+Agent Registry — Orchestrator + Tool Library architecture.
 
-Chat dispatch is now handled by the orchestrator agent (one per deliverable),
-configured via AgentMaster / DeliverableAgentAssignment.
+Chat dispatch is handled by the orchestrator agent assigned to each section
+via AgentMaster (looked up from MyTrialSection.agent_id).
 
 This module exposes factory helpers for utility agents (conversation summary,
 batch document generation) that are NOT part of the orchestrator pattern.
