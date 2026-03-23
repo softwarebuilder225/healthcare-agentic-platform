@@ -22,6 +22,7 @@ from sqlalchemy import select, or_
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.my_trial_user_access import (
+    MyTrialUser,
     MyTrialUserTrialAccess,
     MyTrialUserModuleAccess,
     MyTrialUserDeliverableAccess,
@@ -114,6 +115,23 @@ async def handler(form: SetPermissionsForm, db: AsyncSession) -> StandardRespons
         )
 
     is_team = form.target_team_id is not None
+
+    # Guard: user must already be an active member of the trial before receiving any access
+    if not is_team and form.target_user_id:
+        member_result = await db.execute(
+            select(MyTrialUser).where(
+                MyTrialUser.trial_id == form.trial_id,
+                MyTrialUser.user_id == form.target_user_id,
+                MyTrialUser.org_id == form.target_org_id,
+                MyTrialUser.is_active == True,
+            )
+        )
+        if member_result.scalar_one_or_none() is None:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="User is not an active member of this trial. Add them via the user registry first.",
+                data=None
+            )
 
     # ── DENY-removal guard ────────────────────────────────────────────────────
     # DENY is a hard lock. Only Kitsa admins are allowed to remove it.
@@ -464,15 +482,15 @@ if __name__ == "__main__":
 
     # Simulates frontend POSTing back the scope output after user edits
     request = SetPermissionsForm(
-        trial_id=4,
-        target_user_id=43,
-        target_org_id=159,
+        trial_id=2,
+        target_user_id=1,
+        target_org_id=1,
         user_id=1,
         org_id=1,
         components=[
-            PermissionComponent(component_type="trial",       component_id=5,  parent_id=None, access_level="view"),
-            PermissionComponent(component_type="module",      component_id=15, parent_id=4,    access_level=None),
-            PermissionComponent(component_type="deliverable", component_id=19, parent_id=15,   access_level="deny"),
+            PermissionComponent(component_type="trial",       component_id=2,  parent_id=None, access_level="admin"),
+            # PermissionComponent(component_type="module",      component_id=15, parent_id=4,    access_level=None),
+            # PermissionComponent(component_type="deliverable", component_id=19, parent_id=15,   access_level="deny"),
             # PermissionComponent(component_type="deliverable", component_id=18, parent_id=15,   access_level=None),
             # PermissionComponent(component_type="section",     component_id=17, parent_id=18,   access_level=None),
             # PermissionComponent(component_type="module",      component_id=16, parent_id=4,    access_level=None),
