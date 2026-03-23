@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._agent.agent import (
     AgentMaster, AgentMasterTool, AgentAvailableTools,
-    DeliverableAgentDefault, AgentModelList,
+    AgentModelList,
 )
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -27,7 +27,6 @@ class AgentMasterInitResponse(BaseModel):
     agents_initialized: int
     tools_initialized: int
     tool_assignments_initialized: int
-    deliverable_defaults_initialized: int
     message: str
     details: List[Dict[str, Any]]
 
@@ -159,28 +158,6 @@ async def initialize_agent_available_tools(
     return results
 
 
-async def initialize_deliverable_agent_defaults(
-    db: DBSession,
-    config: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    """Upsert DeliverableAgentDefault rows from deliverable_agent_defaults_init.json"""
-    results = []
-    for entry in config:
-        deliverable_type = entry["deliverable_type"]
-        row = {
-            "deliverable_type": deliverable_type,
-            "agent_id": entry["agent_id"],
-        }
-        stmt = insert(DeliverableAgentDefault).values(row).on_conflict_do_update(
-            index_elements=["deliverable_type"],
-            set_={"agent_id": entry["agent_id"]},
-        )
-        await db.execute(stmt)
-        logger.info(f"Upserted DeliverableAgentDefault '{deliverable_type}' -> '{entry['agent_id']}'")
-        results.append({"deliverable_type": deliverable_type, "action": "upserted"})
-    return results
-
-
 async def handler(form: InitializeAgentMasterForm, db: DBSession):
     """Initialize the full agent + tool library from JSON seed files"""
     try:
@@ -193,20 +170,18 @@ async def handler(form: InitializeAgentMasterForm, db: DBSession):
         agents_config = load_json("agents/config/agent_master_init.json")["agent_masters"]
         tools_config = load_json("tools/config/agent_master_tools_init.json")["agent_master_tools"]
         available_tools_config = load_json("tools/config/agent_available_tools_init.json")["agent_available_tools"]
-        defaults_config = load_json("agents/config/deliverable_agent_defaults_init.json")["deliverable_agent_defaults"]
 
         model_lookup = await get_model_id_lookup(db)
 
         agent_results = await initialize_agent_masters(db, agents_config, model_lookup, base_dir)
         tool_results = await initialize_agent_master_tools(db, tools_config, model_lookup, base_dir)
         assignment_results = await initialize_agent_available_tools(db, available_tools_config)
-        default_results = await initialize_deliverable_agent_defaults(db, defaults_config)
 
         await db.commit()
 
         message = (
             f"Initialized {len(agent_results)} agent(s), {len(tool_results)} tool(s), "
-            f"{len(assignment_results)} tool assignment(s), {len(default_results)} deliverable default(s)"
+            f"{len(assignment_results)} tool assignment(s)"
         )
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -215,9 +190,8 @@ async def handler(form: InitializeAgentMasterForm, db: DBSession):
                 agents_initialized=len(agent_results),
                 tools_initialized=len(tool_results),
                 tool_assignments_initialized=len(assignment_results),
-                deliverable_defaults_initialized=len(default_results),
                 message=message,
-                details=agent_results + tool_results + assignment_results + default_results,
+                details=agent_results + tool_results + assignment_results,
             ).model_dump(),
         )
 

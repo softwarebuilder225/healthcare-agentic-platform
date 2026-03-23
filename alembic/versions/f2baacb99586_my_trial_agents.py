@@ -136,46 +136,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # deliverable_agent_default: maps deliverable_type -> agent_type.
-    # Seeded from deliverable_agent_defaults_init.json. Used at deliverable creation.
-    create_table_safely('deliverable_agent_default',
-    [
-        sa.Column('deliverable_type', sa.String(100), nullable=False),   # PK e.g. 'protocol', 'csr'
-        sa.Column('agent_id', sa.String(100), nullable=False),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('deliverable_type'),
-        sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='RESTRICT'),
-    ],
-        schema='my_trials'
-    )
-
-    # deliverable_agent_assignment: one orchestrator per deliverable instance.
-    # PK = deliverable_id (enforces one-per-deliverable). System prompt NEVER stored here.
-    create_table_safely('deliverable_agent_assignment',
-    [
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),    # PK + FK
-        sa.Column('agent_id', sa.String(100), nullable=False),
-        sa.Column('model_override_id', sa.String(100), nullable=True),   # null = use AgentMaster default
-        sa.Column('temperature_override', sa.Float(), nullable=True),    # null = use AgentMaster default
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('deliverable_id'),
-        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='RESTRICT'),
-        sa.ForeignKeyConstraint(['model_override_id'], ['my_trials.agent_model_list.model_id'], ondelete='SET NULL'),
-    ],
-        schema='my_trials'
-    )
-
     # =============================================================================
     # Conversations
     # =============================================================================
@@ -564,8 +524,6 @@ def downgrade() -> None:
     op.drop_table('conversation_summaries', schema='my_trials')
     op.drop_table('conversation_messages', schema='my_trials')
     op.drop_table('conversations', schema='my_trials')
-    op.drop_table('deliverable_agent_assignment', schema='my_trials')
-    op.drop_table('deliverable_agent_default', schema='my_trials')
     op.drop_table('agent_available_tools', schema='my_trials')
     op.drop_table('agent_master_tool', schema='my_trials')
     op.drop_table('agent_master', schema='my_trials')
