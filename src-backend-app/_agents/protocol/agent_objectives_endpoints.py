@@ -18,7 +18,7 @@ class ObjectivesEndpointsAgent(BaseSectionAgent):
     
     def __init__(self):
         # Use str output type to enable natural text streaming
-        super().__init__("objectives_endpoints", str)
+        super().__init__("full_protocol_objectives_endpoints", str)
     
     
     async def register_tools(self):

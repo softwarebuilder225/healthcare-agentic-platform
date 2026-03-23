@@ -20,9 +20,9 @@ class ProtocolGenerationAgent(BaseSectionAgent):
     def _get_required_elements(self) -> List[str]:
         """Get required elements for completeness assessment"""
         return [
-            "objectives_endpoints", "study_design", 
-            "eligibility_criteria", "study_intervention", 
-            "statistical_considerations", "schedule_activities"
+            "full_protocol_objectives_endpoints", "full_protocol_study_design", 
+            "full_protocol_eligibility_criteria", "full_protocol_study_intervention", 
+            "full_protocol_statistical_considerations", "full_protocol_schedule_activities"
         ]
     
     async def register_tools(self):

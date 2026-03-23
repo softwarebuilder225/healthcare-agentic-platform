@@ -1,4 +1,4 @@
-"""My Trial Agents
+"""My Trial Agents — Orchestrator + Tool Library Architecture
 
 Revision ID: f2baacb99586
 Revises: abbfeaadfb67
@@ -23,17 +23,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Create ENUM references for use in tables (enums already exist from schema file)
+    # ENUM references (already created in 92ade6a3a1aa_enums.py)
     conversation_status = ENUM('initializing', 'in_progress', 'active', 'closed', 'archived',
                                name='conversationstatus', schema='my_trials', create_type=False)
     knowledge_base_type = ENUM('research_agent', 'ctgov', 'data_hub',
                                name='knowledgebasetype', schema='my_trials', create_type=False)
-    agent_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 
-                      'schedule_activities', 'statistical_considerations',
-                      'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
-                      'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-                      'knowledge_base', 'generate_protocol', 'conversation_summary',
-                      name='agenttype', schema='my_trials', create_type=False)
     agent_job_type = ENUM('generate_new_doc', 'patch_existing_doc', 'section_generate',
                           name='agentjobtype', schema='my_trials', create_type=False)
     agent_job_status = ENUM('pending', 'planning', 'in_progress', 'reviewing', 'awaiting_user', 'completed', 'failed', 'cancelled',
@@ -46,10 +40,10 @@ def upgrade() -> None:
     # =============================================================================
     # Agent Models
     # =============================================================================
-    
+
     create_table_safely('agent_model_list',
     [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('model_id', sa.String(100), nullable=False),          # PK — stable ref key e.g. 'claude_sonnet_4_6_aws'
         sa.Column('model_name', sa.String(255), nullable=False),
         sa.Column('model_provider', sa.String(255), nullable=False),
         sa.Column('model_path', sa.String(512), nullable=False),
@@ -59,7 +53,6 @@ def upgrade() -> None:
         sa.Column('supports_streaming', sa.Boolean(), nullable=True, server_default='true'),
         sa.Column('cost_per_input_token', sa.Float(), nullable=True),
         sa.Column('cost_per_output_token', sa.Float(), nullable=True),
-        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
         sa.Column('config', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -67,63 +60,118 @@ def upgrade() -> None:
         sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('model_name', 'model_provider', name='uq_agent_model_name_provider'),
+        sa.PrimaryKeyConstraint('model_id'),
     ],
         schema='my_trials'
     )
 
+    # agent_master: String PK (agent_type), no surrogate BigInteger id, no Postgres Enum.
+    # Add new agent types with a single INSERT — zero migrations required.
     create_table_safely('agent_master',
     [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('agent_type', agent_type, nullable=False),
+        sa.Column('agent_id', sa.String(100), nullable=False),          # PK e.g. 'protocol_orchestrator'
         sa.Column('agent_name', sa.String(255), nullable=False),
         sa.Column('agent_description', sa.Text(), nullable=True),
+        sa.Column('agent_category', sa.String(50), nullable=False),      # 'orchestrator' | 'utility'
         sa.Column('default_system_prompt', sa.Text(), nullable=True),
-        sa.Column('default_model_id', sa.BigInteger(), nullable=True),
+        sa.Column('default_model_id', sa.String(100), nullable=True),
         sa.Column('default_temperature', sa.Float(), nullable=True, server_default='0'),
         sa.Column('default_max_tokens', sa.Integer(), nullable=True, server_default='100000'),
-        sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('agent_config', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('agent_name', name='uq_agent_master'),
-        sa.UniqueConstraint('agent_type', name='uq_agent_master_type'),
-        sa.ForeignKeyConstraint(['default_model_id'], ['my_trials.agent_model_list.id'], ondelete='SET NULL'),
+        sa.PrimaryKeyConstraint('agent_id'),
+        sa.UniqueConstraint('agent_name', name='uq_agent_master_name'),
+        sa.ForeignKeyConstraint(['default_model_id'], ['my_trials.agent_model_list.model_id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
 
-    create_table_safely('section_agent_settings',
+    # agent_master_tool: all tools and specialists — String PK, no surrogate id.
+    # Specialists have system_prompt set; function tools have system_prompt=null.
+    create_table_safely('agent_master_tool',
     [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
-        sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('agent_master_id', sa.BigInteger(), nullable=False),
-        sa.Column('instance_description', sa.Text(), nullable=True),
-        sa.Column('system_prompt', sa.Text(), nullable=True),
-        sa.Column('model_id', sa.BigInteger(), nullable=True),
-        sa.Column('max_tokens', sa.Integer(), nullable=True),
-        sa.Column('max_output_tokens', sa.Integer(), nullable=True),
-        sa.Column('temperature', sa.Float(), nullable=True),
-        sa.Column('instance_config', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('tool_id', sa.String(100), nullable=False),           # PK e.g. 'objectives_specialist', 'kb_search'
+        sa.Column('display_name', sa.String(255), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('tool_category', sa.String(50), nullable=False),       # 'specialist' | 'function'
+        sa.Column('tool_scope', sa.String(50), nullable=False),          # 'common' | 'protocol' | 'csr' | 'site_selection'
+        sa.Column('system_prompt', sa.Text(), nullable=True),            # populated for specialists only
+        sa.Column('model_id', sa.String(100), nullable=True),
+        sa.Column('temperature', sa.Float(), nullable=True, server_default='0'),
+        sa.Column('tool_config', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('sequence_order', sa.Integer(), nullable=True, server_default='0'),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('deliverable_id', 'section_id', name='uq_section_agent_settings'),
+        sa.PrimaryKeyConstraint('tool_id'),
+        sa.ForeignKeyConstraint(['model_id'], ['my_trials.agent_model_list.model_id'], ondelete='SET NULL'),
+    ],
+        schema='my_trials'
+    )
+
+    # agent_available_tools: fully explicit agent->tool associations.
+    # Composite PK — no surrogate id column. Every row is a deliberate decision.
+    create_table_safely('agent_available_tools',
+    [
+        sa.Column('agent_id', sa.String(100), nullable=False),
+        sa.Column('tool_id', sa.String(100), nullable=False),
+        sa.Column('sequence_order', sa.Integer(), nullable=True, server_default='0'),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('agent_id', 'tool_id'),
+        sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['tool_id'], ['my_trials.agent_master_tool.tool_id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
+    # deliverable_agent_default: maps deliverable_type -> agent_type.
+    # Seeded from deliverable_agent_defaults_init.json. Used at deliverable creation.
+    create_table_safely('deliverable_agent_default',
+    [
+        sa.Column('deliverable_type', sa.String(100), nullable=False),   # PK e.g. 'protocol', 'csr'
+        sa.Column('agent_id', sa.String(100), nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('deliverable_type'),
+        sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='RESTRICT'),
+    ],
+        schema='my_trials'
+    )
+
+    # deliverable_agent_assignment: one orchestrator per deliverable instance.
+    # PK = deliverable_id (enforces one-per-deliverable). System prompt NEVER stored here.
+    create_table_safely('deliverable_agent_assignment',
+    [
+        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),    # PK + FK
+        sa.Column('agent_id', sa.String(100), nullable=False),
+        sa.Column('model_override_id', sa.String(100), nullable=True),   # null = use AgentMaster default
+        sa.Column('temperature_override', sa.Float(), nullable=True),    # null = use AgentMaster default
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('deliverable_id'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['agent_master_id'], ['my_trials.agent_master.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['model_id'], ['my_trials.agent_model_list.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='RESTRICT'),
+        sa.ForeignKeyConstraint(['model_override_id'], ['my_trials.agent_model_list.model_id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )
@@ -131,18 +179,16 @@ def upgrade() -> None:
     # =============================================================================
     # Conversations
     # =============================================================================
-    
+
     create_table_safely('conversations',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
         sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('agent_settings_id', sa.BigInteger(), nullable=False),
+        sa.Column('agent_id', sa.String(100), nullable=True),            # FK to agent_master; denormalized at creation
         sa.Column('user_id', sa.BigInteger(), nullable=False),
         sa.Column('title', sa.String(255), nullable=True),
         sa.Column('status', conversation_status, nullable=True, server_default='active'),
-        sa.Column('max_context_length', sa.Integer(), nullable=True, server_default='100000'),
-        sa.Column('temperature', sa.Float(), nullable=True, server_default='0'),
         sa.Column('message_count', sa.Integer(), nullable=True, server_default='0'),
         sa.Column('total_tokens', sa.Integer(), nullable=True, server_default='0'),
         sa.Column('last_summary_message_id', sa.BigInteger(), nullable=True),
@@ -156,7 +202,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['agent_settings_id'], ['my_trials.section_agent_settings.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='SET NULL'),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
@@ -169,7 +215,7 @@ def upgrade() -> None:
         sa.Column('role', sa.String(20), nullable=False),
         sa.Column('content', sa.Text(), nullable=False),
         sa.Column('token_count', sa.Integer(), nullable=True),
-        sa.Column('model_id', sa.BigInteger(), nullable=False),
+        sa.Column('model_id', sa.String(100), nullable=False),
         sa.Column('parent_message_id', sa.BigInteger(), nullable=True),
         sa.Column('is_current', sa.Boolean(), nullable=True, server_default='true'),
         sa.Column('is_edited', sa.Boolean(), nullable=True, server_default='false'),
@@ -184,7 +230,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.conversations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['model_id'], ['my_trials.agent_model_list.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['model_id'], ['my_trials.agent_model_list.model_id'], ondelete='SET NULL'),
         sa.ForeignKeyConstraint(['parent_message_id'], ['my_trials.conversation_messages.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
@@ -229,137 +275,10 @@ def upgrade() -> None:
         referent_schema='my_trials'
     )
 
-    create_table_safely('agent_states',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('conversation_id', sa.BigInteger(), nullable=True),
-        sa.Column('gathered_information', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('completeness_score', sa.Integer(), nullable=True),
-        sa.Column('missing_elements', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('conversation_summary', sa.Text(), nullable=True),
-        sa.Column('ready_for_finalization', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('section_id', 'conversation_id', name='uq_agent_state'),
-        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.conversations.id'], ondelete='CASCADE'),
-    ],
-        schema='my_trials'
-    )
-
-    # =============================================================================
-    # Shared Conversations
-    # =============================================================================
-    
-    create_table_safely('shared_conversations',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
-        sa.Column('section_id', sa.BigInteger(), nullable=True),
-        sa.Column('agent_settings_id', sa.BigInteger(), nullable=True),
-        sa.Column('title', sa.String(255), nullable=True),
-        sa.Column('status', conversation_status, nullable=True, server_default='active'),
-        sa.Column('is_public', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('share_token', sa.String(255), nullable=True),
-        sa.Column('max_context_length', sa.Integer(), nullable=True, server_default='100000'),
-        sa.Column('temperature', sa.Float(), nullable=True, server_default='0'),
-        sa.Column('message_count', sa.Integer(), nullable=True, server_default='0'),
-        sa.Column('total_tokens', sa.Integer(), nullable=True, server_default='0'),
-        sa.Column('last_summary_message_id', sa.BigInteger(), nullable=True),
-        sa.Column('chat_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('share_token', name='uq_shared_conversation_share_token'),
-        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['section_id'], ['my_trials.my_trial_sections.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['agent_settings_id'], ['my_trials.section_agent_settings.id'], ondelete='CASCADE'),
-    ],
-        schema='my_trials'
-    )
-
-    create_table_safely('shared_conversation_messages',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('conversation_id', sa.BigInteger(), nullable=False),
-        sa.Column('role', sa.String(20), nullable=False),
-        sa.Column('content', sa.Text(), nullable=False),
-        sa.Column('token_count', sa.Integer(), nullable=True),
-        sa.Column('model_id', sa.BigInteger(), nullable=False),
-        sa.Column('parent_message_id', sa.BigInteger(), nullable=True),
-        sa.Column('is_current', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('is_edited', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('edit_history', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.shared_conversations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['model_id'], ['my_trials.agent_model_list.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['parent_message_id'], ['my_trials.shared_conversation_messages.id'], ondelete='SET NULL'),
-    ],
-        schema='my_trials'
-    )
-
-    create_table_safely('shared_conversation_summaries',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('conversation_id', sa.BigInteger(), nullable=False),
-        sa.Column('summary_type', sa.String(50), nullable=False),
-        sa.Column('content', sa.Text(), nullable=False),
-        sa.Column('key_topics', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('important_facts', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('user_preferences', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('start_message_id', sa.BigInteger(), nullable=False),
-        sa.Column('end_message_id', sa.BigInteger(), nullable=False),
-        sa.Column('message_count', sa.Integer(), nullable=False),
-        sa.Column('token_count', sa.Integer(), nullable=False),
-        sa.Column('version', sa.Integer(), nullable=True, server_default='1'),
-        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.shared_conversations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['start_message_id'], ['my_trials.shared_conversation_messages.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['end_message_id'], ['my_trials.shared_conversation_messages.id'], ondelete='SET NULL'),
-    ],
-        schema='my_trials'
-    )
-
-    # Add FK to shared_conversations for last_summary_message_id (circular dependency handled after table creation)
-    create_foreign_key_safely(
-        'fk_shared_conversations_last_summary_message_id',
-        'shared_conversations', 'shared_conversation_summaries',
-        ['last_summary_message_id'], ['id'],
-        ondelete='SET NULL',
-        source_schema='my_trials',
-        referent_schema='my_trials'
-    )
-
     # =============================================================================
     # Knowledge Base
     # =============================================================================
-    
-    # CTGov Content Tables
-    # TODO: Add FK to ctgov.studies.nct_id once ctgov schema is migrated to portal DB
+
     create_table_safely('ctgov_content',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -448,7 +367,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Main Knowledge Base table - stores deduplicated content
     create_table_safely('knowledge_base',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -472,7 +390,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Knowledge Base embeddings
     create_table_safely('knowledge_base_embeddings',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -494,7 +411,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Knowledge Base source tracking
     create_table_safely('knowledge_base_sources',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -518,7 +434,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Knowledge Base associations - junction table for hierarchy associations
     create_table_safely('knowledge_base_associations',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -545,7 +460,6 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Research agent results tracking
     create_table_safely('kb_research_agent_results',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -574,7 +488,7 @@ def upgrade() -> None:
     )
 
     # =============================================================================
-    # Agent Jobs (generic platform tables for all generation workflows)
+    # Agent Jobs
     # =============================================================================
 
     create_table_safely('agent_jobs',
@@ -634,34 +548,25 @@ def upgrade() -> None:
     )
 
 
-
-
 def downgrade() -> None:
-    # Drop tables in reverse dependency order
     op.drop_table('agent_job_steps', schema='my_trials')
     op.drop_table('agent_jobs', schema='my_trials')
-    op.drop_column('conversation_messages', 'thinking_steps', schema='my_trials')
     op.drop_table('kb_research_agent_results', schema='my_trials')
+    op.drop_table('knowledge_base_associations', schema='my_trials')
+    op.drop_table('knowledge_base_sources', schema='my_trials')
+    op.drop_table('knowledge_base_embeddings', schema='my_trials')
     op.drop_table('knowledge_base', schema='my_trials')
     op.drop_table('kb_research_agent_embeddings', schema='my_trials')
     op.drop_table('kb_research_agent', schema='my_trials')
     op.drop_table('ctgov_content_embeddings', schema='my_trials')
     op.drop_table('ctgov_content', schema='my_trials')
-    
-    # Drop FK constraint before dropping tables (circular dependency)
-    op.execute('ALTER TABLE my_trials.shared_conversations DROP CONSTRAINT IF EXISTS fk_shared_conversations_last_summary_message_id')
-    op.drop_table('shared_conversation_summaries', schema='my_trials')
-    op.drop_table('shared_conversation_messages', schema='my_trials')
-    op.drop_table('shared_conversations', schema='my_trials')
-    
-    op.drop_table('agent_states', schema='my_trials')
-    
-    # Drop FK constraint before dropping tables (circular dependency)
     op.execute('ALTER TABLE my_trials.conversations DROP CONSTRAINT IF EXISTS fk_conversations_last_summary_message_id')
     op.drop_table('conversation_summaries', schema='my_trials')
     op.drop_table('conversation_messages', schema='my_trials')
     op.drop_table('conversations', schema='my_trials')
-    
-    op.drop_table('section_agent_settings', schema='my_trials')
+    op.drop_table('deliverable_agent_assignment', schema='my_trials')
+    op.drop_table('deliverable_agent_default', schema='my_trials')
+    op.drop_table('agent_available_tools', schema='my_trials')
+    op.drop_table('agent_master_tool', schema='my_trials')
     op.drop_table('agent_master', schema='my_trials')
     op.drop_table('agent_model_list', schema='my_trials')

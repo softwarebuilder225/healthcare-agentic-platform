@@ -1,0 +1,52 @@
+{
+  "agent_masters": [
+    {
+      "agent_id": "protocol_orchestrator",
+      "agent_name": "Protocol Orchestrator",
+      "agent_description": "Orchestrates full clinical trial protocol generation. Delegates to specialist tools for each section, runs generate_documents_planner to create a structured plan, and raises questions_for_user when critical information is missing.",
+      "agent_category": "orchestrator",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
+    },
+    {
+      "agent_id": "csr_orchestrator",
+      "agent_name": "CSR Orchestrator",
+      "agent_description": "Orchestrates full Clinical Study Report (CSR) generation. Delegates to CSR specialist tools for each section, runs generate_documents_planner to create a structured plan, and raises questions_for_user when critical information is missing.",
+      "agent_category": "orchestrator",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
+    },
+    {
+      "agent_id": "conversation_summary",
+      "agent_name": "Conversation Summary",
+      "agent_description": "Creates structured summaries of conversations to maintain context when approaching token limits. Automatically triggered background process for token management.",
+      "agent_category": "utility",
+      "default_model_id": "claude_haiku_4_5_aws",
+      "default_temperature": 0.0
+    },
+    {
+      "agent_id": "kb_research_agent",
+      "agent_name": "KB Research Agent",
+      "agent_description": "Searches and synthesises evidence from the knowledge base, ClinicalTrials.gov, and uploaded documents. Returns structured citations for use by section specialist tools.",
+      "agent_category": "utility",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
+    },
+    {
+      "agent_id": "generate_new_documents",
+      "agent_name": "Generate New Documents",
+      "agent_description": "Generates a full new clinical document (protocol or CSR) by running the document generation planner and then delegating per-section generation to the appropriate section-writer tools.",
+      "agent_category": "generate",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
+    },
+    {
+      "agent_id": "generate_existing_documents",
+      "agent_name": "Generate Existing Documents",
+      "agent_description": "Compares an uploaded clinical trial document against approved DB section drafts and produces per-section replacement proposals. Raises questions_for_user before patching any content.",
+      "agent_category": "generate",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
+    }
+  ]
+}

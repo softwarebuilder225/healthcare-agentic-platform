@@ -381,12 +381,12 @@ def get_section_emoji(section_type: str) -> str:
     emoji_map = {
         'knowledge_base': '📚',
         'general_chat': '💬',
-        'objectives_endpoints': '🎯',
-        'study_design': '📐',
-        'eligibility_criteria': '✅',
-        'study_intervention': '💊',
-        'schedule_activities': '📅',
-        'statistical_considerations': '📊',
+        'full_protocol_objectives_endpoints': '🎯',
+        'full_protocol_study_design': '📐',
+        'full_protocol_eligibility_criteria': '✅',
+        'full_protocol_study_intervention': '💊',
+        'full_protocol_schedule_activities': '📅',
+        'full_protocol_statistical_considerations': '📊',
     }
     return emoji_map.get(section_type.lower(), '📄')
 

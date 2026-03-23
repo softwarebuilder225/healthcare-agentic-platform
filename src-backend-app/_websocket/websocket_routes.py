@@ -374,7 +374,7 @@ async def handle_generate_answer(
     {
         "action": "my_trials_deliverables_generate_answer",
         "job_id": 42,
-        "answers": {"0": "confirmed", "1": "skip", "objectives_endpoints": "replace"}
+        "answers": {"0": "confirmed", "1": "skip", "full_protocol_objectives_endpoints": "replace"}
     }
     """
     try:
@@ -410,7 +410,7 @@ async def handle_generate_existing_doc_answer(
     {
         "action": "my_trials_deliverables_generate_existing_doc_answer",
         "job_id": 42,
-        "answers": {"objectives_endpoints": "confirm", "study_design": "reject"}
+        "answers": {"full_protocol_objectives_endpoints": "confirm", "full_protocol_study_design": "reject"}
     }
     """
     try:

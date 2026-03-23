@@ -150,7 +150,6 @@ uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 
 5. Initialize Models                    - python src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
 6. Initiliaze Agents                    - python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
-7. Update Existing Initialized Sections - python src-backend-app/_initialize/agent_master/handler_update_section_agent_prompts.py
 
 
 # For Demo

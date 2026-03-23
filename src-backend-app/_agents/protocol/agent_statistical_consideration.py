@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class StatisticalConsiderationsAgent(BaseSectionAgent):
     
     def __init__(self):
-        super().__init__("statistical_considerations", str)
+        super().__init__("full_protocol_statistical_considerations", str)
     
     
     async def register_tools(self):

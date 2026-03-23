@@ -59,14 +59,13 @@ from fastapi import HTTPException
 from pydantic_ai import UsageLimits
 
 from my_trials._util.utils_section_agents import (
-    get_agent_for_section,
-    get_section_type_from_section_id,
+    get_agent_id_for_deliverable,
+    get_section_uq_id_from_section_id,
     get_latest_conversation_for_section
 )
 from my_trials._util.utils_conversation import (
     get_conversation_by_id,
     create_conversation,
-    initialize_agent_state,
     create_message,
     get_messages_paginated,
     validate_conversation_access
@@ -124,40 +123,44 @@ class ChatService:
                     "message_count": existing.message_count
                 }
 
-        # Get agent for this section (only when creating new conversation)
-        section_agent = await get_agent_for_section(
-            self.db_session, self.deliverable_id, section_id
+        # Get agent for this deliverable (only when creating new conversation)
+        agent_id = await get_agent_id_for_deliverable(
+            self.db_session, self.deliverable_id
         )
-        if not section_agent:
+        if not agent_id:
             raise HTTPException(
                 status_code=404,
-                detail=f"No agent found for section {section_id}"
+                detail=f"No agent found for deliverable {self.deliverable_id}"
             )
 
-        # Create new conversation with 'initializing' status
-        section_type = await get_section_type_from_section_id(self.db_session, section_id)
-        conversation_title = title or f"{section_type.replace('_', ' ').title()} Development"
-        
+        # Resolve section identity using section_uq_id
+        from sqlalchemy import select as _select
+        from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
+        _sec_stmt = _select(MyTrialSection.section_name, MyTrialSection.section_description, MyTrialSection.section_uq_id).where(MyTrialSection.id == section_id)
+        _sec_result = await self.db_session.execute(_sec_stmt)
+        _sec_row = _sec_result.first()
+        section_name = (_sec_row.section_name if _sec_row and _sec_row.section_name else "Section").replace('_', ' ').title()
+        section_description = _sec_row.section_description if _sec_row else None
+        section_uq_id = _sec_row.section_uq_id if _sec_row else None
+        conversation_title = title or f"{section_name} Development"
+
         conversation = await create_conversation(
             self.db_session,
             user_id=self.user_id,
             deliverable_id=self.deliverable_id,
             section_id=section_id,
-            agent_settings_id=section_agent.id,
+            agent_id=agent_id,
             title=conversation_title,
             status='initializing'  # Set status to prevent duplicate initialization
         )
         
-        # Initialize minimal agent state
-        await initialize_agent_state(self.db_session, conversation.id, section_id)
-        
-        # ⭐ COMMIT NOW - This makes the conversation visible to other requests
+        # ⭐ COMMIT NOW- This makes the conversation visible to other requests
         # This prevents duplicate creation if user refreshes during initialization
         await self.db_session.commit()
         
-        # Send initial greeting message (this is the slow part - 5 minutes)
+        # Send initial greeting message
         try:
-            await self._send_initial_message(conversation.id, section_type, section_id)
+            await self._send_initial_message(conversation.id, section_name, section_description, section_uq_id)
             
             # Mark conversation as active now that initialization is complete
             from sqlalchemy import update
@@ -271,39 +274,31 @@ class ChatService:
         Returns:
             Dict with agent response and metadata
         """
-        from _agents._main import SectionAgentFactory
-        from _agents._base import create_agent_with_config
+        from _agents._base import create_orchestrator_with_config
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 
         # Validate access
         conversation = await validate_conversation_access(
             self.db_session, conversation_id, self.user_id
         )
-        
-        # Get section type from relationship (no extra DB query!)
-        section_type = conversation.section.section_type.value
-        
-        # Get agent config from cache (Redis - no DB query in normal operation!)
-        config = await cached_agent_service.get_section_specific_config(
-            self.db_session,
-            self.deliverable_id,
-            conversation.section_id,
-            section_type
+
+        section_uq_id = conversation.section.section_uq_id if conversation.section else None
+
+        # Get orchestrator config (respects DeliverableAgentAssignment overrides)
+        config = await cached_agent_service.get_orchestrator_config(
+            self.deliverable_id, self.db_session
         )
-        
-        # Create agent instance
-        factory = SectionAgentFactory()
-        agent_class = factory.get_agent_class(section_type)
-        
-        # Get configured agent with full context
+
+        # Build orchestrator agent
         kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id, section_id=conversation.section_id)
-        agent, deps, _ = await create_agent_with_config(
-            agent_instance=agent_class,
+        agent, deps = await create_orchestrator_with_config(
+            config=config,
             db_session=self.db_session,
             deliverable_id=self.deliverable_id,
             section_id=conversation.section_id,
+            section_uq_id=section_uq_id,
             conversation_id=conversation_id,
-            knowledge_base_service=kb_service
+            knowledge_base_service=kb_service,
         )
         
         # Save user message
@@ -413,41 +408,33 @@ class ChatService:
         """
         import json
         from starlette.requests import Request
-        from _agents._main import SectionAgentFactory
-        from _agents._base import create_agent_with_config
+        from _agents._base import create_orchestrator_with_config
         from _agents.utils_citations import extract_inline_citations
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from pydantic_ai.ui.ag_ui import AGUIAdapter
-        
+
         # Validate access
         conversation = await validate_conversation_access(
             self.db_session, conversation_id, self.user_id
         )
-        
-        # Get section type from relationship (no extra DB query!)
-        section_type = conversation.section.section_type.value
-        
-        # Get agent config from cache
-        config = await cached_agent_service.get_section_specific_config(
-            self.db_session,
-            self.deliverable_id,
-            conversation.section_id,
-            section_type
+
+        section_uq_id = conversation.section.section_uq_id if conversation.section else None
+
+        # Get orchestrator config (respects DeliverableAgentAssignment overrides)
+        config = await cached_agent_service.get_orchestrator_config(
+            self.deliverable_id, self.db_session
         )
-        
-        # Create agent instance
-        factory = SectionAgentFactory()
-        agent_class = factory.get_agent_class(section_type)
-        
-        # Get configured agent
+
+        # Build orchestrator agent
         kb_service = KnowledgeBaseService(self.db_session, deliverable_id=self.deliverable_id, section_id=conversation.section_id)
-        agent, deps, _ = await create_agent_with_config(
-            agent_instance=agent_class,
+        agent, deps = await create_orchestrator_with_config(
+            config=config,
             db_session=self.db_session,
             deliverable_id=self.deliverable_id,
             section_id=conversation.section_id,
+            section_uq_id=section_uq_id,
             conversation_id=conversation_id,
-            knowledge_base_service=kb_service
+            knowledge_base_service=kb_service,
         )
         
         # Create user message in memory (don't commit yet - will commit with agent message at end)
@@ -872,83 +859,31 @@ class ChatService:
 
     # Private helper methods
 
-    async def _send_initial_message(self, conversation_id: int, section_type: str, section_id: int):
-        """
-        Send initial greeting from agent.
-        
-        All section agents now generate dynamic, context-aware greetings that analyze
-        trial background and section information before introducing themselves.
-        """
-        
-        # Get model_id from cached agent configuration
+    async def _send_initial_message(
+        self,
+        conversation_id: int,
+        section_name: str,
+        section_description: Optional[str],
+        section_uq_id: Optional[str],
+    ):
+        """Send the initial greeting message for a new conversation."""
         try:
-            config = await cached_agent_service.get_agent_config(section_type, self.db_session)
+            config = await cached_agent_service.get_orchestrator_config(
+                self.deliverable_id, self.db_session
+            )
             model_id = config.model_id
         except Exception as e:
-            logger.warning(f"Agent config not cached for {section_type}, using fallback model_id=1: {e}")
+            logger.warning(f"Orchestrator config unavailable, falling back to model_id=1: {e}")
             model_id = 1
-        
-        # All section agents now have generate_contextual_greeting method
-        try:
-            from _agents._main import SectionAgentFactory
-            
-            factory = SectionAgentFactory()
-            agent_class = factory.get_agent_class(section_type)
-            
-            # Generate context-aware greeting with KB search and trial analysis
-            greeting_response = await agent_class.generate_contextual_greeting(
-                db_session=self.db_session,
-                deliverable_id=self.deliverable_id,
-                section_id=section_id
-            )
-            
-            # Extract components from response
-            greeting = greeting_response["message"]
-            follow_up_questions = greeting_response.get("follow_up_questions", [])
-            references_list = greeting_response.get("references_list", [])
-            greeting_token_count = greeting_response.get("token_count")  # Get token count from LLM
-            
-        except Exception as e:
-            logger.error(f"Failed to generate contextual greeting for {section_type}: {e}", exc_info=True)
-            
-            # Fallback to simple greetings if generation fails
-            greeting_token_count = None  # No token count for fallback greetings
-            fallback_greetings = {
-                "objectives_endpoints": (
-                    "Hello! I'm here to help you develop the study objectives and endpoints section. "
-                    "Let's start by discussing your primary study objective. "
-                    "What are you hoping to achieve with this clinical trial?"
-                ),
-                "study_design": (
-                    "Hi! I'll help you design the study methodology. "
-                    "To get started, can you tell me about your study phase and what type of design you're considering?"
-                ),
-                "eligibility_criteria": (
-                    "Hello! I'll assist you in developing eligibility criteria that ensure patient safety "
-                    "while enabling successful recruitment. Let's begin with your target patient population - "
-                    "who should be included in this study?"
-                ),
-                "study_intervention": (
-                    "Hi there! I'm here to help you define your study intervention details. "
-                    "Let's start with the basics - what is the primary intervention or treatment you're testing?"
-                ),
-                "schedule_activities": (
-                    "Hello! I'll help you create a comprehensive schedule of activities for your study. "
-                    "To begin, can you tell me about the overall duration of your study and the key timepoints "
-                    "you need to assess?"
-                ),
-                "statistical_considerations": (
-                    "Hi! I'm here to assist with the statistical aspects of your protocol. "
-                    "Let's start by discussing your primary endpoint - what is the main outcome you're measuring?"
-                )
-            }
-            
-            greeting = fallback_greetings.get(
-                section_type,
-                "Hello! I'm here to help you develop this section of your protocol. How can I assist you today?"
-            )
-            follow_up_questions = []
-            references_list = []
+
+        greeting = f"Hello! I'm here to help you with **{section_name}**."
+        if section_description:
+            greeting += f"\n\n{section_description}"
+        greeting += "\n\nHow can I assist you today?"
+
+        follow_up_questions = []
+        references_list = []
+        greeting_token_count = None
         
         # Create initial message with consistent metadata structure
         await create_message(
@@ -961,8 +896,9 @@ class ChatService:
                 "follow_up_questions": follow_up_questions,
                 "references_list": references_list
             },
-            token_count=greeting_token_count  # Pass token count from LLM (or None for estimation)
+            token_count=greeting_token_count
         )
-        
-        # Update conversation counts
+
+        await self.db_session.commit()
+        logger.info(f"Initial greeting saved for conversation {conversation_id}")
 

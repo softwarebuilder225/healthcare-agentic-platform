@@ -70,7 +70,7 @@ def upgrade() -> None:
     # my_trial_modules table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_modules', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_trial_id', 'my_trial_modules', ['trial_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_modules_module_type', 'my_trial_modules', ['module_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_modules_module_uq_id', 'my_trial_modules', ['module_uq_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_sequence_order', 'my_trial_modules', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_is_active', 'my_trial_modules', ['is_active'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_modules_status', 'my_trial_modules', ['status'], 'my_trials')
@@ -94,7 +94,7 @@ def upgrade() -> None:
     # my_trial_deliverables table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_deliverables', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_module_id', 'my_trial_deliverables', ['module_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_my_trial_deliverables_deliverable_type', 'my_trial_deliverables', ['deliverable_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_deliverables_deliverable_uq_id', 'my_trial_deliverables', ['deliverable_uq_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_status', 'my_trial_deliverables', ['status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_sequence_order', 'my_trial_deliverables', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_deliverables_is_active', 'my_trial_deliverables', ['is_active'], 'my_trials')
@@ -133,6 +133,7 @@ def upgrade() -> None:
     # my_trial_sections table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trial_sections', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_deliverable_id', 'my_trial_sections', ['deliverable_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trial_sections_agent_id', 'my_trial_sections', ['agent_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_section_type', 'my_trial_sections', ['section_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_status', 'my_trial_sections', ['status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trial_sections_sequence_order', 'my_trial_sections', ['sequence_order'], 'my_trials')
@@ -212,6 +213,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_ref_sections_sequence_order', 'ref_sections', ['sequence_order'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_sections_is_virtual', 'ref_sections', ['is_virtual'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ref_sections_auto_initialize', 'ref_sections', ['auto_initialize'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ref_sections_agent_id', 'ref_sections', ['agent_id'], 'my_trials')
 
     # --------------------------------------------
     # Indexes for My Trials Schema - Data Hub Tables
@@ -331,7 +333,6 @@ def upgrade() -> None:
     # agent_model_list table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'agent_model_list', 'my_trials')
     create_index_if_not_exists('idx_my_trials_agent_model_list_model_provider', 'agent_model_list', ['model_provider'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_agent_model_list_is_active', 'agent_model_list', ['is_active'], 'my_trials')
     
     # GIN index for config JSONB
     op.execute("""
@@ -341,34 +342,44 @@ def upgrade() -> None:
 
     # agent_master table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'agent_master', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_agent_master_agent_type', 'agent_master', ['agent_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_master_agent_id', 'agent_master', ['agent_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_agent_master_default_model_id', 'agent_master', ['default_model_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_agent_master_is_active', 'agent_master', ['is_active'], 'my_trials')
-    
-    # GIN index for agent_config JSONB
+    create_index_if_not_exists('idx_my_trials_agent_master_agent_category', 'agent_master', ['agent_category'], 'my_trials')
+
+    # agent_master_tool table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'agent_master_tool', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_master_tool_tool_id', 'agent_master_tool', ['tool_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_master_tool_tool_category', 'agent_master_tool', ['tool_category'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_master_tool_tool_scope', 'agent_master_tool', ['tool_scope'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_master_tool_model_id', 'agent_master_tool', ['model_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_master_tool_sequence_order', 'agent_master_tool', ['sequence_order'], 'my_trials')
+
+    # Composite index: look up tools by scope+category (common filter)
+    create_index_if_not_exists('idx_my_trials_agent_master_tool_scope_category', 'agent_master_tool', ['tool_scope', 'tool_category'], 'my_trials')
+
+    # GIN index for tool_config JSONB
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_agent_master_agent_config_gin 
-        ON my_trials.agent_master USING GIN (agent_config)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_agent_master_tool_tool_config_gin 
+        ON my_trials.agent_master_tool USING GIN (tool_config)
     """)
 
-    # section_agent_settings table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_agent_settings', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_agent_settings_deliverable_id', 'section_agent_settings', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_agent_settings_section_id', 'section_agent_settings', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_agent_settings_agent_master_id', 'section_agent_settings', ['agent_master_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_section_agent_settings_model_id', 'section_agent_settings', ['model_id'], 'my_trials')
-    
-    # GIN index for instance_config JSONB
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_section_agent_settings_instance_config_gin 
-        ON my_trials.section_agent_settings USING GIN (instance_config)
-    """)
+    # agent_available_tools table indexes (composite PK covers agent_id+tool_id lookups)
+    create_index_if_not_exists('idx_my_trials_agent_available_tools_agent_id', 'agent_available_tools', ['agent_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_available_tools_tool_id', 'agent_available_tools', ['tool_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_available_tools_sequence_order', 'agent_available_tools', ['agent_id', 'sequence_order'], 'my_trials')
+
+    # deliverable_agent_default table indexes
+    create_index_if_not_exists('idx_my_trials_deliverable_agent_default_agent_id', 'deliverable_agent_default', ['agent_id'], 'my_trials')
+
+    # deliverable_agent_assignment table indexes
+    create_index_if_not_exists('idx_my_trials_deliverable_agent_assignment_agent_id', 'deliverable_agent_assignment', ['agent_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_deliverable_agent_assignment_model_override_id', 'deliverable_agent_assignment', ['model_override_id'], 'my_trials')
 
     # conversations table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'conversations', 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_deliverable_id', 'conversations', ['deliverable_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_section_id', 'conversations', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_conversations_agent_settings_id', 'conversations', ['agent_settings_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_conversations_agent_id', 'conversations', ['agent_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_user_id', 'conversations', ['user_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_status', 'conversations', ['status'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_last_summary_message_id', 'conversations', ['last_summary_message_id'], 'my_trials')
@@ -376,6 +387,7 @@ def upgrade() -> None:
     # Composite indexes for common query patterns
     create_index_if_not_exists('idx_my_trials_conversations_user_deliverable', 'conversations', ['user_id', 'deliverable_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversations_user_section', 'conversations', ['user_id', 'section_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_conversations_deliverable_status', 'conversations', ['deliverable_id', 'status'], 'my_trials')
     
     # GIN index for chat_metadata JSONB
     op.execute("""
@@ -383,19 +395,25 @@ def upgrade() -> None:
         ON my_trials.conversations USING GIN (chat_metadata)
     """)
 
-    # conversation_messages table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'conversation_messages', 'my_trials')
+    # Composite indexes for efficient message retrieval
     create_index_if_not_exists('idx_my_trials_conversation_messages_conversation_id', 'conversation_messages', ['conversation_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_role', 'conversation_messages', ['role'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_model_id', 'conversation_messages', ['model_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_parent_message_id', 'conversation_messages', ['parent_message_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_is_current', 'conversation_messages', ['is_current'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_is_edited', 'conversation_messages', ['is_edited'], 'my_trials')
+
+    # Composite: active messages per conversation (most frequent query)
+    create_index_if_not_exists('idx_my_trials_conversation_messages_conv_current', 'conversation_messages', ['conversation_id', 'is_current'], 'my_trials')
     
     # GIN indexes for JSONB fields
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_conversation_messages_edit_history_gin 
         ON my_trials.conversation_messages USING GIN (edit_history)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_conversation_messages_thinking_steps_gin 
+        ON my_trials.conversation_messages USING GIN (thinking_steps)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_conversation_messages_additional_metadata_gin 
@@ -428,75 +446,6 @@ def upgrade() -> None:
         ON my_trials.conversation_summaries USING GIN (additional_metadata)
     """)
 
-    # shared_conversations table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'shared_conversations', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversations_deliverable_id', 'shared_conversations', ['deliverable_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversations_section_id', 'shared_conversations', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversations_agent_settings_id', 'shared_conversations', ['agent_settings_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversations_status', 'shared_conversations', ['status'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversations_is_public', 'shared_conversations', ['is_public'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversations_last_summary_message_id', 'shared_conversations', ['last_summary_message_id'], 'my_trials')
-    
-    # GIN index for chat_metadata JSONB
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_shared_conversations_chat_metadata_gin 
-        ON my_trials.shared_conversations USING GIN (chat_metadata)
-    """)
-
-    # shared_conversation_messages table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'shared_conversation_messages', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_messages_conversation_id', 'shared_conversation_messages', ['conversation_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_messages_role', 'shared_conversation_messages', ['role'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_messages_model_id', 'shared_conversation_messages', ['model_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_messages_parent_message_id', 'shared_conversation_messages', ['parent_message_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_messages_is_current', 'shared_conversation_messages', ['is_current'], 'my_trials')
-    
-    # GIN indexes for JSONB fields
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_shared_conversation_messages_edit_history_gin 
-        ON my_trials.shared_conversation_messages USING GIN (edit_history)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_shared_conversation_messages_additional_metadata_gin 
-        ON my_trials.shared_conversation_messages USING GIN (additional_metadata)
-    """)
-
-    # shared_conversation_summaries table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'shared_conversation_summaries', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_summaries_conversation_id', 'shared_conversation_summaries', ['conversation_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_summaries_summary_type', 'shared_conversation_summaries', ['summary_type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_summaries_start_message_id', 'shared_conversation_summaries', ['start_message_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_shared_conversation_summaries_end_message_id', 'shared_conversation_summaries', ['end_message_id'], 'my_trials')
-    
-    # GIN indexes for JSONB fields
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_shared_conversation_summaries_key_topics_gin 
-        ON my_trials.shared_conversation_summaries USING GIN (key_topics)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_shared_conversation_summaries_important_facts_gin 
-        ON my_trials.shared_conversation_summaries USING GIN (important_facts)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_shared_conversation_summaries_user_preferences_gin 
-        ON my_trials.shared_conversation_summaries USING GIN (user_preferences)
-    """)
-
-    # agent_states table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'agent_states', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_agent_states_section_id', 'agent_states', ['section_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_agent_states_conversation_id', 'agent_states', ['conversation_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_agent_states_ready_for_finalization', 'agent_states', ['ready_for_finalization'], 'my_trials')
-    
-    # GIN indexes for JSONB fields
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_agent_states_gathered_information_gin 
-        ON my_trials.agent_states USING GIN (gathered_information)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_agent_states_missing_elements_gin 
-        ON my_trials.agent_states USING GIN (missing_elements)
-    """)
 
     # --------------------------------------------
     # Indexes for Knowledge Base Tables

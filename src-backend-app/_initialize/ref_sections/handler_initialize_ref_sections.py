@@ -88,10 +88,11 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
         virtual_section_defs = await load_virtual_sections_config()
         virtual_sections = [
             {
-                "section_uq_id": f"{vs['module_uq_id']}_{vs['section_type']}",
+                "section_uq_id": vs.get("section_uq_id", f"{vs['module_uq_id']}_{vs['section_type']}"),
                 "module_uq_id": vs["module_uq_id"],
                 "deliverable_uq_id": "__all__",
                 "applicable_deliverables": vs.get("applicable_deliverables"),
+                "agent_id": vs.get("agent_id"),
                 "section_type": vs["section_type"],
                 "section_number": vs.get("section_number"),
                 "title": vs.get("title"),
@@ -128,6 +129,7 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
                     "module_uq_id": section_config.get("module_uq_id"),
                     "deliverable_uq_id": deliverable_uq_id_str,
                     "applicable_deliverables": section_config.get("applicable_deliverables"),
+                    "agent_id": section_config.get("agent_id"),
                     "section_type": section_type_enum,
                     "section_number": section_config.get("section_number"),
                     "title": title,
@@ -139,7 +141,7 @@ async def handler(form: InitializeRefSectionsForm, db: DBSession):
 
                 # Upsert: insert or update on conflict
                 insert_stmt = insert(RefSections).values(new_section_dict).on_conflict_do_update(
-                    index_elements=['module_uq_id', 'section_type'],
+                    index_elements=['section_uq_id'],
                     set_=new_section_dict
                 )
                 await db.execute(insert_stmt)

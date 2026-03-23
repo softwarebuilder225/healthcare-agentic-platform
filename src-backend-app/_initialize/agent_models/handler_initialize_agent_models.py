@@ -72,6 +72,7 @@ async def create_model_from_config(
     
     # Prepare model data for upsert
     model_dict = {
+        "model_id": model_config["model_id"],
         "model_name": model_config["model_name"],
         "model_provider": model_config["model_provider"],
         "model_path": model_config["model_path"],
@@ -81,13 +82,12 @@ async def create_model_from_config(
         "supports_streaming": model_config.get("supports_streaming", True),
         "cost_per_input_token": model_config.get("cost_per_input_token"),
         "cost_per_output_token": model_config.get("cost_per_output_token"),
-        "is_active": model_config.get("is_active", True),
         "config": model_config.get("config", {})
     }
     
     # Use PostgreSQL upsert (INSERT ... ON CONFLICT DO UPDATE)
     insert_stmt = insert(AgentModelList).values(model_dict).on_conflict_do_update(
-        index_elements=['model_name', 'model_provider'],
+        index_elements=['model_id'],
         set_=model_dict
     )
     await db.execute(insert_stmt)

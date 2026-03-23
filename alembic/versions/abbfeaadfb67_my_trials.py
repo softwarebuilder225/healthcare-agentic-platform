@@ -30,11 +30,7 @@ def upgrade() -> None:
                        name='moduletype', schema='my_trials', create_type=False)
     access_level = ENUM('deny', 'none', 'view', 'member', 'admin',
                         name='accesslevel', schema='my_trials', create_type=False)
-    section_type = ENUM('general_information', 'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 
-                        'schedule_activities', 'statistical_considerations',
-                        'csr_general_information', 'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 
-                        'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-                        'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', 
+    section_type = ENUM('content', 'research', 'generate', 'virtual',
                         name='sectiontype', schema='my_trials', create_type=False)
     section_status = ENUM('not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 
                           'revision_requested', 'approved', 'locked', 
@@ -155,6 +151,105 @@ def upgrade() -> None:
     )
 
     # =============================================================================
+    # Reference Tables (must be created before instance tables that FK to them)
+    # =============================================================================
+    
+    # Reference Modules
+    create_table_safely('ref_modules',
+    [
+        sa.Column('module_uq_id', module_type, nullable=False),
+        sa.Column('sequence_order', sa.Integer(), nullable=True),
+        sa.Column('name', sa.String(255), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('module_uq_id'),
+    ],
+        schema='my_trials'
+    )
+    
+    # Reference Deliverables
+    create_table_safely('ref_deliverables',
+    [
+        sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
+        sa.Column('module_uq_id', module_type, nullable=False),
+        sa.Column('sequence_order', sa.Integer(), nullable=True),
+        sa.Column('name', sa.String(255), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('stage', sa.String(100), nullable=True),
+        sa.Column('category', sa.String(100), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('deliverable_uq_id'),
+        sa.ForeignKeyConstraint(['module_uq_id'], ['my_trials.ref_modules.module_uq_id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+    
+    # Reference Sections
+    create_table_safely('ref_sections',
+    [
+        sa.Column('section_uq_id', sa.String(100), nullable=False),
+        sa.Column('module_uq_id', module_type, nullable=False),
+        sa.Column('deliverable_uq_id', sa.String(100), nullable=True),
+        sa.Column('applicable_deliverables', postgresql.ARRAY(sa.String()), nullable=True),
+        sa.Column('agent_id', sa.String(100), nullable=True),
+        sa.Column('section_type', section_type, nullable=False),
+        sa.Column('sequence_order', sa.Integer(), nullable=True),
+        sa.Column('section_number', sa.String(50), nullable=True),
+        sa.Column('title', sa.String(500), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('is_virtual', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('auto_initialize', sa.Boolean(), nullable=False, server_default='true'),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('section_uq_id'),
+        sa.ForeignKeyConstraint(['module_uq_id'], ['my_trials.ref_modules.module_uq_id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
+    # Reference Stages
+    create_table_safely('ref_stages',
+    [
+        sa.Column('workflow_id', sa.Integer(), nullable=False),
+        sa.Column('workflow_type', workflow_type, nullable=False, server_default='approval'),
+        sa.Column('stage_type', workflow_stage_type, nullable=False),
+        sa.Column('sequence_order', sa.Integer(), nullable=True),
+        sa.Column('stage_name', sa.String(255), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('is_editable', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_feedback', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_comment', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('needs_content', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('is_skippable', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('min_approvers', sa.Integer(), nullable=False, server_default='1'),
+        sa.Column('max_approvers', sa.Integer(), nullable=False, server_default='1'),
+        sa.Column('workflow_actions', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('workflow_id', 'stage_type'),
+    ],
+        schema='my_trials'
+    )
+
+    # =============================================================================
     # Level 2: Module
     # =============================================================================
     
@@ -162,7 +257,7 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
-        sa.Column('module_type', module_type, nullable=False),
+        sa.Column('module_uq_id', module_type, nullable=False),
         sa.Column('module_name', sa.String(255), nullable=False),
         sa.Column('module_description', sa.Text(), nullable=True),
         sa.Column('sequence_order', sa.Integer(), nullable=True),
@@ -178,8 +273,9 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('trial_id', 'module_type', name='uq_my_trial_modules_trial_type'),
+        sa.UniqueConstraint('trial_id', 'module_uq_id', name='uq_my_trial_modules_trial_type'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['module_uq_id'], ['my_trials.ref_modules.module_uq_id'], ondelete='RESTRICT'),
     ],
         schema='my_trials'
     )
@@ -216,105 +312,6 @@ def upgrade() -> None:
     )
 
     # =============================================================================
-    # Reference Tables
-    # =============================================================================
-    
-    # Reference Modules
-    create_table_safely('ref_modules',
-    [
-        sa.Column('module_uq_id', sa.String(100), nullable=False),
-        sa.Column('sequence_order', sa.Integer(), nullable=True),
-        sa.Column('name', sa.String(255), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('module_uq_id'),
-    ],
-        schema='my_trials'
-    )
-    
-    # Reference Deliverables
-    create_table_safely('ref_deliverables',
-    [
-        sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
-        sa.Column('module_uq_id', sa.String(100), nullable=False),
-        sa.Column('sequence_order', sa.Integer(), nullable=True),
-        sa.Column('name', sa.String(255), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('stage', sa.String(100), nullable=True),
-        sa.Column('category', sa.String(100), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('deliverable_uq_id'),
-        sa.ForeignKeyConstraint(['module_uq_id'], ['my_trials.ref_modules.module_uq_id'], ondelete='CASCADE'),
-    ],
-        schema='my_trials'
-    )
-    
-    # Reference Sections
-    create_table_safely('ref_sections',
-    [
-        sa.Column('section_uq_id', sa.String(100), nullable=False),
-        sa.Column('module_uq_id', sa.String(100), nullable=False),
-        sa.Column('deliverable_uq_id', sa.String(100), nullable=True),
-        sa.Column('applicable_deliverables', postgresql.ARRAY(sa.String()), nullable=True),
-        sa.Column('section_type', section_type, nullable=False),
-        sa.Column('sequence_order', sa.Integer(), nullable=True),
-        sa.Column('section_number', sa.String(50), nullable=True),
-        sa.Column('title', sa.String(500), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('is_virtual', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('auto_initialize', sa.Boolean(), nullable=False, server_default='true'),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('section_uq_id'),
-        sa.UniqueConstraint('module_uq_id', 'section_type', name='uq_ref_sections_module_section'),
-        sa.ForeignKeyConstraint(['module_uq_id'], ['my_trials.ref_modules.module_uq_id'], ondelete='CASCADE'),
-    ],
-        schema='my_trials'
-    )
-
-    # Reference Stages
-    create_table_safely('ref_stages',
-    [
-        sa.Column('workflow_id', sa.Integer(), nullable=False),
-        sa.Column('workflow_type', workflow_type, nullable=False, server_default='approval'),
-        sa.Column('stage_type', workflow_stage_type, nullable=False),
-        sa.Column('sequence_order', sa.Integer(), nullable=True),
-        sa.Column('stage_name', sa.String(255), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('is_editable', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('needs_feedback', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('needs_comment', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('needs_content', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('is_skippable', sa.Boolean(), nullable=False, server_default='false'),
-        sa.Column('min_approvers', sa.Integer(), nullable=False, server_default='1'),
-        sa.Column('max_approvers', sa.Integer(), nullable=False, server_default='1'),
-        sa.Column('workflow_actions', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('workflow_id', 'stage_type'),
-    ],
-        schema='my_trials'
-    )
-
-    # =============================================================================
     # Level 3: Deliverable
     # =============================================================================
     
@@ -323,7 +320,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
         sa.Column('module_id', sa.BigInteger(), nullable=False),
-        sa.Column('deliverable_type', deliverable_type, nullable=False),
+        sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
         sa.Column('deliverable_name', sa.String(255), nullable=False),
         sa.Column('deliverable_description', sa.Text(), nullable=True),
         sa.Column('is_active', sa.Boolean(), nullable=True, server_default='true'),
@@ -341,9 +338,10 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('module_id', 'deliverable_type', name='uq_my_trial_deliverables_module_deliverable_type'),
+        sa.UniqueConstraint('module_id', 'deliverable_uq_id', name='uq_my_trial_deliverables_module_deliverable_type'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['deliverable_uq_id'], ['my_trials.ref_deliverables.deliverable_uq_id'], ondelete='RESTRICT'),
     ],
         schema='my_trials'
     )
@@ -413,6 +411,8 @@ def upgrade() -> None:
         sa.Column('trial_id', sa.BigInteger(), nullable=False),
         sa.Column('module_id', sa.BigInteger(), nullable=False),
         sa.Column('deliverable_id', sa.BigInteger(), nullable=False),
+        sa.Column('section_uq_id', sa.String(100), nullable=True),
+        sa.Column('agent_id', sa.String(100), nullable=True),
         sa.Column('section_type', section_type, nullable=False),
         sa.Column('section_name', sa.String(255), nullable=False),
         sa.Column('section_description', sa.Text(), nullable=True),
@@ -431,7 +431,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('deliverable_id', 'section_type', name='uq_my_trial_sections_deliverable_section_type'),
+        sa.UniqueConstraint('deliverable_id', 'section_uq_id', name='uq_my_trial_sections_deliverable_section'),
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trial_deliverables.id'], ondelete='CASCADE'),

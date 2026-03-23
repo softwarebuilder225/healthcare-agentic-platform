@@ -2,33 +2,49 @@
 Database-driven agent configuration management - No fallbacks, fail fast
 """
 import logging
-from typing import Dict, Any, Optional
-from dataclasses import dataclass
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload, aliased
 
-from common.sqlalchemy_models.my_trials._agent.agent import AgentMaster, AgentModelList, SectionAgentSettings
+from common.sqlalchemy_models.my_trials._agent.agent import (
+    AgentMaster, AgentMasterTool, AgentAvailableTools,
+    DeliverableAgentAssignment, AgentModelList,
+)
 
 logger = logging.getLogger(__name__)
 
+
 @dataclass
 class AgentRuntimeConfig:
-    """Runtime configuration for agents from database"""
-    model_id: int
+    """Runtime configuration for an orchestrator agent"""
+    agent_type: str
+    model_id: str
     model_name: str
     model_path: str
     system_prompt: str
     temperature: float
     max_tokens: int
-    max_output_tokens: int = None
+    max_output_tokens: Optional[int] = None
     supports_tools: bool = True
     supports_streaming: bool = True
-    additional_config: Dict[str, Any] = None
-    
-    def __post_init__(self):
-        if self.additional_config is None:
-            self.additional_config = {}
+
+
+@dataclass
+class ToolRuntimeConfig:
+    """Runtime configuration for a specialist or function tool"""
+    tool_name: str
+    tool_category: str          # 'specialist' | 'function'
+    tool_scope: str             # 'common' | 'protocol' | 'csr' | ...
+    model_id: Optional[str]
+    model_name: Optional[str]
+    model_path: Optional[str]
+    system_prompt: Optional[str]
+    temperature: float = 0.0
+    max_output_tokens: Optional[int] = None
+    supports_tools: bool = True
+    supports_streaming: bool = True
+    tool_config: Dict[str, Any] = field(default_factory=dict)
 
 
 class AgentConfigurationError(Exception):
@@ -37,171 +53,164 @@ class AgentConfigurationError(Exception):
 
 
 class AgentConfigManager:
-    """Manages agent configuration from database - strict mode, no fallbacks"""
-    
+    """Manages agent configuration from database — strict mode, no fallbacks"""
+
     def __init__(self, db_session: AsyncSession):
         self.db_session = db_session
-    
-    async def get_agent_config(
-        self, 
-        deliverable_id: int,
-        agent_type: str,
-        section_id: int = None,
-    ) -> AgentRuntimeConfig:
-        """Get agent configuration from database - fail if not found"""
-        
-        if section_id is not None:
-            # Try section-specific configuration first
-            section_config = await self._get_section_agent_config(deliverable_id, section_id, agent_type)
-            if section_config:
-                return section_config
-        
-        # Fallback to agent master configuration
-        master_config = await self._get_agent_master_config(agent_type)
-        if master_config:
-            return master_config
-        
-        # No fallbacks - fail fast
-        raise AgentConfigurationError(
-            f"No configuration found for agent_type '{agent_type}' in deliverable {deliverable_id}, section {section_id}. "
-            f"Please ensure the agent is properly configured in the database."
+
+    async def get_orchestrator_config(self, deliverable_id: int) -> AgentRuntimeConfig:
+        """
+        Return the orchestrator config for a deliverable.
+
+        Resolution order:
+          1. DeliverableAgentAssignment  (per-deliverable override)
+          2. AgentMaster default_model_id / default_system_prompt
+
+        The system prompt is ALWAYS read live from AgentMaster — never copied.
+        """
+        # 1. Look up the assignment row (may have model/temperature overrides)
+        assignment_stmt = (
+            select(DeliverableAgentAssignment)
+            .where(
+                DeliverableAgentAssignment.deliverable_id == deliverable_id,
+            )
         )
-    
-    async def _get_section_agent_config(
-        self, deliverable_id: int, section_id: int, agent_type: str
-    ) -> Optional[AgentRuntimeConfig]:
-        """Get section-specific agent configuration with explicit joins"""
-        try:
-            # Create aliases for the two different joins to AgentModelList
-            section_model_alias = aliased(AgentModelList)
-            default_model_alias = aliased(AgentModelList)
-            
-            stmt = (
-                select(
-                    SectionAgentSettings,
-                    AgentMaster,
-                    section_model_alias,
-                    default_model_alias
-                )
-                .join(AgentMaster, SectionAgentSettings.agent_master_id == AgentMaster.id)
-                .outerjoin(
-                    section_model_alias,
-                    SectionAgentSettings.model_id == section_model_alias.id
-                )
-                .outerjoin(
-                    default_model_alias,
-                    AgentMaster.default_model_id == default_model_alias.id
-                )
-                .where(
-                    SectionAgentSettings.deliverable_id == deliverable_id,
-                    SectionAgentSettings.section_id == section_id,
-                    AgentMaster.agent_type == agent_type
-                )
+        result = await self.db_session.execute(assignment_stmt)
+        assignment = result.scalar_one_or_none()
+
+        if assignment is None:
+            raise AgentConfigurationError(
+                f"No active DeliverableAgentAssignment for deliverable_id={deliverable_id}. "
+                "Create one via the deliverable_agent_defaults flow."
             )
-            
-            result = await self.db_session.execute(stmt)
-            row = result.first()
-            
-            if not row:
-                return None
-                
-            relation, master, section_model, default_model = row
-            
-            # Use section-specific model or fallback to master's default
-            model = section_model or default_model
-            
-            if not model:
-                raise AgentConfigurationError(
-                    f"No model configured for agent_type '{agent_type}' in deliverable {deliverable_id}, section {section_id}. "
-                    f"Please configure a model in SectionAgentSettings or AgentMaster."
-                )
-            
-            if not master.default_system_prompt and not relation.system_prompt:
-                raise AgentConfigurationError(
-                    f"No system prompt configured for agent_type '{agent_type}'. "
-                    f"Please set default_system_prompt in AgentMaster or system_prompt in SectionAgentSettings."
-                )
-            
-            return AgentRuntimeConfig(
-                model_id=model.id,
-                model_name=model.model_name,
-                model_path=model.model_path,
-                system_prompt=(
-                    relation.system_prompt or 
-                    master.default_system_prompt
-                ),
-                temperature=(
-                    relation.temperature if relation.temperature is not None 
-                    else master.default_temperature
-                ),
-                max_tokens=(
-                    relation.max_tokens or 
-                    master.default_max_tokens
-                ),
-                max_output_tokens=model.max_output_tokens,
-                supports_tools=model.supports_tools,
-                supports_streaming=model.supports_streaming,
-                additional_config={
-                    **(master.agent_config or {}),
-                    **(relation.instance_config or {})
-                }
+
+        agent_type = assignment.agent_id
+
+        # 2. Fetch AgentMaster + its default model in one join
+        master_stmt = (
+            select(AgentMaster, AgentModelList)
+            .outerjoin(AgentModelList, AgentMaster.default_model_id == AgentModelList.model_id)
+            .where(AgentMaster.agent_id == agent_type)
+        )
+        result = await self.db_session.execute(master_stmt)
+        row = result.first()
+
+        if row is None:
+            raise AgentConfigurationError(
+                f"AgentMaster '{agent_type}' not found or inactive."
             )
-            
-        except Exception as e:
-            if isinstance(e, AgentConfigurationError):
-                raise
-            logger.error(f"Error getting section agent config: {e}")
-            return None
-    
-    async def _get_agent_master_config(self, agent_type: str) -> Optional[AgentRuntimeConfig]:
-        """Get agent master configuration with explicit join"""
-        try:
-            stmt = (
-                select(AgentMaster, AgentModelList)
-                .join(AgentModelList, AgentMaster.default_model_id == AgentModelList.id)
-                .where(
-                    AgentMaster.agent_type == agent_type,
-                    AgentMaster.is_active == True
-                )
+
+        master, default_model = row
+
+        # 3. Resolve model — per-deliverable override wins
+        model = default_model
+        if assignment.model_override_id:
+            override_result = await self.db_session.execute(
+                select(AgentModelList).where(AgentModelList.model_id == assignment.model_override_id)
             )
-            result = await self.db_session.execute(stmt)
-            row = result.first()
-            
-            if not row:
-                raise AgentConfigurationError(
-                    f"No active AgentMaster found for agent_type '{agent_type}'. "
-                    f"Please create an AgentMaster record in the database."
-                )
-            
-            master, model = row
-            
-            if not model:
-                raise AgentConfigurationError(
-                    f"No default model configured for AgentMaster with agent_type '{agent_type}'. "
-                    f"Please set default_model_id in AgentMaster."
-                )
-            
-            if not master.default_system_prompt:
-                raise AgentConfigurationError(
-                    f"No system prompt configured for AgentMaster with agent_type '{agent_type}'. "
-                    f"Please set default_system_prompt in AgentMaster."
-                )
-            
-            return AgentRuntimeConfig(
-                model_id=model.id,
-                model_name=model.model_name,
-                model_path=model.model_path,
-                system_prompt=master.default_system_prompt,
-                temperature=master.default_temperature,
-                max_tokens=master.default_max_tokens,
-                max_output_tokens=model.max_output_tokens,
-                supports_tools=model.supports_tools,
-                supports_streaming=model.supports_streaming,
-                additional_config=master.agent_config or {}
+            override_model = override_result.scalar_one_or_none()
+            if override_model:
+                model = override_model
+
+        if model is None:
+            raise AgentConfigurationError(
+                f"No model configured for AgentMaster '{agent_type}'. "
+                "Set default_model_id on AgentMaster or model_override_id on DeliverableAgentAssignment."
             )
-            
-        except Exception as e:
-            if isinstance(e, AgentConfigurationError):
-                raise
-            logger.error(f"Error getting agent master config: {e}")
-            return None
+
+        if not master.default_system_prompt:
+            raise AgentConfigurationError(
+                f"AgentMaster '{agent_type}' has no default_system_prompt. "
+                "Update the record via the admin initialize endpoint."
+            )
+
+        temperature = (
+            assignment.temperature_override
+            if assignment.temperature_override is not None
+            else master.default_temperature
+        )
+
+        return AgentRuntimeConfig(
+            agent_type=agent_type,
+            model_id=model.model_id,
+            model_name=model.model_name,
+            model_path=model.model_path,
+            system_prompt=master.default_system_prompt,
+            temperature=temperature,
+            max_tokens=master.default_max_tokens,
+            max_output_tokens=model.max_output_tokens,
+            supports_tools=model.supports_tools,
+            supports_streaming=model.supports_streaming,
+        )
+
+    async def get_agent_tools(self, agent_type: str) -> List[ToolRuntimeConfig]:
+        """
+        Return all active tools available to an orchestrator, ordered by sequence_order.
+        Includes the tool's model config if it has one.
+        """
+        stmt = (
+            select(AgentMasterTool, AgentModelList)
+            .join(AgentAvailableTools, AgentMasterTool.tool_id == AgentAvailableTools.tool_id)
+            .outerjoin(AgentModelList, AgentMasterTool.model_id == AgentModelList.model_id)
+            .where(
+                AgentAvailableTools.agent_id == agent_type,
+            )
+            .order_by(AgentAvailableTools.sequence_order)
+        )
+        result = await self.db_session.execute(stmt)
+        rows = result.all()
+
+        tools = []
+        for tool, model in rows:
+            tools.append(ToolRuntimeConfig(
+                tool_name=tool.tool_id,
+                tool_category=tool.tool_category,
+                tool_scope=tool.tool_scope,
+                model_id=model.model_id if model else None,
+                model_name=model.model_name if model else None,
+                model_path=model.model_path if model else None,
+                system_prompt=tool.system_prompt,
+                temperature=tool.temperature if tool.temperature is not None else 0.0,
+                max_output_tokens=model.max_output_tokens if model else None,
+                supports_tools=model.supports_tools if model else True,
+                supports_streaming=model.supports_streaming if model else True,
+                tool_config=tool.tool_config or {},
+            ))
+
+        logger.debug(f"Loaded {len(tools)} tools for agent '{agent_type}'")
+        return tools
+
+    async def get_tool_config(self, tool_name: str) -> ToolRuntimeConfig:
+        """
+        Return configuration for a single tool by name.
+        Used when an orchestrator invokes a specific specialist.
+        """
+        stmt = (
+            select(AgentMasterTool, AgentModelList)
+            .outerjoin(AgentModelList, AgentMasterTool.model_id == AgentModelList.model_id)
+            .where(AgentMasterTool.tool_id == tool_name)
+        )
+        result = await self.db_session.execute(stmt)
+        row = result.first()
+
+        if row is None:
+            raise AgentConfigurationError(
+                f"Tool '{tool_name}' not found or inactive in AgentMasterTool."
+            )
+
+        tool, model = row
+
+        return ToolRuntimeConfig(
+            tool_name=tool.tool_id,
+            tool_category=tool.tool_category,
+            tool_scope=tool.tool_scope,
+            model_id=model.model_id if model else None,
+            model_name=model.model_name if model else None,
+            model_path=model.model_path if model else None,
+            system_prompt=tool.system_prompt,
+            temperature=tool.temperature if tool.temperature is not None else 0.0,
+            max_output_tokens=model.max_output_tokens if model else None,
+            supports_tools=model.supports_tools if model else True,
+            supports_streaming=model.supports_streaming if model else True,
+            tool_config=tool.tool_config or {},
+        )

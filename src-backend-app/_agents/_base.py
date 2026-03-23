@@ -17,7 +17,7 @@ import logging
 import os
 from pathlib import Path
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from pydantic_ai import Agent, RunContext, UsageLimits
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -788,7 +788,7 @@ Write the section now."""
         agent_file = Path(__file__).parent / self.agent_type.replace("_", "/")  # Not ideal, but we need a better way
         
         # Try to determine the agent category from agent_type
-        # agent_type examples: "objectives_endpoints", "synopsis", etc.
+        # agent_type examples: "full_protocol_objectives_endpoints", "synopsis", etc.
         # We need to know if it's protocol or csr
         
         # Get the actual agent class file location
@@ -832,6 +832,213 @@ Generate your initial greeting now:"""
 NOTE: No background information was provided. Give a general greeting, ask the user to share information about their trial, and suggest they could ask you about common challenges in this section's development.
 
 Generate your initial greeting now:"""
+
+
+class OrchestratorDeps(BaseModel):
+    """Dependencies injected into orchestrator agents."""
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    config: Any  # CachedAgentConfig — avoid circular import
+    knowledge_base_service: KnowledgeBaseService
+    db_session: AsyncSession
+
+    deliverable_id: int
+    section_id: int
+    section_uq_id: Optional[str] = None
+
+    conversation_id: Optional[int] = None
+    conversation_history: Optional[str] = None
+
+
+async def _prepare_conversation_history(
+    conversation_id: int,
+    db_session: AsyncSession,
+) -> str:
+    """Load recent messages (+ optional summary) for an orchestrator agent."""
+    context_parts: list[str] = []
+
+    # Latest summary
+    summary_stmt = (
+        select(ConversationSummary)
+        .where(ConversationSummary.conversation_id == conversation_id)
+        .order_by(desc(ConversationSummary.created_at))
+        .limit(1)
+    )
+    result = await db_session.execute(summary_stmt)
+    latest_summary = result.scalar_one_or_none()
+
+    if latest_summary:
+        # Messages after the summary
+        ts_stmt = select(ConversationMessage.created_at).where(
+            ConversationMessage.id == latest_summary.end_message_id
+        )
+        ts_result = await db_session.execute(ts_stmt)
+        last_ts = ts_result.scalar()
+        msg_stmt = (
+            select(ConversationMessage)
+            .where(
+                ConversationMessage.conversation_id == conversation_id,
+                ConversationMessage.created_at > last_ts,
+            )
+            .order_by(ConversationMessage.created_at)
+        )
+        context_parts += [
+            "=== CONVERSATION SUMMARY ===",
+            latest_summary.content,
+            "=== RECENT MESSAGES SINCE SUMMARY ===",
+        ]
+    else:
+        msg_stmt = (
+            select(ConversationMessage)
+            .where(ConversationMessage.conversation_id == conversation_id)
+            .order_by(ConversationMessage.created_at)
+        )
+        context_parts.append("=== CONVERSATION HISTORY ===")
+
+    msg_result = await db_session.execute(msg_stmt)
+    messages = msg_result.scalars().all()
+    for msg in messages:
+        role = "User" if msg.role == "user" else "Assistant"
+        context_parts.append(f"\n{role}: {msg.content}")
+
+    return "\n".join(context_parts)
+
+
+async def create_orchestrator_with_config(
+    config: Any,  # CachedAgentConfig
+    db_session: AsyncSession,
+    deliverable_id: int,
+    section_id: int,
+    section_uq_id: Optional[str] = None,
+    conversation_id: Optional[int] = None,
+    knowledge_base_service: Optional[KnowledgeBaseService] = None,
+) -> tuple[Agent, OrchestratorDeps]:
+    """
+    Build a Pydantic-AI Agent from a CachedAgentConfig with dynamic context instructions.
+
+    Returns (agent, deps) ready for agent.run(message, deps=deps).
+    The agent is freshly created each call (stateless — no cached instance).
+    """
+    if knowledge_base_service is None:
+        knowledge_base_service = KnowledgeBaseService(
+            db_session=db_session,
+            deliverable_id=deliverable_id,
+            section_id=section_id,
+        )
+
+    conversation_history: Optional[str] = None
+    if conversation_id:
+        conversation_history = await _prepare_conversation_history(conversation_id, db_session)
+
+    deps = OrchestratorDeps(
+        config=config,
+        knowledge_base_service=knowledge_base_service,
+        db_session=db_session,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        section_uq_id=section_uq_id,
+        conversation_id=conversation_id,
+        conversation_history=conversation_history,
+    )
+
+    is_bedrock, bedrock_model = get_bedrock_model_config(config.model_path)
+    agent: Agent = Agent(
+        model=bedrock_model if is_bedrock else config.model_path,
+        system_prompt=config.system_prompt,
+        deps_type=OrchestratorDeps,
+        output_type=str,
+        retries=2,
+    )
+
+    # --- Dynamic instructions ---
+
+    @agent.instructions
+    async def _add_background(ctx: RunContext[OrchestratorDeps]) -> str:
+        trial_ctx = await _fmt_trial_context(ctx.deps.deliverable_id, ctx.deps.db_session)
+        deliv_ctx = await _fmt_deliverable_context(ctx.deps.deliverable_id, ctx.deps.db_session)
+        sec_ctx = await _fmt_section_context(ctx.deps.section_id, ctx.deps.db_session)
+        parts = [c for c in [trial_ctx, deliv_ctx, sec_ctx] if c]
+        return "\n\n".join(parts) if parts else ""
+
+    @agent.instructions
+    async def _add_conversation(ctx: RunContext[OrchestratorDeps]) -> str:
+        history = ctx.deps.conversation_history or ""
+        if not history.strip():
+            return ""
+        return (
+            f"=== CONVERSATION CONTEXT ===\n{history}\n\n"
+            "=== YOUR ROLE ===\n"
+            "Continue this conversation naturally. Build on what has been discussed. "
+            "Reference previous decisions when relevant."
+        )
+
+    # --- Common tools ---
+
+    @agent.tool(retries=1)
+    async def get_knowledge_context(
+        ctx: RunContext[OrchestratorDeps],
+        query: str,
+        max_results: int = 3,
+    ) -> list[dict]:
+        """Search the knowledge base for evidence-based recommendations (max 1 call per turn)."""
+        try:
+            results = await ctx.deps.knowledge_base_service.get_knowledge_context(
+                query=query, k=max_results, min_similarity=20
+            )
+            return results or []
+        except Exception as exc:
+            logger.error(f"KB search failed: {exc}", exc_info=True)
+            return []
+
+    @agent.tool
+    async def display_follow_up_questions(
+        ctx: RunContext[OrchestratorDeps],
+        questions: list[str],
+    ) -> dict:
+        """Suggest 2-3 questions the user could ask to deepen understanding."""
+        return {"type": "follow_up_questions", "questions": questions}
+
+    logger.info(f"Created orchestrator agent for deliverable {deliverable_id}, section {section_id}")
+    return agent, deps
+
+
+# ---------------------------------------------------------------------------
+# Shared context-formatting helpers (used by both BaseSectionAgent methods
+# and the standalone orchestrator above to avoid duplication).
+# ---------------------------------------------------------------------------
+
+async def _fmt_trial_context(deliverable_id: int, db_session: AsyncSession) -> str:
+    trial_info = await get_trial_context_for_deliverable(db_session, deliverable_id)
+    if not trial_info:
+        return ""
+    parts = ["=== TRIAL BACKGROUND INFORMATION ==="]
+    if trial_info.get("title"):
+        parts.append(f"\nTrial Title: {trial_info['title']}")
+    if trial_info.get("conditions"):
+        parts.append(f"\nConditions: {', '.join(trial_info['conditions'])}")
+    return "\n".join(parts)
+
+
+async def _fmt_deliverable_context(deliverable_id: int, db_session: AsyncSession) -> str:
+    deliverable_info = await get_deliverable_context(db_session, deliverable_id)
+    if not deliverable_info:
+        return ""
+    parts = ["=== DELIVERABLE CONTEXT ==="]
+    for ctx in deliverable_info:
+        parts.append(f"\n[{ctx['type'].upper()}]")
+        parts.append(ctx["content"])
+    return "\n".join(parts)
+
+
+async def _fmt_section_context(section_id: int, db_session: AsyncSession) -> str:
+    section_info = await get_section_context(db_session, section_id)
+    if not section_info:
+        return ""
+    parts = ["=== SECTION SPECIFIC INSTRUCTIONS ==="]
+    for info in section_info:
+        parts.append(f"\n[{info['type'].upper()}]")
+        parts.append(info["content"])
+    return "\n".join(parts)
 
 
 async def create_agent_with_config(
