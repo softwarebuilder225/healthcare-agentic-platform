@@ -80,7 +80,7 @@ async def handler(form: SiteSelectionTrialListForm, db: AsyncSession) -> Standar
         accessible_trial_ids = await checker.get_accessible_trial_ids(
             user_id=form.user_id,
             org_id=form.org_id,
-            module_type=ModuleType.SITE_SELECTION,
+            module_uq_id=ModuleType.SITE_SELECTION,
         )
 
         if not accessible_trial_ids:
