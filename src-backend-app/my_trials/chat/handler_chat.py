@@ -615,32 +615,34 @@ if __name__ == "__main__":
     # ========== SECTION AGENT TESTS ==========
     
     # Test 1: Enter section chat
-    request = EnterChatForm(
-        user_id=1,
-        active_org_id=1,
-        deliverable_id=17,
-        section_id=11,
-        force_new=True,
-    )
-    result = test_handler(handler_enter_chat, request, stage='dev', db='t')
-    print(result)
+    # request = EnterChatForm(
+    #     user_id=1,
+    #     active_org_id=1,
+    #     deliverable_id=1,
+    #     section_id=1,
+    #     force_new=False,
+    # )
+    # result = test_handler(handler_enter_chat, request, stage='dev', db='t')
+    # print(result)
 
     # Test 2: Get conversations for section
     # request = GetConversationsForm(
+    #     org_id=1,
     #     user_id=1,
-    #     deliverable_id=3,
-    #     section_id=4
+    #     deliverable_id=1,
+    #     section_id=1
     # )
     # result = test_handler(handler_get_conversations, request, stage='dev', db='t')
     # print(result)
 
     # Test 3: Send message to section agent
-    # request = SendMessageForm(
-    #     user_id=1,
-    #     deliverable_id=3,
-    #     conversation_id=74,
-    #     message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
-    #     additional_metadata={}
-    # )
-    # result = test_handler(handler_send_message, request, stage='dev', db='t')
-    # print(result)
+    request = SendMessageForm(
+        org_id=1,
+        user_id=1,
+        deliverable_id=1,
+        conversation_id=3,
+        message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
+        additional_metadata={}
+    )
+    result = test_handler(handler_send_message, request, stage='dev', db='t')
+    print(result)
