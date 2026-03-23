@@ -310,13 +310,15 @@ async def force_start_new_doc(
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
 
-        # Validate the data hub record exists and resolve the S3 key upfront.
+        # Validate the data hub record exists, belongs to this trial, and resolve the S3 key.
         dh_result = await db_t.execute(
             select(MyTrialDataHub).where(MyTrialDataHub.id == data_hub_id)
         )
         dh_record = dh_result.scalar_one_or_none()
         if not dh_record:
             raise HTTPException(status_code=404, detail=f"Data hub record {data_hub_id} not found")
+        if dh_record.trial_id != trial_id:
+            raise HTTPException(status_code=403, detail="Data hub record does not belong to this trial")
         template_s3_key: str = dh_record.s3_url
 
         await _cancel_active_jobs(db_t, deliverable_id, AgentJobType.GENERATE_NEW_DOC)
@@ -451,13 +453,15 @@ async def force_start_existing_doc(
         user_id: int = user_context["user_id"]
         org_id: int = user_context["active_org_id"]
 
-        # Resolve the S3 key from the data hub record.
+        # Resolve the S3 key from the data hub record and verify trial ownership.
         dh_result = await db_t.execute(
             select(MyTrialDataHub).where(MyTrialDataHub.id == data_hub_id)
         )
         dh_record = dh_result.scalar_one_or_none()
         if not dh_record:
             raise HTTPException(status_code=404, detail=f"Data hub record {data_hub_id} not found")
+        if dh_record.trial_id != trial_id:
+            raise HTTPException(status_code=403, detail="Data hub record does not belong to this trial")
         uploaded_s3_key: str = dh_record.s3_url
 
         await _cancel_active_jobs(db_t, deliverable_id, AgentJobType.PATCH_EXISTING_DOC)
