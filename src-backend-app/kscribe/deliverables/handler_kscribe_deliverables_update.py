@@ -131,7 +131,7 @@ async def handler(form: KScribeDeliverableUpdateForm, db: AsyncSession) -> Stand
                 "trial_id": deliverable.trial_id,
                 "module_id": deliverable.module_id,
                 "deliverable_name": deliverable.deliverable_name,
-                "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
+                "deliverable_uq_id": deliverable.deliverable_uq_id.value if deliverable.deliverable_uq_id else None,
                 "status": deliverable.status.value if deliverable.status else None,
                 "tags": deliverable.tags or [],
                 "notes": deliverable.notes,

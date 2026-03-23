@@ -157,7 +157,7 @@ async def get_trial_information(
 
     trial_info = TrialInfo(
         deliverable_id=deliverable.id,
-        deliverable_type=deliverable.deliverable_type.value,
+        deliverable_type=deliverable.deliverable_uq_id.value,
         protocol_uq_id=f"PROT-{deliverable.id}",
         trial_id=str(deliverable.trial_id),
         protocol_version_name=deliverable.deliverable_name,

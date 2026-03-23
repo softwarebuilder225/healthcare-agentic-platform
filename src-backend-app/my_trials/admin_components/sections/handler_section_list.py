@@ -53,7 +53,7 @@ async def handler(form: ListSectionsForm, db: AsyncSession) -> StandardResponse:
         if module:
             ref_result = await db.execute(
                 select(RefSections.section_type, RefSections.is_virtual).where(
-                    RefSections.module_uq_id == module.module_type.value
+                    RefSections.module_uq_id == module.module_uq_id.value
                 )
             )
             is_virtual_by_type = {row.section_type: row.is_virtual for row in ref_result}

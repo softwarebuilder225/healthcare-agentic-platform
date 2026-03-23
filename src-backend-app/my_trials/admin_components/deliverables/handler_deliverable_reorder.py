@@ -89,7 +89,7 @@ async def handler(form: ReorderDeliverablesForm, db: AsyncSession) -> StandardRe
         deliverable_list = [
             {
                 "id": d.id,
-                "deliverable_type": d.deliverable_type.value if d.deliverable_type else None,
+                "deliverable_uq_id": d.deliverable_uq_id.value if d.deliverable_uq_id else None,
                 "deliverable_name": d.deliverable_name,
                 "sequence_order": d.sequence_order,
                 "category": d.category,

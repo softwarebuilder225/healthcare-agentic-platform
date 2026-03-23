@@ -67,17 +67,17 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
                 MyTrialDeliverable.module_id == form.module_id
             )
             existing_result = await db.execute(existing_query)
-            existing_deliverables = {d.deliverable_type: d for d in existing_result.scalars().all()}
+            existing_deliverables = {d.deliverable_uq_id: d for d in existing_result.scalars().all()}
         
         # Build response with is_added flag
         available_deliverables = []
         for ref_deliverable in ref_deliverables:
-            deliverable_type = ref_deliverable.deliverable_uq_id
-            is_added = deliverable_type in existing_deliverables
+            deliverable_uq_id_val = ref_deliverable.deliverable_uq_id
+            is_added = deliverable_uq_id_val in existing_deliverables
             
             available_deliverables.append(
                 AvailableDeliverableItem(
-                    deliverable_uq_id=deliverable_type.value,
+                    deliverable_uq_id=deliverable_uq_id_val.value,
                     module_uq_id=ref_deliverable.module_uq_id,
                     name=ref_deliverable.name,
                     description=ref_deliverable.description,
@@ -85,7 +85,7 @@ async def handler(form: AvailableDeliverablesForm, db: AsyncSession) -> Standard
                     category=ref_deliverable.category,
                     sequence_order=ref_deliverable.sequence_order,
                     is_added=is_added,
-                    deliverable_id=existing_deliverables[deliverable_type].id if is_added else None
+                    deliverable_id=existing_deliverables[deliverable_uq_id_val].id if is_added else None
                 )
             )
         

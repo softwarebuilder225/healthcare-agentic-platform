@@ -61,7 +61,7 @@ async def handler(form: ListDeliverablesForm, db: AsyncSession) -> StandardRespo
                 "id": deliverable.id,
                 "trial_id": deliverable.trial_id,
                 "module_id": deliverable.module_id,
-                "deliverable_type": deliverable.deliverable_type.value if deliverable.deliverable_type else None,
+                "deliverable_uq_id": deliverable.deliverable_uq_id.value if deliverable.deliverable_uq_id else None,
                 "deliverable_name": deliverable.deliverable_name,
                 "deliverable_description": deliverable.deliverable_description,
                 "stage": deliverable.stage,
