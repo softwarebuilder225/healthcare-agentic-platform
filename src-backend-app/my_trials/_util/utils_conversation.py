@@ -21,7 +21,7 @@ async def get_conversation_by_id(
         select(Conversation)
         .where(Conversation.id == conversation_id)
         .options(
-            selectinload(Conversation.agent),  # Eagerly load agent to avoid lazy loading issues
+            selectinload(Conversation.agent_master),  # Eagerly load agent to avoid lazy loading issues
             selectinload(Conversation.section)  # Eagerly load section to avoid lazy loading issues
         )
     )
@@ -44,7 +44,7 @@ async def get_latest_conversation_for_agent(
             Conversation.agent_id == agent_id
         )
         .options(
-            selectinload(Conversation.agent),  # Eagerly load agent
+            selectinload(Conversation.agent_master),  # Eagerly load agent
             selectinload(Conversation.section)  # Eagerly load section
         )
         .order_by(desc(Conversation.updated_at))
@@ -82,7 +82,7 @@ async def create_message(
     conversation_id: int,
     role: str,
     content: str,
-    model_id: int,
+    model_id: str,
     metadata: Optional[Dict[str, Any]] = None,
     token_count: Optional[int] = None,
     thinking_steps: Optional[List[Dict[str, Any]]] = None,

@@ -863,14 +863,10 @@ class ChatService:
         agent_id: str,
     ):
         """Send the initial greeting message for a new conversation."""
-        try:
-            config = await cached_agent_service.get_agent_config(
-                agent_id, self.db_session
-            )
-            model_id = config.model_id
-        except Exception as e:
-            logger.warning(f"Agent config unavailable, falling back to model_id=1: {e}")
-            model_id = 1
+        config = await cached_agent_service.get_agent_config(
+            agent_id, self.db_session
+        )
+        model_id = config.model_id
 
         greeting = f"Hello! I'm here to help you with **{section_name}**."
         if section_description:
