@@ -6,7 +6,7 @@ Get all reference sections for a deliverable type with indication of which are a
 from pydantic import BaseModel, Field
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, or_
 
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
@@ -47,9 +47,12 @@ async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResp
         StandardResponse with available sections list
     """
     try:
-        # Get all reference sections for this deliverable type
+        # Get all reference sections for this deliverable type, including __all__ virtual sections
         ref_query = select(RefSections).where(
-            RefSections.deliverable_uq_id == form.deliverable_uq_id
+            or_(
+                RefSections.deliverable_uq_id == form.deliverable_uq_id,
+                RefSections.deliverable_uq_id == '__all__',
+            )
         ).order_by(
             RefSections.sequence_order,
             RefSections.title
@@ -62,15 +65,16 @@ async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResp
         existing_sections = {}
         if form.deliverable_id is not None:
             existing_query = select(MyTrialSection).where(
-                MyTrialSection.deliverable_id == form.deliverable_id
+                MyTrialSection.deliverable_id == form.deliverable_id,
+                MyTrialSection.is_active == True,
             )
             existing_result = await db.execute(existing_query)
-            existing_sections = {s.section_type: s for s in existing_result.scalars().all()}
+            existing_sections = {s.section_uq_id: s for s in existing_result.scalars().all()}
         
         # Build response with is_added flag
         available_sections = []
         for ref_section in ref_sections:
-            is_added = ref_section.section_type in existing_sections
+            is_added = ref_section.section_uq_id in existing_sections
             
             available_sections.append(
                 AvailableSectionItem(
@@ -82,7 +86,7 @@ async def handler(form: AvailableSectionsForm, db: AsyncSession) -> StandardResp
                     section_number=ref_section.section_number,
                     is_virtual=ref_section.is_virtual,
                     is_added=is_added,
-                    section_id=existing_sections[ref_section.section_type].id if is_added else None
+                    section_id=existing_sections[ref_section.section_uq_id].id if is_added else None
                 )
             )
         
