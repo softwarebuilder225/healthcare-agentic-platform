@@ -79,18 +79,16 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
             )
         )).all()
 
-        # Deduplicate and group sections by deliverable in a single pass
-        seen_deliverables: dict = {}          # id → MyTrialDeliverable
-        sections_by_deliverable: dict = {}    # deliverable_id → [MyTrialSection]
+        # Deduplicate and group active sections by deliverable in a single pass
+        seen_deliverables: dict = {}
+        sections_by_deliverable: dict = {}
 
         for deliverable, section in rows:
             if deliverable.id not in seen_deliverables:
                 seen_deliverables[deliverable.id] = deliverable
                 sections_by_deliverable[deliverable.id] = []
-            if section is not None:
-                # Keep active sections only
-                if section.is_active:
-                    sections_by_deliverable[deliverable.id].append(section)
+            if section is not None and section.is_active:
+                sections_by_deliverable[deliverable.id].append(section)
 
         if not seen_deliverables:
             return StandardResponse(
@@ -103,9 +101,6 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
         visible: list = []
 
         for deliv_id, deliverable in seen_deliverables.items():
-            sections = sections_by_deliverable.get(deliv_id, [])
-
-            # Check deliverable-level access
             has_deliv_access, _ = await checker.check_deliverable_access(
                 user_id=form.user_id,
                 org_id=form.org_id,
@@ -114,12 +109,10 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
                 deliverable_id=deliv_id,
                 required_level=AccessLevel.VIEW,
             )
-            if has_deliv_access:
-                can_see = True
-            else:
-                # Check if user has access to any section within this deliverable
+            if not has_deliv_access:
+                # Fall back: visible if user has access to any section within it
                 can_see = False
-                for s in sections:
+                for s in sections_by_deliverable.get(deliv_id, []):
                     has_section_access, _ = await checker.check_section_access(
                         user_id=form.user_id,
                         org_id=form.org_id,
@@ -132,34 +125,8 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
                     if has_section_access:
                         can_see = True
                         break
-
-            if not can_see:
-                continue
-
-            # Build section list (filter to sections user can see)
-            visible_sections = []
-            for s in sections:
-                # Always check section-level access — respects DENY even when
-                # module_grants_access is True (deliverable/module/trial-level DENY must propagate)
-                has_section_access, _ = await checker.check_section_access(
-                    user_id=form.user_id,
-                    org_id=form.org_id,
-                    trial_id=form.trial_id,
-                    module_id=form.module_id,
-                    deliverable_id=deliv_id,
-                    section_id=s.id,
-                    required_level=AccessLevel.VIEW,
-                )
-                section_visible = has_section_access
-
-                if section_visible:
-                    visible_sections.append({
-                        "id": s.id,
-                        "section_name": s.section_name,
-                        "section_type": s.section_type.value if s.section_type else None,
-                        "status": s.status.value if s.status else None,
-                        "sequence_order": s.sequence_order,
-                    })
+                if not can_see:
+                    continue
 
             visible.append({
                 "id": deliverable.id,
@@ -172,9 +139,8 @@ async def handler(form: KScribeDeliverableListForm, db: AsyncSession) -> Standar
                 "tags": deliverable.tags,
                 "notes": deliverable.notes,
                 "sequence_order": deliverable.sequence_order,
-                "section_count": len(visible_sections),
-                "sections": visible_sections,
             })
+
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -200,10 +166,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = KScribeDeliverableListForm(
-        trial_id=4,
-        module_id=15,
-        user_id=43,
-        org_id=159,
+        trial_id=2,
+        module_id=1,
+        user_id=1,
+        org_id=1,
     )
 
     result = test_handler(handler, request, stage='dev', db='t')
