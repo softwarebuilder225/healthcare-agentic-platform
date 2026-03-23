@@ -80,7 +80,7 @@ async def create_conversation_summary(
     Returns:
         True if summary created successfully
     """
-    from _agents._main import SectionAgentFactory
+    from _agents._main import create_conversation_summary_agent
     from _agents._base import create_agent_with_config
     from _agents._common.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
@@ -89,7 +89,7 @@ async def create_conversation_summary(
         logger.info(f"Creating summary for conversation {conversation_id}")
         
         # Create ConversationSummaryAgent directly (system tool, not user-facing)
-        agent_class = ConversationSummaryAgent()
+        agent_class = create_conversation_summary_agent()
         
         kb_service = KnowledgeBaseService(db_session, deliverable_id=deliverable_id)
         

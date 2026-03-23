@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class StudyInterventionAgent(BaseSectionAgent):
     
     def __init__(self):
-        super().__init__("study_intervention", str)
+        super().__init__("full_protocol_study_intervention", str)
     
     
     async def register_tools(self):

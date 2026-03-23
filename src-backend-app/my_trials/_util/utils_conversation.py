@@ -10,7 +10,6 @@ from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
 from common.sqlalchemy_models.my_trials._agent.chat import Conversation, ConversationMessage, ConversationSummary
-from common.sqlalchemy_models.my_trials._agent.agent import AgentState
 
 
 async def get_conversation_by_id(
@@ -34,7 +33,7 @@ async def get_latest_conversation_for_agent(
     db_session: AsyncSession,
     deliverable_id: int,
     user_id: int,
-    agent_id: int
+    agent_id: str
 ) -> Optional[Conversation]:
     """Get the most recent conversation for a specific agent with eagerly loaded agent and section"""
     stmt = (
@@ -42,7 +41,7 @@ async def get_latest_conversation_for_agent(
         .where(
             Conversation.deliverable_id == deliverable_id,
             Conversation.user_id == user_id,
-            Conversation.agent_settings_id == agent_id
+            Conversation.agent_id == agent_id
         )
         .options(
             selectinload(Conversation.agent),  # Eagerly load agent
@@ -60,7 +59,7 @@ async def create_conversation(
     user_id: int,
     deliverable_id: int,
     section_id: int,
-    agent_settings_id: int,
+    agent_id: str,
     title: str,
     status: str = 'active'  # Default to 'active', but allow 'initializing' during creation
 ) -> Conversation:
@@ -69,31 +68,13 @@ async def create_conversation(
         user_id=user_id,
         deliverable_id=deliverable_id,
         section_id=section_id,
-        agent_settings_id=agent_settings_id,
+        agent_id=agent_id,
         title=title,
         status=status
     )
     db_session.add(conversation)
     await db_session.flush()  # Get ID without committing
     return conversation
-
-
-async def initialize_agent_state(
-    db_session: AsyncSession,
-    conversation_id: int,
-    section_id: Optional[int]
-) -> AgentState:
-    """Initialize minimal agent state for a conversation (section_id can be None for research agent)"""
-    state = AgentState(
-        conversation_id=conversation_id,
-        section_id=section_id,
-        gathered_information={},
-        completeness_score=0,
-        missing_elements={},
-        ready_for_finalization=False
-    )
-    db_session.add(state)
-    return state
 
 
 async def create_message(
@@ -265,12 +246,6 @@ async def delete_conversation_data(
         ConversationMessage.conversation_id == conversation_id
     )
     await db_session.execute(delete_messages_stmt)
-    
-    # Delete agent state
-    delete_agent_state_stmt = delete(AgentState).where(
-        AgentState.conversation_id == conversation_id
-    )
-    await db_session.execute(delete_agent_state_stmt)
     
     # Finally, delete the conversation itself
     delete_conversation_stmt = delete(Conversation).where(

@@ -6,7 +6,6 @@ from sqlalchemy import func, select
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.permissions.permission_checker import PermissionChecker
-from common.models.deliverable_models import DeliverableSectionConfig
 from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
@@ -282,14 +281,11 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                     data=None
                 )
             
-            # Get deliverable type to determine content sections
-            deliverable_uq_id = deliverable.deliverable_type.value
-            
-            # Get content sections from central configuration
-            content_section_types = DeliverableSectionConfig.get_content_sections_with_labels(deliverable_uq_id)
+            # Get deliverable uq_id to determine content sections
+            deliverable_uq_id = deliverable.deliverable_uq_id
             
             output = {
-                'content_section_types': content_section_types,
+                'content_section_types': [],
                 'deliverable_type': deliverable_uq_id
             }
 

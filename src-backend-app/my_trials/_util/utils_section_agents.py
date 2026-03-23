@@ -2,48 +2,39 @@
 from typing                 import Dict, List, Any, Optional, AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy             import select, update, delete, desc, func, and_, or_
-from fastapi                import HTTPException, BackgroundTasks
 
 
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from common.sqlalchemy_models.my_trials._agent.agent import SectionAgentSettings
+from common.sqlalchemy_models.my_trials._agent.agent import DeliverableAgentAssignment
 from common.sqlalchemy_models.my_trials._agent.chat     import Conversation
 from common.sqlalchemy_models.my_trials._main.enum     import SectionType
 
 
 
 
-async def get_agent_for_section(
-    db_session: AsyncSession, 
-    deliverable_id: int, 
-    section_id: int
-) -> Optional[SectionAgentSettings]:
+async def get_agent_id_for_deliverable(
+    db_session: AsyncSession,
+    deliverable_id: int
+) -> Optional[str]:
     """
-    Get the agent settings for a section.
-    Each section has exactly one agent (enforced by unique constraint).
+    Get the agent_id assigned to a deliverable.
+    Each deliverable has exactly one orchestrator agent (DeliverableAgentAssignment).
     """
-    stmt = select(SectionAgentSettings).where(
-        SectionAgentSettings.deliverable_id == deliverable_id,
-        SectionAgentSettings.section_id == section_id
+    stmt = select(DeliverableAgentAssignment.agent_id).where(
+        DeliverableAgentAssignment.deliverable_id == deliverable_id
     )
     result = await db_session.execute(stmt)
     return result.scalar_one_or_none()
 
 
-async def get_section_type_from_section_id(
-    db_session: AsyncSession, 
+async def get_section_uq_id_from_section_id(
+    db_session: AsyncSession,
     section_id: int
-) -> str:
-    """Get section_type from section_id"""
-    stmt = select(MyTrialSection.section_type).where(MyTrialSection.id == section_id)
+) -> Optional[str]:
+    """Get section_uq_id from section_id — used for backend context, not routing."""
+    stmt = select(MyTrialSection.section_uq_id).where(MyTrialSection.id == section_id)
     result = await db_session.execute(stmt)
-    section_type_enum = result.scalar_one_or_none()
-    
-    if not section_type_enum:
-        raise HTTPException(status_code=404, detail=f"Section with ID {section_id} not found")
-    
-    # Convert enum to string value
-    return section_type_enum.value
+    return result.scalar_one_or_none()
 
 
 async def get_conversations_for_section(

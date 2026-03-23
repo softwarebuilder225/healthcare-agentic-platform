@@ -18,7 +18,7 @@ For each section found in the uploaded document, decide:
 
 | Field | Description |
 |---|---|
-| `section_type` | SectionType enum value (e.g., `objectives_endpoints`, `study_design`) |
+| `section_type` | SectionType enum value (e.g., `full_protocol_objectives_endpoints`, `full_protocol_study_design`) |
 | `section_title` | Section heading as it appears in the uploaded document |
 | `existing_summary` | 2–3 sentence summary of the content currently in the uploaded document |
 | `new_summary` | 2–3 sentence summary of the approved DB draft for this section |

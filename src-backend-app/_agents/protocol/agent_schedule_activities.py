@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class ScheduleActivitiesAgent(BaseSectionAgent):
     
     def __init__(self):
-        super().__init__("schedule_activities", str)
+        super().__init__("full_protocol_schedule_activities", str)
     
     
     async def register_tools(self):
