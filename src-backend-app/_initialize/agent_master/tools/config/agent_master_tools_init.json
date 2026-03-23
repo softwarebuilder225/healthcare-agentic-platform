@@ -1,0 +1,164 @@
+{
+  "agent_master_tools": [
+    {
+      "display_name": "Objectives & Endpoints Specialist",
+      "description": "Clinical protocol specialist focused on study objectives and endpoint definitions. Defines primary and secondary objectives, selects appropriate endpoints, ensures regulatory compliance and statistical considerations.",
+      "tool_category": "specialist",
+      "tool_scope": "protocol",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 1,
+      "tool_id": "full_protocol_objectives_endpoints"
+    },
+    {
+      "display_name": "Study Design Specialist",
+      "description": "Clinical protocol specialist focused on study design and methodology. Determines trial phases, design types, randomization strategies, blinding approaches, and control groups.",
+      "tool_category": "specialist",
+      "tool_scope": "protocol",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 2,
+      "tool_id": "full_protocol_study_design"
+    },
+    {
+      "display_name": "Eligibility Criteria Specialist",
+      "description": "Clinical protocol specialist focused on patient eligibility criteria. Develops inclusion and exclusion criteria balancing scientific validity, patient safety, and recruitment feasibility.",
+      "tool_category": "specialist",
+      "tool_scope": "protocol",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 3,
+      "tool_id": "full_protocol_eligibility_criteria"
+    },
+    {
+      "display_name": "Study Intervention Specialist",
+      "description": "Clinical protocol specialist focused on study interventions and treatment regimens. Defines dosing, administration routes, duration, and management of investigational products.",
+      "tool_category": "specialist",
+      "tool_scope": "protocol",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 4,
+      "tool_id": "full_protocol_study_intervention"
+    },
+    {
+      "display_name": "Schedule of Activities Specialist",
+      "description": "Clinical protocol specialist focused on study visit schedules and assessment timelines. Designs efficient visit schedules balancing data needs with site and patient burden.",
+      "tool_category": "specialist",
+      "tool_scope": "protocol",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 5,
+      "tool_id": "full_protocol_schedule_activities"
+    },
+    {
+      "display_name": "Statistical Considerations Specialist",
+      "description": "Biostatistician focused on statistical design and analysis planning. Determines sample sizes, statistical methods, power calculations, and analysis populations.",
+      "tool_category": "specialist",
+      "tool_scope": "protocol",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 6,
+      "tool_id": "full_protocol_statistical_considerations"
+    },
+    {
+      "display_name": "CSR Synopsis Specialist",
+      "description": "CSR specialist focused on the structured synopsis section. Summarises trial design, population, interventions, endpoints, and key results in ICH E3 format.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 1,
+      "tool_id": "csr_synopsis"
+    },
+    {
+      "display_name": "CSR Introduction Specialist",
+      "description": "CSR specialist focused on the introduction section. Provides disease background, rationale for the study, and regulatory context.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 2,
+      "tool_id": "csr_introduction"
+    },
+    {
+      "display_name": "CSR Study Objectives Specialist",
+      "description": "CSR specialist focused on study objectives and endpoints as reported in the CSR, linking them back to the protocol and statistical analysis plan.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 3,
+      "tool_id": "csr_study_objectives"
+    },
+    {
+      "display_name": "CSR Investigational Plan Specialist",
+      "description": "CSR specialist focused on the overall investigational plan section. Describes study design, population, treatments, and protocol amendments.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 4,
+      "tool_id": "csr_investigational_plan"
+    },
+    {
+      "display_name": "CSR Study Patients Specialist",
+      "description": "CSR specialist focused on patient disposition, demographics, and protocol deviations. Covers enrolment, discontinuations, and analysis populations.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 5,
+      "tool_id": "csr_study_patients"
+    },
+    {
+      "display_name": "CSR Efficacy Evaluation Specialist",
+      "description": "CSR specialist focused on efficacy results. Presents primary and secondary endpoint data, statistical analyses, and tables/figures per ICH E3.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 6,
+      "tool_id": "csr_efficacy_evaluation"
+    },
+    {
+      "display_name": "CSR Safety Evaluation Specialist",
+      "description": "CSR specialist focused on safety results. Covers adverse events, serious adverse events, deaths, laboratory data, and overall safety profile.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 7,
+      "tool_id": "csr_safety_evaluation"
+    },
+    {
+      "display_name": "CSR Discussion & Conclusions Specialist",
+      "description": "CSR specialist focused on the discussion and conclusions section. Interprets efficacy and safety results in the context of unmet need, benefit-risk, and regulatory implications.",
+      "tool_category": "specialist",
+      "tool_scope": "csr",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 8,
+      "tool_id": "csr_discussion_conclusions"
+    },
+    {
+      "display_name": "Document Generation Planner",
+      "description": "Analyses trial context and existing approved section drafts, then produces a structured GenerationPlan that drives parallel section-generation tools. Decides per-section strategy (generate_fresh, copy_from_db, skip, flag_for_review), sets KB search hints, and raises blocking questions when critical information is missing.",
+      "tool_category": "function",
+      "tool_scope": "common",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 0,
+      "tool_id": "generate_new_documents_planner"
+    },
+    {
+      "display_name": "Knowledge Base Search",
+      "description": "Searches and retrieves relevant evidence from the knowledge base, ClinicalTrials.gov content, and uploaded documents using vector similarity. Returns ranked passages with citations.",
+      "tool_category": "function",
+      "tool_scope": "common",
+      "model_id": null,
+      "temperature": null,
+      "sequence_order": 0,
+      "tool_id": "kb_search"
+    }
+  ]
+}

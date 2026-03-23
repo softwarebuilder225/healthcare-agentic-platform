@@ -30,12 +30,7 @@ def upgrade() -> None:
     
     create_enum_if_not_exists('accesslevel', ['deny', 'none', 'view', 'member', 'admin'], schema='my_trials')
     
-    create_enum_if_not_exists('sectiontype', [
-        'general_information', 'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
-        'csr_general_information', 'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-        'kb_research_agent', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing',
-        'generate_documents', 'generate_existing_documents', 'generate_documents_planner'
-    ], schema='my_trials')
+    create_enum_if_not_exists('sectiontype', ['content', 'research', 'generate', 'virtual'], schema='my_trials')
     
     create_enum_if_not_exists('sectionstatus', ['not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked'], schema='my_trials')
     
@@ -68,13 +63,6 @@ def upgrade() -> None:
     
     create_enum_if_not_exists('knowledgebasetype', ['research_agent', 'ctgov', 'data_hub'], schema='my_trials')
         
-    create_enum_if_not_exists('agenttype', [
-        'objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
-        'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
-        'kb_research_agent', 'conversation_summary',
-        'generate_documents', 'generate_existing_documents', 'generate_documents_planner'
-    ], schema='my_trials')
-
     # -----------------
     # Agent Job ENUMS
     # -----------------
@@ -96,7 +84,6 @@ def downgrade() -> None:
     op.execute('DROP TYPE IF EXISTS my_trials.agentjobtype')
 
     # Drop Agent enums
-    op.execute('DROP TYPE IF EXISTS my_trials.agenttype')
     op.execute('DROP TYPE IF EXISTS my_trials.knowledgebasetype')
     op.execute('DROP TYPE IF EXISTS my_trials.conversationstatus')
     

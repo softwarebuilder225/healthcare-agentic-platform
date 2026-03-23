@@ -14,7 +14,7 @@ You must always return a `DocumentSectionContent` with the following fields:
 
 | Field | Description |
 |---|---|
-| `section_type` | The section type identifier (e.g., `objectives_endpoints`) |
+| `section_type` | The section type identifier (e.g., `full_protocol_objectives_endpoints`) |
 | `section_title` | Full section heading suitable for the document |
 | `content` | The complete section body in well-structured prose |
 | `uncertain_fields` | List of field names with low confidence — these will be highlighted for human review |

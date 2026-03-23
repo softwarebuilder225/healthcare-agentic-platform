@@ -36,7 +36,7 @@ class SectionStrategy(BaseModel):
     """Planning agent's strategy for a single section."""
     model_config = ConfigDict(extra="forbid")
 
-    section_type: str = Field(description="SectionType enum value, e.g. 'objectives_endpoints'")
+    section_type: str = Field(description="SectionType enum value, e.g. 'full_protocol_objectives_endpoints'")
     action: SECTION_ACTIONS = Field(
         description=(
             "generate_fresh — run the batch section agent; "

@@ -80,7 +80,7 @@ class GenerateDocAgent:
 
     Usage::
 
-        agent = GenerateDocAgent(agent_type="objectives_endpoints")
+        agent = GenerateDocAgent(agent_type="full_protocol_objectives_endpoints")
         section, thinking_steps = await agent.run(deps, prompt)
     """
 

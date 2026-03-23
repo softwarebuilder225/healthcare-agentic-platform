@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class EligibilityCriteriaAgent(BaseSectionAgent):
     
     def __init__(self):
-        super().__init__("eligibility_criteria", str)
+        super().__init__("full_protocol_eligibility_criteria", str)
     
     
     async def register_tools(self):

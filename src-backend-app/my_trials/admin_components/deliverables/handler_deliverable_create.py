@@ -12,7 +12,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable, MyTrialModule, MyTrialSection
 from common.sqlalchemy_models.my_trials._main.reference_tables import RefDeliverables, RefSections
 from common.sqlalchemy_models.my_trials._main.enum import DeliverableType
-from my_trials.admin_components.sections.util_section_initialize import initialize_section_agents
+from my_trials.admin_components.sections.util_section_initialize import initialize_deliverable_agent
 import logging
 
 logger = logging.getLogger(__name__)
@@ -123,10 +123,21 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
             
             db.add(deliverable)
             await db.flush()  # Flush to get ID
-            
+
+            # Assign the default orchestrator agent for this deliverable type
+            try:
+                agent_result = await initialize_deliverable_agent(
+                    db=db,
+                    deliverable_id=deliverable.id,
+                    deliverable_type=deliverable_uq_id,
+                )
+                agents_created = agent_result["agents_created"]
+            except Exception as e:
+                logger.warning(f"Failed to assign agent for deliverable '{deliverable_uq_id}': {str(e)}")
+                agents_created = 0
+
             # Auto-initialize sections marked with auto_initialize=true in RefSections
             sections_created = 0
-            agents_created = 0
             auto_init_sections = []
 
             ref_sections_result = await db.execute(
@@ -151,6 +162,8 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                     trial_id=form.trial_id,
                     module_id=form.module_id,
                     deliverable_id=deliverable.id,
+                    section_uq_id=ref_section.section_uq_id,
+                    agent_id=ref_section.agent_id,
                     section_type=section_type_enum,
                     section_name=ref_section.title,
                     section_description=ref_section.description,
@@ -160,37 +173,20 @@ async def handler(form: CreateDeliverableForm, db: AsyncSession) -> StandardResp
                 
                 db.add(section)
                 await db.flush()
-                
+
                 sections_created += 1
-                
-                agent_config = [{"agent_type": ref_section.section_type.value}]
-                
-                try:
-                    agent_result = await initialize_section_agents(
-                        db=db,
-                        deliverable_id=deliverable.id,
-                        section_id=section.id,
-                        agent_assignments=agent_config
-                    )
-                    
-                    agents_created += agent_result["agents_created"]
-                    
-                    auto_init_sections.append({
-                        "section_id": section.id,
-                        "section_type": ref_section.section_type.value,
-                        "section_name": ref_section.title,
-                        "agents_created": agent_result["agents_created"]
-                    })
-                    
-                    logger.info(
-                        f"Auto-initialized section '{ref_section.title}' ({ref_section.section_type.value}) "
-                        f"with {agent_result['agents_created']} agent(s) for deliverable {deliverable.id}"
-                    )
-                except Exception as e:
-                    logger.warning(
-                        f"Failed to initialize agent for section '{ref_section.title}': {str(e)}"
-                    )
-            
+
+                auto_init_sections.append({
+                    "section_id": section.id,
+                    "section_type": ref_section.section_type.value,
+                    "section_name": ref_section.title,
+                })
+
+                logger.info(
+                    f"Auto-initialized section '{ref_section.title}' ({ref_section.section_type.value}) "
+                    f"for deliverable {deliverable.id}"
+                )
+
             total_sections_created += sections_created
             total_agents_created += agents_created
             

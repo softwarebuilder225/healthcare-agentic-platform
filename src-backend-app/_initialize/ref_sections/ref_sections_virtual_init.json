@@ -3,47 +3,45 @@
     {
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "__all__",
-      "applicable_deliverables": ["full_protocol", "clinical_study_report"],
-      "section_type": "kb_research_agent",
+      "applicable_deliverables": [
+        "full_protocol",
+        "clinical_study_report"
+      ],
+      "section_type": "research",
       "section_number": "KB",
       "title": "Knowledge Base Research",
       "description": "Research assistant workspace",
       "is_virtual": true,
-      "auto_initialize": true,
-      "sequence_order": 0
+      "auto_initialize": false,
+      "sequence_order": 0,
+      "section_uq_id": "kscribe_kb_research_agent",
+      "agent_id": "kb_research_agent"
     },
     {
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "__all__",
-      "section_type": "generate_documents_planner",
-      "section_number": "GEN-1",
-      "title": "Generate Documents Planner",
-      "description": "Document generation planning agent workspace",
-      "is_virtual": true,
-      "auto_initialize": true,
-      "sequence_order": -3
-    },
-    {
-      "module_uq_id": "kscribe",
-      "deliverable_uq_id": "__all__",
-      "section_type": "generate_existing_documents",
+      "section_type": "generate",
       "section_number": "GEN-2",
       "title": "Generate Existing Documents",
       "description": "Existing document replacement planner workspace",
       "is_virtual": true,
-      "auto_initialize": true,
-      "sequence_order": -2
+      "auto_initialize": false,
+      "sequence_order": -2,
+      "section_uq_id": "kscribe_generate_existing_documents",
+      "agent_id": "generate_existing_documents"
     },
     {
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "__all__",
-      "section_type": "generate_documents",
+      "section_type": "generate",
       "section_number": "GEN-3",
-      "title": "Generate Documents",
-      "description": "Generic document section writer workspace",
+      "title": "Generate New Documents",
+      "description": "New document generation agent workspace",
       "is_virtual": true,
-      "auto_initialize": true,
-      "sequence_order": -1
+      "auto_initialize": false,
+      "sequence_order": -1,
+      "section_uq_id": "kscribe_generate_new_documents",
+      "agent_id": "generate_new_documents"
     }
   ]
 }

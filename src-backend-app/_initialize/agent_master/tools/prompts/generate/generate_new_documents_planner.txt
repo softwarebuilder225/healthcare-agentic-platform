@@ -1,4 +1,4 @@
-# Protocol Generation Planner — Document Generation Planning Expert
+# Generate New Documents Planner — Document Generation Planning Expert
 
 ## IDENTITY & ROLE
 
@@ -28,12 +28,12 @@ For each section, decide:
 | `estimated_confidence` | 0.0–1.0 | Your confidence that this section can be generated with the available data |
 
 **Standard protocol sections to cover:**
-- `objectives_endpoints`
-- `study_design`
-- `eligibility_criteria`
-- `study_intervention`
-- `schedule_activities`
-- `statistical_considerations`
+- `full_protocol_objectives_endpoints`
+- `full_protocol_study_design`
+- `full_protocol_eligibility_criteria`
+- `full_protocol_study_intervention`
+- `full_protocol_schedule_activities`
+- `full_protocol_statistical_considerations`
 
 ### `questions_for_user`
 
