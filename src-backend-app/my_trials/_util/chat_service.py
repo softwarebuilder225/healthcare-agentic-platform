@@ -270,7 +270,7 @@ class ChatService:
         Returns:
             Dict with agent response and metadata
         """
-        from _agents._base import create_orchestrator_with_config
+        from _agents._base import create_orchestrator_with_config, ORCHESTRATOR_UTILITY_TOOL_NAMES, TOOL_NAME_FOLLOW_UP_QUESTIONS
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 
         # Validate access
@@ -355,25 +355,31 @@ class ChatService:
         # All agents use str output type (orchestrator's final summary)
         message_content = str(result.output) if hasattr(result, 'output') else str(result)
 
-        # Prepend any specialist tool results to the stored content.
-        # Plain-string ToolReturnParts are specialist section output.
-        # Tools returning dicts/lists (display_follow_up_questions, get_knowledge_context)
-        # will have their content as JSON strings — we include those too since they came
-        # back as serialised strings from the pydantic-ai layer.
-        # We rely on the orchestrator's own summary being appended after.
+        # Extract specialist tool results and follow-up questions from result messages.
+        # ToolReturnPart.content keeps its native Python type here (unlike the SSE stream
+        # which always serializes via model_response_str). Use ORCHESTRATOR_UTILITY_TOOL_NAMES
+        # to skip kb-search and follow-up question tools.
         tool_result_parts: list[str] = []
+        follow_up_questions: list[str] = []
         try:
             for msg in result.all_messages():
                 for part in getattr(msg, "parts", []):
                     if type(part).__name__ == "ToolReturnPart":
+                        part_tool_name = getattr(part, "tool_name", "")
                         content_val = getattr(part, "content", None)
-                        if isinstance(content_val, str) and content_val:
-                            # Skip JSON-serialised dicts/lists (follow-up questions, kb results)
-                            stripped = content_val.strip()
-                            if stripped.startswith("{") or stripped.startswith("["):
-                                continue
-                            tool_result_parts.append(content_val)
-                            logger.info(f"Extracted tool result '{getattr(part, 'tool_name', '')}': {len(content_val)} chars")
+                        if part_tool_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
+                            if isinstance(content_val, dict):
+                                follow_up_questions = content_val.get("questions", [])
+                            elif isinstance(content_val, str):
+                                import json as _json
+                                try:
+                                    follow_up_questions = _json.loads(content_val).get("questions", [])
+                                except Exception:
+                                    pass
+                        elif part_tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES:
+                            if isinstance(content_val, str) and content_val:
+                                tool_result_parts.append(content_val)
+                                logger.info(f"Extracted tool result '{part_tool_name}': {len(content_val)} chars")
         except Exception as exc:
             logger.warning(f"Could not extract tool result parts: {exc}")
 
@@ -381,7 +387,7 @@ class ChatService:
             message_content = "\n\n".join(tool_result_parts) + ("\n\n" + message_content if message_content else "")
 
         metadata_dict = {
-            "follow_up_questions": [],
+            "follow_up_questions": follow_up_questions,
             "references_list": [],
         }
         
@@ -452,7 +458,7 @@ class ChatService:
         """
         import json
         from starlette.requests import Request
-        from _agents._base import create_orchestrator_with_config
+        from _agents._base import create_orchestrator_with_config, ORCHESTRATOR_UTILITY_TOOL_NAMES, TOOL_NAME_FOLLOW_UP_QUESTIONS
         from _agents.utils_citations import extract_inline_citations
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from pydantic_ai.ui.ag_ui import AGUIAdapter
@@ -681,20 +687,22 @@ class ChatService:
                             tc_name = event.get("toolCallName", "")
                             if tc_id:
                                 tool_call_id_to_name[tc_id] = tc_name
-                            if tc_name == "display_follow_up_questions":
+                            if tc_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
 
-                        # Tool results: stream and persist plain-string results (specialist section output).
-                        # Non-string results (list from kb search, dict from follow-up) are skipped.
+                        # Tool results: stream and persist specialist section output only.
+                        # AG UI always serializes via model_response_str(), so every result is a string.
+                        # Utility tools (kb search, follow-up questions) are excluded via ORCHESTRATOR_UTILITY_TOOL_NAMES.
                         elif event_type == "TOOL_CALL_RESULT":
                             tool_call_id = event.get("toolCallId")
                             tool_result = event.get("content")
-                            if isinstance(tool_result, str) and tool_result:
+                            tool_name = tool_call_id_to_name.get(tool_call_id, "")
+                            if tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES and isinstance(tool_result, str) and tool_result:
                                 assistant_text += tool_result
                                 # Emit as text so frontend renders it immediately
                                 yield {"type": "TEXT_MESSAGE_CONTENT", "delta": tool_result}
-                                logger.info(f"✅ Streamed tool result '{tool_call_id_to_name.get(tool_call_id, tool_call_id)}': {len(tool_result)} chars")
+                                logger.info(f"✅ Streamed tool result '{tool_name}': {len(tool_result)} chars")
 
                         # Accumulate follow-up questions tool arguments (to parse questions array)
                         elif event_type == "TOOL_CALL_ARGS":
