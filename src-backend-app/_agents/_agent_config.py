@@ -41,6 +41,7 @@ class ToolRuntimeConfig:
     model_name: Optional[str]
     model_path: Optional[str]
     system_prompt: Optional[str]
+    description: Optional[str] = None
     temperature: float = 0.0
     max_output_tokens: Optional[int] = None
     supports_tools: bool = True
@@ -86,6 +87,7 @@ class AgentConfigManager:
                 model_name=model.model_name if model else None,
                 model_path=model.model_path if model else None,
                 system_prompt=tool.system_prompt,
+                description=tool.description,
                 temperature=tool.temperature if tool.temperature is not None else 0.0,
                 max_output_tokens=model.max_output_tokens if model else None,
                 supports_tools=model.supports_tools if model else True,

@@ -52,7 +52,7 @@ All methods use Redis-cached agent configurations:
 Uses utility functions from utils_conversation.py and utils_section_agents.py
 """
 from typing import Dict, Any, Optional, List
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
@@ -73,6 +73,7 @@ from my_trials._util.cached_agent_service            import cached_agent_service
 from my_trials._util.utils_conversation_summary      import trigger_background_summarization
 
 from common.utils.utils_logging             import logger, log_agent_result
+from common.utils.util_ml                   import build_model_settings
 
 
 class ChatService:
@@ -308,9 +309,13 @@ class ChatService:
         
         usage_limits = UsageLimits(tool_calls_limit=4)
 
-        # Configure model settings with max_output_tokens from agent config
-        model_settings = {"max_tokens": config.max_output_tokens}
-        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
+        model_settings = build_model_settings(
+            model_path=config.model_path,
+            max_output_tokens=config.max_output_tokens,
+            temperature=config.temperature,
+            thinking_budget_tokens=config.thinking_budget_tokens,
+        )
+        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}, temperature={model_settings['temperature']}, thinking={config.thinking_budget_tokens or 'off'}")
 
         result = await agent.run(
             message,
@@ -321,6 +326,23 @@ class ChatService:
         
         # Log agent execution with tools and metrics
         log_agent_result(logger, result, conversation_id=conversation_id)
+
+        # Extract thinking steps from result messages (populated when model uses extended thinking)
+        thinking_steps: list = []
+        try:
+            for msg in result.all_messages():
+                for part in getattr(msg, "parts", []):
+                    part_type = type(part).__name__.lower()
+                    if "thinking" not in part_type:
+                        continue
+                    content = getattr(part, "thinking", None) or getattr(part, "content", "")
+                    thinking_steps.append({
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "type": "thinking",
+                        "content": content,
+                    })
+        except Exception as exc:
+            logger.warning(f"Could not extract thinking steps: {exc}")
         
         # Extract token count from Pydantic AI result
         # For context tracking, we need the OUTPUT tokens (agent's response content)
@@ -330,8 +352,34 @@ class ChatService:
             usage = result.usage()
             output_token_count = usage.output_tokens  # Output tokens from the LLM response
         
-        # All agents use str output type
+        # All agents use str output type (orchestrator's final summary)
         message_content = str(result.output) if hasattr(result, 'output') else str(result)
+
+        # Prepend any specialist tool results to the stored content.
+        # Plain-string ToolReturnParts are specialist section output.
+        # Tools returning dicts/lists (display_follow_up_questions, get_knowledge_context)
+        # will have their content as JSON strings — we include those too since they came
+        # back as serialised strings from the pydantic-ai layer.
+        # We rely on the orchestrator's own summary being appended after.
+        tool_result_parts: list[str] = []
+        try:
+            for msg in result.all_messages():
+                for part in getattr(msg, "parts", []):
+                    if type(part).__name__ == "ToolReturnPart":
+                        content_val = getattr(part, "content", None)
+                        if isinstance(content_val, str) and content_val:
+                            # Skip JSON-serialised dicts/lists (follow-up questions, kb results)
+                            stripped = content_val.strip()
+                            if stripped.startswith("{") or stripped.startswith("["):
+                                continue
+                            tool_result_parts.append(content_val)
+                            logger.info(f"Extracted tool result '{getattr(part, 'tool_name', '')}': {len(content_val)} chars")
+        except Exception as exc:
+            logger.warning(f"Could not extract tool result parts: {exc}")
+
+        if tool_result_parts:
+            message_content = "\n\n".join(tool_result_parts) + ("\n\n" + message_content if message_content else "")
+
         metadata_dict = {
             "follow_up_questions": [],
             "references_list": [],
@@ -345,7 +393,8 @@ class ChatService:
             content=message_content,
             model_id=config.model_id,
             metadata=metadata_dict,
-            token_count=output_token_count  # Use output tokens for context tracking
+            token_count=output_token_count,
+            thinking_steps=thinking_steps or None,
         )
         
         # Commit all changes atomically
@@ -446,18 +495,13 @@ class ChatService:
         
         usage_limits = UsageLimits(tool_calls_limit=4)
 
-        # Configure model settings with max_output_tokens and temperature from agent config
-        model_settings: dict = {
-            "max_tokens": config.max_output_tokens,
-            "temperature": config.temperature,
-        }
-        # Enable extended thinking if the model config specifies a thinking budget
-        if config.thinking_budget_tokens:
-            model_settings["bedrock_additional_model_requests_fields"] = {
-                "thinking": {"type": "enabled", "budget_tokens": config.thinking_budget_tokens}
-            }
-            logger.info(f"Extended thinking enabled: budget_tokens={config.thinking_budget_tokens}")
-        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}, temperature={config.temperature}")
+        model_settings = build_model_settings(
+            model_path=config.model_path,
+            max_output_tokens=config.max_output_tokens,
+            temperature=config.temperature,
+            thinking_budget_tokens=config.thinking_budget_tokens,
+        )
+        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}, temperature={model_settings['temperature']}, thinking={config.thinking_budget_tokens or 'off'}")
         
         # ============================================================================
         # AGUIAdapter Setup: Create a Fake HTTP Request
@@ -569,9 +613,10 @@ class ChatService:
             # Buffers for database storage (accumulated during streaming)
             assistant_text = ""  # Build complete response text from TEXT_DELTA events
             follow_up_questions = []
-            follow_up_tool_detected = False
-            follow_up_tool_call_id = None  # Track follow-up tool ID to exclude its result from text
-            follow_up_args_buffer = ""  # Build complete tool args from TOOL_CALL_ARGS deltas
+            # Track tool calls: id -> name (needed to capture display_follow_up_questions args)
+            tool_call_id_to_name: dict = {}
+            follow_up_tool_call_id = None  # ID of display_follow_up_questions call
+            follow_up_args_buffer = ""  # Build complete JSON args for follow-up questions
             output_token_count = None
             metadata_dict = {}
             # Thinking accumulation: each completed thinking block -> one entry
@@ -625,38 +670,33 @@ class ChatService:
                             logger.info(f"📥 Received event type: {event_type} | Keys: {list(event.keys())}")
                         
                         # Accumulate text deltas (builds the complete response message)
-                        # Support multiple event types for text content
                         if event_type in ["TEXT_DELTA", "TEXT_MESSAGE_CONTENT", "text-delta", "message-delta"]:
                             delta = event.get("delta", "") or event.get("content", "")
                             if delta:
                                 assistant_text += delta
-                        
-                        # Track follow-up questions tool (agent uses this to suggest questions)
+
+                        # Track tool call IDs -> names (needed for follow-up args extraction)
                         elif event_type == "TOOL_CALL_START":
-                            tool_name = event.get("toolCallName")
-                            if tool_name == "display_follow_up_questions":
-                                follow_up_tool_detected = True
+                            tc_id = event.get("toolCallId")
+                            tc_name = event.get("toolCallName", "")
+                            if tc_id:
+                                tool_call_id_to_name[tc_id] = tc_name
+                            if tc_name == "display_follow_up_questions":
+                                follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
-                                follow_up_tool_call_id = event.get("toolCallId")  # Track this tool's ID
-                        
-                        # Capture tool results (e.g., draft_formal_section output)
-                        # CRITICAL: Tool results contain the actual formal section text with References
-                        # EXCLUDE follow-up questions tool result (that goes to metadata only)
+
+                        # Tool results: stream and persist plain-string results (specialist section output).
+                        # Non-string results (list from kb search, dict from follow-up) are skipped.
                         elif event_type == "TOOL_CALL_RESULT":
                             tool_call_id = event.get("toolCallId")
-                            tool_result = event.get("content")  # AG UI adapter uses "content" key
-                            
-                            # Skip follow-up questions tool result - it's JSON for metadata, not display text
-                            if tool_call_id == follow_up_tool_call_id:
-                                logger.info(f"🔵 Skipping follow-up questions tool result (goes to metadata)")
-                                continue
-                            
-                            # Capture other tool results (like draft_formal_section)
-                            if tool_result and isinstance(tool_result, str):
-                                logger.info(f"✅ Captured tool result: {len(tool_result)} chars")
-                        
-                        # Accumulate tool arguments (builds complete JSON args)
-                        # Guard by toolCallId to prevent contamination when multiple tools are called
+                            tool_result = event.get("content")
+                            if isinstance(tool_result, str) and tool_result:
+                                assistant_text += tool_result
+                                # Emit as text so frontend renders it immediately
+                                yield {"type": "TEXT_MESSAGE_CONTENT", "delta": tool_result}
+                                logger.info(f"✅ Streamed tool result '{tool_call_id_to_name.get(tool_call_id, tool_call_id)}': {len(tool_result)} chars")
+
+                        # Accumulate follow-up questions tool arguments (to parse questions array)
                         elif event_type == "TOOL_CALL_ARGS":
                             if follow_up_tool_call_id and event.get("toolCallId") == follow_up_tool_call_id:
                                 follow_up_args_buffer += event.get("delta", "")
@@ -691,7 +731,7 @@ class ChatService:
             logger.info(f"Streaming complete: accumulated {len(assistant_text)} chars of text")
             
             # Extract follow-up questions from display_follow_up_questions tool
-            if follow_up_tool_detected and follow_up_args_buffer:
+            if follow_up_tool_call_id and follow_up_args_buffer:
                 try:
                     follow_up_data = json.loads(follow_up_args_buffer)
                     follow_up_questions = follow_up_data.get("questions", [])

@@ -20,7 +20,7 @@ from _agents._common.generate.generate_doc_agent import (
     GenerateDocAgentDeps as BatchSectionAgentDeps,
     _broadcast,
 )
-from common.utils.util_ml import get_bedrock_model_config
+from common.utils.util_ml import get_bedrock_model_config, build_model_settings
 
 logger = logging.getLogger(__name__)
 
@@ -139,16 +139,12 @@ class GenerateDocPlannerAgent:
         )
 
     def _model_settings(self, deps: BatchSectionAgentDeps) -> Dict[str, Any]:
-        settings: Dict[str, Any] = {
-            "max_tokens": deps.config.max_output_tokens,
-            "temperature": deps.config.temperature,
-        }
-        is_bedrock, _ = get_bedrock_model_config(deps.config.model_path)
-        if is_bedrock and deps.config.thinking_budget_tokens:
-            settings["bedrock_additional_model_requests_fields"] = {
-                "thinking": {"type": "enabled", "budget_tokens": deps.config.thinking_budget_tokens}
-            }
-        return settings
+        return build_model_settings(
+            model_path=deps.config.model_path,
+            max_output_tokens=deps.config.max_output_tokens,
+            temperature=deps.config.temperature,
+            thinking_budget_tokens=deps.config.thinking_budget_tokens,
+        )
 
     def _register_tools(self) -> None:
         from typing import List
