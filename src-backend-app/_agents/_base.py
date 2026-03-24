@@ -1040,10 +1040,11 @@ async def create_orchestrator_with_config(
             # Resolve model once at registration time, not on every invocation
             _is_bedrock, _bedrock_model = get_bedrock_model_config(tool_model_path)
             _tool_model = _bedrock_model if _is_bedrock else tool_model_path
-            _model_settings: dict = {
-                "max_tokens": tool_cfg.max_output_tokens,
-                "temperature": tool_cfg.temperature,
-            }
+            _model_settings: dict = build_model_settings(
+                model_path=tool_model_path,
+                max_output_tokens=tool_cfg.max_output_tokens,
+                temperature=tool_cfg.temperature if tool_cfg.temperature is not None else 0.0,
+            )
 
             async def _specialist(ctx: RunContext[OrchestratorDeps], query: str) -> str:
                 temp_agent: Agent = Agent(
@@ -1099,14 +1100,10 @@ async def create_orchestrator_with_config(
                         "query": query,
                     })
 
-                accumulated_text: list[str] = []
-                async with temp_agent.run_stream(
+                specialist_result = await temp_agent.run(
                     full_prompt, deps=ctx.deps, model_settings=_model_settings
-                ) as stream:
-                    async for delta in stream.stream_text(delta=True):
-                        accumulated_text.append(delta)
-
-                result_text = "".join(accumulated_text)
+                )
+                result_text = specialist_result.output or ""
 
                 if ws_send:
                     await ws_send({
