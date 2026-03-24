@@ -36,6 +36,18 @@ from common.utils.util_ml import get_bedrock_model_config, build_model_settings
 
 logger = logging.getLogger(__name__)
 
+# Tool names registered on every orchestrator agent.
+# Import these in chat_service.py to avoid hardcoding strings elsewhere.
+TOOL_NAME_KNOWLEDGE_CONTEXT = "get_knowledge_context"
+TOOL_NAME_FOLLOW_UP_QUESTIONS = "display_follow_up_questions"
+
+# Set of tool names whose results should NOT be stored as message content
+# (they are utility/metadata tools, not content-producing tools).
+ORCHESTRATOR_UTILITY_TOOL_NAMES: frozenset[str] = frozenset({
+    TOOL_NAME_KNOWLEDGE_CONTEXT,
+    TOOL_NAME_FOLLOW_UP_QUESTIONS,
+})
+
 
 class SectionAgentDeps(BaseModel):
     """Dependencies injected into all section agents."""
@@ -742,7 +754,7 @@ Write the section now."""
                 for msg in result.all_messages():
                     if hasattr(msg, 'parts'):
                         for part in msg.parts:
-                            if hasattr(part, 'tool_name') and part.tool_name == 'display_follow_up_questions':
+                            if hasattr(part, 'tool_name') and part.tool_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
                                 content = getattr(part, 'content', None)
                                 if isinstance(content, dict):
                                     follow_up_questions = content.get('questions', [])
@@ -1015,10 +1027,18 @@ async def create_orchestrator_with_config(
             )
             tool_description = tool_cfg.description or f"Specialist: {tool_cfg.tool_name}"
 
+            # Resolve model once at registration time, not on every invocation
+            _is_bedrock, _bedrock_model = get_bedrock_model_config(tool_model_path)
+            _tool_model = _bedrock_model if _is_bedrock else tool_model_path
+            # Pre-build model settings (thinking is not enabled on specialist tools)
+            _model_settings: dict = {
+                "max_tokens": tool_cfg.max_output_tokens,
+                "temperature": tool_cfg.temperature,
+            }
+
             async def _specialist(ctx: RunContext[OrchestratorDeps], query: str) -> str:
-                is_bedrock_tc, bedrock_model_tc = get_bedrock_model_config(tool_model_path)
                 temp_agent: Agent = Agent(
-                    model=bedrock_model_tc if is_bedrock_tc else tool_model_path,
+                    model=_tool_model,
                     system_prompt=tool_system_prompt,
                     deps_type=OrchestratorDeps,
                     output_type=str,
@@ -1060,12 +1080,7 @@ async def create_orchestrator_with_config(
 
                 full_prompt = "\n\n".join(context_parts) + f"\n\n=== USER REQUEST ===\n{query}"
 
-                model_settings = build_model_settings(
-                    tool_model_path,
-                    tool_cfg.max_output_tokens,
-                    tool_cfg.temperature,
-                )
-                result = await temp_agent.run(full_prompt, deps=ctx.deps, model_settings=model_settings)
+                result = await temp_agent.run(full_prompt, deps=ctx.deps, model_settings=_model_settings)
                 return result.output if hasattr(result, 'output') else str(result)
 
             _specialist.__name__ = tool_cfg.tool_name
