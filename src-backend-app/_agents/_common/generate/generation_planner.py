@@ -84,7 +84,7 @@ class GenerationPlan(BaseModel):
 # Agent class
 # ---------------------------------------------------------------------------
 
-PLANNING_AGENT_TYPE = "generate_documents_planner"
+PLANNING_AGENT_TYPE = "generate_new_documents_planner"
 
 
 class GenerateDocPlannerAgent:
