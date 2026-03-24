@@ -140,15 +140,24 @@ Values are **`"confirm"`** or **`"reject"`** only.
 
 The backend streams multiple messages back in real time (see section 6).
 
-#### Check conversation status
+#### Check conversation status / replay in-flight events
 ```json
 {
   "action": "my_trials_deliverables_get_chat_status",
   "conversation_id": 123
 }
 ```
-Returns a single `conversation_status` message. Use this to show/hide a loading spinner when the user opens an already-active chat.
+Send this on page load / reconnect. The backend **always** responds with a `conversation_status` message as the final reply. If a streaming turn was in progress when you disconnected, the buffered AG-UI events are sent first (as normal `my_trials_deliverables_send_chat` events), then `conversation_status` follows:
 
+```
+← { "type": "status",  "action": "my_trials_deliverables_send_chat", "message": "processing", ... }
+← { "type": "THINKING_TEXT_MESSAGE_CONTENT", "action": "my_trials_deliverables_send_chat", ... }
+...  (any other buffered events) ...
+← { "type": "conversation_status", "action": "my_trials_deliverables_get_chat_status",
+    "conversation_id": 123, "status": "in_progress", "can_send_message": false, ... }
+```
+
+If no turn was in progress, only the `conversation_status` is sent:
 ```json
 {
   "type": "conversation_status",
@@ -160,6 +169,10 @@ Returns a single `conversation_status` message. Use this to show/hide a loading 
   "is_stuck": false
 }
 ```
+
+**How to handle this on the frontend:**
+- Process any events with `action: "my_trials_deliverables_send_chat"` exactly as live stream events (append to bubble, etc.).
+- When `conversation_status` arrives, use `can_send_message` and `status` to set the UI state (show/hide spinner, enable/disable input).
 
 `status`: `"active"` | `"in_progress"` | `"initializing"`.  
 `can_send_message` — if `false`, the conversation is locked (AI is processing).  
@@ -485,21 +498,6 @@ Content-Type: application/json
 
 ---
 
-#### Send message — REST *(non-streaming, for testing only)*
-```
-POST /my-trials/chat/send/{conversation_id}
-Content-Type: application/json
-
-{
-  "message": "What are the study endpoints?",
-  "deliverable_id": 15,
-  "additional_metadata": {}   // optional
-}
-```
-Returns the complete agent response after it finishes. **Do not use this in production UI** — no streaming, no thinking indicators. Use the WebSocket action instead.
-
----
-
 #### Delete a conversation
 ```
 DELETE /my-trials/chat/delete/{deliverable_id}/{conversation_id}
@@ -754,7 +752,9 @@ Use `s3_key` to generate a signed download URL via the REST API.
 
 ## 6. WebSocket Messages — Chat (what you receive)
 
-> **Important:** The chat stream uses the **[AG UI protocol](https://docs.ag-ui.com/)** (from Pydantic AI's `AGUIAdapter`). Event `type` values are the AG UI standard names — all-caps strings like `TEXT_DELTA`, `TOOL_CALL_START`, etc. These are passed through from the agent to your WebSocket connection unchanged.
+> **Important:** The chat stream uses the **[AG UI protocol](https://docs.ag-ui.com/)** (from Pydantic AI's `AGUIAdapter`). Event `type` values are the AG UI standard names — all-caps strings like `TEXT_DELTA`, `TOOL_CALL_START`, etc. These are passed through directly from the agent to your WebSocket connection.
+
+> **Specialist sub-agents:** Each section may have one or more specialist sub-agents configured (e.g., `statistical_analysis_specialist`, `eligibility_specialist`). The orchestrator calls these as regular tools, so they appear in the stream as `TOOL_CALL_START` / `TOOL_CALL_ARGS` / `TOOL_CALL_RESULT` events. Importantly, the specialist's **full output text** is *also* re-emitted as a `TEXT_MESSAGE_CONTENT` delta immediately after `TOOL_CALL_RESULT` — so the specialist answer appears inline in the chat bubble. Specialist sub-agents do NOT stream token-by-token to the frontend; only their completed result is visible.
 
 ### Message envelope
 
@@ -833,6 +833,7 @@ The entire thinking text accumulated since the previous `THINKING_END` (or the s
   "type": "TOOL_CALL_START",
   "toolCallId": "call-abc123",
   "toolCallName": "get_knowledge_context",
+  "toolCallDisplayName": "Search Knowledge Base",
   "action": "my_trials_deliverables_send_chat",
   "conversation_id": 123,
   "deliverable_id": 15,
@@ -840,14 +841,14 @@ The entire thinking text accumulated since the previous `THINKING_END` (or the s
 }
 ```
 
-> **Hardcode a label map on the frontend** — tool names are defined in backend code and only change with a backend deploy. There is no dynamic label API.
+> **`toolCallDisplayName`** is a human-readable label sourced from the backend database (`AgentMasterTool.display_name`). Use it directly for UI labels — e.g. show *"🔍 Search Knowledge Base…"* instead of the raw `toolCallName`. It is **always present** for every tool that is active in a section. Fall back to `toolCallName` only if `toolCallDisplayName` is absent.
+
+> The `display_follow_up_questions` tool never has a `toolCallDisplayName` — suppress any UI indicator for it.
 
 | `toolCallName` | What to show |
 |---|---|
-| `"get_knowledge_context"` | 🔍 "Searching knowledge base…" |
-| `"draft_formal_section"` | ✍️ "Drafting section…" |
 | `"display_follow_up_questions"` | No UI — internal tool, skip it |
-| Any other value | 🔧 `"Using tool: {toolCallName}…"` (safe fallback) |
+| Any other value | Use `toolCallDisplayName` (e.g. `"🔍 Search Knowledge Base…"`) |
 
 ---
 
@@ -878,6 +879,7 @@ Optional: display the accumulated query string inside the tool indicator so the 
   "type": "TOOL_CALL_RESULT",
   "toolCallId": "call-abc123",
   "content": "Found 4 results: ...",
+  "toolCallDisplayName": "Search Knowledge Base",
   "action": "my_trials_deliverables_send_chat",
   "conversation_id": 123,
   "deliverable_id": 15,
@@ -886,6 +888,8 @@ Optional: display the accumulated query string inside the tool indicator so the 
 ```
 
 Update the tool indicator: "🔍 Found 4 results". Dismiss it once `TEXT_DELTA` events start arriving.
+
+**Specialist tool results:** When the tool call is for a specialist sub-agent (e.g. `statistical_analysis_specialist`), the backend also emits the full result text as an additional `TEXT_MESSAGE_CONTENT` delta immediately after the `TOOL_CALL_RESULT`. Render that text inline in the assistant message bubble as part of the final answer.
 
 ---
 
@@ -976,6 +980,8 @@ Optional: show token count in a debug overlay. Not needed in normal UI.
 
 Show an inline error message. The conversation status is automatically reset to `"active"` so the user can retry.
 
+> **Always followed by `done`:** A `done` event is emitted immediately after `error` (with the same error info in `metadata`). Use `done` as the single consistent signal to enable the input box and stop spinners — handle it the same way as a successful `done`.
+
 ---
 
 ### Complete chat event sequence
@@ -983,7 +989,7 @@ Show an inline error message. The conversation status is automatically reset to 
 ```
 You send:   my_trials_deliverables_send_chat { conversation_id, message, deliverable_id, section_id }
 
-──── Bookend ────────────────────────────────────────────────────────────────────────
+──── Bookend (start) ────────────────────────────────────────────────────────────────
 Receive:  type="status", message="processing"           → show typing indicator
 
 ──── Extended thinking (repeats for each thinking block) ────────────────────────────
@@ -991,7 +997,7 @@ Receive:  type="THINKING_TEXT_MESSAGE_CONTENT", delta=" The user..." → buffer 
 Receive:  type="THINKING_TEXT_MESSAGE_CONTENT", delta=" I should..."  → append to buffer
 Receive:  type="THINKING_END"                           → flush buffer → show thinking block
 
-──── Tool use (repeats for each tool call) ──────────────────────────────────────────
+──── Orchestrator tool use (repeats for each tool call) ─────────────────────────────
 Receive:  type="TOOL_CALL_START",  toolCallName="get_knowledge_context"
                                                         → show "🔍 Searching…"
 Receive:  type="TOOL_CALL_ARGS",   delta="HER2-positive Phase III..."
@@ -999,8 +1005,21 @@ Receive:  type="TOOL_CALL_ARGS",   delta="HER2-positive Phase III..."
 Receive:  type="TOOL_CALL_RESULT", content="Found 4 results..."
                                                         → update "🔍 Found 4 results"
 
-──── Response text ──────────────────────────────────────────────────────────────────
-Receive:  type="TEXT_DELTA", delta="The primary endpoint..."  → start message bubble
+──── Specialist sub-agent (if orchestrator delegates to a specialist tool) ───────────
+Receive:  type="TOOL_CALL_START",  toolCallName="statistical_analysis_specialist"
+                                                        → show "🤖 Running specialist…"
+Receive:  type="TOOL_CALL_ARGS",   delta="Draft the SAP section..."
+                                                        → optionally show query
+Receive:  type="TOOL_CALL_RESULT", content="## Statistical Analysis Plan\n..."
+                                                        → update indicator with completion
+
+   ← Backend immediately re-emits the specialist result as TEXT: →
+Receive:  type="TEXT_MESSAGE_CONTENT", delta="## Statistical Analysis Plan\n..."
+                                                        → append to message bubble
+   (This TEXT_MESSAGE_CONTENT has the same text as the TOOL_CALL_RESULT.content above)
+
+──── Orchestrator response text (if the orchestrator adds its own summary/text) ─────
+Receive:  type="TEXT_DELTA", delta="The primary endpoint..."  → start/continue message bubble
 Receive:  type="TEXT_DELTA", delta=" for this trial..."       → append
 Receive:  type="TEXT_DELTA", delta=" is PFS at 12 months."   → append
 
@@ -1011,6 +1030,8 @@ Receive:  type="done",  metadata={ follow_up_questions, references_list }
                                                            enable input, scroll to bottom
 Receive:  type="status", message="complete"             → hide typing indicator
 ```
+
+> **Note on `TEXT_MESSAGE_CONTENT` vs `TEXT_DELTA`:** The event type may be either `TEXT_MESSAGE_CONTENT` or `TEXT_DELTA` (and rarely `text-delta` / `message-delta`). All carry a `delta` field. Treat them identically — append `delta` to the assistant message bubble.
 
 ---
 
@@ -1297,16 +1318,44 @@ Re-enable the "Generate" button so the user is not stuck.
 
 **On page load:**
 1. Call `GET /my-trials/chat/enter/{deliverable_id}/{section_id}`
-2. If `chat_status = "in_progress"` → connect WebSocket, show typing indicator (agent is already running)
-3. Otherwise render the `messages[]` from the response
-4. If `has_more = true` → show "Load earlier messages" button at the top
+2. Send `my_trials_deliverables_get_chat_status` over WebSocket — if the response is `replay_start`/events/`replay_end`, reconstruct the in-progress response; otherwise use the `conversation_status` to show or hide a spinner.
+3. Render the `messages[]` from the REST response.
+4. If `has_more = true` → show "Load earlier messages" button at the top.
+
+**REST message shape (what comes from `enter`, `detail`, `load-more`):**
+
+Each message object has:
+
+| Field | Description |
+|---|---|
+| `id` | Row ID |
+| `role` | `"user"` or `"assistant"` |
+| `content` | Message text |
+| `message_type` | `"user_input"` or `"agent_final"` (only visible types are returned) |
+| `created_at` | ISO timestamp |
+| `token_count` | Optional |
+| `metadata` | Object — may contain `follow_up_questions`, `references_list` |
+| `parts` | **Only on `agent_final` messages.** Array of intermediate steps for this turn. |
+
+**`parts[]` entry shape** (each entry is an intermediate step in the agent's reasoning):
+
+| Field | Values | Meaning |
+|---|---|---|
+| `message_type` | `"agent_thinking"` | Extended thinking block |
+| `message_type` | `"tool_call"` | A tool was called (`tool_name` present) |
+| `message_type` | `"tool_result"` | A tool returned (`tool_name` present) |
+| `content` | string | Full text of the block |
+| `tool_name` | string or null | Tool name (for `tool_call` / `tool_result` entries) |
+| `sequence_order` | int | Order within the turn (use for chronological display) |
+
+> **Migration note:** The old `thinking_steps` field on messages no longer exists. All reasoning history is now in `parts[]` on the `agent_final` row.
 
 **Message bubble rendering:**
-- `role: "user"` → right-aligned bubble
-- `role: "assistant"` → left-aligned bubble, supports markdown
-- While streaming `TEXT_DELTA` chunks → append to live bubble with cursor blink
-
-Messages loaded from the REST API have a `thinking_steps` array — render each entry as a collapsible "AI thought" block above the message.
+- `role: "user"` (message_type `"user_input"`) → right-aligned bubble
+- `role: "assistant"` (message_type `"agent_final"`) → left-aligned bubble, supports markdown
+  - `parts` where `message_type == "agent_thinking"` → render as collapsible "AI thought" block above the bubble
+  - `parts` where `message_type == "tool_call"` → render as a collapsible tool-call indicator (tool_name + content as query)
+- While streaming `TEXT_DELTA` / `TEXT_MESSAGE_CONTENT` chunks → append to live bubble with cursor blink
 
 ---
 
@@ -1447,6 +1496,23 @@ Receive:    generation_complete (s3_key="...", sections_patched=[...])  → Succ
 
 ## 10. Handling reconnects & page refresh
 
+### Chat reconnect
+
+If the user refreshes or navigates away **while the AI is streaming a response**, the in-flight events are buffered in Redis for 1 hour. On reconnect:
+
+1. Connect to WebSocket.
+2. Send `my_trials_deliverables_get_chat_status` with the `conversation_id`.
+3. The backend sends any buffered events first (tagged `action: "my_trials_deliverables_send_chat"`), then always sends `conversation_status` last.
+4. Process the buffered events exactly as live stream events. Use `conversation_status.can_send_message` to decide final UI state.
+
+The Redis buffer is automatically cleared after:
+- The `commit_turn()` DB write completes (normal end-of-turn).
+- Any error that aborts the streaming run.
+
+---
+
+### Document generation reconnect
+
 The WebSocket is closed on navigation. If the user refreshes mid-generation:
 
 1. On mount, call the **enter** endpoint — no stored `job_id` required:
@@ -1502,14 +1568,15 @@ The WebSocket is closed on navigation. If the user refreshes mid-generation:
 | `status` (processing) | `message` | Start of agent run | Show typing indicator |
 | `THINKING_TEXT_MESSAGE_CONTENT` | `delta` | AI reasoning chunk | Append to thinking panel |
 | `THINKING_END` | — | Thinking block complete | Mark thinking block done |
-| `TOOL_CALL_START` | `toolCallName` | Before tool use | Show "🔍 Searching…" indicator |
+| `TOOL_CALL_START` | `toolCallName` | Before any tool (including specialists) | Show relevant indicator — see label map in §6 |
 | `TOOL_CALL_ARGS` | `delta` | Tool query chunks | Optional: show query building |
-| `TOOL_CALL_RESULT` | `content` | Tool finished | Update indicator with result |
-| `TEXT_DELTA` | `delta` | Response text chunk | Stream into message bubble |
+| `TOOL_CALL_RESULT` | `content` | Tool finished | Update indicator; specialist tools also re-emit result as `TEXT_MESSAGE_CONTENT` |
+| `TEXT_DELTA` / `TEXT_MESSAGE_CONTENT` | `delta` | Response text chunk (orchestrator + re-emitted specialist output) | Append to message bubble |
 | `USAGE` | `usage` | Token counts | Optional debug display |
-| `done` | `metadata` | Response finished | Render markdown, show chips + citations, enable input |
+| `done` | `metadata` | Response finished (also follows `error`) | Render markdown, show chips + citations, enable input |
 | `status` (complete) | `message` | End of agent run | Hide typing indicator |
-| `error` | `message` | Agent failed | Inline error, reset input |
+| `error` | `message` | Agent failed | Show inline error; `done` follows immediately |
+| `conversation_status` | `can_send_message`, `status` | Always the last reply to `get_chat_status` — follows any buffered events | Set spinner / input state |
 
 ### REST API quick reference
 

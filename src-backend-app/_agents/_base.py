@@ -861,6 +861,10 @@ class OrchestratorDeps(BaseModel):
     conversation_id: Optional[int] = None
     conversation_history: Optional[str] = None
 
+    # Optional callback for real-time specialist tool streaming.
+    # Signature: async def ws_send(event: dict) -> None
+    ws_send: Optional[Any] = None
+
 
 async def _prepare_conversation_history(
     conversation_id: int,
@@ -891,6 +895,7 @@ async def _prepare_conversation_history(
             .where(
                 ConversationMessage.conversation_id == conversation_id,
                 ConversationMessage.created_at > last_ts,
+                ConversationMessage.message_type.in_(['user_input', 'agent_final']),
             )
             .order_by(ConversationMessage.created_at)
         )
@@ -902,7 +907,10 @@ async def _prepare_conversation_history(
     else:
         msg_stmt = (
             select(ConversationMessage)
-            .where(ConversationMessage.conversation_id == conversation_id)
+            .where(
+                ConversationMessage.conversation_id == conversation_id,
+                ConversationMessage.message_type.in_(['user_input', 'agent_final']),
+            )
             .order_by(ConversationMessage.created_at)
         )
         context_parts.append("=== CONVERSATION HISTORY ===")
@@ -924,6 +932,7 @@ async def create_orchestrator_with_config(
     section_uq_id: Optional[str] = None,
     conversation_id: Optional[int] = None,
     knowledge_base_service: Optional[KnowledgeBaseService] = None,
+    ws_send: Optional[Any] = None,
 ) -> tuple[Agent, OrchestratorDeps]:
     """
     Build a Pydantic-AI Agent from a CachedAgentConfig with dynamic context instructions.
@@ -951,6 +960,7 @@ async def create_orchestrator_with_config(
         section_uq_id=section_uq_id,
         conversation_id=conversation_id,
         conversation_history=conversation_history,
+        ws_send=ws_send,
     )
 
     is_bedrock, bedrock_model = get_bedrock_model_config(config.model_path)
@@ -1030,7 +1040,6 @@ async def create_orchestrator_with_config(
             # Resolve model once at registration time, not on every invocation
             _is_bedrock, _bedrock_model = get_bedrock_model_config(tool_model_path)
             _tool_model = _bedrock_model if _is_bedrock else tool_model_path
-            # Pre-build model settings (thinking is not enabled on specialist tools)
             _model_settings: dict = {
                 "max_tokens": tool_cfg.max_output_tokens,
                 "temperature": tool_cfg.temperature,
@@ -1080,8 +1089,33 @@ async def create_orchestrator_with_config(
 
                 full_prompt = "\n\n".join(context_parts) + f"\n\n=== USER REQUEST ===\n{query}"
 
-                result = await temp_agent.run(full_prompt, deps=ctx.deps, model_settings=_model_settings)
-                return result.output if hasattr(result, 'output') else str(result)
+                ws_send = ctx.deps.ws_send
+
+                # Notify caller that this specialist tool is running
+                if ws_send:
+                    await ws_send({
+                        "type": "SPECIALIST_TOOL_CALL",
+                        "tool_name": tool_cfg.tool_name,
+                        "query": query,
+                    })
+
+                accumulated_text: list[str] = []
+                async with temp_agent.run_stream(
+                    full_prompt, deps=ctx.deps, model_settings=_model_settings
+                ) as stream:
+                    async for delta in stream.stream_text(delta=True):
+                        accumulated_text.append(delta)
+
+                result_text = "".join(accumulated_text)
+
+                if ws_send:
+                    await ws_send({
+                        "type": "SPECIALIST_TOOL_RESULT",
+                        "tool_name": tool_cfg.tool_name,
+                        "content": result_text,
+                    })
+
+                return result_text
 
             _specialist.__name__ = tool_cfg.tool_name
             _specialist.__doc__ = tool_description

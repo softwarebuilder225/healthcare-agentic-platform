@@ -18,11 +18,6 @@ PERMISSION SYSTEM:
 
 MESSAGE SENDING:
 
-   REST API (Simple, No Streaming):
-   - handler_send_message
-   - Returns complete response at once
-   - Use for: Testing, REST APIs, simple integrations
-
    WebSocket (Advanced Tool Streaming):
    - See _websocket/chat/handler_chat_websocket.py
    - Streams thinking deltas, tool calls, and output in real-time
@@ -71,7 +66,7 @@ from sqlalchemy import select
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.models.my_trials.chat_models     import (
-    EnterChatForm, GetConversationsForm, SendMessageForm,
+    EnterChatForm, GetConversationsForm,
     GetConversationHistoryForm, LoadMoreMessagesForm, DeleteConversationForm
 )
 from common.permissions.permission_checker   import PermissionChecker
@@ -515,89 +510,6 @@ async def handler_delete_conversation(
         raise HTTPException(status_code=500, detail=f"Failed to delete conversation: {str(e)}")
 
 
-# ============================================================================
-# MESSAGE SENDING - REST API (Simple, No Streaming)
-# ============================================================================
-
-async def handler_send_message(
-    form: SendMessageForm, 
-    db: DBSession
-) -> Dict[str, Any]:
-    """
-    Unified handler for sending a message (SIMPLE, NON-STREAMING)
-    
-    PURPOSE:
-    - Send user message and get complete agent response
-    - Returns full response after agent finishes processing
-    - No real-time streaming
-    
-    PERMISSIONS:
-    - Requires EDIT access to conversation's section
-    
-    FLOW:
-    1. Check conversation access (EDIT level)
-    2. Load conversation (determines section and agent config)
-    3. Send message to appropriate agent
-    4. Store message and response in database
-    5. Return complete response with metadata
-    
-    USAGE:
-    - REST API calls (POST /send-message)
-    - When real-time streaming is not needed
-    - Testing and debugging
-    
-    RESPONSE FORMAT:
-    {
-        "message": "Agent's response text",
-        "follow_up_questions": [...],
-        "references_list": [...],
-        "metadata": {...}
-    }
-    
-    NOTE: ChatService automatically routes to correct agent based on 
-    conversation's section configuration. No agent_type needed!
-    """
-    try:
-        # Check conversation access (EDIT level required for sending messages)
-        await _check_conversation_access(
-            db=db,
-            user_id=form.user_id,
-            org_id=form.org_id,
-            conversation_id=form.conversation_id,
-            required_level=AccessLevel.MEMBER
-        )
-        
-        chat_service = ChatService(
-            db_session=db, 
-            user_id=form.user_id, 
-            deliverable_id=form.deliverable_id
-        )
-        
-        # Unified API: ChatService routes to correct agent automatically
-        response = await chat_service.send_message(
-            conversation_id=form.conversation_id,
-            message=form.message,
-            metadata=form.additional_metadata
-        )
-        
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Message sent successfully",
-            data=response
-        )
-
-    except AgentConfigurationError as e:
-        logger.error(f"Agent configuration error: {str(e)}")
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Failed to send message: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Failed to send message: {str(e)}")
-
 
 # ============================================================================
 # TESTING
@@ -615,15 +527,15 @@ if __name__ == "__main__":
     # ========== SECTION AGENT TESTS ==========
     
     # Test 1: Enter section chat
-    # request = EnterChatForm(
-    #     user_id=1,
-    #     active_org_id=1,
-    #     deliverable_id=1,
-    #     section_id=1,
-    #     force_new=False,
-    # )
-    # result = test_handler(handler_enter_chat, request, stage='dev', db='t')
-    # print(result)
+    request = EnterChatForm(
+        user_id=1,
+        active_org_id=1,
+        deliverable_id=1,
+        section_id=1,
+        force_new=True,
+    )
+    result = test_handler(handler_enter_chat, request, stage='dev', db='t')
+    print(result)
 
     # Test 2: Get conversations for section
     # request = GetConversationsForm(
@@ -634,15 +546,3 @@ if __name__ == "__main__":
     # )
     # result = test_handler(handler_get_conversations, request, stage='dev', db='t')
     # print(result)
-
-    # Test 3: Send message to section agent
-    request = SendMessageForm(
-        org_id=1,
-        user_id=1,
-        deliverable_id=1,
-        conversation_id=3,
-        message= "Could you search for FDA guidance on endpoints relevant to type 2 diabetes and neuropathic pain trials?",
-        additional_metadata={}
-    )
-    result = test_handler(handler_send_message, request, stage='dev', db='t')
-    print(result)
