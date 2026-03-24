@@ -392,22 +392,13 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_conversation_messages_conversation_id', 'conversation_messages', ['conversation_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_role', 'conversation_messages', ['role'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_conversation_messages_model_id', 'conversation_messages', ['model_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_conversation_messages_parent_message_id', 'conversation_messages', ['parent_message_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_conversation_messages_is_current', 'conversation_messages', ['is_current'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_conversation_messages_is_edited', 'conversation_messages', ['is_edited'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_conversation_messages_message_type', 'conversation_messages', ['message_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_conversation_messages_turn_group_id', 'conversation_messages', ['turn_group_id'], 'my_trials')
 
-    # Composite: active messages per conversation (most frequent query)
-    create_index_if_not_exists('idx_my_trials_conversation_messages_conv_current', 'conversation_messages', ['conversation_id', 'is_current'], 'my_trials')
-    
-    # GIN indexes for JSONB fields
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_conversation_messages_edit_history_gin 
-        ON my_trials.conversation_messages USING GIN (edit_history)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_conversation_messages_thinking_steps_gin 
-        ON my_trials.conversation_messages USING GIN (thinking_steps)
-    """)
+    # Composite: fast ordered retrieval of all messages within a turn
+    create_index_if_not_exists('idx_my_trials_conversation_messages_conv_turn_seq', 'conversation_messages', ['conversation_id', 'turn_group_id', 'sequence_order'], 'my_trials')
+
+    # GIN index for JSONB fields
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_conversation_messages_additional_metadata_gin 
         ON my_trials.conversation_messages USING GIN (additional_metadata)

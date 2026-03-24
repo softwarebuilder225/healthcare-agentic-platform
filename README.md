@@ -83,6 +83,9 @@ f2baacb99586 - My Trial Agents
 ab500bdb2700 - My Trial Access
 c804f644f5c5 - My Trial Indexes
 
+4114d6a9efa5 - Site Selection Schema and Enums
+9ba8d6816373 - Site Selection
+3fff98a3d307 - Site Selection Indexes
 
 
 2. This would create revision file in alembic/versions directory. If creating a table, then a manual update to revision file is needed. Please look at earlier revisions for examples.
