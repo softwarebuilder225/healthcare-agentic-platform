@@ -31,7 +31,7 @@ from my_trials._util.utils_conversation import (
     get_deliverable_context,
     get_section_context
 )
-from common.utils.util_ml import get_bedrock_model_config
+from common.utils.util_ml import get_bedrock_model_config, build_model_settings
 
 
 logger = logging.getLogger(__name__)
@@ -998,7 +998,87 @@ async def create_orchestrator_with_config(
         """Suggest 2-3 questions the user could ask to deepen understanding."""
         return {"type": "follow_up_questions", "questions": questions}
 
-    logger.info(f"Created orchestrator agent for deliverable {deliverable_id}, section {section_id}")
+    # --- Specialist tools (loaded dynamically from DB) ---
+
+    config_manager = AgentConfigManager(db_session)
+    agent_tools = await config_manager.get_agent_tools(config.agent_type)
+
+    for tc in agent_tools:
+        if tc.tool_category != 'specialist':
+            continue
+
+        def _make_specialist_tool(tool_cfg):
+            tool_model_path = tool_cfg.model_path or config.model_path
+            tool_system_prompt = (
+                tool_cfg.system_prompt
+                or f"You are a specialist for {tool_cfg.tool_name.replace('_', ' ')}."
+            )
+            tool_description = tool_cfg.description or f"Specialist: {tool_cfg.tool_name}"
+
+            async def _specialist(ctx: RunContext[OrchestratorDeps], query: str) -> str:
+                is_bedrock_tc, bedrock_model_tc = get_bedrock_model_config(tool_model_path)
+                temp_agent: Agent = Agent(
+                    model=bedrock_model_tc if is_bedrock_tc else tool_model_path,
+                    system_prompt=tool_system_prompt,
+                    deps_type=OrchestratorDeps,
+                    output_type=str,
+                    retries=2,
+                )
+
+                @temp_agent.tool(retries=1)
+                async def get_knowledge_context(
+                    ctx2: RunContext[OrchestratorDeps],
+                    query: str,
+                    max_results: int = 3,
+                ) -> list[dict]:
+                    """Search the knowledge base for evidence-based recommendations."""
+                    try:
+                        results = await ctx2.deps.knowledge_base_service.get_knowledge_context(
+                            query=query, k=max_results, min_similarity=20
+                        )
+                        return results or []
+                    except Exception as exc:
+                        logger.error(f"KB search in specialist tool failed: {exc}", exc_info=True)
+                        return []
+
+                @temp_agent.tool
+                async def display_follow_up_questions(
+                    ctx2: RunContext[OrchestratorDeps],
+                    questions: list[str],
+                ) -> dict:
+                    """Suggest follow-up questions."""
+                    return {"type": "follow_up_questions", "questions": questions}
+
+                trial_ctx = await _fmt_trial_context(ctx.deps.deliverable_id, ctx.deps.db_session)
+                deliv_ctx = await _fmt_deliverable_context(ctx.deps.deliverable_id, ctx.deps.db_session)
+                sec_ctx = await _fmt_section_context(ctx.deps.section_id, ctx.deps.db_session)
+                conv_history = ctx.deps.conversation_history or ""
+
+                context_parts = [c for c in [trial_ctx, deliv_ctx, sec_ctx] if c]
+                if conv_history.strip():
+                    context_parts.append(f"=== CONVERSATION HISTORY ===\n{conv_history}")
+
+                full_prompt = "\n\n".join(context_parts) + f"\n\n=== USER REQUEST ===\n{query}"
+
+                model_settings = build_model_settings(
+                    tool_model_path,
+                    tool_cfg.max_output_tokens,
+                    tool_cfg.temperature,
+                )
+                result = await temp_agent.run(full_prompt, deps=ctx.deps, model_settings=model_settings)
+                return result.output if hasattr(result, 'output') else str(result)
+
+            _specialist.__name__ = tool_cfg.tool_name
+            _specialist.__doc__ = tool_description
+            return _specialist
+
+        agent.tool(_make_specialist_tool(tc))
+        logger.debug(f"Registered specialist tool '{tc.tool_name}' on orchestrator")
+
+    logger.info(
+        f"Created orchestrator agent for deliverable {deliverable_id}, section {section_id} "
+        f"with {sum(1 for t in agent_tools if t.tool_category == 'specialist')} specialist tool(s)"
+    )
     return agent, deps
 
 

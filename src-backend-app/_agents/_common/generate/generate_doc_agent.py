@@ -26,7 +26,7 @@ from pydantic_ai import Agent, RunContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig, AgentConfigurationError
-from common.utils.util_ml import get_bedrock_model_config
+from common.utils.util_ml import get_bedrock_model_config, build_model_settings
 from common.utils.utils_websocket import websocket_manager, Message
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials.generate.new_doc.doc_models import DocumentSectionContent
@@ -134,16 +134,12 @@ class GenerateDocAgent:
         )
 
     def _model_settings(self, deps: GenerateDocAgentDeps) -> Dict[str, Any]:
-        settings: Dict[str, Any] = {
-            "max_tokens": deps.config.max_output_tokens,
-            "temperature": deps.config.temperature,
-        }
-        is_bedrock, _ = get_bedrock_model_config(deps.config.model_path)
-        if is_bedrock and deps.config.thinking_budget_tokens:
-            settings["bedrock_additional_model_requests_fields"] = {
-                "thinking": {"type": "enabled", "budget_tokens": deps.config.thinking_budget_tokens}
-            }
-        return settings
+        return build_model_settings(
+            model_path=deps.config.model_path,
+            max_output_tokens=deps.config.max_output_tokens,
+            temperature=deps.config.temperature,
+            thinking_budget_tokens=deps.config.thinking_budget_tokens,
+        )
 
     # ------------------------------------------------------------------
     # Tool registration
