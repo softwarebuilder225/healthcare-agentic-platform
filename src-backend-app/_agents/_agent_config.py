@@ -120,24 +120,36 @@ class AgentConfigManager:
         result = await self.db_session.execute(stmt)
         row = result.first()
 
-        if row is None:
-            raise AgentConfigurationError(
-                f"No agent configuration found for type: '{agent_type}'"
+        if row is not None:
+            master, model = row
+            return AgentRuntimeConfig(
+                agent_type=agent_type,
+                model_id=model.model_id,
+                model_name=model.model_name,
+                model_path=model.model_path,
+                system_prompt=master.default_system_prompt,
+                temperature=master.default_temperature,
+                max_tokens=master.default_max_tokens,
+                max_output_tokens=model.max_output_tokens,
+                thinking_budget_tokens=model.config.get("thinking_budget_tokens") if model.config else None,
+                supports_tools=model.supports_tools,
+                supports_streaming=model.supports_streaming,
             )
 
-        master, model = row
+        # Fallback: specialist tools registered in AgentMasterTool (e.g. full_protocol_*)
+        tool_cfg = await self.get_tool_config(agent_type)  # raises AgentConfigurationError if missing
         return AgentRuntimeConfig(
             agent_type=agent_type,
-            model_id=model.model_id,
-            model_name=model.model_name,
-            model_path=model.model_path,
-            system_prompt=master.default_system_prompt,
-            temperature=master.default_temperature,
-            max_tokens=master.default_max_tokens,
-            max_output_tokens=model.max_output_tokens,
-            thinking_budget_tokens=model.config.get("thinking_budget_tokens") if model.config else None,
-            supports_tools=model.supports_tools,
-            supports_streaming=model.supports_streaming,
+            model_id=tool_cfg.model_id or "",
+            model_name=tool_cfg.model_name or "",
+            model_path=tool_cfg.model_path or "",
+            system_prompt=tool_cfg.system_prompt or "",
+            temperature=tool_cfg.temperature,
+            max_tokens=100_000,
+            max_output_tokens=tool_cfg.max_output_tokens,
+            thinking_budget_tokens=None,
+            supports_tools=tool_cfg.supports_tools,
+            supports_streaming=tool_cfg.supports_streaming,
         )
 
     async def get_tool_config(self, tool_name: str) -> ToolRuntimeConfig:
