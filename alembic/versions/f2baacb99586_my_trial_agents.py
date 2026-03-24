@@ -176,11 +176,10 @@ def upgrade() -> None:
         sa.Column('content', sa.Text(), nullable=False),
         sa.Column('token_count', sa.Integer(), nullable=True),
         sa.Column('model_id', sa.String(100), nullable=False),
-        sa.Column('parent_message_id', sa.BigInteger(), nullable=True),
-        sa.Column('is_current', sa.Boolean(), nullable=True, server_default='true'),
-        sa.Column('is_edited', sa.Boolean(), nullable=True, server_default='false'),
-        sa.Column('edit_history', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('thinking_steps', postgresql.JSONB(), server_default='[]', nullable=True),
+        sa.Column('message_type', sa.String(50), nullable=False, server_default='agent_final'),
+        sa.Column('sequence_order', sa.Integer(), nullable=False, server_default='0'),
+        sa.Column('turn_group_id', sa.String(36), nullable=True),
+        sa.Column('tool_name', sa.String(100), nullable=True),
         sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -191,7 +190,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['conversation_id'], ['my_trials.conversations.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['model_id'], ['my_trials.agent_model_list.model_id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['parent_message_id'], ['my_trials.conversation_messages.id'], ondelete='SET NULL'),
     ],
         schema='my_trials'
     )

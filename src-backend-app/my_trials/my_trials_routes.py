@@ -20,14 +20,13 @@ from my_trials.admin_dashboard.handler_my_trials_update import handler as update
 # Import chat handlers
 from my_trials.chat.handler_chat import (
     handler_enter_chat, handler_get_conversations, handler_get_conversation_history,
-    handler_send_message, handler_load_more_messages, 
-    handler_delete_conversation
+    handler_load_more_messages, handler_delete_conversation
 )
 
 # Import models
 from common.models.my_trials.chat_models import (
     EnterChatForm, GetConversationsForm, GetConversationHistoryForm,
-    SendMessageForm, LoadMoreMessagesForm, DeleteConversationForm
+    LoadMoreMessagesForm, DeleteConversationForm
 )
 
 # Import the components router
@@ -236,22 +235,6 @@ async def start_conversation(
     
     return await handler_enter_chat(form, db_t)
 
-
-
-@my_trials_router.post("/chat/send/{conversation_id}")
-async def send_message_post(
-    user_context: CurrentUserContext,
-    conversation_id: int,
-    request_data: SendMessageForm,
-    db_m: WebsiteDB,
-    db_t: PortalDB
-):
-    """Send a message - MODERNIZED with simplified parameters"""
-    request_data.user_id = user_context['user_id']
-    request_data.org_id = user_context['active_org_id']
-    request_data.conversation_id = conversation_id
-    
-    return await handler_send_message(request_data, db_t)
 
 
 @my_trials_router.post("/chat/messages/load-more")

@@ -80,6 +80,7 @@ class CachedToolConfig:
     supports_tools: bool = True
     supports_streaming: bool = True
     tool_config: Dict[str, Any] = field(default_factory=dict)
+    display_name: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -103,6 +104,7 @@ class CachedToolConfig:
             supports_tools=cfg.supports_tools,
             supports_streaming=cfg.supports_streaming,
             tool_config=cfg.tool_config,
+            display_name=cfg.display_name,
         )
 
 

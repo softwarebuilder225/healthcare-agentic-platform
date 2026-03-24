@@ -11,8 +11,8 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from common.utils.utils_websocket import websocket_manager, Message
-from common.models.my_trials.chat_models import SendMessageForm
 from my_trials._util.chat_service import ChatService
+from my_trials._util.chat_event_buffer import ChatEventBuffer
 from _agents._base import AgentConfigurationError
 from sqlalchemy import update
 from common.sqlalchemy_models.my_trials._agent.chat import Conversation
@@ -139,6 +139,8 @@ async def handler(
     # Send initial processing status
     await send_ws_message('status', 'processing')
 
+    event_buffer: Optional[ChatEventBuffer] = None
+
     try:
         # Use db_t (Portal database) where chat data lives
         # Set conversation status to "in_progress" with optimistic locking
@@ -177,16 +179,29 @@ async def handler(
             f"Starting message streaming for conversation_id={form.conversation_id} "
             f"(org_id={org_id}, user_id={user_id})"
         )
-        
+
+        # Create a per-turn Redis event buffer so reconnecting clients can replay
+        # in-flight events.  The buffer is cleared automatically by commit_turn()
+        # on success, or by the chat service on error.
+        try:
+            from common.cache.redis_config import get_redis_client
+            redis = await get_redis_client()
+            if redis:
+                event_buffer = ChatEventBuffer(redis, form.conversation_id)
+        except Exception as _buf_err:
+            logger.warning("Could not create ChatEventBuffer: %s", _buf_err)
+
         # Stream agent response with tool visibility           
         async for message_chunk in chat_service.send_message_with_tools_streaming_using_ag_ui(
             conversation_id=form.conversation_id,
             message=form.message,
-            metadata=form.metadata
+            metadata=form.metadata,
+            event_buffer=event_buffer,
         ):
-            # Stream each event to WebSocket
-            # Event types: thinking_delta, tool_call_start, tool_call, output, done
-            
+            # Push every event to the replay buffer before forwarding to WS
+            if event_buffer is not None:
+                await event_buffer.push(message_chunk)
+
             # Wrap chunk with context fields (always included outside the chunk)
             full_message = {
                 **message_chunk,
@@ -221,12 +236,16 @@ async def handler(
         logger.error(f"Agent configuration error: {str(e)}")
         error_msg = f"Agent configuration error: {str(e)}. Please ensure all agents are properly configured in the database."
         await send_ws_message('error', error_msg)
+        if event_buffer is not None:
+            await event_buffer.clear()
         await _reset_conversation_status(form.conversation_id, db_t)
         
     except Exception as e:
         logger.error(f"Failed to send message: {str(e)}")
         logger.error(f"Traceback: {traceback.format_exc()}")
         await send_ws_message('error', f"Failed to send message: {str(e)}")
+        if event_buffer is not None:
+            await event_buffer.clear()
         await _reset_conversation_status(form.conversation_id, db_t)
 
     # Send completion status

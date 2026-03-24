@@ -2,6 +2,8 @@
 Conversation utility functions - Simple helper functions for conversation operations
 Similar to utils_section_agents.py - focused utility functions only
 """
+import uuid
+from dataclasses import dataclass, field
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +12,20 @@ from sqlalchemy.orm import selectinload
 from fastapi import HTTPException
 
 from common.sqlalchemy_models.my_trials._agent.chat import Conversation, ConversationMessage, ConversationSummary
+from common.models.my_trials.chat_models import MessageType
+
+
+# =========================================================================
+# Data transfer object used when building a full turn in memory
+# =========================================================================
+
+@dataclass
+class TurnPart:
+    """Represents one intermediate step in an agent turn (thinking, tool call, tool result)."""
+    message_type: str                   # MessageType constant
+    content: str
+    tool_name: Optional[str] = None
+    token_count: Optional[int] = None
 
 
 async def get_conversation_by_id(
@@ -77,65 +93,146 @@ async def create_conversation(
     return conversation
 
 
-async def create_message(
-    db_session: AsyncSession,
+async def build_message(
     conversation_id: int,
     role: str,
     content: str,
     model_id: str,
+    message_type: str,
+    sequence_order: int,
+    turn_group_id: Optional[str] = None,
+    tool_name: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
     token_count: Optional[int] = None,
-    thinking_steps: Optional[List[Dict[str, Any]]] = None,
 ) -> ConversationMessage:
     """
-    Create a new message and automatically update conversation counts
-    
-    Args:
-        token_count: Optional token count for the message content (output tokens that go into context).
-                    For LLM responses, this is typically the output_tokens from result.usage().
-                    For user messages, estimate from content length.
-        thinking_steps: Optional list of thinking block dicts accumulated during streaming.
-                        Each entry: {"content": str, "type": "thinking"}.
-                        Stored as JSONB on the message row for full reasoning traceability.
+    Build an in-memory ConversationMessage — does NOT add to session or flush.
+
+    Use build_turn_messages() for full turn construction (preferred) or call
+    this directly for one-off messages (e.g. initial greeting).  Caller is
+    responsible for persisting via commit_turn().
     """
     from common.utils.util_ml import estimate_appr_token_count
-    
-    # Estimate token count if not provided
+
     if token_count is None:
         token_count = estimate_appr_token_count(content)
-    
-    # Create the message
-    message = ConversationMessage(
+
+    return ConversationMessage(
         conversation_id=conversation_id,
         role=role,
         content=content,
         model_id=model_id,
+        message_type=message_type,
+        sequence_order=sequence_order,
+        turn_group_id=turn_group_id,
+        tool_name=tool_name,
         additional_metadata=metadata or {},
         token_count=token_count,
-        thinking_steps=thinking_steps or [],
     )
-    db_session.add(message)
-    
-    # Automatically update conversation counts
-    # Use table column reference for proper SQL increment
-    # Note: updated_at is automatically handled by SQLAlchemy's onupdate=func.now() in base_class.py
-    update_values = {
-        'message_count': Conversation.__table__.c.message_count + 1
+
+
+def build_turn_messages(
+    conversation_id: int,
+    user_content: str,
+    model_id: str,
+    agent_parts: List[TurnPart],
+    final_text: str,
+    final_metadata: Optional[Dict[str, Any]] = None,
+    final_token_count: Optional[int] = None,
+) -> List[ConversationMessage]:
+    """
+    Build all ConversationMessage rows for one complete request/response turn.
+
+    Pure in-memory — no DB I/O.  Generates a shared turn_group_id that groups
+    all rows so the frontend can reconstruct intermediate reasoning on replay.
+
+    Row order (sequence_order):
+      0  : user_input
+      1…N: agent_parts (thinking blocks, tool calls, tool results in arrival order)
+      N+1: agent_final
+    """
+    from common.utils.util_ml import estimate_appr_token_count
+
+    turn_group_id = str(uuid.uuid4())
+    messages: List[ConversationMessage] = []
+    seq = 0
+
+    # User input
+    messages.append(ConversationMessage(
+        conversation_id=conversation_id,
+        role='user',
+        content=user_content,
+        model_id=model_id,
+        message_type=MessageType.USER_INPUT,
+        sequence_order=seq,
+        turn_group_id=turn_group_id,
+        token_count=estimate_appr_token_count(user_content),
+    ))
+    seq += 1
+
+    # Intermediate parts (thinking, tool calls, tool results)
+    for part in agent_parts:
+        messages.append(ConversationMessage(
+            conversation_id=conversation_id,
+            role='agent',
+            content=part.content,
+            model_id=model_id,
+            message_type=part.message_type,
+            sequence_order=seq,
+            turn_group_id=turn_group_id,
+            tool_name=part.tool_name,
+            token_count=part.token_count,
+        ))
+        seq += 1
+
+    # Agent final answer
+    messages.append(ConversationMessage(
+        conversation_id=conversation_id,
+        role='agent',
+        content=final_text,
+        model_id=model_id,
+        message_type=MessageType.AGENT_FINAL,
+        sequence_order=seq,
+        turn_group_id=turn_group_id,
+        additional_metadata=final_metadata or {},
+        token_count=final_token_count,
+    ))
+
+    return messages
+
+
+async def commit_turn(
+    db_session: AsyncSession,
+    conversation_id: int,
+    messages: List[ConversationMessage],
+    event_buffer=None,
+) -> None:
+    """
+    Atomically add all turn messages to the DB and update conversation counters.
+
+    Clears the Redis event buffer on success so reconnecting clients get a
+    clean state after the turn is fully persisted.
+    """
+    for msg in messages:
+        db_session.add(msg)
+
+    total_new_tokens = sum(m.token_count or 0 for m in messages)
+    update_values: Dict[str, Any] = {
+        'message_count': Conversation.__table__.c.message_count + len(messages),
     }
-    
-    # Update total_tokens if we have a token_count
-    # This tracks the cumulative tokens in the conversation context
-    if token_count:
-        update_values['total_tokens'] = Conversation.__table__.c.total_tokens + token_count
-    
+    if total_new_tokens:
+        update_values['total_tokens'] = Conversation.__table__.c.total_tokens + total_new_tokens
+
     stmt = (
         Conversation.__table__.update()
         .where(Conversation.__table__.c.id == conversation_id)
         .values(**update_values)
     )
     await db_session.execute(stmt)
-    
-    return message
+    await db_session.commit()
+
+    if event_buffer is not None:
+        await event_buffer.clear()
 
 
 async def get_messages_paginated(
@@ -145,53 +242,82 @@ async def get_messages_paginated(
     before_timestamp: Optional[str] = None  # ISO format string (e.g., "2025-10-23T22:30:15.123456")
 ) -> Dict[str, Any]:
     """
-    Get paginated messages for a conversation
-    
-    Uses the "limit + 1" technique for accurate has_more detection:
-    - Request one extra message beyond the limit
-    - If we get more than limit, there are more messages
-    - Remove the extra message before returning
-    
-    This prevents false positives when message count equals limit exactly.
-    
-    Args:
-        before_timestamp: ISO format string timestamp for pagination
+    Get paginated messages for a conversation.
+
+    Only returns user_input and agent_final rows (the visible conversation).
+    Each agent_final row includes a `parts` list with its intermediate steps
+    (thinking blocks, tool calls, tool results) grouped by turn_group_id.
+
+    Uses the "limit + 1" technique for accurate has_more detection.
     """
+    VISIBLE_TYPES = (MessageType.USER_INPUT, MessageType.AGENT_FINAL)
+
     query = (
         select(ConversationMessage)
-        .where(ConversationMessage.conversation_id == conversation_id)
+        .where(
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.message_type.in_(VISIBLE_TYPES),
+        )
         .order_by(desc(ConversationMessage.created_at))
-        .limit(limit + 1)  # Request one extra to check if there are more
+        .limit(limit + 1)
     )
-    
+
     if before_timestamp:
-        # Convert ISO string to datetime for proper SQL comparison
         timestamp_dt = datetime.fromisoformat(before_timestamp)
         query = query.where(ConversationMessage.created_at < timestamp_dt)
-    
+
     result = await db_session.execute(query)
     messages = result.scalars().all()
-    
-    # Check if there are more messages (we got limit + 1)
+
     has_more = len(messages) > limit
     if has_more:
-        messages = messages[:-1]  # Remove the extra message
-    
-    # Format messages in chronological order
-    formatted_messages = [
-        {
+        messages = messages[:-1]
+
+    # Load intermediate parts for agent_final messages (one IN query, not N+1)
+    turn_group_ids = [
+        m.turn_group_id
+        for m in messages
+        if m.message_type == MessageType.AGENT_FINAL and m.turn_group_id
+    ]
+
+    parts_by_group: Dict[str, List[dict]] = {}
+    if turn_group_ids:
+        parts_query = (
+            select(ConversationMessage)
+            .where(
+                ConversationMessage.conversation_id == conversation_id,
+                ConversationMessage.turn_group_id.in_(turn_group_ids),
+                ConversationMessage.message_type.notin_(VISIBLE_TYPES),
+            )
+            .order_by(ConversationMessage.sequence_order)
+        )
+        parts_result = await db_session.execute(parts_query)
+        for part in parts_result.scalars().all():
+            parts_by_group.setdefault(part.turn_group_id, []).append({
+                "id": part.id,
+                "message_type": part.message_type,
+                "content": part.content,
+                "tool_name": part.tool_name,
+                "sequence_order": part.sequence_order,
+                "created_at": part.created_at.isoformat(),
+            })
+
+    formatted_messages = []
+    for msg in reversed(messages):
+        fmt: Dict[str, Any] = {
             "id": msg.id,
-            "type": "message",  # Consistent type for stored messages
+            "type": "message",
             "role": msg.role,
             "content": msg.content,
+            "message_type": msg.message_type,
             "created_at": msg.created_at.isoformat(),
             "token_count": msg.token_count,
             "metadata": msg.additional_metadata or {},
-            "thinking_steps": msg.thinking_steps if isinstance(msg.thinking_steps, list) else [],
         }
-        for msg in reversed(messages)
-    ]
-    
+        if msg.message_type == MessageType.AGENT_FINAL and msg.turn_group_id:
+            fmt["parts"] = parts_by_group.get(msg.turn_group_id, [])
+        formatted_messages.append(fmt)
+
     return {
         "conversation_id": conversation_id,
         "messages": formatted_messages,
