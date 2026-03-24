@@ -94,7 +94,7 @@ async def handler(form: TrialComponentsForm, db: AsyncSession) -> StandardRespon
             if section.id not in sections_map:
                 s_entry = {
                     "id": section.id,
-                    "section_uq_id": section.section_type.value if section.section_type else None,
+                    "section_uq_id": section.section_uq_id,
                     "name": section.section_name,
                     "sequence_order": section.sequence_order if section.sequence_order is not None else 0,
                     "stages": [],

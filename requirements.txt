@@ -27,7 +27,6 @@ sentry-sdk[fastapi]
 redis
 pydantic-ai
 aiohttp
-python-docx
 pgvector
 transformers
 tiktoken
