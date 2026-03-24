@@ -296,6 +296,19 @@ class ChatService:
         follow_up_tool_call_id: Optional[str] = None
         follow_up_args_buffer = ""
         output_token_count: Optional[int] = None
+        _run_usage: list = []  # populated by on_complete callback
+
+        async def _on_complete(result) -> None:
+            """Capture token usage from the completed agent run."""
+            try:
+                usage = result.usage()
+                _run_usage.append(usage)
+                logger.info(
+                    "Run usage: input=%s output=%s requests=%s",
+                    usage.input_tokens, usage.output_tokens, usage.requests,
+                )
+            except Exception as exc:
+                logger.warning("Failed to capture run usage: %s", exc)
 
         # ws_send callback --------------------------------------------------
         # Specialist sub-agents call this to stream their output in real time.
@@ -330,7 +343,7 @@ class ChatService:
             ws_send=_ws_send,
         )
 
-        usage_limits = UsageLimits(tool_calls_limit=4)
+        usage_limits = UsageLimits(tool_calls_limit=10)
         model_settings = build_model_settings(
             model_path=config.model_path,
             max_output_tokens=config.max_output_tokens,
@@ -345,7 +358,7 @@ class ChatService:
         )
 
         # AGUIAdapter request -----------------------------------------------
-        messages_payload = [{"role": "user", "content": message}]
+        messages_payload = [{"id": f"msg-{conversation_id}", "role": "user", "content": message}]
         payload_bytes = json.dumps({
             "threadId": str(conversation_id),
             "runId": f"run-{conversation_id}",
@@ -376,6 +389,7 @@ class ChatService:
                 deps=deps,
                 model_settings=model_settings,
                 usage_limits=usage_limits,
+                on_complete=_on_complete,
             )
 
             sse_buffer = ""
@@ -461,14 +475,6 @@ class ChatService:
                                 ))
                                 _thinking_chunks.clear()
 
-                        elif event_type == "USAGE":
-                            usage_data = event.get("usage") or {}
-                            output_token_count = (
-                                usage_data.get("output_tokens")
-                                or usage_data.get("completion_tokens")
-                                or output_token_count
-                            )
-
                         yield event
 
             # Flush any trailing thinking block
@@ -479,7 +485,12 @@ class ChatService:
                 ))
                 _thinking_chunks.clear()
 
-            logger.info("Streaming complete: %d chars accumulated", len(assistant_text))
+            # Apply token counts from completed run
+            if _run_usage:
+                usage = _run_usage[0]
+                output_token_count = usage.output_tokens or None
+
+            logger.info("Streaming complete: %d chars accumulated, output_tokens=%s", len(assistant_text), output_token_count)
 
             # Extract follow-up questions
             follow_up_questions: List[str] = []
