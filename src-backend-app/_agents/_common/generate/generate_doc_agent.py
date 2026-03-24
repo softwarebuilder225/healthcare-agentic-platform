@@ -33,8 +33,6 @@ from my_trials.generate.new_doc.doc_models import DocumentSectionContent
 
 logger = logging.getLogger(__name__)
 
-THINKING_BUDGET_TOKENS = 8_000
-
 
 # ============================================================================
 # Dependencies
@@ -109,7 +107,7 @@ class GenerateDocAgent:
         result = await agent.run(
             prompt,
             deps=deps,
-            model_settings=self._thinking_settings(deps),
+            model_settings=self._model_settings(deps),
         )
         thinking_steps = self._extract_thinking(result)
         return result.output, thinking_steps
@@ -135,11 +133,17 @@ class GenerateDocAgent:
             retries=2,
         )
 
-    def _thinking_settings(self, deps: GenerateDocAgentDeps) -> Dict[str, Any]:
+    def _model_settings(self, deps: GenerateDocAgentDeps) -> Dict[str, Any]:
+        settings: Dict[str, Any] = {
+            "max_tokens": deps.config.max_output_tokens,
+            "temperature": deps.config.temperature,
+        }
         is_bedrock, _ = get_bedrock_model_config(deps.config.model_path)
-        if is_bedrock:
-            return {"thinking": {"type": "enabled", "budget_tokens": THINKING_BUDGET_TOKENS}}
-        return {}
+        if is_bedrock and deps.config.thinking_budget_tokens:
+            settings["bedrock_additional_model_requests_fields"] = {
+                "thinking": {"type": "enabled", "budget_tokens": deps.config.thinking_budget_tokens}
+            }
+        return settings
 
     # ------------------------------------------------------------------
     # Tool registration

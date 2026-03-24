@@ -37,6 +37,7 @@ class CachedAgentConfig:
     temperature: float
     max_tokens: int
     max_output_tokens: Optional[int] = None
+    thinking_budget_tokens: Optional[int] = None
     supports_tools: bool = True
     supports_streaming: bool = True
 
@@ -58,6 +59,7 @@ class CachedAgentConfig:
             temperature=cfg.temperature,
             max_tokens=cfg.max_tokens,
             max_output_tokens=cfg.max_output_tokens,
+            thinking_budget_tokens=None,
             supports_tools=cfg.supports_tools,
             supports_streaming=cfg.supports_streaming,
         )
@@ -212,6 +214,7 @@ class CachedAgentService:
             temperature=master.default_temperature,
             max_tokens=master.default_max_tokens,
             max_output_tokens=model.max_output_tokens,
+            thinking_budget_tokens=model.config.get("thinking_budget_tokens") if model.config else None,
             supports_tools=model.supports_tools,
             supports_streaming=model.supports_streaming,
         )
@@ -294,6 +297,7 @@ class CachedAgentService:
                 temperature=master.default_temperature,
                 max_tokens=master.default_max_tokens,
                 max_output_tokens=model.max_output_tokens,
+                thinking_budget_tokens=model.config.get("thinking_budget_tokens") if model.config else None,
                 supports_tools=model.supports_tools,
                 supports_streaming=model.supports_streaming,
             )

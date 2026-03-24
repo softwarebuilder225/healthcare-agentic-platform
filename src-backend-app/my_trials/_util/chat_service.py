@@ -446,9 +446,18 @@ class ChatService:
         
         usage_limits = UsageLimits(tool_calls_limit=4)
 
-        # Configure model settings with max_output_tokens from agent config
-        model_settings = {"max_tokens": config.max_output_tokens}
-        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}")
+        # Configure model settings with max_output_tokens and temperature from agent config
+        model_settings: dict = {
+            "max_tokens": config.max_output_tokens,
+            "temperature": config.temperature,
+        }
+        # Enable extended thinking if the model config specifies a thinking budget
+        if config.thinking_budget_tokens:
+            model_settings["bedrock_additional_model_requests_fields"] = {
+                "thinking": {"type": "enabled", "budget_tokens": config.thinking_budget_tokens}
+            }
+            logger.info(f"Extended thinking enabled: budget_tokens={config.thinking_budget_tokens}")
+        logger.info(f"Running agent with max_output_tokens={config.max_output_tokens}, temperature={config.temperature}")
         
         # ============================================================================
         # AGUIAdapter Setup: Create a Fake HTTP Request
@@ -534,6 +543,8 @@ class ChatService:
                 request,
                 agent=agent,
                 deps=deps,
+                model_settings=model_settings,
+                usage_limits=usage_limits,
             )
 
             # ============================================================================
@@ -609,8 +620,8 @@ class ChatService:
                         # =================================================================
                         event_type = event.get("type")
                         
-                        # 🔍 DEBUG: Log event types to understand streaming (exclude text streaming events)
-                        if event_type not in ["TEXT_DELTA", "text-delta", "TEXT_MESSAGE_CONTENT", "message-delta"]:
+                        # 🔍 DEBUG: Log event types to understand streaming (exclude high-frequency text/thinking events)
+                        if event_type not in ["TEXT_MESSAGE_CONTENT", "THINKING_TEXT_MESSAGE_CONTENT"]:
                             logger.info(f"📥 Received event type: {event_type} | Keys: {list(event.keys())}")
                         
                         # Accumulate text deltas (builds the complete response message)
@@ -645,10 +656,10 @@ class ChatService:
                                 logger.info(f"✅ Captured tool result: {len(tool_result)} chars")
                         
                         # Accumulate tool arguments (builds complete JSON args)
+                        # Guard by toolCallId to prevent contamination when multiple tools are called
                         elif event_type == "TOOL_CALL_ARGS":
-                            if follow_up_tool_detected:
-                                delta = event.get("delta", "")
-                                follow_up_args_buffer += delta
+                            if follow_up_tool_call_id and event.get("toolCallId") == follow_up_tool_call_id:
+                                follow_up_args_buffer += event.get("delta", "")
                         
                         # Accumulate extended-thinking deltas into per-block buffers
                         elif event_type == "THINKING_TEXT_MESSAGE_CONTENT":
@@ -664,11 +675,6 @@ class ChatService:
                                     "type": "thinking",
                                 })
                                 _current_thinking_chunks.clear()
-
-                        # Capture token usage for database tracking
-                        elif event_type == "USAGE":
-                            usage_data = event.get("usage", {})
-                            output_token_count = usage_data.get("output_tokens") or usage_data.get("completion_tokens")
 
                         # =================================================================
                         # Pass Through Event to Frontend (Real-time Streaming)

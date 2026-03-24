@@ -19,7 +19,6 @@ from pydantic_ai import Agent, RunContext
 from _agents._agent_config import AgentConfigManager
 from _agents._common.generate.generate_doc_agent import (
     GenerateDocAgentDeps as BatchSectionAgentDeps,
-    THINKING_BUDGET_TOKENS,
     _broadcast,
 )
 from common.utils.util_ml import get_bedrock_model_config
@@ -120,7 +119,7 @@ class GenerateExistingDocAgent:
         result = await agent.run(
             prompt,
             deps=deps,
-            model_settings=self._thinking_settings(deps),
+            model_settings=self._model_settings(deps),
         )
 
         from _agents._common.generate.generate_doc_agent import GenerateDocAgent
@@ -154,11 +153,17 @@ class GenerateExistingDocAgent:
             retries=2,
         )
 
-    def _thinking_settings(self, deps: BatchSectionAgentDeps) -> Dict[str, Any]:
+    def _model_settings(self, deps: BatchSectionAgentDeps) -> Dict[str, Any]:
+        settings: Dict[str, Any] = {
+            "max_tokens": deps.config.max_output_tokens,
+            "temperature": deps.config.temperature,
+        }
         is_bedrock, _ = get_bedrock_model_config(deps.config.model_path)
-        if is_bedrock:
-            return {"thinking": {"type": "enabled", "budget_tokens": THINKING_BUDGET_TOKENS}}
-        return {}
+        if is_bedrock and deps.config.thinking_budget_tokens:
+            settings["bedrock_additional_model_requests_fields"] = {
+                "thinking": {"type": "enabled", "budget_tokens": deps.config.thinking_budget_tokens}
+            }
+        return settings
 
     def _register_tools(self) -> None:
         from typing import List
