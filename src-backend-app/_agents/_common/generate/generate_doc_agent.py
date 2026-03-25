@@ -298,7 +298,20 @@ async def make_doc_section_deps(
     Raises ``AgentConfigurationError`` if no config is found.
     """
     config_manager = AgentConfigManager(db_session)
-    config = await config_manager.get_agent_config(deliverable_id, agent_type, section_id)
+    tool_cfg = await config_manager.get_tool_config(agent_type)
+    config = AgentRuntimeConfig(
+        agent_type=agent_type,
+        model_id=tool_cfg.model_id or "",
+        model_name=tool_cfg.model_name or "",
+        model_path=tool_cfg.model_path or "",
+        system_prompt=tool_cfg.system_prompt or "",
+        temperature=tool_cfg.temperature,
+        max_tokens=100_000,
+        max_output_tokens=tool_cfg.max_output_tokens,
+        thinking_budget_tokens=None,
+        supports_tools=tool_cfg.supports_tools,
+        supports_streaming=tool_cfg.supports_streaming,
+    )
     return GenerateDocAgentDeps(
         db_session=db_session,
         deliverable_id=deliverable_id,
