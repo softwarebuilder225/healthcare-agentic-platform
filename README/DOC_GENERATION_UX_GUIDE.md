@@ -413,6 +413,104 @@ The pipeline resumes as a background task. Connect (or re-connect) to the WebSoc
 
 All endpoints are under `/my-trials`. `section_id` comes from the `section_list` table — every section (Objectives, Statistical Analysis, Knowledge Base, General Chat, etc.) has a row.
 
+#### Message shape
+
+Every `messages` array returned by the REST endpoints uses the same flat message shape:
+
+```json
+{
+  "id": 18,
+  "type": "message",
+  "role": "user",
+  "content": "What are the primary objectives?",
+  "message_type": "user_input",
+  "created_at": "2026-03-24T21:39:42.983700+00:00",
+  "token_count": 8,
+  "metadata": {},
+  "turn_group_id": "550e8400-e29b-41d4-a716-446655440000",
+  "tool_name": null
+}
+```
+
+**`message_type` values** — render each type differently:
+
+| `message_type` | `role` | What to render |
+|---|---|---|
+| `user_input` | `user` | User's chat bubble |
+| `agent_thinking` | `agent` | Collapsible "AI is thinking…" block |
+| `tool_call` | `agent` | Tool invocation indicator — use `tool_name` as the label |
+| `tool_result` | `agent` | Tool result (can be hidden or shown as inline context) |
+| `agent_final` | `agent` | Main assistant reply bubble — use `metadata.follow_up_questions` and `metadata.references_list` |
+
+**`turn_group_id`** — all rows belonging to one request/response turn share the same UUID. Use this to visually group `agent_thinking` → `tool_call` → `tool_result` → `agent_final` under one "agent reply" block in the UI.
+
+**`tool_name`** — human-readable display name (e.g. `"Protocol Objectives & Endpoints"`). Populated on `tool_call` and `tool_result` rows.
+
+**`metadata`** — only populated on `agent_final` rows:
+```json
+{
+  "follow_up_questions": ["Should the primary objective include...?"],
+  "references_list": []
+}
+```
+
+**Example — one complete turn (4 rows):**
+```json
+[
+  {
+    "id": 17, "type": "message", "role": "user",
+    "content": "What are the primary objectives for this NKH study?",
+    "message_type": "user_input",
+    "created_at": "2026-03-24T21:39:42.983700+00:00",
+    "token_count": 12, "metadata": {},
+    "turn_group_id": "550e8400-e29b-41d4-a716-446655440000",
+    "tool_name": null
+  },
+  {
+    "id": 18, "type": "message", "role": "agent",
+    "content": "The user is asking about NKH objectives. I should search the protocol.",
+    "message_type": "agent_thinking",
+    "created_at": "2026-03-24T21:39:42.983734+00:00",
+    "token_count": 22, "metadata": {},
+    "turn_group_id": "550e8400-e29b-41d4-a716-446655440000",
+    "tool_name": null
+  },
+  {
+    "id": 19, "type": "message", "role": "agent",
+    "content": "What are the primary objectives for a longitudinal NKH study?",
+    "message_type": "tool_call",
+    "created_at": "2026-03-24T21:39:42.983736+00:00",
+    "token_count": 14, "metadata": {},
+    "turn_group_id": "550e8400-e29b-41d4-a716-446655440000",
+    "tool_name": "Protocol Objectives & Endpoints"
+  },
+  {
+    "id": 20, "type": "message", "role": "agent",
+    "content": "### Primary Objectives\n1. Characterize the natural history...",
+    "message_type": "tool_result",
+    "created_at": "2026-03-24T21:39:42.983741+00:00",
+    "token_count": 189, "metadata": {},
+    "turn_group_id": "550e8400-e29b-41d4-a716-446655440000",
+    "tool_name": "Protocol Objectives & Endpoints"
+  },
+  {
+    "id": 21, "type": "message", "role": "agent",
+    "content": "Great question! Let me pull from the protocol...",
+    "message_type": "agent_final",
+    "created_at": "2026-03-24T21:39:43.291254+00:00",
+    "token_count": 1109,
+    "metadata": {
+      "references_list": [],
+      "follow_up_questions": ["Should the primary objective include a conventional trial endpoint?"]
+    },
+    "turn_group_id": "550e8400-e29b-41d4-a716-446655440000",
+    "tool_name": null
+  }
+]
+```
+
+---
+
 #### Enter chat *(call on page load — gets or creates a conversation)*
 ```
 GET /my-trials/chat/enter/{deliverable_id}/{section_id}
@@ -428,7 +526,7 @@ Response:
     "status": "active",
     "chat_status": "active",
     "message_count": 14,
-    "messages": [ ... ],
+    "messages": [ ...flat message list, see shape above... ],
     "has_more": true
   }
 }
@@ -467,14 +565,16 @@ Response:
 ```
 GET /my-trials/chat/detail/{deliverable_id}/{conversation_id}?limit=50&before_timestamp=2026-03-10T12:00:00
 ```
-`before_timestamp` — ISO 8601. Omit for the latest page. Pass the timestamp of the oldest message you have to load earlier messages.
+`before_timestamp` — ISO 8601. Omit for the latest page. Pass the timestamp of the oldest message you have to load earlier messages. The cursor is the `oldest_timestamp` from the previous response.
+
+> `limit=50` means ~50 user/agent exchanges (each exchange may expand to 4–5 flat rows). Plan UI pagination accordingly.
 
 Response:
 ```json
 {
   "status": "success",
   "data": {
-    "messages": [ ... ],
+    "messages": [ ...flat message list, see shape above... ],
     "has_more": true,
     "oldest_timestamp": "2026-03-10T11:30:00"
   }
