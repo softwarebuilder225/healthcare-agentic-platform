@@ -313,19 +313,22 @@ class ChatService:
         # ws_send callback --------------------------------------------------
         # Specialist sub-agents call this to stream their output in real time.
         # We also accumulate each event as a TurnPart for DB storage.
+        # tool_name is stored as the friendly display name (falls back to raw id).
         async def _ws_send(event: dict) -> None:
             event_type = event.get("type")
             if event_type == "SPECIALIST_TOOL_CALL":
+                raw_name = event.get("tool_name")
                 agent_parts.append(TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
-                    tool_name=event.get("tool_name"),
+                    tool_name=tool_display_names.get(raw_name, raw_name),
                 ))
             elif event_type == "SPECIALIST_TOOL_RESULT":
+                raw_name = event.get("tool_name")
                 agent_parts.append(TurnPart(
                     message_type=MessageType.TOOL_RESULT,
                     content=event.get("content", ""),
-                    tool_name=event.get("tool_name"),
+                    tool_name=tool_display_names.get(raw_name, raw_name),
                 ))
             # Specialist events are yielded by chat_service via the streaming loop;
             # no extra yield here because this callback fires inside the AGUIAdapter
@@ -424,29 +427,30 @@ class ChatService:
                             if delta:
                                 assistant_text += delta
 
-                        # Track tool call id → name
+                        # Track tool call id → display name (friendly label stored in DB)
                         elif event_type == "TOOL_CALL_START":
                             tc_id = event.get("toolCallId")
                             tc_name = event.get("toolCallName", "")
+                            display_name = tool_display_names.get(tc_name, tc_name)
                             if tc_id:
-                                tool_call_id_to_name[tc_id] = tc_name
+                                # Store resolved display name so TOOL_CALL_RESULT uses it too
+                                tool_call_id_to_name[tc_id] = display_name
                             if tc_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
                             # Inject friendly display label for the frontend
-                            display_name = tool_display_names.get(tc_name)
-                            if display_name:
+                            if display_name and display_name != tc_name:
                                 event = {**event, "toolCallDisplayName": display_name}
 
                         # Non-utility tool results: emit as text too
                         elif event_type == "TOOL_CALL_RESULT":
                             tc_id = event.get("toolCallId")
                             tool_result = event.get("content")
+                            # tool_call_id_to_name now holds the resolved display name
                             tool_name = tool_call_id_to_name.get(tc_id or "", "")
                             # Inject friendly display label for the frontend
-                            display_name = tool_display_names.get(tool_name)
-                            if display_name:
-                                event = {**event, "toolCallDisplayName": display_name}
+                            if tool_name:
+                                event = {**event, "toolCallDisplayName": tool_name}
                             if (
                                 tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES
                                 and isinstance(tool_result, str)
