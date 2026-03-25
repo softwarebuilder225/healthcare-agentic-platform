@@ -242,16 +242,20 @@ async def get_messages_paginated(
     before_timestamp: Optional[str] = None  # ISO format string (e.g., "2025-10-23T22:30:15.123456")
 ) -> Dict[str, Any]:
     """
-    Get paginated messages for a conversation.
+    Get paginated messages for a conversation as a flat list.
 
-    Only returns user_input and agent_final rows (the visible conversation).
-    Each agent_final row includes a `parts` list with its intermediate steps
-    (thinking blocks, tool calls, tool results) grouped by turn_group_id.
+    Pagination is anchored on the visible messages (user_input + agent_final) so that
+    ``limit=50`` means ~50 user/agent exchanges regardless of how many thinking or
+    tool-call steps each turn contains.
 
-    Uses the "limit + 1" technique for accurate has_more detection.
+    All rows for each turn are returned in sequence_order (chronological) order:
+      user_input → agent_thinking? → tool_call? → tool_result? → agent_final
+
+    tool_name stores the human-readable display name from AgentMasterTool.display_name.
     """
     VISIBLE_TYPES = (MessageType.USER_INPUT, MessageType.AGENT_FINAL)
 
+    # Step 1 — page of visible messages (anchor for pagination)
     query = (
         select(ConversationMessage)
         .where(
@@ -267,43 +271,43 @@ async def get_messages_paginated(
         query = query.where(ConversationMessage.created_at < timestamp_dt)
 
     result = await db_session.execute(query)
-    messages = result.scalars().all()
+    visible_messages = result.scalars().all()
 
-    has_more = len(messages) > limit
+    has_more = len(visible_messages) > limit
     if has_more:
-        messages = messages[:-1]
+        visible_messages = visible_messages[:-1]
 
-    # Load intermediate parts for agent_final messages (one IN query, not N+1)
-    turn_group_ids = [
-        m.turn_group_id
-        for m in messages
-        if m.message_type == MessageType.AGENT_FINAL and m.turn_group_id
-    ]
+    if not visible_messages:
+        return {
+            "conversation_id": conversation_id,
+            "messages": [],
+            "has_more": False,
+            "oldest_timestamp": None,
+        }
 
-    parts_by_group: Dict[str, List[dict]] = {}
+    oldest_visible = min(visible_messages, key=lambda m: m.created_at)
+
+    # Step 2 — fetch ALL rows for those turn_group_ids (thinking + tool + final + user)
+    turn_group_ids = [m.turn_group_id for m in visible_messages if m.turn_group_id]
+    all_rows: List[ConversationMessage] = []
     if turn_group_ids:
-        parts_query = (
+        group_query = (
             select(ConversationMessage)
             .where(
                 ConversationMessage.conversation_id == conversation_id,
                 ConversationMessage.turn_group_id.in_(turn_group_ids),
-                ConversationMessage.message_type.notin_(VISIBLE_TYPES),
             )
-            .order_by(ConversationMessage.sequence_order)
+            .order_by(ConversationMessage.id)
         )
-        parts_result = await db_session.execute(parts_query)
-        for part in parts_result.scalars().all():
-            parts_by_group.setdefault(part.turn_group_id, []).append({
-                "id": part.id,
-                "message_type": part.message_type,
-                "content": part.content,
-                "tool_name": part.tool_name,
-                "sequence_order": part.sequence_order,
-                "created_at": part.created_at.isoformat(),
-            })
+        group_result = await db_session.execute(group_query)
+        all_rows.extend(group_result.scalars().all())
 
+    # Sort globally by id (insertion order = chronological within and across turns)
+    all_rows.sort(key=lambda m: m.id)
+
+    # Step 3 — serialize as flat list; no nested "parts"
     formatted_messages = []
-    for msg in reversed(messages):
+    for msg in all_rows:
         fmt: Dict[str, Any] = {
             "id": msg.id,
             "type": "message",
@@ -313,16 +317,16 @@ async def get_messages_paginated(
             "created_at": msg.created_at.isoformat(),
             "token_count": msg.token_count,
             "metadata": msg.additional_metadata or {},
+            "turn_group_id": msg.turn_group_id,
+            "tool_name": msg.tool_name,
         }
-        if msg.message_type == MessageType.AGENT_FINAL and msg.turn_group_id:
-            fmt["parts"] = parts_by_group.get(msg.turn_group_id, [])
         formatted_messages.append(fmt)
 
     return {
         "conversation_id": conversation_id,
         "messages": formatted_messages,
         "has_more": has_more,
-        "oldest_timestamp": messages[-1].created_at.isoformat() if messages else None
+        "oldest_timestamp": oldest_visible.created_at.isoformat(),
     }
 
 
