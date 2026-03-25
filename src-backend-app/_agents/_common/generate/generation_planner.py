@@ -181,9 +181,22 @@ async def make_planner_deps(
     connection_id: str,
     section_context: str = "",
 ):
-    """Resolve planner agent config and return ``BatchSectionAgentDeps``."""
+    """Resolve planner tool config and return ``BatchSectionAgentDeps``."""
     config_manager = AgentConfigManager(db_session)
-    config = await config_manager.get_agent_config(deliverable_id, PLANNING_AGENT_TYPE)
+    tool_cfg = await config_manager.get_tool_config(PLANNING_AGENT_TYPE)
+    config = AgentRuntimeConfig(
+        agent_type=PLANNING_AGENT_TYPE,
+        model_id=tool_cfg.model_id or "",
+        model_name=tool_cfg.model_name or "",
+        model_path=tool_cfg.model_path or "",
+        system_prompt=tool_cfg.system_prompt or "",
+        temperature=tool_cfg.temperature,
+        max_tokens=100_000,
+        max_output_tokens=tool_cfg.max_output_tokens,
+        thinking_budget_tokens=None,
+        supports_tools=tool_cfg.supports_tools,
+        supports_streaming=tool_cfg.supports_streaming,
+    )
     return BatchSectionAgentDeps(
         db_session=db_session,
         deliverable_id=deliverable_id,
