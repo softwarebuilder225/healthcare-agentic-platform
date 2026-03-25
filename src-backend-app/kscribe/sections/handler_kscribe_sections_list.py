@@ -111,7 +111,7 @@ async def handler(form: KScribeSectionListForm, db: AsyncSession) -> StandardRes
             entry = {
                 "id": section.id,
                 "section_name": section.section_name,
-                "section_type": section.section_type.value if section.section_type else None,
+                "section_uq_id": section.section_uq_id,
                 "status": section.status.value if section.status else None,
                 "sequence_order": section.sequence_order,
                 "tags": section.tags or [],
