@@ -34,6 +34,12 @@ from my_trials.admin_components.sections.handler_section_update import handler a
 from my_trials.admin_components.sections.handler_section_delete import handler as delete_section_handler, DeleteSectionForm
 from my_trials.admin_components.sections.handler_section_available import handler as available_sections_handler, AvailableSectionsForm
 
+# Import Section Context handlers
+from my_trials.admin_components.sections.context.handler_section_context_create import handler as create_section_context_handler, CreateSectionContextForm
+from my_trials.admin_components.sections.context.handler_section_context_list import handler as list_section_context_handler, ListSectionContextForm
+from my_trials.admin_components.sections.context.handler_section_context_update import handler as update_section_context_handler, UpdateSectionContextForm
+from my_trials.admin_components.sections.context.handler_section_context_delete import handler as delete_section_context_handler, DeleteSectionContextForm
+
 # Import Workflow Stage handlers
 from my_trials.admin_components.stages.handler_workflow_stage_create import handler as create_workflow_stage_handler, CreateWorkflowStageForm
 from my_trials.admin_components.stages.handler_workflow_stage_detail import handler as get_workflow_stage_detail_handler, WorkflowStageDetailForm
@@ -496,6 +502,93 @@ async def delete_section(
         section_id=section_id
     )
     return await delete_section_handler(form, db_t)
+
+
+# ================================================
+# SECTION CONTEXT ROUTES
+# ================================================
+
+@component_router.post("/sections/context/create")
+async def create_section_context(
+    context_data: CreateSectionContextForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Create a new context item for a section
+
+    - **trial_id**: Trial ID
+    - **module_id**: Module ID
+    - **deliverable_id**: Deliverable ID
+    - **section_id**: Section ID to add context to
+    - **info_type**: Type of context (e.g. 'background', 'rationale', 'documentation')
+    - **info_content**: Context content
+    - **info_metadata**: Additional metadata as JSON
+    """
+    context_data.user_id = user_context['user_id']
+    context_data.org_id = user_context['active_org_id']
+    return await create_section_context_handler(context_data, db_t)
+
+
+@component_router.get("/sections/{section_id}/context")
+async def list_section_context(
+    section_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    List all context items for a section
+
+    - **section_id**: Section ID to retrieve context for
+    """
+    form = ListSectionContextForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        section_id=section_id
+    )
+    return await list_section_context_handler(form, db_t)
+
+
+@component_router.put("/sections/context/{context_id}")
+async def update_section_context(
+    context_id: int,
+    context_data: UpdateSectionContextForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Update a section context item
+
+    - **context_id**: Context item ID to update
+    - **context_data**: Updated context data
+    """
+    context_data.context_id = context_id
+    context_data.user_id = user_context['user_id']
+    context_data.org_id = user_context['active_org_id']
+    return await update_section_context_handler(context_data, db_t)
+
+
+@component_router.delete("/sections/context/{context_id}")
+async def delete_section_context(
+    context_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Delete a section context item
+
+    - **context_id**: Context item ID to delete
+    """
+    form = DeleteSectionContextForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        context_id=context_id
+    )
+    return await delete_section_context_handler(form, db_t)
 
 
 # ================================================
