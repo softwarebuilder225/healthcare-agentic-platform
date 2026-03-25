@@ -431,6 +431,7 @@ class ChatService:
                         elif event_type == "TOOL_CALL_START":
                             tc_id = event.get("toolCallId")
                             tc_name = event.get("toolCallName", "")
+                            # display_name falls back to raw tool name if no mapping
                             display_name = tool_display_names.get(tc_name, tc_name)
                             if tc_id:
                                 # Store resolved display name so TOOL_CALL_RESULT uses it too
@@ -438,8 +439,8 @@ class ChatService:
                             if tc_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
-                            # Inject friendly display label for the frontend
-                            if display_name and display_name != tc_name:
+                            # Always inject toolCallDisplayName (except internal follow-up tool)
+                            elif tc_name:
                                 event = {**event, "toolCallDisplayName": display_name}
 
                         # Non-utility tool results: emit as text too
