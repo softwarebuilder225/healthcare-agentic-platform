@@ -941,9 +941,9 @@ The entire thinking text accumulated since the previous `THINKING_END` (or the s
 }
 ```
 
-> **`toolCallDisplayName`** is a human-readable label sourced from the backend database (`AgentMasterTool.display_name`). Use it directly for UI labels — e.g. show *"🔍 Search Knowledge Base…"* instead of the raw `toolCallName`. It is **always present** for every tool that is active in a section. Fall back to `toolCallName` only if `toolCallDisplayName` is absent.
+> **`toolCallDisplayName`** is a human-readable label sourced from the backend database (`AgentMasterTool.display_name`). Always use this for UI labels instead of the raw `toolCallName` — e.g. show *"🔍 Protocol Objectives & Endpoints…"* instead of `"full_protocol_objectives_endpoints"`.
 
-> The `display_follow_up_questions` tool never has a `toolCallDisplayName` — suppress any UI indicator for it.
+> The `display_follow_up_questions` tool is internal — it is the **only** tool that never emits `TOOL_CALL_START` / `TOOL_CALL_RESULT` to the frontend. Suppress any UI indicator for it.
 
 | `toolCallName` | What to show |
 |---|---|
@@ -1098,19 +1098,23 @@ Receive:  type="THINKING_TEXT_MESSAGE_CONTENT", delta=" I should..."  → append
 Receive:  type="THINKING_END"                           → flush buffer → show thinking block
 
 ──── Orchestrator tool use (repeats for each tool call) ─────────────────────────────
-Receive:  type="TOOL_CALL_START",  toolCallName="get_knowledge_context"
-                                                        → show "🔍 Searching…"
+Receive:  type="TOOL_CALL_START",  toolCallName="get_knowledge_context",
+                                   toolCallDisplayName="Search Knowledge Base"
+                                                        → show "🔍 Search Knowledge Base…"
 Receive:  type="TOOL_CALL_ARGS",   delta="HER2-positive Phase III..."
-                                                        → optionally show query
-Receive:  type="TOOL_CALL_RESULT", content="Found 4 results..."
+                                                        → optionally show query text
+Receive:  type="TOOL_CALL_RESULT", content="Found 4 results...",
+                                   toolCallDisplayName="Search Knowledge Base"
                                                         → update "🔍 Found 4 results"
 
 ──── Specialist sub-agent (if orchestrator delegates to a specialist tool) ───────────
-Receive:  type="TOOL_CALL_START",  toolCallName="statistical_analysis_specialist"
-                                                        → show "🤖 Running specialist…"
+Receive:  type="TOOL_CALL_START",  toolCallName="full_protocol_statistical_analysis",
+                                   toolCallDisplayName="Protocol Statistical Analysis"
+                                                        → show "🤖 Protocol Statistical Analysis…"
 Receive:  type="TOOL_CALL_ARGS",   delta="Draft the SAP section..."
-                                                        → optionally show query
-Receive:  type="TOOL_CALL_RESULT", content="## Statistical Analysis Plan\n..."
+                                                        → optionally show query text
+Receive:  type="TOOL_CALL_RESULT", content="## Statistical Analysis Plan\n...",
+                                   toolCallDisplayName="Protocol Statistical Analysis"
                                                         → update indicator with completion
 
    ← Backend immediately re-emits the specialist result as TEXT: →
