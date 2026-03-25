@@ -107,11 +107,13 @@ async def handler(
                         len(buffered_events), form.conversation_id,
                     )
                     for event in buffered_events:
-                        await websocket_manager.send_message(connection_id, {
-                            **event,
-                            "action": "my_trials_deliverables_send_chat",
-                            "conversation_id": form.conversation_id,
-                        })
+                        await websocket_manager.send_message(connection_id, Message(
+                            **{
+                                **event,
+                                "action": "my_trials_deliverables_send_chat",
+                                "conversation_id": form.conversation_id,
+                            }
+                        ))
         except Exception as replay_err:
             logger.warning("Event buffer replay failed for conversation %d: %s", form.conversation_id, replay_err)
 
