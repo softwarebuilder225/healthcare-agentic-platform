@@ -122,7 +122,7 @@ class AgentConfigManager:
 
         if row is None:
             raise AgentConfigurationError(
-                f"No agent configuration found for type: '{agent_type}'"
+                f"Agent type '{agent_type}' not found in AgentMaster."
             )
 
         master, model = row

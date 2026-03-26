@@ -15,7 +15,6 @@ Sections flagged ``flag_for_review`` are generated but all fields marked uncerta
 Returns ``Dict[str, DocumentSectionContent]`` keyed by section_name.
 """
 from __future__ import annotations
-
 import asyncio
 import logging
 from datetime import datetime, timezone
@@ -27,7 +26,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from common.db.multi_db_session import get_multi_db_session
 from _agents._common.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
 from _agents._common.generate.generation_planner import GenerationPlan, SectionStrategy
-from common.sqlalchemy_models.my_trials._agent.agent import AgentMaster, SectionAgentSettings
 from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStepStage,
     AgentJobStepStatus,
@@ -72,11 +70,10 @@ async def run_section_generation_stage(
     failure does not abort the whole pipeline — the section is marked fully
     uncertain and generation continues.
     """
-    # Build lookup: section_type_value → SectionContext
+    # Build lookup: section_uq_id → SectionContext
     ctx_by_type: Dict[str, "SectionContext"] = {
-        sc.section_type.value: sc for sc in section_contexts
+        sc.section_uq_id: sc for sc in section_contexts if sc.section_uq_id
     }
-
     # Resolve agent_type from DB for each section_id we know about
     agent_type_by_section_id = await _resolve_agent_types(
         db=db,
@@ -98,7 +95,7 @@ async def run_section_generation_stage(
         agent_type = agent_type_by_section_id.get(section_ctx.section_id)
         if agent_type is None:
             logger.warning(
-                "No SectionAgentSettings configured for section_id=%d ('%s') — skipping",
+                "No agent_id configured for section_id=%d ('%s') — skipping",
                 section_ctx.section_id, section_ctx.section_name,
             )
             continue
@@ -144,23 +141,23 @@ async def _resolve_agent_types(
     section_ids: List[int],
 ) -> Dict[int, str]:
     """
-    Query SectionAgentSettings JOIN AgentMaster for the given deliverable and
-    section IDs.  Returns ``{section_id: agent_type_value}`` for all rows found.
+    Read section_uq_id from MyTrialSection for the given section IDs.
+    Returns ``{section_id: section_uq_id}`` — section_uq_id doubles as the specialist tool_id.
     """
     if not section_ids:
         return {}
 
     result = await db.execute(
-        select(SectionAgentSettings.section_id, AgentMaster.agent_type)
-        .join(AgentMaster, SectionAgentSettings.agent_master_id == AgentMaster.id)
+        select(MyTrialSection.id, MyTrialSection.section_uq_id)
         .where(
             and_(
-                SectionAgentSettings.deliverable_id == deliverable_id,
-                SectionAgentSettings.section_id.in_(section_ids),
+                MyTrialSection.deliverable_id == deliverable_id,
+                MyTrialSection.id.in_(section_ids),
+                MyTrialSection.section_uq_id.isnot(None),
             )
         )
     )
-    return {row.section_id: row.agent_type.value for row in result.fetchall()}
+    return {row.id: row.section_uq_id for row in result.fetchall()}
 
 
 # ============================================================================
