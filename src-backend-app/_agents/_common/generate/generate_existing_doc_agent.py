@@ -159,6 +159,7 @@ class GenerateExistingDocAgent:
             max_output_tokens=deps.config.max_output_tokens,
             temperature=deps.config.temperature,
             thinking_budget_tokens=deps.config.thinking_budget_tokens,
+            has_structured_output=True,
         )
 
     def _register_tools(self) -> None:
