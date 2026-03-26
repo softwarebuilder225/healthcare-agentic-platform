@@ -8,16 +8,23 @@ Called by ``handler_doc_generate.run_new_doc_pipeline``.
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from _agents._common.generate.generation_planner import GenerationPlan, GenerateDocPlannerAgent, make_planner_deps
+from _agents._agent_config import AgentConfigManager
+from _agents._common.generate.generation_planner import (
+    GenerationPlan,
+    MASTER_AGENT_TYPE,
+    create_doc_gen_master_agent,
+    make_planner_deps,
+)
+from _agents._common.generate.generate_doc_agent import GenerateDocAgent
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
+from common.utils.util_ml import build_model_settings
 from common.utils.utils_websocket import websocket_manager, Message
 
 if TYPE_CHECKING:
@@ -81,7 +88,13 @@ async def run_planning_stage(
         # ── Build prompt ──────────────────────────────────────────────────────
         prompt = _build_planning_prompt(trial_info, section_contexts, user_answers=user_answers)
 
-        # ── Resolve deps and run ────────────────────────────────────────────────
+        # ── Load master config and build service deps ──────────────────────────
+        config_manager = AgentConfigManager(db)
+        master_config = await config_manager.get_agent_config(
+            deliverable_id=trial_info.deliverable_id,
+            agent_type=MASTER_AGENT_TYPE,
+        )
+
         deps = await make_planner_deps(
             db_session=db,
             deliverable_id=trial_info.deliverable_id,
@@ -94,8 +107,21 @@ async def run_planning_stage(
             connection_id=connection_id,
         )
 
-        planner = GenerateDocPlannerAgent()
-        plan, thinking_steps = await planner.run(deps, prompt)
+        # ── Build master agent and run ─────────────────────────────────────────
+        master = await create_doc_gen_master_agent(master_config, deps)
+        result = await master.run(
+            prompt,
+            deps=deps,
+            model_settings=build_model_settings(
+                model_path=master_config.model_path,
+                max_output_tokens=master_config.max_output_tokens,
+                temperature=master_config.temperature,
+                thinking_budget_tokens=master_config.thinking_budget_tokens,
+                has_structured_output=True,
+            ),
+        )
+        plan = result.output
+        thinking_steps = GenerateDocAgent._extract_thinking(result)
 
         # ── Persist step ──────────────────────────────────────────────────────
         step.status = AgentJobStepStatus.COMPLETED
@@ -137,7 +163,7 @@ def _build_planning_prompt(
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> str:
     section_inventory = "\n".join(
-        f"  - {sc.section_type.value}: '{sc.section_name}' (~{len(sc.content)} chars)"
+        f"  - {sc.section_uq_id}: '{sc.section_name}' (~{len(sc.content)} chars)"
         for sc in section_contexts
     )
     if not section_inventory:
@@ -174,9 +200,14 @@ the parallel section-generation agents.
 {section_inventory}
 
 ## Task
-Produce a GenerationPlan with one SectionStrategy per section. For each:
-- Choose the appropriate action (generate_fresh / copy_from_db / skip / flag_for_review)
-- If action is generate_fresh, provide 2-4 targeted KB search_hints
-- Flag any critical missing information in questions_for_user
-- Estimate confidence (0-1) based on detail available in context
+Produce a GenerationPlan with EXACTLY one SectionStrategy per section listed above — no more, no less.
+
+IMPORTANT:
+- Use the EXACT section_uq_id string shown above (e.g. full_protocol_study_design) as the section_type field
+- Do NOT add sections that are not listed in the Approved Section Inventory above
+- For each section:
+  - Choose the appropriate action (generate_fresh / copy_from_db / skip / flag_for_review)
+  - If action is generate_fresh, provide 2-4 targeted KB search_hints
+  - Flag any critical missing information in questions_for_user
+  - Estimate confidence (0-1) based on detail available in context
 """

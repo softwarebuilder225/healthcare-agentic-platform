@@ -84,7 +84,8 @@ class GenerationPlan(BaseModel):
 # Agent class
 # ---------------------------------------------------------------------------
 
-PLANNING_AGENT_TYPE = "generate_documents_planner"
+PLANNING_AGENT_TYPE = "generate_new_documents_planner"
+MASTER_AGENT_TYPE = "generate_new_documents"
 
 
 class GenerateDocPlannerAgent:
@@ -144,6 +145,7 @@ class GenerateDocPlannerAgent:
             max_output_tokens=deps.config.max_output_tokens,
             temperature=deps.config.temperature,
             thinking_budget_tokens=deps.config.thinking_budget_tokens,
+            has_structured_output=True,
         )
 
     def _register_tools(self) -> None:
@@ -180,9 +182,22 @@ async def make_planner_deps(
     connection_id: str,
     section_context: str = "",
 ):
-    """Resolve planner agent config and return ``BatchSectionAgentDeps``."""
+    """Resolve planner tool config and return ``BatchSectionAgentDeps``."""
     config_manager = AgentConfigManager(db_session)
-    config = await config_manager.get_agent_config(deliverable_id, PLANNING_AGENT_TYPE)
+    tool_cfg = await config_manager.get_tool_config(PLANNING_AGENT_TYPE)
+    config = AgentRuntimeConfig(
+        agent_type=PLANNING_AGENT_TYPE,
+        model_id=tool_cfg.model_id or "",
+        model_name=tool_cfg.model_name or "",
+        model_path=tool_cfg.model_path or "",
+        system_prompt=tool_cfg.system_prompt or "",
+        temperature=tool_cfg.temperature,
+        max_tokens=100_000,
+        max_output_tokens=tool_cfg.max_output_tokens,
+        thinking_budget_tokens=None,
+        supports_tools=tool_cfg.supports_tools,
+        supports_streaming=tool_cfg.supports_streaming,
+    )
     return BatchSectionAgentDeps(
         db_session=db_session,
         deliverable_id=deliverable_id,
@@ -196,3 +211,68 @@ async def make_planner_deps(
         config=config,
         section_context=section_context,
     )
+
+
+async def create_doc_gen_master_agent(
+    config: AgentRuntimeConfig,
+    deps: BatchSectionAgentDeps,
+) -> Agent:
+    """
+    Build the generate_new_documents master pydantic-ai Agent.
+
+    Mirrors create_orchestrator_with_config in _base.py:
+    - config comes from AgentConfigManager.get_agent_config (caller's responsibility)
+    - specialist tools are loaded from agent_available_tools via AgentConfigManager
+    - the generate_new_documents_planner specialist is wired to GenerateDocPlannerAgent
+
+    Freshly created each call (stateless).
+    """
+    is_bedrock, bedrock_model = get_bedrock_model_config(config.model_path)
+    agent: Agent = Agent(
+        model=bedrock_model if is_bedrock else config.model_path,
+        system_prompt=config.system_prompt,
+        deps_type=BatchSectionAgentDeps,
+        output_type=GenerationPlan,
+        retries=2,
+    )
+
+    config_manager = AgentConfigManager(deps.db_session)
+    tools = await config_manager.get_agent_tools(MASTER_AGENT_TYPE)
+
+    for tc in tools:
+        if tc.tool_category != "specialist":
+            continue
+
+        if tc.tool_name == PLANNING_AGENT_TYPE:
+            _planner = GenerateDocPlannerAgent()
+
+            def _make_planning_tool(tool_cfg, planner_instance):
+                async def run_planning_agent(
+                    ctx: RunContext[BatchSectionAgentDeps],
+                    prompt: str,
+                ) -> Dict[str, Any]:
+                    planner_deps = await make_planner_deps(
+                        db_session=ctx.deps.db_session,
+                        deliverable_id=ctx.deps.deliverable_id,
+                        trial_id=ctx.deps.trial_id,
+                        org_id=ctx.deps.org_id,
+                        user_id=ctx.deps.user_id,
+                        job_id=ctx.deps.job_id,
+                        step_id=ctx.deps.step_id,
+                        kb_service=ctx.deps.kb_service,
+                        connection_id=ctx.deps.connection_id,
+                    )
+                    plan, _thinking = await planner_instance.run(planner_deps, prompt)
+                    return plan.model_dump()
+
+                run_planning_agent.__name__ = tool_cfg.tool_name
+                run_planning_agent.__doc__ = (
+                    tool_cfg.display_name
+                    or "Analyse trial context and produce a GenerationPlan."
+                )
+                return run_planning_agent
+
+            agent.tool(_make_planning_tool(tc, _planner))
+            logger.debug("Registered specialist '%s' on doc-gen master", tc.tool_name)
+
+    return agent
