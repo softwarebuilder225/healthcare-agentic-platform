@@ -508,13 +508,17 @@ async def _run_selective_patch_stage(
         # This mirrors the normal pipeline where each section has a meaningful,
         # classifiable name, so the semantic classifier can map template headings
         # to individual topics rather than a single generic "General Information".
-        confirmed_types = {r["section_type"] for r in confirmed_replacements}
+        #
+        # NOTE: We intentionally do NOT filter section_contexts by confirmed
+        # section_type here. The planning agent sets section_type values based on
+        # the uploaded document's heading names, which do not match the DB
+        # section_type enum values. The semantic classifier inside
+        # fill_document_template handles the mapping of DB content to template
+        # headings — filtering by section_type would silently drop all content.
         uncertain = uncertain_by_section  # short alias
 
         ordered_sections: list[DocumentSectionContent] = []
         for sc in section_contexts:
-            if sc.section_type.value not in confirmed_types:
-                continue
             if not _has_meaningful_content(sc.content):
                 continue
 
@@ -585,7 +589,7 @@ async def _run_selective_patch_stage(
                 job_id=job.id,
                 s3_key=output_s3_key,
                 file_path=settings.s3_key_to_medialibrary_url(output_s3_key),
-                sections_patched=list(confirmed_types),
+                sections_patched=len(ordered_sections),
             ).to_dict(),
         )
 
