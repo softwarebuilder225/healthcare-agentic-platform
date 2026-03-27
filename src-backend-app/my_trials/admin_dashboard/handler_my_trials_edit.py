@@ -23,6 +23,7 @@ class EditMyTrialsForm(BaseModel):
     notes               : Optional[str] = Field(None, description="Notes to update")
     
     # Comprehensive trial information fields
+    trial_display_id    : Optional[str] = Field(None, description="Trial display ID (e.g. NCT number)")
     trial_identifiers   : Optional[List[str]] = Field(None, description="Trial identifiers (NCT ID, EudraCT, etc.)")
     trial_title         : Optional[str] = Field(None, description="Trial title")
     official_title      : Optional[str] = Field(None, description="Official trial title")
@@ -87,6 +88,9 @@ async def handler(form: EditMyTrialsForm, db: DBSession):
             trial.notes = form.notes
         
         # Update comprehensive trial information fields (only if explicitly sent in request)
+        if 'trial_display_id' in form.model_fields_set:
+            trial.trial_display_id = form.trial_display_id
+
         if 'trial_identifiers' in form.model_fields_set:
             trial.trial_identifiers = form.trial_identifiers
 
