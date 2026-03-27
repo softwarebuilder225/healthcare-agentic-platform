@@ -22,7 +22,6 @@ pyjwt
 psycopg2-binary
 greenlet
 python-dotenv
-litellm
 sentry-sdk[fastapi]
 redis
 pydantic-ai
