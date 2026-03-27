@@ -85,8 +85,8 @@ async def _diff_one_section(
         return section_type, []
 
     try:
-        from common.utils.utils_litellm import LiteLLMClient
-        from common.utils.util_ml import ModelProvider
+        # NOTE: why do we need to import those here while we don't use? Any specific reason?
+        # from common.utils.utils_llm import LLMClient, ModelProvider
 
         prompt = f"""Compare the EXISTING and NEW versions of the '{section_type}' section.
 List concepts or data points that are present in EXISTING but changed or absent in NEW.
