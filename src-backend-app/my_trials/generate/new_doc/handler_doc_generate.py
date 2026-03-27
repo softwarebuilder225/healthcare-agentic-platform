@@ -118,6 +118,7 @@ class SectionContext(BaseModel):
     section_name: str
     section_number: int
     content: str
+    section_uq_id: Optional[str] = None
 
 
 # ============================================================================
@@ -184,6 +185,7 @@ async def get_section_contexts(
             MyTrialSection.section_name,
             MyTrialSection.section_type,
             MyTrialSection.sequence_order,
+            MyTrialSection.section_uq_id,
         )
         .join(StageContent, StageContent.id == StageContentAssociation.content_id)
         .join(MyTrialSection, StageContentAssociation.section_id == MyTrialSection.id)
@@ -202,6 +204,7 @@ async def get_section_contexts(
             section_name=row.section_name,
             section_number=row.sequence_order,
             content=row.content,
+            section_uq_id=row.section_uq_id,
         )
         for row in result.fetchall()
     ]
@@ -226,6 +229,7 @@ async def get_direct_section_contexts(
             MyTrialSection.section_type,
             MyTrialSection.section_name,
             MyTrialSection.sequence_order,
+            MyTrialSection.section_uq_id,
             DirectContentBlock.title,
             DirectContentBlock.content,
             DirectContentBlock.sequence_order.label("block_order"),
@@ -251,6 +255,7 @@ async def get_direct_section_contexts(
                 "section_type": row.section_type,
                 "section_name": row.section_name,
                 "section_number": row.sequence_order,
+                "section_uq_id": row.section_uq_id,
                 "blocks": [],
             }
         sections_map[row.section_id]["blocks"].append((row.title, row.content))
@@ -268,6 +273,7 @@ async def get_direct_section_contexts(
                 section_name=meta["section_name"],
                 section_number=meta["section_number"],
                 content="\n\n".join(block_parts),
+                section_uq_id=meta.get("section_uq_id"),
             )
         )
     return contexts
@@ -416,6 +422,7 @@ async def run_new_doc_pipeline(
         section_contexts = await get_section_contexts(db_t, deliverable_id)
         direct_contexts = await get_direct_section_contexts(db_t, deliverable_id)
         section_contexts = section_contexts + direct_contexts
+
 
         job = await _init_or_resume_job(
             db=db_t,
