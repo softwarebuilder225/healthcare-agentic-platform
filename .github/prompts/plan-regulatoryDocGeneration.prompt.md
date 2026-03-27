@@ -274,12 +274,6 @@ _common/common/sqlalchemy_models/my_trials/_agent/
 
 ## Phased Implementation
 
-### Phase 0: Bug Fixes (prerequisite for all phases)
-1. `_common/common/utils/utils_litellm.py` — `LiteLLMClient.__init__` references `self.api_key` before assignment
-2. `new_doc/section_mapping.py` — return type annotation says `tuple[int, Type]` but returns just `Type`
-3. `new_doc/template_to_docx.py` — `protocol_to_docx()` unpacks `get_all_sections()` as tuples; it returns plain section objects
-4. `new_doc/handler_protocol_generate_basemodel.py` — creates a `LiteLLMClient` that `doc_section_filler` silently ignores (creates its own); standardize to one shared client
-
 ### Phase 1: DB Tables + Alembic Migration
 - Rewrite `_common/common/sqlalchemy_models/my_trials/_agent/generate.py` with `AgentJob`, `AgentJobStep`
 - Add 4 new enums to `_common/common/sqlalchemy_models/my_trials/_main/enum.py`
@@ -364,7 +358,6 @@ _common/common/sqlalchemy_models/my_trials/_agent/
 - `src-backend-app/my_trials/generate/new_doc/template_to_docx.py` — tuple unpack bug fix
 - `src-backend-app/my_trials/my_trials_routes.py` — add generate routes
 - `src-backend-app/my_trials/_util/chat_service.py` — persist thinking_steps after stream
-- `_common/common/utils/utils_litellm.py` — Phase 0 bug fix
 
 ---
 
