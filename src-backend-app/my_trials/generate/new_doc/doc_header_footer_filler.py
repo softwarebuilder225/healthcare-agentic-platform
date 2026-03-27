@@ -25,7 +25,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from my_trials.generate.new_doc.doc_models import RenderedDocument
-from common.utils.utils_litellm import LiteLLMClient
+from common.utils.utils_llm import LLMClient
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +169,7 @@ def serialize_header_footer(doc: Document) -> dict:
 def call_llm_for_header_footer(
     doc: Document,
     document: RenderedDocument,
-    llm_client: LiteLLMClient,
+    llm_client: LLMClient,
 ) -> dict:
     """
     Serialises the header/footer slots, calls the LLM with document metadata,
@@ -327,7 +327,7 @@ def apply_hf_patches(doc: Document, patches: dict) -> None:
 def fill_header_footer(
     doc: Document,
     document: RenderedDocument,
-    llm_client: LiteLLMClient,
+    llm_client: LLMClient,
 ) -> None:
     """
     Main entry point — modifies *doc* in-place.
