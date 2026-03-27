@@ -47,7 +47,7 @@ from docx.text.paragraph import Paragraph as DocxParagraph
 from common.media.storage import DataStoreBucketStorage, MediaBucketS3Storage
 from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
-from common.utils.utils_litellm import LiteLLMClient, ModelProvider
+from common.utils.utils_llm import LLMClient, ModelProvider
 from my_trials.generate.new_doc.doc_models import RenderedDocument
 from my_trials.generate.new_doc.doc_header_footer_filler import fill_header_footer
 
@@ -337,7 +337,7 @@ STRICT RULES:
 def _semantic_classify_batch(
     headings: List[str],
     document: RenderedDocument,
-    llm_client: LiteLLMClient,
+    llm_client: LLMClient,
 ) -> Dict[str, List[str]]:
     """
     Single LLM call: for each template heading, return the section names from
@@ -383,7 +383,7 @@ Headings to classify:
 def precompute_section_mappings(
     sections: List[dict],
     document: RenderedDocument,
-    llm_client: LiteLLMClient,
+    llm_client: LLMClient,
 ) -> Dict[str, List[str]]:
     """
     Semantic classifier for all document section headings in the template.
@@ -523,7 +523,7 @@ def call_llm_for_section(
     section: dict,
     document: RenderedDocument,
     precomputed_section_names: Optional[List[str]] = None,
-    llm_client: LiteLLMClient = None,
+    llm_client: LLMClient = None,
     system_prompt_override: Optional[str] = None,
 ) -> tuple[str, List[dict]]:
     """
@@ -571,7 +571,7 @@ def call_llm_for_section(
 def get_all_patches(
     sections: List[dict],
     document: RenderedDocument,
-    llm_client: LiteLLMClient = None,
+    llm_client: LLMClient = None,
     skip_metadata_only_sections: bool = False,
     system_prompt_override: Optional[str] = None,
 ) -> dict:
@@ -827,7 +827,7 @@ def fill_document_template(
 
     template_stream = BytesIO(document_bytes)
 
-    llm_client = LiteLLMClient(model_name=model.value)
+    llm_client = LLMClient(model_name=model.value)
     logger.info("stage_doc_filler starting — model=%s", model.value)
 
     logger.info("[1/4] loading document structure")
