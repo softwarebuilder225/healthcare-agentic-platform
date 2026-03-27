@@ -85,8 +85,6 @@ async def _diff_one_section(
         return section_type, []
 
     try:
-        from common.utils.utils_litellm import LiteLLMClient
-        from common.utils.util_ml import ModelProvider
 
         prompt = f"""Compare the EXISTING and NEW versions of the '{section_type}' section.
 List concepts or data points that are present in EXISTING but changed or absent in NEW.
