@@ -93,9 +93,9 @@ c804f644f5c5 - My Trial Indexes
 3.
 
 ```
-STAGE=dev alembic upgrade +1
-STAGE=stg alembic upgrade +1
-STAGE=prd alembic upgrade +1
+STAGE=dev alembic upgrade +9
+STAGE=stg alembic upgrade +9
+STAGE=prd alembic upgrade +9
 ```
 
 

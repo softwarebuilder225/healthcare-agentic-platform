@@ -616,6 +616,7 @@ class ChatService:
             greeting += f"\n\n{section_description}"
         greeting += "\n\nHow can I assist you today?"
 
+        import uuid
         greeting_msg = await build_message(
             conversation_id=conversation_id,
             role='agent',
@@ -623,6 +624,7 @@ class ChatService:
             model_id=config.model_id,
             message_type=MessageType.AGENT_FINAL,
             sequence_order=0,
+            turn_group_id=str(uuid.uuid4()),
             metadata={"follow_up_questions": [], "references_list": []},
         )
         await commit_turn(self.db_session, conversation_id, [greeting_msg])
