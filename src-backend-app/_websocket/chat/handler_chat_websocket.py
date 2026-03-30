@@ -8,7 +8,7 @@ import json
 import logging
 import traceback
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from common.utils.utils_websocket import websocket_manager, Message
 from my_trials._util.chat_service import ChatService
@@ -45,9 +45,8 @@ class SendChatMessageForm(BaseModel):
     section_id: int = Field(..., description="Section ID for context")
     metadata: Optional[dict] = Field(default_factory=dict, description="Optional metadata")
     request_id: Optional[str] = Field(None, description="Optional request ID for tracking")
-    
-    class Config:
-        extra = "ignore"  # Ignore unknown fields from client
+
+    model_config = ConfigDict(extra="ignore")  # Ignore unknown fields from client
 
 
 # ============================================================================
