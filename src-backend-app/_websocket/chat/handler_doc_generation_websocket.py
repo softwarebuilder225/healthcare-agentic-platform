@@ -13,7 +13,7 @@ the call is *awaited directly* so callers can fire it with asyncio.create_task()
 import logging
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import contains_eager
 
@@ -38,8 +38,7 @@ class GenerateNewDocForm(BaseModel):
     deliverable_id: int = Field(..., description="Target deliverable")
     job_id: int = Field(..., description="Job ID to replay")
 
-    class Config:
-        extra = "ignore"
+    model_config = ConfigDict(extra="ignore")
 
 
 class GenerateExistingDocForm(BaseModel):
@@ -47,8 +46,7 @@ class GenerateExistingDocForm(BaseModel):
     deliverable_id: int = Field(..., description="Target deliverable")
     job_id: int = Field(..., description="Job ID to replay")
 
-    class Config:
-        extra = "ignore"
+    model_config = ConfigDict(extra="ignore")
 
 
 class GenerateAnswerForm(BaseModel):
@@ -56,8 +54,7 @@ class GenerateAnswerForm(BaseModel):
     job_id: int = Field(..., description="Job ID to answer")
     answers: dict = Field(..., description="User answers keyed by question index or section_type")
 
-    class Config:
-        extra = "ignore"
+    model_config = ConfigDict(extra="ignore")
 
 
 class GenerateExistingDocAnswerForm(BaseModel):
@@ -65,8 +62,7 @@ class GenerateExistingDocAnswerForm(BaseModel):
     job_id: int = Field(..., description="Existing-doc job ID to answer")
     answers: dict = Field(..., description="User answers keyed by section_type: 'confirm' or 'reject'")
 
-    class Config:
-        extra = "ignore"
+    model_config = ConfigDict(extra="ignore")
 
 
 # ============================================================================
