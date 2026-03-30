@@ -1,22 +1,14 @@
 import os
-import warnings
 from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine
 
-# Suppress deprecation warnings from paramiko/cryptography (SSH tunnel)
-warnings.filterwarnings('ignore', category=DeprecationWarning, module='paramiko')
-
-# =============================================================================
-# ALEMBIC DATABASE CONFIGURATION
-# Set environment variables before importing database configuration
-# Override these by setting environment variables before running alembic:
-# export TYPE=portal && alembic revision --autogenerate -m "message"
-# =============================================================================
-os.environ.setdefault('TYPE', 'portal')           # Database type: 'portal' or 'website'
+# Ensure migrations always target the portal database
+os.environ.setdefault("TYPE", "portal")
 
 # Import your standard synchronous database connection from session.py
-from common.db.session import get_sync_connection_url, close_ssh_tunnel
+from common.db.session import get_sync_connection_url
+
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -27,12 +19,11 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+
 # add your model's MetaData object here
 # for 'autogenerate' support
-# Import your SQLAlchemy models here
-# Example:
-# from common.sqlalchemy_models import Base
-# target_metadata = Base.metadata
+# from myapp import mymodel
+# target_metadata = mymodel.Base.metadata
 target_metadata = None
 
 # other values from the config, defined by the needs of env.py,
@@ -103,9 +94,6 @@ def run_migrations_online() -> None:
     except Exception as e:
         print(f"Error in run_migrations_online: {e}")
         raise
-    finally:
-        # Always clean up resources
-        close_ssh_tunnel()
 
 
 if context.is_offline_mode():
