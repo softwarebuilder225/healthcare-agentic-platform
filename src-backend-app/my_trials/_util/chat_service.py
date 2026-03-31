@@ -373,6 +373,29 @@ class ChatService:
             config.thinking_budget_tokens or "off",
         )
 
+        # Eagerly commit the user message so it is visible in DB immediately.
+        # A page refresh during streaming will show the user's question via
+        # the normal history load — no special frontend handling needed.
+        import uuid as _uuid_mod
+        from common.sqlalchemy_models.my_trials._agent.chat import Conversation as _Conversation
+        _turn_group_id = str(_uuid_mod.uuid4())
+        _user_msg = await build_message(
+            conversation_id=conversation_id,
+            role='user',
+            content=message,
+            model_id=config.model_id,
+            message_type=MessageType.USER_INPUT,
+            sequence_order=0,
+            turn_group_id=_turn_group_id,
+        )
+        self.db_session.add(_user_msg)
+        await self.db_session.execute(
+            _Conversation.__table__.update()
+            .where(_Conversation.__table__.c.id == conversation_id)
+            .values(message_count=_Conversation.__table__.c.message_count + 1)
+        )
+        await self.db_session.commit()
+
         # AGUIAdapter request -----------------------------------------------
         messages_payload = [{"id": f"msg-{conversation_id}", "role": "user", "content": message}]
         payload_bytes = json.dumps({
@@ -540,6 +563,8 @@ class ChatService:
                 final_text=final_message,
                 final_metadata=metadata_dict,
                 final_token_count=output_token_count,
+                turn_group_id=_turn_group_id,
+                include_user_message=False,
             )
             await commit_turn(
                 self.db_session,
@@ -560,6 +585,30 @@ class ChatService:
             if event_buffer is not None:
                 await event_buffer.clear()
             error_metadata = {"error": str(exc), "error_type": type(exc).__name__}
+
+            # The user message was already committed before streaming started.
+            # Commit a companion agent error message so the turn is complete in
+            # DB — no orphaned user row, and the user can see what they asked.
+            try:
+                _error_msg = await build_message(
+                    conversation_id=conversation_id,
+                    role='agent',
+                    content="I apologize, but I encountered an error processing your request.",
+                    model_id=config.model_id,
+                    message_type=MessageType.AGENT_ERROR,
+                    sequence_order=1,
+                    turn_group_id=_turn_group_id,
+                    metadata={"error": str(exc), "follow_up_questions": [], "references_list": []},
+                )
+                await commit_turn(
+                    self.db_session,
+                    conversation_id=conversation_id,
+                    messages=[_error_msg],
+                    event_buffer=None,
+                )
+            except Exception as _commit_exc:
+                logger.error("Failed to commit agent error message: %s", _commit_exc)
+
             yield {"type": "error", "content": "I apologize, but I encountered an error processing your request.", "metadata": error_metadata}
             yield {"type": "done", "content": "", "metadata": error_metadata}
 
