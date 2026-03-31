@@ -34,6 +34,12 @@ from my_trials.admin_components.sections.handler_section_update import handler a
 from my_trials.admin_components.sections.handler_section_delete import handler as delete_section_handler, DeleteSectionForm
 from my_trials.admin_components.sections.handler_section_available import handler as available_sections_handler, AvailableSectionsForm
 
+# Import Deliverable Context handlers
+from my_trials.admin_components.deliverables.context.handler_deliverable_context_create import handler as create_deliverable_context_handler, CreateDeliverableContextForm
+from my_trials.admin_components.deliverables.context.handler_deliverable_context_list import handler as list_deliverable_context_handler, TrialContextListForm
+from my_trials.admin_components.deliverables.context.handler_deliverable_context_update import handler as update_deliverable_context_handler, UpdateDeliverableContextForm
+from my_trials.admin_components.deliverables.context.handler_deliverable_context_delete import handler as delete_deliverable_context_handler, DeleteDeliverableContextForm
+
 # Import Section Context handlers
 from my_trials.admin_components.sections.context.handler_section_context_create import handler as create_section_context_handler, CreateSectionContextForm
 from my_trials.admin_components.sections.context.handler_section_context_list import handler as list_section_context_handler, ListSectionContextForm
@@ -502,6 +508,102 @@ async def delete_section(
         section_id=section_id
     )
     return await delete_section_handler(form, db_t)
+
+
+# ================================================
+# DELIVERABLE CONTEXT ROUTES
+# ================================================
+
+@component_router.post("/deliverables/context/create")
+async def create_deliverable_context(
+    context_data: CreateDeliverableContextForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Create a new context item for a deliverable
+
+    - **trial_id**: Trial ID
+    - **module_id**: Module ID
+    - **deliverable_id**: Deliverable ID to add context to
+    - **info_type**: Type of context (e.g. 'background', 'rationale', 'documentation')
+    - **info_content**: Context content
+    - **info_metadata**: Additional metadata as JSON
+    """
+    context_data.user_id = user_context['user_id']
+    context_data.org_id = user_context['active_org_id']
+    return await create_deliverable_context_handler(context_data, db_t)
+
+
+@component_router.get("/deliverables/{deliverable_id}/context")
+async def list_deliverable_context(
+    deliverable_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+    trial_id: int = Query(..., description="Trial ID"),
+    module_id: int = Query(..., description="Module ID")
+):
+    """
+    List all context items for a deliverable
+
+    - **deliverable_id**: Deliverable ID to retrieve context for
+    - **trial_id**: Trial ID
+    - **module_id**: Module ID
+    """
+    form = TrialContextListForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id
+    )
+    return await list_deliverable_context_handler(form, db_t)
+
+
+@component_router.put("/deliverables/context/{context_id}")
+async def update_deliverable_context(
+    context_id: int,
+    context_data: UpdateDeliverableContextForm,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Update a single deliverable context item
+
+    - **context_id**: Context item ID to update
+    - **info_type**: Type of context
+    - **info_content**: Context content
+    - **info_metadata**: Additional metadata as JSON
+    - **notes**: Additional notes
+    - **tags**: Tags for categorization
+    """
+    context_data.context_id = context_id
+    context_data.user_id = user_context['user_id']
+    context_data.org_id = user_context['active_org_id']
+    return await update_deliverable_context_handler(context_data, db_t)
+
+
+@component_router.delete("/deliverables/context/{context_id}")
+async def delete_deliverable_context(
+    context_id: int,
+    user_context: CurrentUserContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB
+):
+    """
+    Delete a single deliverable context item
+
+    - **context_id**: Context item ID to delete
+    """
+    form = DeleteDeliverableContextForm(
+        user_id=user_context['user_id'],
+        org_id=user_context['active_org_id'],
+        context_id=context_id
+    )
+    return await delete_deliverable_context_handler(form, db_t)
 
 
 # ================================================
