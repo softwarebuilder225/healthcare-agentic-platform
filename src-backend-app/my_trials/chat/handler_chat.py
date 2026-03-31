@@ -531,8 +531,8 @@ if __name__ == "__main__":
         user_id=1,
         active_org_id=1,
         deliverable_id=1,
-        section_id=1,
-        force_new=True,
+        section_id=28,
+        force_new=False,
     )
     result = test_handler(handler_enter_chat, request, stage='dev', db='t')
     print(result)
@@ -546,3 +546,13 @@ if __name__ == "__main__":
     # )
     # result = test_handler(handler_get_conversations, request, stage='dev', db='t')
     # print(result)
+
+
+    # Test 3: Delete Conversation
+    # request = DeleteConversationForm(
+    #     user_id=1,
+    #     org_id=1,
+    #     deliverable_id=1,
+    #     conversation_id=23
+    # )
+    # result = test_handler(handler_delete_conversation, request, stage='dev', db='t')

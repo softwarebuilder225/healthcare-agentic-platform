@@ -232,6 +232,7 @@ class ChatService:
         message: str,
         metadata: Optional[Dict[str, Any]] = None,
         event_buffer=None,  # Optional ChatEventBuffer — passed in by WS handler
+        direct_ws_send=None,  # Optional async callable(event_dict) for direct WS forwarding of specialist deltas
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Stream an agent response using the AG UI adapter protocol.
@@ -314,7 +315,10 @@ class ChatService:
         # Specialist sub-agents call this to stream their output in real time.
         # We also accumulate each event as a TurnPart for DB storage.
         # tool_name is stored as the friendly display name (falls back to raw id).
+        _streamed_specialist_tools: set = set()  # display names of tools whose deltas were forwarded
+
         async def _ws_send(event: dict) -> None:
+            nonlocal assistant_text
             event_type = event.get("type")
             if event_type == "SPECIALIST_TOOL_CALL":
                 raw_name = event.get("tool_name")
@@ -323,6 +327,18 @@ class ChatService:
                     content=event.get("query", ""),
                     tool_name=tool_display_names.get(raw_name, raw_name),
                 ))
+            elif event_type == "SPECIALIST_TEXT_DELTA":
+                # Stream specialist output in real-time via direct WS send.
+                # Accumulate into assistant_text so DB persistence is correct.
+                # Mark this tool as streamed so TOOL_CALL_RESULT is not re-emitted.
+                raw_name = event.get("tool_name")
+                display_name = tool_display_names.get(raw_name, raw_name)
+                delta = event.get("delta", "")
+                if delta:
+                    assistant_text += delta
+                    _streamed_specialist_tools.add(display_name)
+                    if direct_ws_send:
+                        await direct_ws_send({"type": "TEXT_MESSAGE_CONTENT", "delta": delta})
             elif event_type == "SPECIALIST_TOOL_RESULT":
                 raw_name = event.get("tool_name")
                 agent_parts.append(TurnPart(
@@ -330,9 +346,6 @@ class ChatService:
                     content=event.get("content", ""),
                     tool_name=tool_display_names.get(raw_name, raw_name),
                 ))
-            # Specialist events are yielded by chat_service via the streaming loop;
-            # no extra yield here because this callback fires inside the AGUIAdapter
-            # run and those events are already in the SSE stream.
 
         # Build orchestrator with ws_send -----------------------------------
         agent, deps = await create_orchestrator_with_config(
@@ -454,6 +467,7 @@ class ChatService:
                                 event = {**event, "toolCallDisplayName": tool_name}
                             if (
                                 tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES
+                                and tool_name not in _streamed_specialist_tools
                                 and isinstance(tool_result, str)
                                 and tool_result
                             ):

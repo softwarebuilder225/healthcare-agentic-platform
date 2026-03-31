@@ -190,12 +190,33 @@ async def handler(
         except Exception as _buf_err:
             logger.warning("Could not create ChatEventBuffer: %s", _buf_err)
 
-        # Stream agent response with tool visibility           
+        # Direct send for specialist streaming deltas — bypasses the generator
+        # loop so that real-time chunks reach the client during a tool run.
+        async def _direct_ws_send(event: dict) -> None:
+            full_message = {
+                **event,
+                "action": "my_trials_deliverables_send_chat",
+                "conversation_id": form.conversation_id,
+                "deliverable_id": form.deliverable_id,
+                "section_id": form.section_id,
+            }
+            if form.request_id:
+                full_message["request_id"] = form.request_id
+            if event_buffer is not None:
+                await event_buffer.push(event)
+            await websocket_manager.send_to_user(
+                org_id=org_id,
+                user_id=user_id,
+                message=full_message,
+            )
+
+        # Stream agent response with tool visibility
         async for message_chunk in chat_service.send_message_with_tools_streaming_using_ag_ui(
             conversation_id=form.conversation_id,
             message=form.message,
             metadata=form.metadata,
             event_buffer=event_buffer,
+            direct_ws_send=_direct_ws_send,
         ):
             # Push every event to the replay buffer before forwarding to WS
             if event_buffer is not None:
