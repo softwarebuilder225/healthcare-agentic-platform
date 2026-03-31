@@ -551,13 +551,19 @@ def call_llm_for_section(
     )
 
     raw = llm_client.generate_response(prompt, system_prompt=system_prompt_override or SYSTEM_PROMPT)
-    raw = re.sub(r"^```json\s*", "", raw)
-    raw = re.sub(r"^```\s*", "", raw)
-    raw = re.sub(r"\s*```\s*$", "", raw)
+    raw = re.sub(r"^```json\s*", "", raw, flags=re.MULTILINE)
+    raw = re.sub(r"^```\s*", "", raw, flags=re.MULTILINE)
+    raw = re.sub(r"\s*```\s*$", "", raw, flags=re.MULTILINE)
 
     start, end = raw.find("["), raw.rfind("]")
     if start != -1 and end != -1:
         raw = raw[start:end + 1]
+    else:
+        logger.error(
+            "section '%s': LLM response contains no JSON array — raw response: %r",
+            heading[:50], raw[:500],
+        )
+        return heading, []
 
     patches = json.loads(raw)
     logger.info("section '%s': received %d patches", heading[:50], len(patches))
