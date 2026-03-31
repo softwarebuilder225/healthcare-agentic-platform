@@ -325,6 +325,7 @@ class CachedAgentService:
                 supports_tools=model.supports_tools if model else True,
                 supports_streaming=model.supports_streaming if model else True,
                 tool_config=tool.tool_config or {},
+                display_name=tool.display_name,
             )
             await self._redis_set(f"tool:{tool.tool_id}", json.dumps(cfg.to_dict()))
 
@@ -350,6 +351,7 @@ class CachedAgentService:
                 supports_tools=model.supports_tools if model else True,
                 supports_streaming=model.supports_streaming if model else True,
                 tool_config=tool.tool_config or {},
+                display_name=tool.display_name,
             )
             tools_by_agent.setdefault(avail.agent_id, []).append(cfg)
 
