@@ -1100,10 +1100,36 @@ async def create_orchestrator_with_config(
                         "query": query,
                     })
 
-                specialist_result = await temp_agent.run(
-                    full_prompt, deps=ctx.deps, model_settings=_model_settings
-                )
-                result_text = specialist_result.output or ""
+                # Stream specialist output in real-time so the client sees
+                # incremental text instead of a silent multi-minute wait.
+                result_text = ""
+                try:
+                    async with temp_agent.run_stream(
+                        full_prompt, deps=ctx.deps, model_settings=_model_settings
+                    ) as streamed:
+                        async for delta in streamed.stream_text(delta=True):
+                            result_text += delta
+                            if ws_send:
+                                await ws_send({
+                                    "type": "SPECIALIST_TEXT_DELTA",
+                                    "tool_name": tool_cfg.tool_name,
+                                    "delta": delta,
+                                })
+                except Exception as _stream_exc:
+                    # Always emit SPECIALIST_TOOL_RESULT so agent_parts in
+                    # chat_service stays balanced (TOOL_CALL + TOOL_RESULT).
+                    # Include whatever partial text was streamed before the error.
+                    logger.error(
+                        "Specialist '%s' stream failed after %d chars: %s",
+                        tool_cfg.tool_name, len(result_text), _stream_exc,
+                    )
+                    if ws_send:
+                        await ws_send({
+                            "type": "SPECIALIST_TOOL_RESULT",
+                            "tool_name": tool_cfg.tool_name,
+                            "content": result_text,
+                        })
+                    raise
 
                 if ws_send:
                     await ws_send({
