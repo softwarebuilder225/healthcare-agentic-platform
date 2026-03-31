@@ -118,6 +118,7 @@ async def handler(form: UpdateKnowledgeBaseForm, db: DBSession) -> StandardRespo
                 user_id=form.user_id,
                 org_id=form.org_id,
                 trial_id=form.trial_id,
+                module_id=association.module_id,
                 deliverable_id=association.deliverable_id,
                 required_level=AccessLevel.MEMBER
             )
@@ -181,13 +182,13 @@ if __name__ == "__main__":
     
     # Test update knowledge base association (section-level)
     request = UpdateKnowledgeBaseForm(
-        user_id=1,
-        org_id=1,
+        user_id=73,
+        org_id=44,
         trial_id=1,
-        kb_id=456,
-        module_id=10,
-        deliverable_id=20,
-        section_id=30,
+        kb_id=3,
+        module_id=4,
+        deliverable_id=5,
+        # section_id=30,
         tags=["oncology", "phase-3", "updated"],
         notes="Updated notes for this KB entry",
     )
