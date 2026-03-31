@@ -155,7 +155,7 @@ async def handler(
             status=status_value,
             can_send_message=can_send_message,
             time_in_current_status_seconds=time_in_status_seconds,
-            is_stuck=is_stuck
+            is_stuck=is_stuck,
         )
 
         await websocket_manager.send_message(connection_id, status_message)

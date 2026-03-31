@@ -139,6 +139,8 @@ def build_turn_messages(
     final_text: str,
     final_metadata: Optional[Dict[str, Any]] = None,
     final_token_count: Optional[int] = None,
+    turn_group_id: Optional[str] = None,
+    include_user_message: bool = True,
 ) -> List[ConversationMessage]:
     """
     Build all ConversationMessage rows for one complete request/response turn.
@@ -147,27 +149,29 @@ def build_turn_messages(
     all rows so the frontend can reconstruct intermediate reasoning on replay.
 
     Row order (sequence_order):
-      0  : user_input
+      0  : user_input  (omitted when include_user_message=False — already committed)
       1…N: agent_parts (thinking blocks, tool calls, tool results in arrival order)
       N+1: agent_final
     """
     from common.utils.util_ml import estimate_appr_token_count
 
-    turn_group_id = str(uuid.uuid4())
+    if turn_group_id is None:
+        turn_group_id = str(uuid.uuid4())
     messages: List[ConversationMessage] = []
     seq = 0
 
-    # User input
-    messages.append(ConversationMessage(
-        conversation_id=conversation_id,
-        role='user',
-        content=user_content,
-        model_id=model_id,
-        message_type=MessageType.USER_INPUT,
-        sequence_order=seq,
-        turn_group_id=turn_group_id,
-        token_count=estimate_appr_token_count(user_content),
-    ))
+    # User input (skipped when eagerly committed before streaming)
+    if include_user_message:
+        messages.append(ConversationMessage(
+            conversation_id=conversation_id,
+            role='user',
+            content=user_content,
+            model_id=model_id,
+            message_type=MessageType.USER_INPUT,
+            sequence_order=seq,
+            turn_group_id=turn_group_id,
+            token_count=estimate_appr_token_count(user_content),
+        ))
     seq += 1
 
     # Intermediate parts (thinking, tool calls, tool results)
@@ -253,7 +257,7 @@ async def get_messages_paginated(
 
     tool_name stores the human-readable display name from AgentMasterTool.display_name.
     """
-    VISIBLE_TYPES = (MessageType.USER_INPUT, MessageType.AGENT_FINAL)
+    VISIBLE_TYPES = (MessageType.USER_INPUT, MessageType.AGENT_FINAL, MessageType.AGENT_ERROR)
 
     # Step 1 — page of visible messages (anchor for pagination)
     query = (
