@@ -108,6 +108,7 @@ async def handler(form: DeleteKnowledgeBaseForm, db: DBSession) -> StandardRespo
                 user_id=form.user_id,
                 org_id=form.org_id,
                 trial_id=form.trial_id,
+                module_id=association.module_id,
                 deliverable_id=association.deliverable_id,
                 required_level=AccessLevel.MEMBER
             )
@@ -164,13 +165,13 @@ if __name__ == "__main__":
     
     # Test delete knowledge base association (section-level)
     request = DeleteKnowledgeBaseForm(
-        user_id=1,
+        user_id=33,
         org_id=1,
-        trial_id=1,
-        kb_id=456,
-        module_id=10,
-        deliverable_id=20,
-        section_id=30,
+        trial_id=3,
+        kb_id=3,
+        module_id=5,
+        deliverable_id=6,
+        # section_id=20,
     )
     
     result = test_handler(handler, request, stage='dev', db='t')
