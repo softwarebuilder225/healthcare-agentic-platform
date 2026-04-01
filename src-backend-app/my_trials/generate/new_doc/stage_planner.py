@@ -131,10 +131,16 @@ async def run_planning_stage(
         await db.flush()
 
     except Exception as exc:
-        step.status = AgentJobStepStatus.FAILED
-        step.error_message = str(exc)
-        step.completed_at = datetime.now(timezone.utc)
-        await db.flush()
+        try:
+            await db.rollback()
+            step.status = AgentJobStepStatus.FAILED
+            step.error_message = str(exc)
+            step.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+        except Exception as step_exc:
+            logger.error(
+                "Failed to mark planning step as FAILED: %s", step_exc, exc_info=True,
+            )
         raise
 
     await websocket_manager.send_to_user(
