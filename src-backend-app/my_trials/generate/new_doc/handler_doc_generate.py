@@ -411,6 +411,7 @@ async def run_new_doc_pipeline(
     from my_trials.generate.new_doc.stage_consistency_review import run_consistency_review
 
     job: Optional[AgentJob] = None
+    _job_id: Optional[int] = None   # saved separately — job attrs expire after rollback
     try:
         # ── Stage 0: data fetch ───────────────────────────────────────────────
         result = await get_trial_information(db_t, deliverable_id, org_id)
@@ -431,6 +432,7 @@ async def run_new_doc_pipeline(
             job_type=AgentJobType.GENERATE_NEW_DOC,
         )
         await db_t.commit()
+        _job_id = job.id
 
         user_answers = (job.result or {}).get("user_answers")
 
@@ -583,11 +585,17 @@ async def run_new_doc_pipeline(
         )
         if job is not None:
             try:
+                await db_t.rollback()
+                await db_t.refresh(job)   # reload all expired attrs from DB after rollback
                 job.status = AgentJobStatus.FAILED
+                job.completed_at = datetime.now(timezone.utc)
                 job.result = {**(job.result or {}), "error": str(exc)}
                 await db_t.commit()
-            except Exception:
-                pass
+            except Exception as recovery_exc:
+                logger.error(
+                    "Failed to mark job %s as FAILED: %s",
+                    _job_id, recovery_exc, exc_info=True,
+                )
         try:
             await websocket_manager.send_to_user(
                 org_id=org_id,
