@@ -193,10 +193,9 @@ def create_doc_json(filepath, source_label: str = ""):
     for child in doc.element.body:
         if child.tag == qn("w:p"):
             p = DocxParagraph(child, doc)
-            if p.text.strip():
-                uid = f"p_{body_counter:04d}"
-                body_counter += 1
-                body.append({"type": "paragraph", **get_para_props(p, uid=uid)})
+            uid = f"p_{body_counter:04d}"
+            body_counter += 1
+            body.append({"type": "paragraph", **get_para_props(p, uid=uid)})
         elif child.tag == qn("w:tbl"):
             table = Table(child, doc)
             tbl_uid = f"tbl_{body_counter:04d}"
@@ -209,9 +208,8 @@ def create_doc_json(filepath, source_label: str = ""):
                 for c_idx, cell in enumerate(row.cells):
                     cell_info = {**get_cell_props(cell), "paragraphs": []}
                     for p in cell.paragraphs:
-                        if p.text.strip():
-                            uid = f"tbl_{body_counter - 1:04d}_r{r_idx}c{c_idx}_p{len(cell_info['paragraphs'])}"
-                            cell_info["paragraphs"].append(get_para_props(p, uid=uid))
+                        uid = f"tbl_{body_counter - 1:04d}_r{r_idx}c{c_idx}_p{len(cell_info['paragraphs'])}"
+                        cell_info["paragraphs"].append(get_para_props(p, uid=uid))
                     cells_data.append(cell_info)
                 rows_data.append({"height_pt": row_height, "cells": cells_data})
             body.append({"type": "table", "id": tbl_uid, "style": tbl_style,
@@ -283,7 +281,8 @@ ANALYSIS — before writing patches, evaluate EVERY element:
   3. Is the text generic / obviously incomplete?                 → must improve
   4. Is the text factually inconsistent with global_context?     → must correct
   5. Is the text correctly worded for a formal document?         → fix if not
-  6. Does the text belong to a Heading style?                    → SKIP entirely
+  6. Does the text belong to "Heading 1" style?                  → SKIP entirely
+  7. Does the text belong to "Heading 2" or deeper style and contains a placeholder/is empty? → must fill
 
 PATCH FORMAT — return a JSON array, one object per element to change:
   {
@@ -296,7 +295,8 @@ PATCH FORMAT — return a JSON array, one object per element to change:
   }
 
 STRICT RULES:
-  - NEVER patch any element whose style starts with "Heading".
+  - NEVER patch any element whose style is exactly "Heading 1" — that is the section title.
+  - Sub-headings (Heading 2, Heading 3, etc.) MAY be patched ONLY if their text is empty, contains a [placeholder], or is clearly incomplete.
   - NEVER patch any element whose style starts with "TOC" or "Contents" — these are auto-managed by Word's TOC field.
   - NEVER add or prepend section/subsection numbers (e.g. "7.0", "6.9") to element text.
   - NEVER alter ids — copy them verbatim.
@@ -319,7 +319,7 @@ YOUR TASK: Replace the body paragraph text in this section with the content from
 Distribute the reference content naturally across the existing paragraph slots.
 
 STRICT RULES:
-  - NEVER patch elements whose style starts with "Heading".
+  - NEVER patch elements whose style is exactly "Heading 1" — that is the section title.
   - NEVER change or add section/subsection numbers (e.g. "6.9", "8.0") — do NOT emit numbers as text.
   - NEVER add new structural elements, subsection headers, or bullet prefixes not in the reference.
   - NEVER change bold/italic/color/alignment — omit those keys from patches entirely.
@@ -350,8 +350,10 @@ def _semantic_classify_batch(
 
     # Build a catalogue of available sections from the generated content
     section_catalogue = json.dumps(
-        {s.section_name: f"Contains: {', '.join(ss.title or '' for ss in s.get_all_subsections() if ss.title)}"
-         for s in document.sections},
+        {
+            s.section_name: getattr(s, "section_title", None) or s.section_name
+            for s in document.sections
+        },
         indent=2,
     )
     headings_json = json.dumps(headings, indent=2)
@@ -359,7 +361,7 @@ def _semantic_classify_batch(
     prompt = f"""\
 You are classifying document section headings.
 
-Available generated sections (section_name -> content summary):
+Available generated sections (section_name -> section title):
 {section_catalogue}
 
 For each heading below, return zero or more section_names from the catalogue
@@ -390,12 +392,13 @@ def precompute_section_mappings(
 
     Returns ``{heading -> [section_name, ...]}`` for ALL sections.
     """
-    headings = [sec["heading"] for sec in sections]
+    headings = [sec["heading"] for sec in sections if sec["heading"] != "__preamble__"]
     logger.info(
         "classifier: semantic LLM classification for %d heading(s): %s",
         len(headings), headings,
     )
     mapping = _semantic_classify_batch(headings, document, llm_client)
+    mapping["__preamble__"] = []   # preamble = title page / metadata only, never content
     for heading, names in mapping.items():
         if names:
             logger.debug("classifier: '%s' → %s", heading[:50], names)
@@ -449,6 +452,14 @@ def _extract_leading_number(text: str) -> Optional[str]:
 
 
 def split_by_heading1(body: List[dict]) -> List[dict]:
+    # Diagnostic: surface what heading styles this template actually uses
+    all_para_styles = {item.get("style") for item in body if item.get("type") == "paragraph" and item.get("style")}
+    heading_like = sorted(s for s in all_para_styles if "heading" in s.lower())
+    if heading_like:
+        logger.info("template heading styles found: %s", heading_like)
+    else:
+        logger.warning("no heading paragraph styles found in template — section splitting may produce a single large __preamble__")
+
     sections = []
     current = {"heading": "__preamble__", "heading_id": None, "section_number": "0.0", "elements": []}
     h1_counter = 0
@@ -473,6 +484,14 @@ def split_by_heading1(body: List[dict]) -> List[dict]:
 
     if current["elements"]:
         sections.append(current)
+
+    for sec in sections:
+        if len(sec["elements"]) > 80:
+            logger.warning(
+                "section '%s' has %d elements — possible missed heading boundaries",
+                sec["heading"][:60], len(sec["elements"]),
+            )
+
     return sections
 
 
@@ -513,6 +532,44 @@ def flatten_elements(section: dict, section_number: str = "") -> List[dict]:
                         runs_text = "".join(r.get("text", "") for r in p.get("runs", []))
                         flat.append({"id": p["id"], "style": p_style, "text": runs_text, "section_number": current_num})
     return flat
+
+def _split_by_heading2(section: dict) -> List[dict]:
+    """
+    Split a single H1 section into sub-sections at each Heading 2 boundary.
+
+    If H2s are found the original H1 section is REPLACED by its chunks —
+    the caller must NOT also submit the original section.
+    Returns the original section as a single-item list if no H2s are found.
+    """
+    sub_sections: List[dict] = []
+    current: dict = {
+        "heading":        section["heading"],
+        "heading_id":     section["heading_id"],
+        "section_number": section["section_number"],
+        "elements":       [],
+    }
+
+    for item in section["elements"]:
+        is_h2 = item.get("type") == "paragraph" and item.get("style") == "Heading 2"
+        if is_h2:
+            if current["elements"]:
+                sub_sections.append(current)
+            h2_text = "".join(r.get("text", "") for r in item.get("runs", [])).strip()
+            extracted = _extract_leading_number(h2_text)
+            current = {
+                "heading":        h2_text or section["heading"],
+                "heading_id":     item.get("id"),
+                "section_number": extracted or section["section_number"],
+                "elements":       [item],
+            }
+        else:
+            current["elements"].append(item)
+
+    if current["elements"]:
+        sub_sections.append(current)
+
+    # Only substitute if we actually found H2 boundaries — otherwise return original as-is
+    return sub_sections if len(sub_sections) > 1 else [section]
 
 
 # ============================================================================
@@ -608,17 +665,27 @@ def get_all_patches(
         if skipped:
             logger.info("skip_metadata_only_sections=True: skipping %d section(s) with no matched content", skipped)
 
+    # Expand each H1 section into H2 sub-sections for smaller LLM payloads.
+    # Sub-sections inherit the parent H1's classifier mapping.
+    # The original H1 section is replaced — never sent alongside its chunks.
+    expanded: List[tuple[dict, List[str]]] = []
+    for sec in sections_to_process:
+        h1_mapped = section_mappings.get(sec["heading"], [])
+        for sub in _split_by_heading2(sec):
+            expanded.append((sub, h1_mapped))
+    logger.info("parallel LLM calls: %d job(s) across %d section(s)", len(expanded), len(sections_to_process))
+
     with ThreadPoolExecutor(max_workers=6) as executor:
         futures = {
             executor.submit(
                 call_llm_for_section,
-                sec,
+                sub,
                 document,
-                section_mappings.get(sec["heading"]),
+                h1_mapped,
                 llm_client,
                 system_prompt_override,
-            ): sec["heading"]
-            for sec in sections_to_process
+            ): sub["heading"]
+            for sub, h1_mapped in expanded
         }
         for future in as_completed(futures):
             heading = futures[future]
@@ -724,22 +791,18 @@ def build_id_to_para_map(doc) -> dict:
     for child in doc.element.body:
         if child.tag == qn("w:p"):
             p = DocxParagraph(child, doc)
-            if p.text.strip():
-                uid = f"p_{body_counter:04d}"
-                id_map[uid] = p
-                body_counter += 1
+            uid = f"p_{body_counter:04d}"
+            id_map[uid] = p
+            body_counter += 1
         elif child.tag == qn("w:tbl"):
             table = Table(child, doc)
             tbl_idx = body_counter
             body_counter += 1
             for r_idx, row in enumerate(table.rows):
                 for c_idx, cell in enumerate(row.cells):
-                    p_counter = 0
-                    for p in cell.paragraphs:
-                        if p.text.strip():
-                            uid = f"tbl_{tbl_idx:04d}_r{r_idx}c{c_idx}_p{p_counter}"
-                            id_map[uid] = p
-                            p_counter += 1
+                    for p_counter, p in enumerate(cell.paragraphs):
+                        uid = f"tbl_{tbl_idx:04d}_r{r_idx}c{c_idx}_p{p_counter}"
+                        id_map[uid] = p
     return id_map
 
 
