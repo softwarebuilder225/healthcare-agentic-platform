@@ -222,17 +222,13 @@ async def save_content(
     request_data: SaveContentForm,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    content_id: Optional[int] = Query(default=None, description="ID of existing content to update; omit to create new content with a fresh association")
 ):
-    """Save updated content text (stage must be locked by the requesting user).
-    Omit content_id to create new content with a fresh association.
-    """
+    """Save updated content text to the latest content for this stage (stage must be locked by the requesting user)."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
     request_data.deliverable_id = deliverable_id
     request_data.section_id = section_id
     request_data.stage_id = stage_id
-    request_data.content_id = content_id
     return await content_save_handler(request_data, db_t)
 
 
