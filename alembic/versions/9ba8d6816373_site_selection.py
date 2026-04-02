@@ -174,7 +174,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('activity_id', sa.BigInteger(), nullable=False),
 
-        sa.Column('document_type', sa.String(255), nullable=False),
+        sa.Column('document_type', sa.String(255), nullable=True),
         sa.Column('file_name', sa.String(255), nullable=False),
         sa.Column('file_path', sa.String(512), nullable=False),
         sa.Column('file_size', sa.BigInteger()),
@@ -206,7 +206,7 @@ def upgrade() -> None:
 
         sa.Column('title', sa.String(255), nullable=False),
         sa.Column('version_number', sa.Float(), nullable=False),
-        sa.Column('document_type', sa.String(255), nullable=False),
+        sa.Column('document_type', sa.String(255), nullable=True),
         sa.Column('file_name', sa.String(255), nullable=False),
         sa.Column('file_path', sa.String(512), nullable=False),
         sa.Column('file_size', sa.BigInteger()),

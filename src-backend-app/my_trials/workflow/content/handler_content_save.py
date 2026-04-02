@@ -1,7 +1,7 @@
 import logging
 from typing import Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, desc
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -17,14 +17,15 @@ class SaveContentForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
     stage_id        : int = Field(..., description="Stage ID")
-    content_id      : Optional[int] = Field(default=None, description="ID of the StageContent to update; omit to create a new entry")
     content_text    : str = Field(..., description="Updated content text")
     user_id         : Optional[int] = Field(default=None, description="User ID of the requester")
     org_id          : Optional[int] = Field(default=None, description="Organization ID")
 
 
 async def handler(form: SaveContentForm, db: DBSession):
-    """Save updated content text. Stage must be locked by the requesting user."""
+    """Save updated content text to the latest content for this stage.
+    Stage must be locked by the requesting user.
+    """
     try:
         # Load stage
         stage_result = await db.execute(
@@ -63,39 +64,29 @@ async def handler(form: SaveContentForm, db: DBSession):
         if not has_access:
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
-        # Create or update content
-        if form.content_id is None:
-            content = StageContent(
-                section_id=form.section_id,
-                content=form.content_text,
-                created_by=form.user_id,
-                updated_by=form.user_id,
-            )
-            db.add(content)
-            await db.flush()
+        # Resolve latest content via the latest association for this stage
+        assoc_result = await db.execute(
+            select(StageContentAssociation)
+            .where(StageContentAssociation.stage_id == form.stage_id)
+            .order_by(desc(StageContentAssociation.id))
+            .limit(1)
+        )
+        assoc = assoc_result.scalars().first()
+        if not assoc or not assoc.content_id:
+            return StandardResponse(status=ResponseStatus.ERROR, message="No content association found for this stage", data=None)
 
-            assoc = StageContentAssociation(
-                section_id=form.section_id,
-                stage_id=form.stage_id,
-                content_id=content.id,
-                action="start",
-                user_id=form.user_id,
-                is_current=True,
-            )
-            db.add(assoc)
-        else:
-            content_result = await db.execute(
-                select(StageContent).where(StageContent.id == form.content_id)
-            )
-            content = content_result.scalars().first()
-            if not content:
-                return StandardResponse(status=ResponseStatus.ERROR, message="Content not found", data=None)
+        content_result = await db.execute(
+            select(StageContent).where(StageContent.id == assoc.content_id)
+        )
+        content = content_result.scalars().first()
+        if not content:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Content not found", data=None)
 
-            if content.section_id != form.section_id:
-                return StandardResponse(status=ResponseStatus.ERROR, message="Content does not belong to this section", data=None)
+        if content.section_id != form.section_id:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Content does not belong to this section", data=None)
 
-            content.content = form.content_text
-            content.updated_by = form.user_id
+        content.content = form.content_text
+        content.updated_by = form.user_id
 
         await db.commit()
         await db.refresh(content)
@@ -119,23 +110,11 @@ async def handler(form: SaveContentForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    # Update existing content
-    # request = SaveContentForm(
-    #     deliverable_id=17,
-    #     section_id=22,
-    #     stage_id=1,
-    #     content_id=1,
-    #     content_text='Test content',
-    #     user_id=1,
-    #     org_id=1
-    # )
-
-    # Create new content (omit content_id)
     request = SaveContentForm(
-        deliverable_id=5,
-        section_id=36,
-        stage_id=51,
-        content_text='<p>New content</p>',
+        deliverable_id=6,
+        section_id=49,
+        stage_id=84,
+        content_text='<p>New content -- new content -- added and tested -- </p>',
         user_id=33,
         org_id=1
     )
