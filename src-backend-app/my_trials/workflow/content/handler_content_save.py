@@ -6,7 +6,7 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
-from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation
+from common.sqlalchemy_models.my_trials._main.workflow import StageContent
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
@@ -17,7 +17,7 @@ class SaveContentForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
     stage_id        : int = Field(..., description="Stage ID")
-    content_id      : Optional[int] = Field(default=None, description="ID of the StageContent to update; omit to create a new entry")
+    content_id      : int = Field(..., description="ID of the StageContent to update; omit to create a new entry")
     content_text    : str = Field(..., description="Updated content text")
     user_id         : Optional[int] = Field(default=None, description="User ID of the requester")
     org_id          : Optional[int] = Field(default=None, description="Organization ID")
@@ -63,39 +63,19 @@ async def handler(form: SaveContentForm, db: DBSession):
         if not has_access:
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
-        # Create or update content
-        if form.content_id is None:
-            content = StageContent(
-                section_id=form.section_id,
-                content=form.content_text,
-                created_by=form.user_id,
-                updated_by=form.user_id,
-            )
-            db.add(content)
-            await db.flush()
+        # Update existing content
+        content_result = await db.execute(
+            select(StageContent).where(StageContent.id == form.content_id)
+        )
+        content = content_result.scalars().first()
+        if not content:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Content not found", data=None)
 
-            assoc = StageContentAssociation(
-                section_id=form.section_id,
-                stage_id=form.stage_id,
-                content_id=content.id,
-                action="start",
-                user_id=form.user_id,
-                is_current=True,
-            )
-            db.add(assoc)
-        else:
-            content_result = await db.execute(
-                select(StageContent).where(StageContent.id == form.content_id)
-            )
-            content = content_result.scalars().first()
-            if not content:
-                return StandardResponse(status=ResponseStatus.ERROR, message="Content not found", data=None)
+        if content.section_id != form.section_id:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Content does not belong to this section", data=None)
 
-            if content.section_id != form.section_id:
-                return StandardResponse(status=ResponseStatus.ERROR, message="Content does not belong to this section", data=None)
-
-            content.content = form.content_text
-            content.updated_by = form.user_id
+        content.content = form.content_text
+        content.updated_by = form.user_id
 
         await db.commit()
         await db.refresh(content)
@@ -119,22 +99,11 @@ async def handler(form: SaveContentForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    # Update existing content
-    # request = SaveContentForm(
-    #     deliverable_id=17,
-    #     section_id=22,
-    #     stage_id=1,
-    #     content_id=1,
-    #     content_text='Test content',
-    #     user_id=1,
-    #     org_id=1
-    # )
-
-    # Create new content (omit content_id)
     request = SaveContentForm(
-        deliverable_id=5,
-        section_id=36,
-        stage_id=51,
+        deliverable_id=6,
+        section_id=48,
+        stage_id=81,
+        content_id=61,
         content_text='<p>New content</p>',
         user_id=33,
         org_id=1
