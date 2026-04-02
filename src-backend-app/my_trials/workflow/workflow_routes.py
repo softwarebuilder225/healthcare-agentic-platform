@@ -213,20 +213,18 @@ async def get_content_detail(
     return await content_get_handler(request_data, db_t)
 
 
-@workflow_router.put("/approval/content/save/{deliverable_id}/{section_id}/{stage_id}")
+@workflow_router.put("/approval/content/save/{deliverable_id}/{section_id}/{stage_id}/{content_id}")
 async def save_content(
     user_context: CurrentUserContext,
     deliverable_id: int,
     section_id: int,
     stage_id: int,
+    content_id: int,
     request_data: SaveContentForm,
     db_m: WebsiteDB,
     db_t: PortalDB,
-    content_id: Optional[int] = Query(default=None, description="ID of existing content to update; omit to create new content with a fresh association")
 ):
-    """Save updated content text (stage must be locked by the requesting user).
-    Omit content_id to create new content with a fresh association.
-    """
+    """Save updated content text (stage must be locked by the requesting user)."""
     request_data.user_id = user_context['user_id']
     request_data.org_id = user_context['active_org_id']
     request_data.deliverable_id = deliverable_id
