@@ -1,12 +1,12 @@
 import logging
 from typing import Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, desc
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialStage
-from common.sqlalchemy_models.my_trials._main.workflow import StageContent
+from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
 
@@ -17,14 +17,15 @@ class SaveContentForm(BaseModel):
     deliverable_id  : int = Field(..., description="Deliverable ID")
     section_id      : int = Field(..., description="Section ID")
     stage_id        : int = Field(..., description="Stage ID")
-    content_id      : int = Field(..., description="ID of the StageContent to update; omit to create a new entry")
     content_text    : str = Field(..., description="Updated content text")
     user_id         : Optional[int] = Field(default=None, description="User ID of the requester")
     org_id          : Optional[int] = Field(default=None, description="Organization ID")
 
 
 async def handler(form: SaveContentForm, db: DBSession):
-    """Save updated content text. Stage must be locked by the requesting user."""
+    """Save updated content text to the latest content for this stage.
+    Stage must be locked by the requesting user.
+    """
     try:
         # Load stage
         stage_result = await db.execute(
@@ -63,9 +64,19 @@ async def handler(form: SaveContentForm, db: DBSession):
         if not has_access:
             return StandardResponse(status=ResponseStatus.ERROR, message="Access denied to this stage", data=None)
 
-        # Update existing content
+        # Resolve latest content via the latest association for this stage
+        assoc_result = await db.execute(
+            select(StageContentAssociation)
+            .where(StageContentAssociation.stage_id == form.stage_id)
+            .order_by(desc(StageContentAssociation.id))
+            .limit(1)
+        )
+        assoc = assoc_result.scalars().first()
+        if not assoc or not assoc.content_id:
+            return StandardResponse(status=ResponseStatus.ERROR, message="No content association found for this stage", data=None)
+
         content_result = await db.execute(
-            select(StageContent).where(StageContent.id == form.content_id)
+            select(StageContent).where(StageContent.id == assoc.content_id)
         )
         content = content_result.scalars().first()
         if not content:
@@ -101,10 +112,9 @@ if __name__ == "__main__":
 
     request = SaveContentForm(
         deliverable_id=6,
-        section_id=48,
-        stage_id=81,
-        content_id=61,
-        content_text='<p>New content</p>',
+        section_id=49,
+        stage_id=84,
+        content_text='<p>New content -- new content -- added and tested -- </p>',
         user_id=33,
         org_id=1
     )
