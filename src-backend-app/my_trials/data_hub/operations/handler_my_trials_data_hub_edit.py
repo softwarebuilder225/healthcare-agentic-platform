@@ -56,17 +56,18 @@ async def handler(form: EditDataHubItemForm, db: DBSession):
 			if form.associated_deliverable_ids is not None:
 				existing_q = select(MyTrialDataHubAssociations).where(
 					MyTrialDataHubAssociations.data_hub_id == item.id,
-					MyTrialDataHubAssociations.module_id == None
+					MyTrialDataHubAssociations.deliverable_id != None
 				)
 				existing = (await db.execute(existing_q)).scalars().all()
 				current_ids = {a.deliverable_id for a in existing}
 
 				target_ids = set(form.associated_deliverable_ids or [])
+				deliverable_map = {}
 				if target_ids:
 					deliverables_q = select(MyTrialDeliverable).where(MyTrialDeliverable.id.in_(list(target_ids)))
 					deliverables = (await db.execute(deliverables_q)).scalars().all()
-					valid_ids = {d.id for d in deliverables}
-					target_ids = target_ids & valid_ids
+					deliverable_map = {d.id: d for d in deliverables}
+					target_ids = target_ids & deliverable_map.keys()
 
 				to_delete = current_ids - target_ids
 				if to_delete:
@@ -76,14 +77,19 @@ async def handler(form: EditDataHubItemForm, db: DBSession):
 
 				to_add = target_ids - current_ids
 				for d_id in to_add:
-					db.add(MyTrialDataHubAssociations(data_hub_id=item.id, deliverable_id=d_id))
+					d = deliverable_map[d_id]
+					db.add(MyTrialDataHubAssociations(
+						data_hub_id=item.id,
+						trial_id=d.trial_id,
+						module_id=d.module_id,
+						deliverable_id=d_id
+					))
 
 			# Sync module associations
 			if form.associated_module_ids is not None:
 				existing_q = select(MyTrialDataHubAssociations).where(
 					MyTrialDataHubAssociations.data_hub_id == item.id,
-					MyTrialDataHubAssociations.deliverable_id == None,
-					MyTrialDataHubAssociations.trial_id == None
+					MyTrialDataHubAssociations.module_id != None
 				)
 				existing = (await db.execute(existing_q)).scalars().all()
 				current_ids = {a.module_id for a in existing}
