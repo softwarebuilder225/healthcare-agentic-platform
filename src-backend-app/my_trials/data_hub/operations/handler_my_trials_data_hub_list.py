@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
+from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
@@ -30,8 +31,7 @@ class ListDataHubItemsForm(BaseModel):
 	associated_deliverable_id: Optional[int] = Field(None, description="Filter by associated deliverable ID")
 	associated_module_id: Optional[int] = Field(None, description="Filter by associated module ID")
 	associated_trial_id: Optional[int] = Field(None, description="Filter by associated trial ID")
-	page: int = Field(1, ge=1)
-	page_size: int = Field(25, ge=1, le=200)
+	pagination: PaginationRequest = Field(default_factory=PaginationRequest)
 
 
 class DataHubItemResponse(BaseModel):
@@ -193,8 +193,10 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 
 		# ── Step 4: Paginate the filtered result ──────────────────────────
 		total_items = len(items)
-		offset = (form.page - 1) * form.page_size
-		items = items[offset:offset + form.page_size]
+		page = form.pagination.page
+		limit = form.pagination.limit
+		offset = page * limit
+		items = items[offset:offset + limit]
 
 		# ── Step 5: Build association summary for the page ────────────────
 		# Build association summary
@@ -245,7 +247,6 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 			data={
 				"org_id": form.org_id,
 				"my_trials_id": form.my_trials_id,
-				"total_items": total_items,
 				"items": [
 					{
 						**r.model_dump(),
@@ -258,8 +259,11 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 					}
 					for idx, r in enumerate(responses)
 				],
-				"page": form.page,
-				"page_size": form.page_size
+				"pagination": get_pagination_dict(
+					total_count=total_items,
+					page=page,
+					limit=limit
+				)
 			}
 		)
 	except Exception as e:
@@ -274,12 +278,11 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
-	req = ListDataHubItemsForm(user_id=1, 
-							org_id=1, 
-							my_trials_id=5,
-							page=1, 
-							page_size=10, 
-							associated_deliverable_id=None)
+	req = ListDataHubItemsForm(user_id=1,
+							org_id=1,
+							my_trials_id=1,
+							associated_deliverable_id=None,
+							pagination=PaginationRequest(page=0, limit=10))
 
 	result = test_handler(handler, req, stage='dev', db='t')
 	print(result)

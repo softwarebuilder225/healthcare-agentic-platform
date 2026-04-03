@@ -33,8 +33,8 @@ async def list_data_hub_items(
     search: Optional[str] = Query(None),
     tags: Optional[List[str]] = Query(None, alias="tags[]"),
     associated_deliverable_id: Optional[int] = Query(None),
-    page: int = Query(1),
-    page_size: int = Query(25),
+    page: int = Query(0),
+    limit: int = Query(25),
 ):
     form = ListDataHubItemsForm(
         user_id=user_context['user_id'],
@@ -46,8 +46,7 @@ async def list_data_hub_items(
         search=search,
         tags=tags,
         associated_deliverable_id=associated_deliverable_id,
-        page=page,
-        page_size=page_size,
+        pagination={"page": page, "limit": limit},
     )
     return await list_data_hub_handler(form, db_t)
 
