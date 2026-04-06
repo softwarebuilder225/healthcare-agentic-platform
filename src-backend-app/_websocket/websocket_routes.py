@@ -69,7 +69,17 @@ async def unified_websocket(
             websocket_manager.disconnect(connection_id)
             return
         
-        current_user = decode_token(kitsa_access_token)
+        try:
+            current_user = decode_token(kitsa_access_token)
+        except Exception as token_err:
+            # Covers old HS256 tokens (no kid), expired tokens, signature failures, etc.
+            logger.warning(f"WebSocket token invalid for connection {connection_id}: {token_err}")
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='Invalid or expired token - please log in again')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
         if not current_user or not current_user.get('sub'):
             await websocket_manager.send_message(
                 connection_id,
