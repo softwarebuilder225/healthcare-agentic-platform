@@ -108,11 +108,35 @@ class fastapi_stack(Stack):
         # ADD IAM POLICIES
         # --------------------------------------------------------------
 
-        # Define the IAM policy statement for ssm:GetParameter
+        # Define the IAM policy statement for ssm:GetParameter / ssm:GetParameters
+        # (get_parameters() batches multiple params in one call — plural form required)
         policy_ssm_parameter_access = _iam.PolicyStatement(
-            actions = ["ssm:GetParameter"],
+            actions = ["ssm:GetParameter", "ssm:GetParameters"],
             effect = _iam.Effect.ALLOW,
             resources = ["arn:aws:ssm:"+env_region+":"+env_account+":parameter/*"]
+        )
+
+        # KMS permissions for JWT signing (RS256 via KMS)
+        # IAM KMS policies must reference key ARNs, not alias ARNs — alias ARNs are
+        # only valid for IAM actions that operate on the alias itself (kms:CreateAlias etc.).
+        # For cryptographic operations (Sign/GetPublicKey/DescribeKey) we use resource="*"
+        # and scope the grant with kms:ResourceAliases so only our JWT keys are covered.
+        policy_kms_jwt_access = _iam.PolicyStatement(
+            actions = [
+                "kms:Sign",
+                "kms:GetPublicKey",
+                "kms:DescribeKey",
+            ],
+            effect = _iam.Effect.ALLOW,
+            resources = ["*"],
+            conditions = {
+                "ForAnyValue:StringLike": {
+                    "kms:ResourceAliases": [
+                        f"alias/{project_name}-{stage}-jwt-current",
+                        f"alias/{project_name}-{stage}-jwt-previous",
+                    ]
+                }
+            }
         )
 
         policy_secret_access = _iam.PolicyStatement(
@@ -179,6 +203,7 @@ class fastapi_stack(Stack):
 
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_kms_jwt_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ses_email_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
