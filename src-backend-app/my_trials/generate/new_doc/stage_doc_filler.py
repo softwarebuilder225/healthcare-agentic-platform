@@ -248,12 +248,12 @@ def markdown_to_runs(text: str) -> list[dict]:
         if bold_italic:
             runs.append({"text": bold_italic, "bold": True,  "italic": True})
         elif bold1 or bold2:
-            runs.append({"text": bold1 or bold2, "bold": True, "italic": False})
+            runs.append({"text": bold1 or bold2, "bold": True})
         elif italic1 or italic2:
-            runs.append({"text": italic1 or italic2, "bold": False, "italic": True})
+            runs.append({"text": italic1 or italic2, "italic": True})
         elif plain:
-            runs.append({"text": plain, "bold": False, "italic": False})
-    return runs or [{"text": text, "bold": False, "italic": False}]
+            runs.append({"text": plain})
+    return runs or [{"text": text}]
 
 
 # ============================================================================
@@ -286,13 +286,20 @@ ANALYSIS — before writing patches, evaluate EVERY element:
 
 PATCH FORMAT — return a JSON array, one object per element to change:
   {
-    "id"    : "<exact id from input>",
-    "text"  : "<new text; use **bold**, *italic*, ***bold-italic***; \\n for line breaks>"
-    "bold"   : true | false,
-    "italic" : true | false,
-    "align"  : "left" | "center" | "right" | "justify",
-    "color"  : "#rrggbb"
+    "id"        : "<exact id from input>",
+    "text"      : "<new text; use **bold**, *italic*, ***bold-italic***; \\n for line breaks>",
+    "bold"      : true | false,
+    "italic"    : true | false,
+    "align"     : "left" | "center" | "right" | "justify",
+    "color"     : "#rrggbb",
+    "uncertain" : true
   }
+
+  Set "uncertain": true when:
+    - You used [TBD] because the value is missing from global_context.
+    - The value is an inference or best-guess that a human reviewer should verify.
+    - The text contains a placeholder you could not confidently replace.
+  Omit "uncertain" (or set false) when the text is definitively known from global_context.
 
 STRICT RULES:
   - NEVER patch any element whose style is exactly "Heading 1" — that is the section title.
@@ -824,8 +831,10 @@ def apply_patches(doc, patches: dict):
             continue
 
         text      = patch.get("text", para.text)
-        bold      = patch.get("bold")
-        italic    = patch.get("italic")
+        # Never override bold/italic on heading paragraphs — those are set by the style
+        is_heading = para_style in HEADING_STYLES
+        bold      = None if is_heading else patch.get("bold")
+        italic    = None if is_heading else patch.get("italic")
         align     = patch.get("align")
         color     = patch.get("color")
         highlight = patch.get("uncertain", False)
