@@ -137,24 +137,66 @@ async def initialize_agent_available_tools(
     db: DBSession,
     config: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Upsert AgentAvailableTools rows from agent_available_tools_init.json"""
+    """
+    Upsert AgentAvailableTools rows from agent_available_tools_init.json.
+
+    Supports both tool assignments (target_type='tool') and agent delegations
+    (target_type='agent'). JSON format:
+      {
+        "agent_id": "protocol_orchestrator",
+        "tools": [{"tool_id": "kb_search", "sequence_order": 1}],
+        "agents": [{"target_agent_id": "csr_orchestrator", "sequence_order": 10, "delegation_config": {...}}]
+      }
+    """
     results = []
     for agent_entry in config:
         agent_id = agent_entry["agent_id"]
+
+        # Process tool assignments
         for tool_entry in agent_entry.get("tools", []):
             tool_id = tool_entry["tool_id"]
             row = {
                 "agent_id": agent_id,
+                "target_type": "tool",
                 "tool_id": tool_id,
+                "target_agent_id": None,
                 "sequence_order": tool_entry.get("sequence_order", 0),
+                "delegation_config": {},
             }
             stmt = insert(AgentAvailableTools).values(row).on_conflict_do_update(
-                index_elements=["agent_id", "tool_id"],
-                set_={k: v for k, v in row.items() if k not in ("agent_id", "tool_id")},
+                constraint="uix_agent_tool",
+                set_={
+                    "sequence_order": row["sequence_order"],
+                    "delegation_config": row["delegation_config"],
+                },
             )
             await db.execute(stmt)
-            logger.info(f"Upserted AgentAvailableTools {agent_id} -> {tool_id}")
-            results.append({"agent_id": agent_id, "tool_id": tool_id, "action": "upserted"})
+            logger.info(f"Upserted AgentAvailableTools {agent_id} -> tool:{tool_id}")
+            results.append({"agent_id": agent_id, "tool_id": tool_id, "target_type": "tool", "action": "upserted"})
+
+        # Process agent delegations
+        for agent_delegation in agent_entry.get("agents", []):
+            target_agent_id = agent_delegation["target_agent_id"]
+            delegation_config = agent_delegation.get("delegation_config", {})
+            row = {
+                "agent_id": agent_id,
+                "target_type": "agent",
+                "tool_id": None,
+                "target_agent_id": target_agent_id,
+                "sequence_order": agent_delegation.get("sequence_order", 0),
+                "delegation_config": delegation_config,
+            }
+            stmt = insert(AgentAvailableTools).values(row).on_conflict_do_update(
+                constraint="uix_agent_agent",
+                set_={
+                    "sequence_order": row["sequence_order"],
+                    "delegation_config": row["delegation_config"],
+                },
+            )
+            await db.execute(stmt)
+            logger.info(f"Upserted AgentAvailableTools {agent_id} -> agent:{target_agent_id}")
+            results.append({"agent_id": agent_id, "target_agent_id": target_agent_id, "target_type": "agent", "action": "upserted"})
+
     return results
 
 

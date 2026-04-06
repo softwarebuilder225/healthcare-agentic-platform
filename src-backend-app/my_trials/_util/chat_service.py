@@ -78,6 +78,7 @@ from my_trials._util.utils_conversation_summary      import trigger_background_s
 from common.utils.utils_logging             import logger, log_agent_result
 from common.utils.util_ml                   import build_model_settings
 from common.models.my_trials.chat_models import MessageType
+from common.cache.conversation_cache import ConversationCache, message_to_cache_dict, SESS_SCORE_OFFSET
 
 
 class ChatService:
@@ -160,7 +161,7 @@ class ChatService:
         
         # Send initial greeting message
         try:
-            await self._send_initial_message(conversation.id, section_name, section_description, section_uq_id, agent_id)
+            await self._send_initial_message(conversation.id, section_id, section_name, section_description, section_uq_id, agent_id)
             
             # Mark conversation as active now that initialization is complete
             from sqlalchemy import update
@@ -173,6 +174,35 @@ class ChatService:
             
             # Commit status change
             await self.db_session.commit()
+
+            # Warm Redis with the initial greeting so subsequent tab opens
+            # are served from cache without a DB query.
+            try:
+                from common.cache.redis_config import get_redis_client
+                _redis = await get_redis_client()
+                if _redis:
+                    _cache = ConversationCache(_redis)
+                    _result = await get_messages_paginated(
+                        self.db_session, conversation.id, limit=1
+                    )
+                    _meta = {
+                        "status": "active",
+                        "title": conversation.title,
+                        "message_count": 1,
+                        "total_tokens": 0,
+                        "section_id": section_id,
+                        "user_id": self.user_id,
+                        "deliverable_id": self.deliverable_id,
+                        "agent_id": agent_id,
+                    }
+                    await _cache.warm_from_db(
+                        conversation.id, _meta, _result.get("messages", [])
+                    )
+            except Exception as _warm_err:
+                logger.warning(
+                    "Failed to warm Redis for new conversation %d: %s",
+                    conversation.id, _warm_err,
+                )
             
         except Exception as e:
             logger.error(f"Failed to initialize conversation {conversation.id}: {e}")
@@ -206,25 +236,73 @@ class ChatService:
         before_timestamp: Optional[datetime] = None
     ) -> Dict[str, Any]:
         """
-        Get conversation messages with pagination
-        
-        Args:
-            conversation_id: Conversation ID
-            limit: Number of messages to return
-            before_timestamp: Get messages before this timestamp
-            
-        Returns:
-            Dict with messages and pagination info
+        Get conversation messages with pagination.
+
+        Redis-first for the initial load (before_timestamp=None):
+          - Cache hit  → return from Redis sorted set (no DB query).
+          - Cache miss → load from DB, warm Redis, return DB result.
+        Pagination (before_timestamp set) always goes to DB so that older
+        messages outside the Redis window are still accessible.
         """
-        # Validate access
-        conversation = await validate_conversation_access(
+        # Validate access (lightweight DB row check)
+        await validate_conversation_access(
             self.db_session, conversation_id, self.user_id
         )
 
-        # Get paginated messages
-        return await get_messages_paginated(
+        # --- Redis-first path (initial / most-recent load only) ---
+        if before_timestamp is None:
+            try:
+                from common.cache.redis_config import get_redis_client
+                redis = await get_redis_client()
+                if redis:
+                    cache = ConversationCache(redis)
+                    cached = await cache.get_messages(conversation_id, limit=limit)
+                    if cached is not None:
+                        logger.debug(
+                            "get_conversation_messages(%d): Redis hit (%d msgs)",
+                            conversation_id, len(cached.get("messages", [])),
+                        )
+                        return cached
+            except Exception as _cache_err:
+                logger.warning(
+                    "get_conversation_messages(%d): Redis read failed, falling back to DB: %s",
+                    conversation_id, _cache_err,
+                )
+
+        # --- DB fallback ---
+        result = await get_messages_paginated(
             self.db_session, conversation_id, limit, before_timestamp
         )
+
+        # Warm Redis on initial-load miss so subsequent accesses are cache hits
+        if before_timestamp is None:
+            try:
+                from common.cache.redis_config import get_redis_client
+                redis = await get_redis_client()
+                if redis:
+                    cache = ConversationCache(redis)
+                    conv = await get_conversation_by_id(self.db_session, conversation_id)
+                    if conv:
+                        meta = {
+                            "status": conv.status.value if hasattr(conv.status, "value") else str(conv.status),
+                            "title": conv.title,
+                            "message_count": conv.message_count,
+                            "total_tokens": conv.total_tokens or 0,
+                            "section_id": conv.section_id,
+                            "user_id": conv.user_id,
+                            "deliverable_id": conv.deliverable_id,
+                            "agent_id": conv.agent_id,
+                        }
+                        await cache.warm_from_db(
+                            conversation_id, meta, result.get("messages", [])
+                        )
+            except Exception as _warm_err:
+                logger.warning(
+                    "get_conversation_messages(%d): Redis warm failed: %s",
+                    conversation_id, _warm_err,
+                )
+
+        return result
 
     async def send_message_with_tools_streaming_using_ag_ui(
         self,
@@ -259,7 +337,8 @@ class ChatService:
         """
         import json
         from starlette.requests import Request
-        from _agents._base import create_orchestrator_with_config, ORCHESTRATOR_UTILITY_TOOL_NAMES, TOOL_NAME_FOLLOW_UP_QUESTIONS
+        from _agents._orchestrator import create_orchestrator_with_config
+        from _agents._constants import ORCHESTRATOR_UTILITY_TOOL_NAMES, TOOL_NAME_FOLLOW_UP_QUESTIONS
         from _agents.utils_citations import extract_inline_citations
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from pydantic_ai.ui.ag_ui import AGUIAdapter
@@ -273,7 +352,7 @@ class ChatService:
             conversation.section.agent_id, self.db_session
         )
 
-        # Build lookup: tool_name → friendly display label (for AG-UI events)
+        # Build lookup: tool_name/agent_name → friendly display label (for AG-UI events)
         _agent_tools = await cached_agent_service.get_agent_tools(
             conversation.section.agent_id, self.db_session
         )
@@ -282,6 +361,13 @@ class ChatService:
             for t in _agent_tools
             if t.display_name
         }
+        # Include sub-agent display names so SUBAGENT events get friendly labels
+        _sub_agents = await cached_agent_service.get_agent_sub_agents(
+            conversation.section.agent_id, self.db_session
+        )
+        for sa in _sub_agents:
+            if sa.display_name:
+                tool_display_names[sa.agent_type] = sa.display_name
 
         kb_service = KnowledgeBaseService(
             self.db_session,
@@ -312,14 +398,17 @@ class ChatService:
                 logger.warning("Failed to capture run usage: %s", exc)
 
         # ws_send callback --------------------------------------------------
-        # Specialist sub-agents call this to stream their output in real time.
-        # We also accumulate each event as a TurnPart for DB storage.
-        # tool_name is stored as the friendly display name (falls back to raw id).
-        _streamed_specialist_tools: set = set()  # display names of tools whose deltas were forwarded
+        # Specialist sub-agents and delegated sub-agents call this to stream
+        # their output in real time. We accumulate each event as a TurnPart
+        # for DB storage. tool_name/agent_name is stored as the friendly
+        # display name (falls back to raw id).
+        _streamed_capability_tools: set = set()  # display names whose deltas were forwarded
 
         async def _ws_send(event: dict) -> None:
             nonlocal assistant_text
             event_type = event.get("type")
+
+            # --- Specialist tool events ---
             if event_type == "SPECIALIST_TOOL_CALL":
                 raw_name = event.get("tool_name")
                 agent_parts.append(TurnPart(
@@ -328,15 +417,12 @@ class ChatService:
                     tool_name=tool_display_names.get(raw_name, raw_name),
                 ))
             elif event_type == "SPECIALIST_TEXT_DELTA":
-                # Stream specialist output in real-time via direct WS send.
-                # Accumulate into assistant_text so DB persistence is correct.
-                # Mark this tool as streamed so TOOL_CALL_RESULT is not re-emitted.
                 raw_name = event.get("tool_name")
                 display_name = tool_display_names.get(raw_name, raw_name)
                 delta = event.get("delta", "")
                 if delta:
                     assistant_text += delta
-                    _streamed_specialist_tools.add(display_name)
+                    _streamed_capability_tools.add(display_name)
                     if direct_ws_send:
                         await direct_ws_send({"type": "TEXT_MESSAGE_CONTENT", "delta": delta})
             elif event_type == "SPECIALIST_TOOL_RESULT":
@@ -347,8 +433,37 @@ class ChatService:
                     tool_name=tool_display_names.get(raw_name, raw_name),
                 ))
 
+            # --- Sub-agent delegation events ---
+            elif event_type == "SUBAGENT_TOOL_CALL":
+                agent_name = event.get("agent_name", "")
+                display_name = tool_display_names.get(agent_name, agent_name)
+                agent_parts.append(TurnPart(
+                    message_type=MessageType.TOOL_CALL,
+                    content=event.get("query", ""),
+                    tool_name=display_name,
+                ))
+            elif event_type == "SUBAGENT_TEXT_DELTA":
+                agent_name = event.get("agent_name", "")
+                display_name = tool_display_names.get(agent_name, agent_name)
+                delta = event.get("delta", "")
+                if delta:
+                    assistant_text += delta
+                    _streamed_capability_tools.add(display_name)
+                    if direct_ws_send:
+                        await direct_ws_send({"type": "TEXT_MESSAGE_CONTENT", "delta": delta})
+            elif event_type == "SUBAGENT_TOOL_RESULT":
+                agent_name = event.get("agent_name", "")
+                display_name = tool_display_names.get(agent_name, agent_name)
+                agent_parts.append(TurnPart(
+                    message_type=MessageType.TOOL_RESULT,
+                    content=event.get("content", ""),
+                    tool_name=display_name,
+                ))
+
         # Build orchestrator with ws_send -----------------------------------
-        agent, deps = await create_orchestrator_with_config(
+        # Pass user_message for adaptive tool loading (Haiku pre-classification)
+        from _agents._orchestrator import estimate_output_budget
+        agent, deps, query_intent = await create_orchestrator_with_config(
             config=config,
             db_session=self.db_session,
             deliverable_id=self.deliverable_id,
@@ -357,44 +472,89 @@ class ChatService:
             conversation_id=conversation_id,
             knowledge_base_service=kb_service,
             ws_send=_ws_send,
+            user_message=message,
+        )
+
+        # Dynamic output token budgeting based on intent classification
+        needs_specialist = query_intent.needs_specialist if query_intent else True
+        output_budget = estimate_output_budget(
+            message, needs_specialist, default_max=config.max_output_tokens or 8000,
         )
 
         usage_limits = UsageLimits(tool_calls_limit=10)
         model_settings = build_model_settings(
             model_path=config.model_path,
-            max_output_tokens=config.max_output_tokens,
+            max_output_tokens=output_budget,
             temperature=config.temperature,
             thinking_budget_tokens=config.thinking_budget_tokens,
         )
         logger.info(
-            "Running agent max_output_tokens=%s temperature=%s thinking=%s",
+            "Running agent max_output_tokens=%s (budget=%s) temperature=%s thinking=%s specialist=%s",
             config.max_output_tokens,
+            output_budget,
             model_settings.get("temperature"),
             config.thinking_budget_tokens or "off",
+            needs_specialist,
         )
 
-        # Eagerly commit the user message so it is visible in DB immediately.
-        # A page refresh during streaming will show the user's question via
-        # the normal history load — no special frontend handling needed.
+        # Write the user message to Redis immediately so it is visible to all
+        # tabs before streaming starts.  A synchronous DB commit is no longer
+        # needed here — DB persistence happens asynchronously in _bg_persist_turn
+        # after streaming completes.
         import uuid as _uuid_mod
-        from common.sqlalchemy_models.my_trials._agent.chat import Conversation as _Conversation
+        import datetime as _dt
+        from common.utils.util_ml import estimate_appr_token_count
         _turn_group_id = str(_uuid_mod.uuid4())
-        _user_msg = await build_message(
-            conversation_id=conversation_id,
-            role='user',
-            content=message,
-            model_id=config.model_id,
-            message_type=MessageType.USER_INPUT,
-            sequence_order=0,
-            turn_group_id=_turn_group_id,
-        )
-        self.db_session.add(_user_msg)
-        await self.db_session.execute(
-            _Conversation.__table__.update()
-            .where(_Conversation.__table__.c.id == conversation_id)
-            .values(message_count=_Conversation.__table__.c.message_count + 1)
-        )
-        await self.db_session.commit()
+        _user_token_count = estimate_appr_token_count(message)
+        _user_msg_dict = {
+            "id": None,  # assigned after background DB persist
+            "type": "message",
+            "role": "user",
+            "content": message,
+            "message_type": MessageType.USER_INPUT,
+            "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+            "token_count": _user_token_count,
+            "metadata": {},
+            "turn_group_id": _turn_group_id,
+            "tool_name": None,
+            "sequence_order": 0,
+        }
+        _redis_write_ok = False
+        _cache_ref: Optional[ConversationCache] = None
+        try:
+            from common.cache.redis_config import get_redis_client
+            _redis_client = await get_redis_client()
+            if _redis_client:
+                _cache_ref = ConversationCache(_redis_client)
+                _redis_write_ok = await _cache_ref.add_message(conversation_id, _user_msg_dict)
+                if _redis_write_ok:
+                    await _cache_ref.update_status(conversation_id, "in_progress")
+        except Exception as _cache_write_err:
+            logger.warning("Could not write user message to Redis: %s", _cache_write_err)
+
+        if not _redis_write_ok:
+            # Redis unavailable — fall back to eager synchronous DB commit
+            logger.info(
+                "Redis unavailable for conversation %d — falling back to eager DB commit",
+                conversation_id,
+            )
+            from common.sqlalchemy_models.my_trials._agent.chat import Conversation as _Conversation
+            _user_msg_obj = await build_message(
+                conversation_id=conversation_id,
+                role="user",
+                content=message,
+                model_id=config.model_id,
+                message_type=MessageType.USER_INPUT,
+                sequence_order=0,
+                turn_group_id=_turn_group_id,
+            )
+            self.db_session.add(_user_msg_obj)
+            await self.db_session.execute(
+                _Conversation.__table__.update()
+                .where(_Conversation.__table__.c.id == conversation_id)
+                .values(message_count=_Conversation.__table__.c.message_count + 1)
+            )
+            await self.db_session.commit()
 
         # AGUIAdapter request -----------------------------------------------
         messages_payload = [{"id": f"msg-{conversation_id}", "role": "user", "content": message}]
@@ -490,7 +650,7 @@ class ChatService:
                                 event = {**event, "toolCallDisplayName": tool_name}
                             if (
                                 tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES
-                                and tool_name not in _streamed_specialist_tools
+                                and tool_name not in _streamed_capability_tools
                                 and isinstance(tool_result, str)
                                 and tool_result
                             ):
@@ -527,10 +687,17 @@ class ChatService:
                 ))
                 _thinking_chunks.clear()
 
-            # Apply token counts from completed run
+            # Apply token counts from completed run.
+            # If the model doesn't report output_tokens (e.g., some Bedrock models),
+            # estimate from the accumulated text to keep conversation token accounting accurate.
             if _run_usage:
                 usage = _run_usage[0]
                 output_token_count = usage.output_tokens or None
+
+            if not output_token_count and assistant_text:
+                from common.utils.util_ml import estimate_appr_token_count
+                output_token_count = estimate_appr_token_count(assistant_text)
+                logger.info("Output tokens estimated from text: %d", output_token_count)
 
             logger.info("Streaming complete: %d chars accumulated, output_tokens=%s", len(assistant_text), output_token_count)
 
@@ -554,8 +721,8 @@ class ChatService:
                 "follow_up_questions": follow_up_questions,
             }
 
-            # Persist -------------------------------------------------------
-            messages = build_turn_messages(
+            # Build turn messages (in-memory, not yet in DB) ----------------
+            turn_messages = build_turn_messages(
                 conversation_id=conversation_id,
                 user_content=message,
                 model_id=config.model_id,
@@ -566,15 +733,63 @@ class ChatService:
                 turn_group_id=_turn_group_id,
                 include_user_message=False,
             )
-            await commit_turn(
-                self.db_session,
-                conversation_id=conversation_id,
-                messages=messages,
-                event_buffer=event_buffer,
-            )
 
-            trigger_background_summarization(
-                self.deliverable_id, conversation_id, conversation.section_id,
+            # Write agent turn to Redis immediately so all tabs see the
+            # completed response before any DB round-trip.
+            if _cache_ref is not None:
+                try:
+                    agent_cache_dicts = [message_to_cache_dict(m) for m in turn_messages]
+                    await _cache_ref.add_messages_bulk(conversation_id, agent_cache_dicts)
+                    await _cache_ref.update_status(conversation_id, "active")
+                except Exception as _turn_cache_err:
+                    logger.warning(
+                        "Failed to write turn messages to Redis for conversation %d: %s",
+                        conversation_id, _turn_cache_err,
+                    )
+
+            # Persist to DB asynchronously (non-blocking background task).
+            # Also clears the Redis messages cache so the next load re-warms
+            # from DB (all messages get real primary-key IDs).
+            # Background summarisation is triggered from inside the task
+            # AFTER the commit succeeds.
+            import asyncio as _asyncio
+            _asyncio.create_task(
+                self._bg_persist_turn(
+                    conversation_id=conversation_id,
+                    messages_data=[
+                        {
+                            "conversation_id": m.conversation_id,
+                            "role": m.role,
+                            "content": m.content,
+                            "model_id": m.model_id,
+                            "message_type": m.message_type,
+                            "sequence_order": m.sequence_order,
+                            "turn_group_id": m.turn_group_id,
+                            "tool_name": m.tool_name,
+                            "token_count": m.token_count,
+                            "additional_metadata": m.additional_metadata or {},
+                        }
+                        for m in turn_messages
+                    ],
+                    user_message_data={
+                        "conversation_id": conversation_id,
+                        "role": "user",
+                        "content": message,
+                        "model_id": config.model_id,
+                        "message_type": MessageType.USER_INPUT,
+                        "sequence_order": 0,
+                        "turn_group_id": _turn_group_id,
+                        "tool_name": None,
+                        "token_count": _user_token_count,
+                        "additional_metadata": {},
+                    } if _redis_write_ok else None,  # Only pass if not already in DB
+                    event_buffer_key=f"chat:stream:{conversation_id}",
+                    deliverable_id=self.deliverable_id,
+                    section_id=conversation.section_id,
+                    scratchpad=deps.scratchpad,
+                    user_message=message,
+                    assistant_text=assistant_text,
+                )
             )
 
             yield {"type": "done", "content": "", "metadata": metadata_dict}
@@ -586,31 +801,197 @@ class ChatService:
                 await event_buffer.clear()
             error_metadata = {"error": str(exc), "error_type": type(exc).__name__}
 
-            # The user message was already committed before streaming started.
-            # Commit a companion agent error message so the turn is complete in
-            # DB — no orphaned user row, and the user can see what they asked.
-            try:
-                _error_msg = await build_message(
+            # Write an error message to Redis so all tabs see the failure.
+            if _cache_ref is not None:
+                import datetime as _dt_err
+                _error_cache_dict = {
+                    "id": None,
+                    "type": "message",
+                    "role": "agent",
+                    "content": "I apologize, but I encountered an error processing your request.",
+                    "message_type": MessageType.AGENT_ERROR,
+                    "created_at": _dt_err.datetime.now(_dt_err.timezone.utc).isoformat(),
+                    "token_count": None,
+                    "metadata": {"error": str(exc), "follow_up_questions": [], "references_list": []},
+                    "turn_group_id": _turn_group_id,
+                    "tool_name": None,
+                    "sequence_order": 1,
+                }
+                try:
+                    await _cache_ref.add_message(conversation_id, _error_cache_dict)
+                    await _cache_ref.update_status(conversation_id, "active")
+                except Exception:
+                    pass
+
+            # Persist error turn to DB asynchronously
+            import asyncio as _asyncio_err
+            _asyncio_err.create_task(
+                self._bg_persist_turn(
                     conversation_id=conversation_id,
-                    role='agent',
-                    content="I apologize, but I encountered an error processing your request.",
-                    model_id=config.model_id,
-                    message_type=MessageType.AGENT_ERROR,
-                    sequence_order=1,
-                    turn_group_id=_turn_group_id,
-                    metadata={"error": str(exc), "follow_up_questions": [], "references_list": []},
+                    messages_data=[{
+                        "conversation_id": conversation_id,
+                        "role": "agent",
+                        "content": "I apologize, but I encountered an error processing your request.",
+                        "model_id": config.model_id,
+                        "message_type": MessageType.AGENT_ERROR,
+                        "sequence_order": 1,
+                        "turn_group_id": _turn_group_id,
+                        "tool_name": None,
+                        "token_count": None,
+                        "additional_metadata": {"error": str(exc), "follow_up_questions": [], "references_list": []},
+                    }],
+                    user_message_data={
+                        "conversation_id": conversation_id,
+                        "role": "user",
+                        "content": message,
+                        "model_id": config.model_id,
+                        "message_type": MessageType.USER_INPUT,
+                        "sequence_order": 0,
+                        "turn_group_id": _turn_group_id,
+                        "tool_name": None,
+                        "token_count": _user_token_count,
+                        "additional_metadata": {},
+                    } if _redis_write_ok else None,
+                    event_buffer_key=None,  # Already cleared above
+                    deliverable_id=self.deliverable_id,
+                    section_id=conversation.section_id,
                 )
-                await commit_turn(
-                    self.db_session,
-                    conversation_id=conversation_id,
-                    messages=[_error_msg],
-                    event_buffer=None,
-                )
-            except Exception as _commit_exc:
-                logger.error("Failed to commit agent error message: %s", _commit_exc)
+            )
 
             yield {"type": "error", "content": "I apologize, but I encountered an error processing your request.", "metadata": error_metadata}
             yield {"type": "done", "content": "", "metadata": error_metadata}
+
+    _BG_PERSIST_MAX_RETRIES = 3
+    _BG_PERSIST_BACKOFF_BASE = 2  # seconds: 2, 4, 8
+
+    @staticmethod
+    async def _bg_persist_turn(
+        conversation_id: int,
+        messages_data: List[Dict],
+        user_message_data: Optional[Dict],
+        event_buffer_key: Optional[str],
+        deliverable_id: int,
+        section_id: Optional[int],
+        scratchpad: Optional[Any] = None,
+        user_message: Optional[str] = None,
+        assistant_text: Optional[str] = None,
+    ) -> None:
+        """
+        Background task: persist a completed turn to DB, then clean up Redis.
+
+        Called via asyncio.create_task() after streaming completes so the
+        main request path is not blocked by DB I/O.
+
+        Retries up to 3 times with exponential backoff (2s, 4s, 8s) on DB failure.
+        Redis messages survive with 7-day TTL as safety net.
+
+        Steps:
+          1. Open an independent DB session (portal DB).
+          2. INSERT user message (if not already in DB) + all agent-turn rows.
+          3. UPDATE conversation counters (message_count, total_tokens).
+          4. Delete the messages Sorted Set from Redis so the next access
+             re-warms from DB with real primary-key IDs.
+          5. Clear the stream event buffer (chat:stream:{id}).
+          6. Trigger background conversation summarisation.
+          7. Fire auto-insights extraction.
+        """
+        import asyncio as _aio
+        from common.db.multi_db_session import get_multi_db_session
+        from common.sqlalchemy_models.my_trials._agent.chat import (
+            Conversation, ConversationMessage,
+        )
+
+        last_error: Optional[Exception] = None
+
+        for attempt in range(1, ChatService._BG_PERSIST_MAX_RETRIES + 1):
+            try:
+                async with get_multi_db_session("portal") as db_session:
+                    all_rows: List[ConversationMessage] = []
+
+                    if user_message_data:
+                        all_rows.append(ConversationMessage(**user_message_data))
+
+                    for md in messages_data:
+                        all_rows.append(ConversationMessage(**md))
+
+                    for row in all_rows:
+                        db_session.add(row)
+
+                    total_new_tokens = sum(r.token_count or 0 for r in all_rows)
+                    update_values = {
+                        "message_count": Conversation.__table__.c.message_count + len(all_rows),
+                    }
+                    if total_new_tokens:
+                        update_values["total_tokens"] = (
+                            Conversation.__table__.c.total_tokens + total_new_tokens
+                        )
+
+                    await db_session.execute(
+                        Conversation.__table__.update()
+                        .where(Conversation.__table__.c.id == conversation_id)
+                        .values(**update_values)
+                    )
+                    await db_session.commit()
+                    logger.info(
+                        "_bg_persist_turn(%d): committed %d rows to DB (attempt %d)",
+                        conversation_id, len(all_rows), attempt,
+                    )
+
+                # DB commit succeeded — clean up Redis and trigger post-processing
+                try:
+                    from common.cache.redis_config import get_redis_client
+                    redis = await get_redis_client()
+                    if redis:
+                        cache = ConversationCache(redis)
+                        await cache.delete_messages(conversation_id)
+                        if event_buffer_key:
+                            await redis.delete(event_buffer_key)
+                except Exception as _redis_cleanup_err:
+                    logger.warning(
+                        "_bg_persist_turn(%d): Redis cleanup failed: %s",
+                        conversation_id, _redis_cleanup_err,
+                    )
+
+                trigger_background_summarization(deliverable_id, conversation_id, section_id)
+
+                # Fire auto-insights with a FRESH scratchpad instance.
+                # The scratchpad passed from the request holds a dead db_session
+                # (the request's session is closed after streaming). We create a
+                # new ScratchpadService inside extract_conversation_insights using
+                # its own independent DB session.
+                if scratchpad and user_message and assistant_text:
+                    try:
+                        from my_trials._util.scratchpad_service import extract_conversation_insights
+                        _aio.create_task(
+                            extract_conversation_insights(
+                                scope_type=scratchpad.scope_type,
+                                scope_id=scratchpad.scope_id,
+                                user_message=user_message,
+                                agent_response=assistant_text,
+                            )
+                        )
+                    except Exception as _insights_err:
+                        logger.debug("Auto-insights task scheduling failed: %s", _insights_err)
+
+                return  # Success — exit retry loop
+
+            except Exception as exc:
+                last_error = exc
+                if attempt < ChatService._BG_PERSIST_MAX_RETRIES:
+                    backoff = ChatService._BG_PERSIST_BACKOFF_BASE ** attempt
+                    logger.warning(
+                        "_bg_persist_turn(%d): attempt %d/%d failed, retrying in %ds: %s",
+                        conversation_id, attempt, ChatService._BG_PERSIST_MAX_RETRIES,
+                        backoff, exc,
+                    )
+                    await _aio.sleep(backoff)
+
+        # All retries exhausted
+        logger.error(
+            "_bg_persist_turn(%d): all %d attempts failed — messages in Redis (7-day TTL). Error: %s",
+            conversation_id, ChatService._BG_PERSIST_MAX_RETRIES, last_error,
+            exc_info=True,
+        )
 
     async def get_conversations_for_section(self, section_id: int) -> List[Dict[str, Any]]:
         """
@@ -664,33 +1045,129 @@ class ChatService:
     async def _send_initial_message(
         self,
         conversation_id: int,
+        section_id: int,
         section_name: str,
         section_description: Optional[str],
         section_uq_id: Optional[str],
         agent_id: str,
     ):
-        """Send the initial greeting message for a new conversation."""
-        config = await cached_agent_service.get_agent_config(
-            agent_id, self.db_session
+        """
+        Generate and save a context-aware initial greeting for a new conversation.
+
+        Uses the orchestrator with trial/deliverable/section context injected as
+        dynamic instructions, so the greeting is specific to this trial and section.
+        The orchestrator is also asked to call display_follow_up_questions so the
+        first message already contains relevant suggested next steps.
+        """
+        import uuid
+        from _agents._orchestrator import create_orchestrator_with_config
+        from _agents._constants import TOOL_NAME_FOLLOW_UP_QUESTIONS
+        from _agents.utils_citations import extract_inline_citations
+        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+        from common.utils.util_ml import build_model_settings
+        from pydantic_ai import UsageLimits
+
+        config = await cached_agent_service.get_agent_config(agent_id, self.db_session)
+
+        kb_service = KnowledgeBaseService(
+            self.db_session,
+            deliverable_id=self.deliverable_id,
+            section_id=section_id,
         )
 
-        greeting = f"Hello! I'm here to help you with **{section_name}**."
-        if section_description:
-            greeting += f"\n\n{section_description}"
-        greeting += "\n\nHow can I assist you today?"
+        agent, deps, _ = await create_orchestrator_with_config(
+            config=config,
+            db_session=self.db_session,
+            deliverable_id=self.deliverable_id,
+            section_id=section_id,
+            section_uq_id=section_uq_id,
+            conversation_id=None,
+            knowledge_base_service=kb_service,
+        )
 
-        import uuid
+        greeting_prompt = (
+            "This is the very start of a new conversation. "
+            "Review the trial background, deliverable context, and section-specific "
+            "instructions provided above, then write an opening message that:\n"
+            "1. Briefly introduces what this section covers and why it matters for this specific trial\n"
+            "2. Highlights 1-2 key trial-specific details you noticed (disease area, "
+            "phase, endpoints, etc.) that will shape this section\n"
+            "3. Clearly states what information or decisions you'll need from the user "
+            "to get started\n"
+            "4. Calls display_follow_up_questions with 2-3 concrete, focused questions "
+            "that will unblock the drafting process\n\n"
+            "Be warm, professional, and specific — avoid generic placeholders."
+        )
+
+        model_settings = build_model_settings(
+            model_path=config.model_path,
+            max_output_tokens=1500,
+            temperature=config.temperature,
+        )
+
+        try:
+            result = await agent.run(
+                greeting_prompt,
+                deps=deps,
+                model_settings=model_settings,
+                usage_limits=UsageLimits(tool_calls_limit=3),
+            )
+            greeting_text = result.output if hasattr(result, 'output') else str(result)
+
+            # Extract follow-up questions from the display_follow_up_questions tool call
+            follow_up_questions: List[str] = []
+            try:
+                for msg in result.all_messages():
+                    if hasattr(msg, 'parts'):
+                        for part in msg.parts:
+                            if (
+                                hasattr(part, 'tool_name')
+                                and part.tool_name == TOOL_NAME_FOLLOW_UP_QUESTIONS
+                            ):
+                                content = getattr(part, 'content', None)
+                                if isinstance(content, dict):
+                                    follow_up_questions = content.get('questions', [])
+                                elif isinstance(content, str):
+                                    import json as _json
+                                    try:
+                                        follow_up_questions = _json.loads(content).get('questions', [])
+                                    except (_json.JSONDecodeError, ValueError):
+                                        pass
+            except Exception as _fq_err:
+                logger.warning("Failed to extract follow-up questions from greeting: %s", _fq_err)
+
+            # Strip inline citations
+            references_list: List[dict] = []
+            try:
+                cleaned_text, references_list = extract_inline_citations(greeting_text)
+                if references_list:
+                    greeting_text = cleaned_text
+            except Exception:
+                pass
+
+        except Exception as exc:
+            logger.error("Contextual greeting generation failed, falling back to static: %s", exc)
+            greeting_text = f"Hello! I'm here to help you with **{section_name}**."
+            if section_description:
+                greeting_text += f"\n\n{section_description}"
+            greeting_text += "\n\nHow can I assist you today?"
+            follow_up_questions = []
+            references_list = []
+
         greeting_msg = await build_message(
             conversation_id=conversation_id,
             role='agent',
-            content=greeting,
+            content=greeting_text,
             model_id=config.model_id,
             message_type=MessageType.AGENT_FINAL,
             sequence_order=0,
             turn_group_id=str(uuid.uuid4()),
-            metadata={"follow_up_questions": [], "references_list": []},
+            metadata={"follow_up_questions": follow_up_questions, "references_list": references_list},
         )
         await commit_turn(self.db_session, conversation_id, [greeting_msg])
-        logger.info(f"Initial greeting saved for conversation {conversation_id}")
+        logger.info(
+            "Contextual greeting saved for conversation %d (%d follow-up questions)",
+            conversation_id, len(follow_up_questions),
+        )
 
 

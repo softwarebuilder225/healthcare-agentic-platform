@@ -116,22 +116,58 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # agent_available_tools: fully explicit agent->tool associations.
-    # Composite PK — no surrogate id column. Every row is a deliberate decision.
+    # agent_available_tools: universal capability association (agent→tool AND agent→agent).
+    # target_type discriminates: 'tool' → tool_id set, 'agent' → target_agent_id set.
+    # Surrogate PK (id) since the composite key varies by target_type.
     create_table_safely('agent_available_tools',
     [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('agent_id', sa.String(100), nullable=False),
-        sa.Column('tool_id', sa.String(100), nullable=False),
-        sa.Column('sequence_order', sa.Integer(), nullable=True, server_default='0'),
+        sa.Column('target_type', sa.String(20), nullable=False, server_default='tool'),  # 'tool' | 'agent'
+        sa.Column('tool_id', sa.String(100), nullable=True),
+        sa.Column('target_agent_id', sa.String(100), nullable=True),
+        sa.Column('sequence_order', sa.Integer(), nullable=False, server_default='0'),
+        sa.Column('delegation_config', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
-        sa.PrimaryKeyConstraint('agent_id', 'tool_id'),
+        sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['agent_id'], ['my_trials.agent_master.agent_id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['tool_id'], ['my_trials.agent_master_tool.tool_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['target_agent_id'], ['my_trials.agent_master.agent_id'], ondelete='CASCADE'),
+        sa.CheckConstraint(
+            "(target_type = 'tool' AND tool_id IS NOT NULL AND target_agent_id IS NULL) OR "
+            "(target_type = 'agent' AND target_agent_id IS NOT NULL AND tool_id IS NULL)",
+            name='chk_agent_available_tools_target_type',
+        ),
+        sa.UniqueConstraint('agent_id', 'tool_id', name='uix_agent_tool'),
+        sa.UniqueConstraint('agent_id', 'target_agent_id', name='uix_agent_agent'),
+    ],
+        schema='my_trials'
+    )
+
+    # agent_scratchpad: shared working memory for agents within a conversation or job.
+    # Write-through: Redis (fast reads, 4h TTL) + DB (durability).
+    create_table_safely('agent_scratchpad',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('scope_type', sa.String(20), nullable=False),             # 'conversation' | 'job'
+        sa.Column('scope_id', sa.BigInteger(), nullable=False),
+        sa.Column('key', sa.String(255), nullable=False),
+        sa.Column('value', postgresql.JSONB(), nullable=False),
+        sa.Column('written_by', sa.String(100), nullable=False),            # agent_id that wrote this
+        sa.Column('version', sa.Integer(), nullable=False, server_default='1'),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('scope_type', 'scope_id', 'key', name='uq_scratchpad_entry'),
     ],
         schema='my_trials'
     )

@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, RunContext
 
 from _agents._agent_config import AgentConfigManager
-from _agents._common.generate.generate_doc_agent import (
+from _agents._runtime.generate.generate_doc_agent import (
     GenerateDocAgentDeps as BatchSectionAgentDeps,
     _broadcast,
 )
@@ -122,7 +122,7 @@ class GenerateExistingDocAgent:
             model_settings=self._model_settings(deps),
         )
 
-        from _agents._common.generate.generate_doc_agent import GenerateDocAgent
+        from _agents._runtime.generate.generate_doc_agent import GenerateDocAgent
         thinking_steps = GenerateDocAgent._extract_thinking(result)
 
         await _broadcast(

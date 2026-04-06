@@ -133,12 +133,6 @@ For Windows
 $env:PYTHONPATH="../_common;../src-backend-app;$env:PYTHONPATH"
 ```
 
-# start Steamlit
-cd src-backend-app
-streamlit run streamlit/handler_protocol_chat_test.py
-
-python src-backend-app/streamlit/generate_token.py
-
 # Start Main App
 cd src-backend-app
 uvicorn main:app --host 0.0.0.0 --port 8001 --reload
@@ -152,7 +146,7 @@ uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 4. Initialize Reference Stages          - python src-backend-app/_initialize/ref_stages/handler_initialize_ref_stages.py
 
 5. Initialize Models                    - python src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
-6. Initiliaze Agents                    - python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
+6. Initialize Agents                    - python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
 
 
 # For Demo

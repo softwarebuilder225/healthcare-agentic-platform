@@ -120,9 +120,66 @@ async def handler(
 
         can_send_message = status_value == 'active'
 
-        # Send conversation_status FIRST so the frontend history load fires
-        # before replay events arrive — the user message is already in DB
-        # (committed eagerly) so it will appear above streaming content naturally.
+        # -------------------------------------------------------------------
+        # Deliver full conversation history from Redis BEFORE sending status
+        # so the client can render messages in correct order without a second
+        # REST call.  Redis is the single ordered source of truth for the
+        # current session — the user message written before streaming and all
+        # historical messages are already in the Sorted Set.
+        # -------------------------------------------------------------------
+        try:
+            from common.cache.redis_config import get_redis_client
+            from common.cache.conversation_cache import ConversationCache
+            redis = await get_redis_client()
+            if redis:
+                cache = ConversationCache(redis)
+                cached_history = await cache.get_messages(form.conversation_id, limit=50)
+                if cached_history is not None:
+                    # Include the in-flight stream buffer as extra events appended at
+                    # the end so the client gets one ordered, authoritative snapshot.
+                    buffer = ChatEventBuffer(redis, form.conversation_id)
+                    buffered_events = await buffer.get_all()
+
+                    await websocket_manager.send_message(connection_id, Message(
+                        type="conversation_history",
+                        action="my_trials_deliverables_get_chat_status",
+                        conversation_id=form.conversation_id,
+                        messages=cached_history.get("messages", []),
+                        has_more=cached_history.get("has_more", False),
+                        stream_events=buffered_events,  # in-flight deltas (may be [])
+                    ))
+                    logger.info(
+                        "Sent conversation_history for %d: %d msgs, %d stream events",
+                        form.conversation_id,
+                        len(cached_history.get("messages", [])),
+                        len(buffered_events),
+                    )
+                else:
+                    # Redis miss — fall back to replaying just the stream buffer;
+                    # the client will load history via the normal REST enter_chat call.
+                    buffer = ChatEventBuffer(redis, form.conversation_id)
+                    buffered_events = await buffer.get_all()
+                    if buffered_events:
+                        logger.info(
+                            "Redis miss — replaying %d stream events for conversation %d",
+                            len(buffered_events), form.conversation_id,
+                        )
+                        for event in buffered_events:
+                            await websocket_manager.send_message(connection_id, Message(
+                                **{
+                                    **event,
+                                    "action": "my_trials_deliverables_send_chat",
+                                    "conversation_id": form.conversation_id,
+                                }
+                            ))
+        except Exception as replay_err:
+            logger.warning(
+                "History/replay send failed for conversation %d: %s",
+                form.conversation_id, replay_err,
+            )
+
+        # Send conversation_status after history so the frontend can update
+        # its UI state (enable/disable send button, etc.) once rendering is done.
         status_message = Message(
             type='conversation_status',
             action='my_trials_deliverables_get_chat_status',
@@ -134,32 +191,6 @@ async def handler(
         )
 
         await websocket_manager.send_message(connection_id, status_message)
-
-        # -------------------------------------------------------------------
-        # Replay check: if a turn was mid-flight, stream buffered events
-        # AFTER conversation_status so they appear below the user message.
-        # -------------------------------------------------------------------
-        try:
-            from common.cache.redis_config import get_redis_client
-            redis = await get_redis_client()
-            if redis:
-                buffer = ChatEventBuffer(redis, form.conversation_id)
-                buffered_events = await buffer.get_all()
-                if buffered_events:
-                    logger.info(
-                        "Replaying %d buffered events for conversation %d",
-                        len(buffered_events), form.conversation_id,
-                    )
-                    for event in buffered_events:
-                        await websocket_manager.send_message(connection_id, Message(
-                            **{
-                                **event,
-                                "action": "my_trials_deliverables_send_chat",
-                                "conversation_id": form.conversation_id,
-                            }
-                        ))
-        except Exception as replay_err:
-            logger.warning("Event buffer replay failed for conversation %d: %s", form.conversation_id, replay_err)
 
         logger.info(
             "Sent conversation status for conversation %d: status=%s, can_send=%s",
