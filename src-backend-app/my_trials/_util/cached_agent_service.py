@@ -5,6 +5,7 @@ Cache keys:
   agent:{agent_type}            → CachedAgentConfig (orchestrator)
   tool:{tool_name}              → CachedToolConfig  (specialist/function)
   agent_tools:{agent_type}      → list[CachedToolConfig] (all tools for an orchestrator)
+  agent_sub_agents:{agent_type} → list[CachedSubAgentConfig] (all sub-agent delegations)
 
 TTL: 24 hours. Redis → DB fallback on cache miss.
 All servers share the same Redis cache. Graceful degradation if Redis unavailable.
@@ -19,7 +20,7 @@ from sqlalchemy import select
 from common.sqlalchemy_models.my_trials._agent.agent import (
     AgentMaster, AgentMasterTool, AgentAvailableTools, AgentModelList,
 )
-from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig, ToolRuntimeConfig
+from _agents._agent_config import AgentConfigManager, AgentRuntimeConfig, ToolRuntimeConfig, SubAgentRuntimeConfig
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,51 @@ class CachedToolConfig:
             supports_streaming=cfg.supports_streaming,
             tool_config=cfg.tool_config,
             display_name=cfg.display_name,
+        )
+
+
+@dataclass
+class CachedSubAgentConfig:
+    """Cached sub-agent delegation config stored in Redis"""
+    agent_type: str
+    model_id: str
+    model_name: str
+    model_path: str
+    system_prompt: str
+    description: Optional[str] = None
+    display_name: Optional[str] = None
+    temperature: float = 0.0
+    max_tokens: int = 100000
+    max_output_tokens: Optional[int] = None
+    thinking_budget_tokens: Optional[int] = None
+    supports_tools: bool = True
+    supports_streaming: bool = True
+    delegation_config: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CachedSubAgentConfig":
+        return cls(**data)
+
+    @classmethod
+    def from_runtime(cls, cfg: SubAgentRuntimeConfig) -> "CachedSubAgentConfig":
+        return cls(
+            agent_type=cfg.agent_type,
+            model_id=cfg.model_id,
+            model_name=cfg.model_name,
+            model_path=cfg.model_path,
+            system_prompt=cfg.system_prompt,
+            description=cfg.description,
+            display_name=cfg.display_name,
+            temperature=cfg.temperature,
+            max_tokens=cfg.max_tokens,
+            max_output_tokens=cfg.max_output_tokens,
+            thinking_budget_tokens=cfg.thinking_budget_tokens,
+            supports_tools=cfg.supports_tools,
+            supports_streaming=cfg.supports_streaming,
+            delegation_config=cfg.delegation_config,
         )
 
 
@@ -245,7 +291,7 @@ class CachedAgentService:
     async def get_agent_tools(
         self, agent_type: str, db_session: AsyncSession
     ) -> List[CachedToolConfig]:
-        """Get all tools available to an orchestrator from Redis → DB fallback"""
+        """Get all tools available to an orchestrator from Redis -> DB fallback"""
         key = f"agent_tools:{agent_type}"
         raw = await self._redis_get(key)
         if raw:
@@ -260,6 +306,27 @@ class CachedAgentService:
         return cached_tools
 
     # ------------------------------------------------------------------
+    # Sub-agent delegation config
+    # ------------------------------------------------------------------
+
+    async def get_agent_sub_agents(
+        self, agent_type: str, db_session: AsyncSession
+    ) -> List[CachedSubAgentConfig]:
+        """Get all sub-agent delegations for an orchestrator from Redis -> DB fallback"""
+        key = f"agent_sub_agents:{agent_type}"
+        raw = await self._redis_get(key)
+        if raw:
+            logger.debug(f"Agent sub-agents cache HIT (Redis): {agent_type}")
+            return [CachedSubAgentConfig.from_dict(sa) for sa in json.loads(raw)]
+
+        logger.warning(f"Agent sub-agents cache MISS: {agent_type} — loading from DB")
+        mgr = AgentConfigManager(db_session)
+        runtime_sub_agents = await mgr.get_agent_sub_agents(agent_type)
+        cached = [CachedSubAgentConfig.from_runtime(sa) for sa in runtime_sub_agents]
+        await self._redis_set(key, json.dumps([sa.to_dict() for sa in cached]))
+        return cached
+
+    # ------------------------------------------------------------------
     # Cache management
     # ------------------------------------------------------------------
 
@@ -271,7 +338,7 @@ class CachedAgentService:
         """Invalidate specific cache keys. Pass None to skip that scope."""
         keys_to_delete = []
         if agent_type:
-            keys_to_delete.extend([f"agent:{agent_type}", f"agent_tools:{agent_type}"])
+            keys_to_delete.extend([f"agent:{agent_type}", f"agent_tools:{agent_type}", f"agent_sub_agents:{agent_type}"])
         if tool_name:
             keys_to_delete.append(f"tool:{tool_name}")
         if keys_to_delete:
@@ -329,12 +396,13 @@ class CachedAgentService:
             )
             await self._redis_set(f"tool:{tool.tool_id}", json.dumps(cfg.to_dict()))
 
-        # Load agent→tool lists
+        # Load agent→tool lists (only target_type='tool' rows)
         tools_by_agent: Dict[str, List[CachedToolConfig]] = {}
         avail_stmt = (
             select(AgentAvailableTools, AgentMasterTool, AgentModelList)
             .join(AgentMasterTool, AgentAvailableTools.tool_id == AgentMasterTool.tool_id)
             .outerjoin(AgentModelList, AgentMasterTool.model_id == AgentModelList.model_id)
+            .where(AgentAvailableTools.target_type == 'tool')
             .order_by(AgentAvailableTools.agent_id, AgentAvailableTools.sequence_order)
         )
         for avail, tool, model in (await db_session.execute(avail_stmt)).all():
@@ -361,9 +429,46 @@ class CachedAgentService:
                 json.dumps([t.to_dict() for t in tools]),
             )
 
+        # Load agent→agent delegation lists (only target_type='agent' rows)
+        sub_agents_by_agent: Dict[str, List[CachedSubAgentConfig]] = {}
+        sa_stmt = (
+            select(AgentAvailableTools, AgentMaster, AgentModelList)
+            .join(AgentMaster, AgentAvailableTools.target_agent_id == AgentMaster.agent_id)
+            .outerjoin(AgentModelList, AgentMaster.default_model_id == AgentModelList.model_id)
+            .where(AgentAvailableTools.target_type == 'agent')
+            .order_by(AgentAvailableTools.agent_id, AgentAvailableTools.sequence_order)
+        )
+        for avail, master, model in (await db_session.execute(sa_stmt)).all():
+            if model is None:
+                continue
+            cfg = CachedSubAgentConfig(
+                agent_type=master.agent_id,
+                model_id=model.model_id,
+                model_name=model.model_name,
+                model_path=model.model_path,
+                system_prompt=master.default_system_prompt,
+                description=master.agent_description,
+                display_name=master.agent_name,
+                temperature=master.default_temperature or 0.0,
+                max_tokens=master.default_max_tokens or 100000,
+                max_output_tokens=model.max_output_tokens,
+                thinking_budget_tokens=model.config.get("thinking_budget_tokens") if model.config else None,
+                supports_tools=model.supports_tools,
+                supports_streaming=model.supports_streaming,
+                delegation_config=avail.delegation_config or {},
+            )
+            sub_agents_by_agent.setdefault(avail.agent_id, []).append(cfg)
+
+        for agent_type, sub_agents in sub_agents_by_agent.items():
+            await self._redis_set(
+                f"agent_sub_agents:{agent_type}",
+                json.dumps([sa.to_dict() for sa in sub_agents]),
+            )
+
         logger.info(
             f"Agent cache initialized: {len(agent_rows)} agents, "
-            f"{len(tool_rows)} tools, {len(tools_by_agent)} agent-tool lists"
+            f"{len(tool_rows)} tools, {len(tools_by_agent)} agent-tool lists, "
+            f"{len(sub_agents_by_agent)} agent-delegation lists"
         )
 
 

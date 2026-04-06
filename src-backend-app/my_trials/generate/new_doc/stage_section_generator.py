@@ -24,8 +24,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.db.multi_db_session import get_multi_db_session
-from _agents._common.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
-from _agents._common.generate.generation_planner import GenerationPlan, SectionStrategy
+from _agents._runtime.generate.generate_doc_agent import GenerateDocAgent, make_doc_section_deps
+from _agents._runtime.generate.generation_planner import GenerationPlan, SectionStrategy
 from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStepStage,
     AgentJobStepStatus,

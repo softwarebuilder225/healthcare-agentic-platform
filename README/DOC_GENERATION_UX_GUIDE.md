@@ -854,7 +854,9 @@ Use `s3_key` to generate a signed download URL via the REST API.
 
 > **Important:** The chat stream uses the **[AG UI protocol](https://docs.ag-ui.com/)** (from Pydantic AI's `AGUIAdapter`). Event `type` values are the AG UI standard names — all-caps strings like `TEXT_DELTA`, `TOOL_CALL_START`, etc. These are passed through directly from the agent to your WebSocket connection.
 
-> **Specialist sub-agents:** Each section may have one or more specialist sub-agents configured (e.g., `statistical_analysis_specialist`, `eligibility_specialist`). The orchestrator calls these as regular tools, so they appear in the stream as `TOOL_CALL_START` / `TOOL_CALL_ARGS` / `TOOL_CALL_RESULT` events. Importantly, the specialist's **full output text** is *also* re-emitted as a `TEXT_MESSAGE_CONTENT` delta immediately after `TOOL_CALL_RESULT` — so the specialist answer appears inline in the chat bubble. Specialist sub-agents do NOT stream token-by-token to the frontend; only their completed result is visible.
+> **Specialist tools:** Each section may have one or more specialist tools configured (e.g., `full_protocol_statistical_considerations`, `csr_efficacy_evaluation`). The orchestrator calls these as regular tools, so they appear in the stream as `TOOL_CALL_START` / `TOOL_CALL_ARGS` / `TOOL_CALL_RESULT` events. The specialist's output text is streamed in real-time as `TEXT_MESSAGE_CONTENT` deltas — so the specialist answer appears inline in the chat bubble as it's being written.
+>
+> **Sub-agent delegations:** Orchestrators can also delegate to other orchestrator agents (e.g., `protocol_orchestrator` calling `csr_orchestrator` for cross-document references). Sub-agent output is streamed identically to specialist output — as `TEXT_MESSAGE_CONTENT` deltas that appear inline in the chat bubble. From the frontend's perspective, specialist tools and sub-agent delegations look the same: the user sees the response text stream in real-time. The `TOOL_CALL_START` event's `toolCallDisplayName` field will show the sub-agent's friendly name (e.g., "CSR Orchestrator").
 
 ### Message envelope
 
@@ -1672,10 +1674,10 @@ The WebSocket is closed on navigation. If the user refreshes mid-generation:
 | `status` (processing) | `message` | Start of agent run | Show typing indicator |
 | `THINKING_TEXT_MESSAGE_CONTENT` | `delta` | AI reasoning chunk | Append to thinking panel |
 | `THINKING_END` | — | Thinking block complete | Mark thinking block done |
-| `TOOL_CALL_START` | `toolCallName` | Before any tool (including specialists) | Show relevant indicator — see label map in §6 |
+| `TOOL_CALL_START` | `toolCallName` | Before any tool (specialists + sub-agents) | Show relevant indicator — see label map in §6 |
 | `TOOL_CALL_ARGS` | `delta` | Tool query chunks | Optional: show query building |
-| `TOOL_CALL_RESULT` | `content` | Tool finished | Update indicator; specialist tools also re-emit result as `TEXT_MESSAGE_CONTENT` |
-| `TEXT_DELTA` / `TEXT_MESSAGE_CONTENT` | `delta` | Response text chunk (orchestrator + re-emitted specialist output) | Append to message bubble |
+| `TOOL_CALL_RESULT` | `content` | Tool finished | Update indicator |
+| `TEXT_DELTA` / `TEXT_MESSAGE_CONTENT` | `delta` | Response text chunk (orchestrator + specialist + sub-agent output) | Append to message bubble |
 | `USAGE` | `usage` | Token counts | Optional debug display |
 | `done` | `metadata` | Response finished (also follows `error`) | Render markdown, show chips + citations, enable input |
 | `status` (complete) | `message` | End of agent run | Hide typing indicator |

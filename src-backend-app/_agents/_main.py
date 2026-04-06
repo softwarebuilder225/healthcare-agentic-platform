@@ -7,17 +7,17 @@ via AgentMaster (looked up from MyTrialSection.agent_id).
 This module exposes factory helpers for utility agents (conversation summary,
 batch document generation) that are NOT part of the orchestrator pattern.
 """
-from _agents._common.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
+from _agents._runtime.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
 
 # Generate pipeline agents (DB-driven batch generation, not chat-based)
-from _agents._common.generate.generate_doc_agent import GenerateDocAgent, GenerateDocAgentDeps, make_doc_section_deps, GENERATE_DOC_AGENT_TYPE
-from _agents._common.generate.generation_planner import (
+from _agents._runtime.generate.generate_doc_agent import GenerateDocAgent, GenerateDocAgentDeps, make_doc_section_deps, GENERATE_DOC_AGENT_TYPE
+from _agents._runtime.generate.generation_planner import (
     GenerateDocPlannerAgent,
     GenerationPlan,
     make_planner_deps,
     PLANNING_AGENT_TYPE,
 )
-from _agents._common.generate.generate_existing_doc_agent import (
+from _agents._runtime.generate.generate_existing_doc_agent import (
     GenerateExistingDocAgent,
     ExistingDocPlan,
     make_existing_doc_planner_deps,

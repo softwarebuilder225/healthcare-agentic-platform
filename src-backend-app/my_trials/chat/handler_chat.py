@@ -179,6 +179,15 @@ async def handler_enter_chat(
                         .values(status='active')
                     )
                     await db.commit()
+                    # Mirror status reset in Redis so cached meta is consistent
+                    try:
+                        from common.cache.redis_config import get_redis_client
+                        from common.cache.conversation_cache import ConversationCache
+                        _redis = await get_redis_client()
+                        if _redis:
+                            await ConversationCache(_redis).update_status(existing.id, 'active')
+                    except Exception as _rs_err:
+                        logger.warning("Failed to reset Redis status for stuck conversation %d: %s", existing.id, _rs_err)
                 else:
                     # Still processing - return existing conversation
                     logger.info(f"Conversation {existing.id} is {existing.status.value}. Returning existing conversation.")
@@ -487,15 +496,17 @@ async def handler_delete_conversation(
         
         await chat_service.delete_conversation(form.conversation_id)
         
-        # Invalidate conversation cache
-        from common.cache.redis_config import get_redis_client
-        cache_key = f"access:conversation:{form.conversation_id}"
-        redis = await get_redis_client()
-        if redis:
-            try:
-                await redis.delete(cache_key)
-            except Exception:
-                pass  # Cache invalidation failure is non-fatal
+        # Invalidate conversation cache (Redis meta + messages + permission cache)
+        try:
+            from common.cache.redis_config import get_redis_client
+            from common.cache.conversation_cache import ConversationCache
+            redis = await get_redis_client()
+            if redis:
+                await ConversationCache(redis).delete(form.conversation_id)
+                access_cache_key = f"access:conversation:{form.conversation_id}"
+                await redis.delete(access_cache_key)
+        except Exception:
+            pass  # Cache cleanup failure is non-fatal
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

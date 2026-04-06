@@ -195,7 +195,7 @@ async def run_existing_doc_pipeline(
             return  # always pause — user must confirm replacements
 
         # ── Stage 2: User has answered — load confirmed replacements ─────────
-        from _agents._common.generate.generate_existing_doc_agent import ExistingDocPlan
+        from _agents._runtime.generate.generate_existing_doc_agent import ExistingDocPlan
 
         plan = ExistingDocPlan(**(job.plan if isinstance(job.plan, dict) else {}))
         user_answers: Dict[str, Any] = job.result.get("user_answers", {}) if job.result else {}
