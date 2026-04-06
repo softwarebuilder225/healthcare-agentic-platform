@@ -135,6 +135,29 @@ async def handler(
             message=message_data
         )
     
+    # Request deduplication — prevent duplicate processing from retries or double-clicks.
+    # Cache request_id for 5 minutes. If the same request_id arrives again, return
+    # an idempotent "already processing" status instead of an error.
+    _DEDUP_TTL = 300  # 5 minutes
+    if form.request_id:
+        try:
+            from common.cache.redis_config import get_redis_client
+            _dedup_redis = await get_redis_client()
+            if _dedup_redis:
+                dedup_key = f"chat:dedup:{form.conversation_id}:{form.request_id}"
+                already_seen = await _dedup_redis.set(dedup_key, "1", nx=True, ex=_DEDUP_TTL)
+                if not already_seen:
+                    # This request_id was already processed — return idempotent status
+                    logger.info(
+                        "Duplicate request_id=%s for conversation %d — returning idempotent status",
+                        form.request_id, form.conversation_id,
+                    )
+                    await send_ws_message('status', 'processing')
+                    await send_ws_message('status', 'complete')
+                    return
+        except Exception as _dedup_err:
+            logger.debug("Dedup check failed (non-blocking): %s", _dedup_err)
+
     # Send initial processing status
     await send_ws_message('status', 'processing')
 
@@ -153,16 +176,15 @@ async def handler(
             .values(status='in_progress')
         )
         await db_t.commit()
-        
+
         # Check if update succeeded
         if result.rowcount == 0:
-            # Conversation is already being processed or not in active state
             logger.warning(
                 f"Conversation {form.conversation_id} is not in 'active' state. "
                 f"Possible duplicate request or already processing."
             )
             await send_ws_message(
-                'error', 
+                'error',
                 'This message is already being processed. Please wait for the current response to complete.'
             )
             return

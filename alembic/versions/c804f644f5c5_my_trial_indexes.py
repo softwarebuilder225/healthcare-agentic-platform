@@ -363,10 +363,16 @@ def upgrade() -> None:
         ON my_trials.agent_master_tool USING GIN (tool_config)
     """)
 
-    # agent_available_tools table indexes (composite PK covers agent_id+tool_id lookups)
+    # agent_available_tools table indexes
     create_index_if_not_exists('idx_my_trials_agent_available_tools_agent_id', 'agent_available_tools', ['agent_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_agent_available_tools_tool_id', 'agent_available_tools', ['tool_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_available_tools_target_agent_id', 'agent_available_tools', ['target_agent_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_agent_available_tools_sequence_order', 'agent_available_tools', ['agent_id', 'sequence_order'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_available_tools_target_type', 'agent_available_tools', ['agent_id', 'target_type'], 'my_trials')
+
+    # agent_scratchpad table indexes
+    create_index_if_not_exists('idx_my_trials_agent_scratchpad_scope', 'agent_scratchpad', ['scope_type', 'scope_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_agent_scratchpad_lookup', 'agent_scratchpad', ['scope_type', 'scope_id', 'key'], 'my_trials')
 
     # conversations table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'conversations', 'my_trials')

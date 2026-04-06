@@ -1,100 +1,49 @@
 {
   "agent_available_tools": [
     {
+      "agent_id": "protocol_orchestrator",
       "tools": [
-        {
-          "sequence_order": 1,
-          "tool_id": "full_protocol_objectives_endpoints"
-        },
-        {
-          "sequence_order": 2,
-          "tool_id": "full_protocol_study_design"
-        },
-        {
-          "sequence_order": 3,
-          "tool_id": "full_protocol_eligibility_criteria"
-        },
-        {
-          "sequence_order": 4,
-          "tool_id": "full_protocol_study_intervention"
-        },
-        {
-          "sequence_order": 5,
-          "tool_id": "full_protocol_schedule_activities"
-        },
-        {
-          "sequence_order": 6,
-          "tool_id": "full_protocol_statistical_considerations"
-        },
-        {
-          "sequence_order": 7,
-          "tool_id": "kb_search"
-        }
+        { "tool_id": "full_protocol_objectives_endpoints", "sequence_order": 1 },
+        { "tool_id": "full_protocol_study_design", "sequence_order": 2 },
+        { "tool_id": "full_protocol_eligibility_criteria", "sequence_order": 3 },
+        { "tool_id": "full_protocol_study_intervention", "sequence_order": 4 },
+        { "tool_id": "full_protocol_schedule_activities", "sequence_order": 5 },
+        { "tool_id": "full_protocol_statistical_considerations", "sequence_order": 6 },
+        { "tool_id": "kb_search", "sequence_order": 7 }
       ],
-      "agent_id": "protocol_orchestrator"
+      "agents": [
+        { "target_agent_id": "csr_orchestrator", "sequence_order": 10, "delegation_config": { "max_depth": 2 } }
+      ]
     },
     {
+      "agent_id": "csr_orchestrator",
       "tools": [
-        {
-          "sequence_order": 1,
-          "tool_id": "csr_synopsis"
-        },
-        {
-          "sequence_order": 2,
-          "tool_id": "csr_introduction"
-        },
-        {
-          "sequence_order": 3,
-          "tool_id": "csr_study_objectives"
-        },
-        {
-          "sequence_order": 4,
-          "tool_id": "csr_investigational_plan"
-        },
-        {
-          "sequence_order": 5,
-          "tool_id": "csr_study_patients"
-        },
-        {
-          "sequence_order": 6,
-          "tool_id": "csr_efficacy_evaluation"
-        },
-        {
-          "sequence_order": 7,
-          "tool_id": "csr_safety_evaluation"
-        },
-        {
-          "sequence_order": 8,
-          "tool_id": "csr_discussion_conclusions"
-        },
-        {
-          "sequence_order": 9,
-          "tool_id": "kb_search"
-        }
+        { "tool_id": "csr_synopsis", "sequence_order": 1 },
+        { "tool_id": "csr_introduction", "sequence_order": 2 },
+        { "tool_id": "csr_study_objectives", "sequence_order": 3 },
+        { "tool_id": "csr_investigational_plan", "sequence_order": 4 },
+        { "tool_id": "csr_study_patients", "sequence_order": 5 },
+        { "tool_id": "csr_efficacy_evaluation", "sequence_order": 6 },
+        { "tool_id": "csr_safety_evaluation", "sequence_order": 7 },
+        { "tool_id": "csr_discussion_conclusions", "sequence_order": 8 },
+        { "tool_id": "kb_search", "sequence_order": 9 }
       ],
-      "agent_id": "csr_orchestrator"
+      "agents": [
+        { "target_agent_id": "protocol_orchestrator", "sequence_order": 10, "delegation_config": { "max_depth": 2 } }
+      ]
     },
     {
+      "agent_id": "generate_new_documents",
       "tools": [
-        {
-          "sequence_order": 1,
-          "tool_id": "generate_new_documents_planner"
-        },
-        {
-          "sequence_order": 2,
-          "tool_id": "kb_search"
-        }
-      ],
-      "agent_id": "generate_new_documents"
+        { "tool_id": "generate_new_documents_planner", "sequence_order": 1 },
+        { "tool_id": "kb_search", "sequence_order": 2 }
+      ]
     },
     {
+      "agent_id": "generate_existing_documents",
       "tools": [
-        {
-          "sequence_order": 1,
-          "tool_id": "kb_search"
-        }
-      ],
-      "agent_id": "generate_existing_documents"
+        { "tool_id": "kb_search", "sequence_order": 1 }
+      ]
     }
   ]
 }

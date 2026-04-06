@@ -129,7 +129,7 @@ handler_doc_generate.run_new_doc_pipeline()
         │
         ├── STAGE 1: Planning  (status → PLANNING)
         │       stage_planner.run_planning_stage()
-        │           └── GenerateDocPlannerAgent.run()             ← _agents/_common/generate/generation_planner.py
+        │           └── GenerateDocPlannerAgent.run()             ← _agents/_runtime/generate/generation_planner.py
         │               ├── Claude 3.5 Sonnet (Bedrock, extended thinking)
         │               ├── tool: search_knowledge_base          ← KnowledgeBaseService
         │               └── returns GenerationPlan
@@ -154,7 +154,7 @@ handler_doc_generate.run_new_doc_pipeline()
         │               → generate via LLM + mark all fields uncertain
         │
         │           action = "generate_fresh"
-        │               → GenerateDocAgent(agent_type).run()  ← _agents/_common/generate/generate_doc_agent.py
+        │               → GenerateDocAgent(agent_type).run()  ← _agents/_runtime/generate/generate_doc_agent.py
         │                   ├── Claude 3.5 Sonnet (extended thinking, budget_tokens=8000)
         │                   ├── tool: search_knowledge_base
         │                   ├── tool: validate_section_quality
@@ -213,7 +213,7 @@ handler_existing_doc_generate.run_existing_doc_pipeline()
         ├── STAGE 1: Planning  (status → PLANNING)
         │       agent_existing_doc_planner.run_existing_doc_planning_stage()
         │           ├── _extract_docx_text()  — downloads uploaded DOCX from S3, extracts plain text
-        │           └── GenerateExistingDocAgent.run()   ← _agents/_common/generate/generate_existing_doc_agent.py
+        │           └── GenerateExistingDocAgent.run()   ← _agents/_runtime/generate/generate_existing_doc_agent.py
         │               ├── Claude 3.5 Sonnet (extended thinking)
         │               ├── Compares existing DOCX text with new approved DB content
         │               └── returns ExistingDocPlan
@@ -377,7 +377,7 @@ src-backend-app/
 │   └── util/
 │       └── template_resolver.py             ← S3 template lookup
 │
-└── _agents/_common/generate/
+└── _agents/_runtime/generate/
     ├── generate_doc_agent.py                 ← GenerateDocAgent (generic, all sections)
     ├── generation_planner.py                 ← GenerationPlannerAgent
     └── generate_existing_doc_agent.py        ← GenerateExistingDocAgent

@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from _agents._agent_config import AgentConfigManager
-from _agents._common.generate.generation_planner import (
+from _agents._runtime.generate.generation_planner import (
     GenerationPlan,
     MASTER_AGENT_TYPE,
     create_doc_gen_master_agent,
     make_planner_deps,
 )
-from _agents._common.generate.generate_doc_agent import GenerateDocAgent
+from _agents._runtime.generate.generate_doc_agent import GenerateDocAgent
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
 from common.utils.util_ml import build_model_settings

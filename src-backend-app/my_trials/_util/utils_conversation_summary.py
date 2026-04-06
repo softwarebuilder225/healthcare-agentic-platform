@@ -93,7 +93,7 @@ async def create_conversation_summary(
     """
     from _agents._main import create_conversation_summary_agent
     from _agents._base import create_agent_with_config
-    from _agents._common.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
+    from _agents._runtime.conversation_summary.agent_conversation_summary import ConversationSummaryAgent
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     
     try:
