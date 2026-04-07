@@ -67,9 +67,14 @@ README/                       # Architecture documentation
 DB-driven, declarative. Agents and tools defined in JSON + prompt files, seeded into DB at startup. No code changes needed to add new agents/tools.
 
 - **Orchestrators** (protocol_orchestrator, csr_orchestrator): user-facing conversational agents
-- **Specialist tools**: LLM-backed sub-agents registered as tools on orchestrators. Get focused context (scratchpad + task query only, not full trial context)
-- **Sub-agent delegations**: agent-to-agent via `AgentAvailableTools` with `target_type='agent'`. Depth-limited, scratchpad-inherited
-- **Scratchpad**: write-through Redis + DB working memory. Auto-populated via post-turn Haiku insight extraction
+- **Intent classification**: Haiku pre-classifies each message to decide tool loading + output budget
+- **Specialist tools**: LLM-backed sub-agents. Get focused context (scratchpad + task query only)
+- **Sub-agent delegations**: agent-to-agent via `AgentAvailableTools`. Depth-limited, scratchpad-inherited
+- **Scratchpad**: Redis-first (7-day TTL), DB persist in background. Auto-populated via post-turn Haiku insight extraction
+- **Trial parameter registry**: Canonical design decisions (endpoints, dosing, randomization) with affected-section tracking and cross-section consistency checking
+- **Conversational planner**: Typed PlanStep execution plans for complex queries. Plan-tracked — specialist calls are checked against the plan, deviations produce warnings
+- **Prompt caching**: Anthropic cache_control on system prompts + tool definitions (90% cost reduction)
+- **Dynamic output budgeting**: 2K/4K/6K token budgets based on query complexity
 - **See** `README/AGENT_ARCHITECTURE.md` for full details
 
 ## Adding New Agents/Tools
@@ -120,4 +125,6 @@ python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.
 - System prompts read live from DB — never copied or cached in other tables.
 - All constants centralized in `_agents/_constants.py` (model roles, windowing limits, output budgets, tool names).
 - Context formatting lives in `_agents/_context.py` — single source of truth, no duplication.
-- Redis patterns: write-through (scratchpad), cache-aside with 24h TTL (agent config), sorted sets (conversations).
+- Redis patterns: Redis-first for conversations + scratchpad (7-day TTL, DB persist in background), cache-aside with 24h TTL (agent config).
+- Redis keys use hash tags for cluster slot alignment: `{conv:<id>}:meta`, `{conv:<id>}:messages`, `{conv:<id>}:scratchpad`.
+- Never delete Redis conversation keys after DB persist — Redis is the read source, DB is the durable backup.

@@ -236,16 +236,19 @@ Specialist tools don't need code in `_runtime/` because they're generic (the clo
 
 Each user message creates a **fresh, stateless orchestrator** via `create_orchestrator_with_config()`:
 
-1. **Config resolution**: `CachedAgentService.get_agent_config()` reads from Redis (24h TTL) or DB fallback
-2. **Conversation history**: Loaded from DB (latest summary + recent messages)
-3. **Scratchpad**: Auto-created for conversations, write-through Redis + DB
-4. **Agent creation**: `pydantic_ai.Agent()` with system prompt, model, `output_type=str`
-5. **Dynamic instructions**: Trial context, deliverable context, section context, conversation history, scratchpad summary, planning guidance
-6. **Tool registration**:
-   - Common: `get_knowledge_context`, `display_follow_up_questions`, `read_scratchpad`, `write_scratchpad`
-   - Specialist: loaded from DB per agent, each is a sub-agent closure
-   - Sub-agents: loaded from DB per agent, each delegates to another orchestrator
-7. **Execution**: `agent.run_stream()` with AG-UI adapter, streamed via WebSocket
+1. **Intent classification**: Haiku pre-classifies the user's message (`_intent_classifier.py`). Determines `needs_specialist` and `complexity` level. Controls which tools load and output budget.
+2. **Config resolution**: `CachedAgentService.get_agent_config()` reads from Redis (24h TTL) or DB fallback
+3. **Conversation history**: Loaded from Redis (or DB fallback). Windowed: last 10 messages with summary, last 20 without. Only `user_input` + `agent_final` types.
+4. **Scratchpad**: Auto-created for conversations. Redis-first (7-day TTL), DB persist in background.
+5. **Agent creation**: `pydantic_ai.Agent()` with system prompt, model, `output_type=str`
+6. **Dynamic instructions**: Trial context, deliverable context, section context, conversation history, scratchpad summary
+7. **Tool registration** (adaptive based on intent):
+   - Always: `get_knowledge_context`, `display_follow_up_questions`, `read_scratchpad`, `write_scratchpad`, `update_trial_parameter`, `check_parameter_consistency`
+   - When `needs_specialist=True`: specialist tools (from DB) + sub-agents (from DB)
+   - When `complexity='complex'`: `plan_response` (conversational planner)
+8. **Output budgeting**: Dynamic `max_output_tokens` based on complexity (2K short / 4K medium / 6K long / full for specialist drafting)
+9. **Execution**: `agent.run_stream()` with AG-UI adapter, streamed via WebSocket
+10. **Post-turn**: Background DB persist + auto-insights extraction (Haiku)
 
 ---
 
@@ -276,7 +279,12 @@ Orchestrators can delegate to other orchestrators as sub-agents. Configured via 
 - Max delegation depth: 3 (configurable via `delegation_config.max_depth`)
 
 ### Streaming
-Sub-agent output streams in real-time via `SUBAGENT_TEXT_DELTA` / `SUBAGENT_TOOL_RESULT` events through the same `ws_send` callback.
+Sub-agent output streams in real-time via `ws_send` callback with these event types:
+- `SUBAGENT_TOOL_CALL` — sub-agent started (includes agent_name, query)
+- `SUBAGENT_TEXT_DELTA` — incremental text (appears inline in chat bubble)
+- `SUBAGENT_TOOL_RESULT` — sub-agent finished (includes full content)
+
+These are distinct from specialist events (`SPECIALIST_TOOL_CALL` / `SPECIALIST_TEXT_DELTA` / `SPECIALIST_TOOL_RESULT`), allowing the frontend to apply different styling if desired.
 
 The closure factory is in `_capability_factory.py:make_sub_agent_tool()`.
 
@@ -284,13 +292,14 @@ The closure factory is in `_capability_factory.py:make_sub_agent_tool()`.
 
 ## 9. Shared Scratchpad
 
-Write-through Redis + DB working memory scoped to a conversation or job.
+Redis-first working memory scoped to a conversation or job. Same pattern as conversation messages — Redis is the source of truth during the session, DB is the durable backup.
 
 ### Service: `ScratchpadService` (`my_trials/_util/scratchpad_service.py`)
-- `get(key)` / `set(key, value, written_by)` / `delete(key)` / `get_all()` / `get_summary()`
-- Redis key: `scratchpad:{scope_type}:{scope_id}` (Hash, 4h TTL)
-- Every `set()` writes to both Redis and DB
-- `get()` reads Redis first, falls back to DB
+- `get(key)` / `set(key, value, written_by)` / `delete(key)` / `get_all()` / `get_summary()` / `persist_to_db(db_session)`
+- Redis key: `{conv:<scope_id>}:scratchpad` (Hash, 7-day TTL, same hash tag as meta/messages)
+- `set()` writes to **Redis only** — zero DB latency during conversation
+- `get()` reads Redis first, falls back to DB on TTL expiry (re-warms Redis on miss)
+- `persist_to_db()` called from `_bg_persist_turn` after streaming — bulk upserts to `agent_scratchpad` table
 
 ### Predefined key conventions
 | Key | Purpose |
@@ -299,8 +308,9 @@ Write-through Redis + DB working memory scoped to a conversation or job.
 | `user_preferences` | Stated user constraints/preferences |
 | `gathered_evidence` | KB search results worth remembering |
 | `open_questions` | Unresolved items |
-| `current_plan` | Active plan for complex queries |
+| `current_plan` | Active execution plan for complex queries (typed PlanStep objects with status tracking) |
 | `section_dependencies` | Cross-section references |
+| `trial_parameters` | Canonical trial parameter registry (endpoints, sample_size, randomization, dosing, etc.) with affected_sections per parameter. Used by `update_trial_parameter` and `check_parameter_consistency` tools for cross-section coherence. |
 
 ### Integration
 - Auto-created for every conversation in `create_orchestrator_with_config()`
@@ -367,12 +377,13 @@ No code changes or migrations required for any of the above.
 ```
 src-backend-app/
 +-- _agents/                                    # Agent framework (runtime)
-|   +-- _constants.py                           #   Tool name constants
+|   +-- _constants.py                           #   Tool names, model roles, display names, budgets
 |   +-- _context.py                             #   Context formatting helpers
-|   +-- _orchestrator.py                        #   Orchestrator factory + deps
-|   +-- _capability_factory.py                  #   Specialist + sub-agent tool closures
+|   +-- _orchestrator.py                        #   Orchestrator factory + deps + trial parameter tools
+|   +-- _capability_factory.py                  #   Specialist + sub-agent tool closures (with plan tracking)
+|   +-- _intent_classifier.py                   #   Haiku-based query intent classification
 |   +-- _base.py                                #   BaseSectionAgent + SectionAgentDeps
-|   +-- _agent_config.py                        #   DB config manager
+|   +-- _agent_config.py                        #   DB config manager (agents, tools, sub-agents)
 |   +-- _main.py                                #   Factory functions
 |   +-- utils_citations.py                      #   Citation extraction
 |   +-- _runtime/

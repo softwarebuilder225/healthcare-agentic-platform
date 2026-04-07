@@ -19,6 +19,19 @@ ORCHESTRATOR_UTILITY_TOOL_NAMES: frozenset[str] = frozenset({
     TOOL_NAME_FOLLOW_UP_QUESTIONS,
 })
 
+# Display names for code-registered tools (not in DB).
+# These are merged into tool_display_names in chat_service so the frontend
+# sees friendly labels for all tools, not just DB-registered ones.
+COMMON_TOOL_DISPLAY_NAMES: dict[str, str] = {
+    "get_knowledge_context": "Search Knowledge Base",
+    "display_follow_up_questions": "Follow-up Questions",
+    "read_scratchpad": "Read Working Memory",
+    "write_scratchpad": "Save to Working Memory",
+    "update_trial_parameter": "Update Trial Parameter",
+    "check_parameter_consistency": "Check Parameter Consistency",
+    "plan_response": "Planning Response",
+}
+
 # ---------------------------------------------------------------------------
 # Model Role Registry
 # ---------------------------------------------------------------------------
