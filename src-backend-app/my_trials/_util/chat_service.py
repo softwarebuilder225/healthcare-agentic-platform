@@ -311,6 +311,8 @@ class ChatService:
         metadata: Optional[Dict[str, Any]] = None,
         event_buffer=None,  # Optional ChatEventBuffer — passed in by WS handler
         direct_ws_send=None,  # Optional async callable(event_dict) for direct WS forwarding of specialist deltas
+        data_hub_ids: Optional[List[int]] = None,
+        kb_ids: Optional[List[int]] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Stream an agent response using the AG UI adapter protocol.
@@ -399,6 +401,30 @@ class ChatService:
             except Exception as exc:
                 logger.warning("Failed to capture run usage: %s", exc)
 
+        # Helper: flush a completed block to Redis so a mid-stream refresh
+        # shows already-finished thinking blocks, tool calls, and tool results
+        # — not just the raw event buffer deltas.
+        async def _flush_part_to_redis(part: TurnPart) -> None:
+            if _cache_ref is None:
+                return
+            try:
+                cache_dict = {
+                    "id": None,
+                    "type": "message",
+                    "role": "agent",
+                    "content": part.content or "",
+                    "message_type": part.message_type,
+                    "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+                    "token_count": None,
+                    "metadata": {},
+                    "turn_group_id": _turn_group_id,
+                    "tool_name": part.tool_name,
+                    "sequence_order": 0,
+                }
+                await _cache_ref.add_message(conversation_id, cache_dict)
+            except Exception:
+                pass  # Best-effort — don't break streaming
+
         # ws_send callback --------------------------------------------------
         # Specialist sub-agents and delegated sub-agents call this to stream
         # their output in real time. We accumulate each event as a TurnPart
@@ -429,11 +455,13 @@ class ChatService:
                         await direct_ws_send({"type": "TEXT_MESSAGE_CONTENT", "delta": delta})
             elif event_type == "SPECIALIST_TOOL_RESULT":
                 raw_name = event.get("tool_name")
-                agent_parts.append(TurnPart(
+                part = TurnPart(
                     message_type=MessageType.TOOL_RESULT,
                     content=event.get("content", ""),
                     tool_name=tool_display_names.get(raw_name, raw_name),
-                ))
+                )
+                agent_parts.append(part)
+                await _flush_part_to_redis(part)
 
             # --- Sub-agent delegation events ---
             elif event_type == "SUBAGENT_TOOL_CALL":
@@ -456,11 +484,13 @@ class ChatService:
             elif event_type == "SUBAGENT_TOOL_RESULT":
                 agent_name = event.get("agent_name", "")
                 display_name = tool_display_names.get(agent_name, agent_name)
-                agent_parts.append(TurnPart(
+                part = TurnPart(
                     message_type=MessageType.TOOL_RESULT,
                     content=event.get("content", ""),
                     tool_name=display_name,
-                ))
+                )
+                agent_parts.append(part)
+                await _flush_part_to_redis(part)
 
         # Build orchestrator with ws_send -----------------------------------
         # Pass user_message for adaptive tool loading (Haiku pre-classification)
@@ -475,6 +505,8 @@ class ChatService:
             knowledge_base_service=kb_service,
             ws_send=_ws_send,
             user_message=message,
+            data_hub_ids=data_hub_ids,
+            kb_ids=kb_ids,
         )
 
         # Dynamic output token budgeting based on intent classification
@@ -689,11 +721,13 @@ class ChatService:
                                 result_str = json.dumps(tool_result, default=str)
 
                             if tool_name:
-                                agent_parts.append(TurnPart(
+                                part = TurnPart(
                                     message_type=MessageType.TOOL_RESULT,
                                     content=result_str,
                                     tool_name=tool_name,
-                                ))
+                                )
+                                agent_parts.append(part)
+                                await _flush_part_to_redis(part)
 
                             # Non-streamed tool results: also emit as inline text
                             if (
@@ -718,10 +752,12 @@ class ChatService:
 
                         elif event_type == "THINKING_END":
                             if _thinking_chunks:
-                                agent_parts.append(TurnPart(
+                                part = TurnPart(
                                     message_type=MessageType.AGENT_THINKING,
                                     content="".join(_thinking_chunks),
-                                ))
+                                )
+                                agent_parts.append(part)
+                                await _flush_part_to_redis(part)
                                 _thinking_chunks.clear()
 
                         yield event

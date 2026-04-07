@@ -78,6 +78,9 @@ class OrchestratorDeps(BaseModel):
     # Shared working memory — always available on conversational orchestrators.
     scratchpad: Optional[Any] = None        # ScratchpadService instance
 
+    # Attached files/trials — loaded when user drags files into chat.
+    attached_files: Optional[Any] = None    # AttachedFilesService instance
+
 
 async def _prepare_conversation_history(
     conversation_id: int,
@@ -156,6 +159,8 @@ async def create_orchestrator_with_config(
     scratchpad: Optional[Any] = None,
     delegation_depth: int = 0,
     user_message: Optional[str] = None,
+    data_hub_ids: Optional[list[int]] = None,
+    kb_ids: Optional[list[int]] = None,
 ) -> tuple[Agent, OrchestratorDeps, Any]:
     """
     Build a pydantic-ai Agent from a CachedAgentConfig with dynamic context.
@@ -187,6 +192,32 @@ async def create_orchestrator_with_config(
         from my_trials._util.scratchpad_service import ScratchpadService
         scratchpad = ScratchpadService(db_session, 'conversation', conversation_id)
 
+    # --- Attached files (drag-and-drop context) ---
+    # New attachments are loaded from DB and merged with previously cached metadata.
+    # On follow-up turns (no new IDs), metadata is loaded from scratchpad — zero DB queries.
+    # Scratchpad stores full metadata (title, summary, type), not just refs.
+    attached_files = None
+    from my_trials._util.attached_files_service import AttachedFilesService
+
+    has_new_files = bool(data_hub_ids or kb_ids)
+    attached_files = AttachedFilesService(db_session)
+
+    # Load previously cached metadata from scratchpad (if any)
+    if scratchpad:
+        stored_data = await scratchpad.get('attached_files')
+        if stored_data and isinstance(stored_data, list):
+            attached_files.load_from_scratchpad_data(stored_data)
+
+    # Load new attachments from DB and merge with existing
+    if has_new_files:
+        await attached_files.load_from_db(data_hub_ids, kb_ids)
+
+    # Persist merged metadata to scratchpad (summaries cached, no re-reading)
+    if attached_files.has_files() and scratchpad:
+        await scratchpad.set('attached_files', attached_files.get_scratchpad_data(), written_by='system')
+    elif not attached_files.has_files():
+        attached_files = None  # No files at all — don't register tool
+
     deps = OrchestratorDeps(
         config=config,
         knowledge_base_service=knowledge_base_service,
@@ -198,6 +229,7 @@ async def create_orchestrator_with_config(
         conversation_history=conversation_history,
         ws_send=ws_send,
         scratchpad=scratchpad,
+        attached_files=attached_files,
     )
 
     is_bedrock, bedrock_model = get_bedrock_model_config(config.model_path)
@@ -407,6 +439,39 @@ async def create_orchestrator_with_config(
             return ""
         summary = await ctx.deps.scratchpad.get_summary()
         return summary
+
+    # --- Attached files context injection + tool ---
+
+    @agent.instructions
+    async def _add_attached_files_context(ctx: RunContext[OrchestratorDeps]) -> str:
+        if not ctx.deps.attached_files:
+            return ""
+        return ctx.deps.attached_files.get_summaries_text()
+
+    if attached_files and attached_files.has_files():
+        @agent.tool
+        async def search_attached_file(
+            ctx: RunContext[OrchestratorDeps],
+            file_ref: str,
+            query: str,
+        ) -> str:
+            """
+            Search within an attached file for specific content.
+
+            Uses semantic search over the file's chunked embeddings — returns only
+            the most relevant sections, not the entire document. Efficient even for
+            200+ page documents.
+
+            Args:
+                file_ref: File reference from the ATTACHED FILES list (e.g., 'dh:42' or 'kb:15')
+                query: What to search for within the file (e.g., 'eligibility criteria',
+                       'primary endpoint definition', 'dosing regimen')
+            """
+            if not ctx.deps.attached_files:
+                return "No files attached."
+            return await ctx.deps.attached_files.search_file_content(file_ref, query)
+
+        logger.info("Registered search_attached_file tool (%d files)", len(attached_files.get_file_refs()))
 
     # --- Adaptive tool loading (Haiku pre-classification) ---
     # Only load specialist tools and sub-agents when the query signals

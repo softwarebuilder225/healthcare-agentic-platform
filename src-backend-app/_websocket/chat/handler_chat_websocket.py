@@ -7,7 +7,7 @@ Structured like REST API handlers for consistency.
 import json
 import logging
 import traceback
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from common.utils.utils_websocket import websocket_manager, Message
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 class SendChatMessageForm(BaseModel):
     """
     Form for send_chat_message WebSocket action.
-    
+
     Frontend sends:
     {
         "action": "send_chat_message",
@@ -35,7 +35,9 @@ class SendChatMessageForm(BaseModel):
         "message": "What are the study endpoints?",
         "deliverable_id": 15,
         "section_id": 27,
-        "metadata": {}  // optional
+        "metadata": {},
+        "data_hub_ids": [42, 50],
+        "kb_ids": [15, 23]
     }
     """
     action: str
@@ -45,6 +47,8 @@ class SendChatMessageForm(BaseModel):
     section_id: int = Field(..., description="Section ID for context")
     metadata: Optional[dict] = Field(default_factory=dict, description="Optional metadata")
     request_id: Optional[str] = Field(None, description="Optional request ID for tracking")
+    data_hub_ids: Optional[List[int]] = Field(None, description="IDs of data hub files to attach as context")
+    kb_ids: Optional[List[int]] = Field(None, description="IDs of knowledge base items (files or clinical trials) to attach as context")
 
     model_config = ConfigDict(extra="ignore")  # Ignore unknown fields from client
 
@@ -239,6 +243,8 @@ async def handler(
             metadata=form.metadata,
             event_buffer=event_buffer,
             direct_ws_send=_direct_ws_send,
+            data_hub_ids=form.data_hub_ids,
+            kb_ids=form.kb_ids,
         ):
             # Push every event to the replay buffer before forwarding to WS
             if event_buffer is not None:
