@@ -338,7 +338,7 @@ class ChatService:
         import json
         from starlette.requests import Request
         from _agents._orchestrator import create_orchestrator_with_config
-        from _agents._constants import ORCHESTRATOR_UTILITY_TOOL_NAMES, TOOL_NAME_FOLLOW_UP_QUESTIONS
+        from _agents._constants import ORCHESTRATOR_UTILITY_TOOL_NAMES, TOOL_NAME_FOLLOW_UP_QUESTIONS, COMMON_TOOL_DISPLAY_NAMES
         from _agents.utils_citations import extract_inline_citations
         from my_trials._util.utils_knowledge_base import KnowledgeBaseService
         from pydantic_ai.ui.ag_ui import AGUIAdapter
@@ -368,6 +368,8 @@ class ChatService:
         for sa in _sub_agents:
             if sa.display_name:
                 tool_display_names[sa.agent_type] = sa.display_name
+        # Add display names for code-registered tools (kb_search, scratchpad, etc.)
+        tool_display_names.update(COMMON_TOOL_DISPLAY_NAMES)
 
         kb_service = KnowledgeBaseService(
             self.db_session,
@@ -655,36 +657,53 @@ class ChatService:
                         elif event_type == "TOOL_CALL_START":
                             tc_id = event.get("toolCallId")
                             tc_name = event.get("toolCallName", "")
-                            # display_name falls back to raw tool name if no mapping
                             display_name = tool_display_names.get(tc_name, tc_name)
                             if tc_id:
-                                # Store resolved display name so TOOL_CALL_RESULT uses it too
                                 tool_call_id_to_name[tc_id] = display_name
                             if tc_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
-                            # Always inject toolCallDisplayName (except internal follow-up tool)
-                            elif tc_name:
-                                event = {**event, "toolCallDisplayName": display_name}
+                            else:
+                                # Inject display name AND persist to agent_parts for DB storage
+                                if tc_name:
+                                    event = {**event, "toolCallDisplayName": display_name}
+                                agent_parts.append(TurnPart(
+                                    message_type=MessageType.TOOL_CALL,
+                                    content=event.get("toolCallName", ""),
+                                    tool_name=display_name,
+                                ))
 
-                        # Non-utility tool results: emit as text too
+                        # Tool results: persist all tool results to agent_parts for DB storage.
+                        # Frontend decides how to render each tool's output based on tool name.
                         elif event_type == "TOOL_CALL_RESULT":
                             tc_id = event.get("toolCallId")
                             tool_result = event.get("content")
-                            # tool_call_id_to_name now holds the resolved display name
                             tool_name = tool_call_id_to_name.get(tc_id or "", "")
-                            # Inject friendly display label for the frontend
                             if tool_name:
                                 event = {**event, "toolCallDisplayName": tool_name}
+
+                            result_str = ""
+                            if isinstance(tool_result, str):
+                                result_str = tool_result
+                            elif tool_result is not None:
+                                result_str = json.dumps(tool_result, default=str)
+
+                            if tool_name:
+                                agent_parts.append(TurnPart(
+                                    message_type=MessageType.TOOL_RESULT,
+                                    content=result_str,
+                                    tool_name=tool_name,
+                                ))
+
+                            # Non-streamed tool results: also emit as inline text
                             if (
-                                tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES
-                                and tool_name not in _streamed_capability_tools
-                                and isinstance(tool_result, str)
-                                and tool_result
+                                tool_name not in _streamed_capability_tools
+                                and tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES
+                                and result_str
                             ):
-                                assistant_text += tool_result
-                                yield {"type": "TEXT_MESSAGE_CONTENT", "delta": tool_result}
-                                logger.info("Streamed tool result '%s': %d chars", tool_name, len(tool_result))
+                                assistant_text += result_str
+                                yield {"type": "TEXT_MESSAGE_CONTENT", "delta": result_str}
+                                logger.info("Streamed tool result '%s': %d chars", tool_name, len(result_str))
 
                         # Accumulate follow-up question args
                         elif event_type == "TOOL_CALL_ARGS":
@@ -964,6 +983,16 @@ class ChatService:
                         "_bg_persist_turn(%d): committed %d rows to DB (attempt %d)",
                         conversation_id, len(all_rows), attempt,
                     )
+
+                    # Persist scratchpad from Redis to DB (same session, same commit pattern)
+                    if scratchpad:
+                        try:
+                            from my_trials._util.scratchpad_service import ScratchpadService
+                            _persist_sp = ScratchpadService(db_session, scratchpad.scope_type, scratchpad.scope_id)
+                            await _persist_sp.persist_to_db(db_session)
+                            await db_session.commit()
+                        except Exception as _sp_err:
+                            logger.warning("_bg_persist_turn(%d): scratchpad persist failed: %s", conversation_id, _sp_err)
 
                 # DB commit succeeded — clear only the stream event buffer.
                 # Redis conversation cache (meta + messages) is kept as the

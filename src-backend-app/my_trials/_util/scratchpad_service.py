@@ -1,16 +1,21 @@
 """
 Shared working memory (scratchpad) for agents within a conversation or job.
 
-Write-through design: Redis for fast reads (4h TTL) + DB for durability.
-Scoped by (scope_type, scope_id) — one scratchpad per conversation or job.
+Redis-first design — same pattern as conversation messages:
+  - During conversation: Redis is the source of truth (zero DB latency)
+  - After streaming: background task persists to DB for durability
+  - On Redis TTL expiry: DB fallback, re-warm Redis on first read
+
+Redis key: {conv:<scope_id>}:scratchpad (Hash, same hash tag as meta/messages)
 
 Predefined key conventions:
-  design_decisions    — trial design choices made during conversation
-  user_preferences    — stated user constraints/preferences
-  gathered_evidence   — KB search results worth remembering
-  open_questions      — unresolved items
-  current_plan        — active plan for complex queries
+  design_decisions     — trial design choices made during conversation
+  user_preferences     — stated user constraints/preferences
+  gathered_evidence    — KB search results worth remembering
+  open_questions       — unresolved items
+  current_plan         — active plan for complex queries
   section_dependencies — cross-section references
+  trial_parameters     — canonical trial parameter registry
 """
 import json
 import logging
@@ -18,21 +23,23 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from common.sqlalchemy_models.my_trials._agent.agent import AgentScratchpad
 
 logger = logging.getLogger(__name__)
 
-REDIS_SCRATCHPAD_TTL = 4 * 60 * 60  # 4 hours
+REDIS_SCRATCHPAD_TTL = 7 * 24 * 60 * 60  # 7 days — same as conversation cache
 
 
 class ScratchpadService:
     """
-    Write-through Redis + DB scratchpad for agent working memory.
+    Redis-first scratchpad for agent working memory.
 
-    Every set() writes to both Redis and DB. get() reads Redis first with DB fallback.
+    Reads and writes go to Redis only during the conversation (zero DB latency).
+    DB persistence is handled by persist_to_db() called from _bg_persist_turn.
+    DB fallback on Redis miss (e.g., after TTL expiry).
     """
 
     def __init__(
@@ -48,7 +55,8 @@ class ScratchpadService:
 
     @property
     def _redis_key(self) -> str:
-        return f"scratchpad:{self.scope_type}:{self.scope_id}"
+        """Use same hash tag as conversation cache for Redis Cluster slot alignment."""
+        return f"{{conv:{self.scope_id}}}:scratchpad"
 
     async def _get_redis(self):
         if self._redis_client is None:
@@ -62,7 +70,6 @@ class ScratchpadService:
 
     async def get(self, key: str) -> Optional[Any]:
         """Read a single key. Redis first, DB fallback."""
-        # Try Redis
         try:
             redis = await self._get_redis()
             if redis:
@@ -72,7 +79,7 @@ class ScratchpadService:
         except Exception as e:
             logger.warning(f"Redis scratchpad GET failed for '{key}': {e}")
 
-        # DB fallback
+        # DB fallback (Redis miss — TTL expired or cold start)
         stmt = select(AgentScratchpad.value).where(
             AgentScratchpad.scope_type == self.scope_type,
             AgentScratchpad.scope_id == self.scope_id,
@@ -80,31 +87,21 @@ class ScratchpadService:
         )
         result = await self.db_session.execute(stmt)
         row = result.scalar_one_or_none()
-        return row if row is not None else None
+        if row is not None:
+            # Re-warm Redis
+            try:
+                redis = await self._get_redis()
+                if redis:
+                    await redis.hset(self._redis_key, key, json.dumps(row))
+                    await redis.expire(self._redis_key, REDIS_SCRATCHPAD_TTL)
+            except Exception:
+                pass
+        return row
 
     async def set(self, key: str, value: Any, written_by: str) -> None:
-        """Write a key to both Redis and DB (write-through)."""
+        """Write a key to Redis only. DB persist happens in background via persist_to_db()."""
         json_value = value if isinstance(value, dict) else {"value": value}
 
-        # DB upsert
-        row = {
-            "scope_type": self.scope_type,
-            "scope_id": self.scope_id,
-            "key": key,
-            "value": json_value,
-            "written_by": written_by,
-        }
-        stmt = insert(AgentScratchpad).values(row).on_conflict_do_update(
-            constraint="uq_scratchpad_entry",
-            set_={
-                "value": json_value,
-                "written_by": written_by,
-                "version": AgentScratchpad.version + 1,
-            },
-        )
-        await self.db_session.execute(stmt)
-
-        # Redis write
         try:
             redis = await self._get_redis()
             if redis:
@@ -114,17 +111,7 @@ class ScratchpadService:
             logger.warning(f"Redis scratchpad SET failed for '{key}': {e}")
 
     async def delete(self, key: str) -> None:
-        """Remove a key from both Redis and DB."""
-        # DB delete
-        from sqlalchemy import delete as sa_delete
-        stmt = sa_delete(AgentScratchpad).where(
-            AgentScratchpad.scope_type == self.scope_type,
-            AgentScratchpad.scope_id == self.scope_id,
-            AgentScratchpad.key == key,
-        )
-        await self.db_session.execute(stmt)
-
-        # Redis delete
+        """Remove a key from Redis. DB cleanup happens in background via persist_to_db()."""
         try:
             redis = await self._get_redis()
             if redis:
@@ -134,7 +121,6 @@ class ScratchpadService:
 
     async def get_all(self) -> Dict[str, Any]:
         """Read all keys. Redis first, DB fallback."""
-        # Try Redis
         try:
             redis = await self._get_redis()
             if redis:
@@ -154,14 +140,21 @@ class ScratchpadService:
             AgentScratchpad.scope_id == self.scope_id,
         )
         result = await self.db_session.execute(stmt)
-        return {row.key: row.value for row in result.all()}
+        entries = {row.key: row.value for row in result.all()}
+        if entries:
+            # Re-warm Redis
+            try:
+                redis = await self._get_redis()
+                if redis:
+                    mapping = {k: json.dumps(v) for k, v in entries.items()}
+                    await redis.hset(self._redis_key, mapping=mapping)
+                    await redis.expire(self._redis_key, REDIS_SCRATCHPAD_TTL)
+            except Exception:
+                pass
+        return entries
 
     async def get_summary(self) -> str:
-        """
-        Formatted string of all scratchpad entries for injection into agent context.
-
-        Returns empty string if scratchpad is empty.
-        """
+        """Formatted string of all scratchpad entries for injection into agent context."""
         entries = await self.get_all()
         if not entries:
             return ""
@@ -170,7 +163,6 @@ class ScratchpadService:
         for key, value in entries.items():
             label = key.replace("_", " ").title()
             if isinstance(value, dict) and "value" in value and len(value) == 1:
-                # Unwrap simple values
                 parts.append(f"\n**{label}:** {value['value']}")
             elif isinstance(value, list):
                 parts.append(f"\n**{label}:**")
@@ -184,6 +176,38 @@ class ScratchpadService:
                 parts.append(f"\n**{label}:** {value}")
 
         return "\n".join(parts)
+
+    async def persist_to_db(self, db_session: AsyncSession) -> None:
+        """
+        Persist current Redis scratchpad state to DB for durability.
+
+        Called from _bg_persist_turn after streaming completes — same pattern
+        as conversation messages. Uses the background task's own DB session.
+        """
+        entries = await self.get_all()
+        if not entries:
+            return
+
+        for key, value in entries.items():
+            row = {
+                "scope_type": self.scope_type,
+                "scope_id": self.scope_id,
+                "key": key,
+                "value": value,
+                "written_by": "persist",
+            }
+            stmt = insert(AgentScratchpad).values(row).on_conflict_do_update(
+                constraint="uq_scratchpad_entry",
+                set_={
+                    "value": value,
+                    "written_by": "persist",
+                    "version": AgentScratchpad.version + 1,
+                },
+            )
+            await db_session.execute(stmt)
+
+        logger.info("Scratchpad persisted to DB: %d entries for %s:%d",
+                     len(entries), self.scope_type, self.scope_id)
 
 
 # ---------------------------------------------------------------------------
@@ -223,10 +247,7 @@ async def extract_conversation_insights(
 
     Creates its own independent DB session (the request's session is dead by now).
     Reads the latest exchange + current scratchpad state, extracts new insights,
-    and merges them into the scratchpad. Fire-and-forget — does not block the
-    user's turn.
-
-    Uses MODEL_INSIGHTS from the centralized model role registry.
+    and merges them into the scratchpad (Redis only — DB persist happens separately).
     """
     from _agents._constants import AUTO_INSIGHTS_ENABLED, MODEL_INSIGHTS_PATH
     if not AUTO_INSIGHTS_ENABLED:
@@ -237,11 +258,9 @@ async def extract_conversation_insights(
         from common.utils.util_ml import get_bedrock_model_config
         from common.db.multi_db_session import get_multi_db_session
 
-        # Create a fresh DB session — the request's session is closed
         async with get_multi_db_session("portal") as db_session:
             scratchpad = ScratchpadService(db_session, scope_type, scope_id)
 
-            # Get current scratchpad state so the model knows what's already stored
             current_state = await scratchpad.get_all()
             current_summary = ""
             if current_state:
@@ -274,7 +293,6 @@ async def extract_conversation_insights(
             if not insights.should_update:
                 return
 
-            # Merge new insights into scratchpad (append, don't overwrite)
             for key in ('user_preferences', 'design_decisions', 'open_questions'):
                 new_items = getattr(insights, key, [])
                 if not new_items:
@@ -289,9 +307,6 @@ async def extract_conversation_insights(
                         existing_list.append(item)
 
                 await scratchpad.set(key, existing_list, written_by="auto_insights")
-
-            # Commit the scratchpad DB writes within our own session
-            await db_session.commit()
 
         logger.info("Auto-insights: merged %d preferences, %d decisions, %d questions",
                      len(insights.user_preferences), len(insights.design_decisions), len(insights.open_questions))
