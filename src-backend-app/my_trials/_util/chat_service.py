@@ -526,6 +526,34 @@ class ChatService:
             _redis_client = await get_redis_client()
             if _redis_client:
                 _cache_ref = ConversationCache(_redis_client)
+
+                # If Redis is cold for this conversation (no meta), warm from DB
+                # first so the full history is available before we append the new message.
+                _meta = await _cache_ref.get_meta(conversation_id)
+                if _meta is None:
+                    conv = await get_conversation_by_id(self.db_session, conversation_id)
+                    if conv:
+                        existing_msgs = await get_messages_paginated(
+                            self.db_session, conversation_id, limit=200, before_timestamp=None,
+                        )
+                        meta_fields = {
+                            "status": conv.status.value if hasattr(conv.status, "value") else str(conv.status),
+                            "title": conv.title,
+                            "message_count": conv.message_count,
+                            "total_tokens": conv.total_tokens or 0,
+                            "section_id": conv.section_id,
+                            "user_id": conv.user_id,
+                            "deliverable_id": conv.deliverable_id,
+                            "agent_id": conv.agent_id,
+                        }
+                        await _cache_ref.warm_from_db(
+                            conversation_id, meta_fields, existing_msgs.get("messages", []),
+                        )
+                        logger.info(
+                            "Warmed Redis for conversation %d (%d messages from DB)",
+                            conversation_id, len(existing_msgs.get("messages", [])),
+                        )
+
                 _redis_write_ok = await _cache_ref.add_message(conversation_id, _user_msg_dict)
                 if _redis_write_ok:
                     await _cache_ref.update_status(conversation_id, "in_progress")
@@ -937,19 +965,22 @@ class ChatService:
                         conversation_id, len(all_rows), attempt,
                     )
 
-                # DB commit succeeded — clean up Redis and trigger post-processing
+                # DB commit succeeded — clear only the stream event buffer.
+                # Redis conversation cache (meta + messages) is kept as the
+                # primary read source. Messages stay in Redis with their
+                # session scores; the DB serves as durable backup and is
+                # only queried when Redis TTL expires or for old-message pagination.
+                # Clear the stream event buffer only. Redis conversation cache
+                # (meta + messages) is left intact from the streaming phase.
                 try:
                     from common.cache.redis_config import get_redis_client
                     redis = await get_redis_client()
-                    if redis:
-                        cache = ConversationCache(redis)
-                        await cache.delete_messages(conversation_id)
-                        if event_buffer_key:
-                            await redis.delete(event_buffer_key)
-                except Exception as _redis_cleanup_err:
+                    if redis and event_buffer_key:
+                        await redis.delete(event_buffer_key)
+                except Exception as _redis_post_err:
                     logger.warning(
-                        "_bg_persist_turn(%d): Redis cleanup failed: %s",
-                        conversation_id, _redis_cleanup_err,
+                        "_bg_persist_turn(%d): event buffer cleanup failed: %s",
+                        conversation_id, _redis_post_err,
                     )
 
                 trigger_background_summarization(deliverable_id, conversation_id, section_id)
