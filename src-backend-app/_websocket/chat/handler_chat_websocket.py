@@ -265,14 +265,23 @@ async def handler(
             )
         
         logger.info(f"Streaming complete for conversation_id={form.conversation_id}")
-        
-        # Set conversation status back to "active"
+
+        # Set conversation status back to "active" in both DB and Redis
         await db_t.execute(
             update(Conversation)
             .where(Conversation.id == form.conversation_id)
             .values(status='active')
         )
         await db_t.commit()
+
+        try:
+            from common.cache.redis_config import get_redis_client
+            from common.cache.conversation_cache import ConversationCache
+            _redis = await get_redis_client()
+            if _redis:
+                await ConversationCache(_redis).update_status(form.conversation_id, "active")
+        except Exception:
+            pass  # Redis status is best-effort; DB is the authority
 
     except AgentConfigurationError as e:
         logger.error(f"Agent configuration error: {str(e)}")
@@ -295,7 +304,7 @@ async def handler(
 
 
 async def _reset_conversation_status(conversation_id: int, db_t):
-    """Helper to reset conversation status to 'active' on error"""
+    """Helper to reset conversation status to 'active' in both DB and Redis on error."""
     try:
         await db_t.execute(
             update(Conversation)
@@ -303,6 +312,13 @@ async def _reset_conversation_status(conversation_id: int, db_t):
             .values(status='active')
         )
         await db_t.commit()
+
+        from common.cache.redis_config import get_redis_client
+        from common.cache.conversation_cache import ConversationCache
+        _redis = await get_redis_client()
+        if _redis:
+            await ConversationCache(_redis).update_status(conversation_id, "active")
+
         logger.info(f"Reset conversation {conversation_id} status to 'active'")
         return True
     except Exception as reset_error:
