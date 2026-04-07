@@ -30,6 +30,7 @@ COMMON_TOOL_DISPLAY_NAMES: dict[str, str] = {
     "update_trial_parameter": "Update Trial Parameter",
     "check_parameter_consistency": "Check Parameter Consistency",
     "plan_response": "Planning Response",
+    "search_attached_file": "Search Attached File",
 }
 
 # ---------------------------------------------------------------------------
