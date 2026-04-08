@@ -1,7 +1,7 @@
 import json
 from typing import Optional, List
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi import UploadFile, File, Form
 
 from common.db.multi_db_dependencies import WebsiteDB, PortalDB
@@ -12,6 +12,7 @@ from my_trials.data_hub.operations.handler_my_trials_data_hub_list import handle
 from my_trials.data_hub.operations.handler_my_trials_data_hub_edit import handler as edit_data_hub_handler, EditDataHubItemForm
 from my_trials.data_hub.operations.handler_my_trials_data_hub_update import handler as update_data_hub_handler, UpdateDataHubItemForm
 from my_trials.data_hub.operations.handler_my_trials_data_hub_delete import handler as delete_data_hub_handler, DeleteDataHubItemForm
+from my_trials.data_hub.operations.handler_my_trials_data_hub_embedd import background_task as embed_bg_task, AddDataHubToKBForm
 
 
 data_hub_router = APIRouter()
@@ -243,6 +244,38 @@ async def edit_data_hub_item(
         associated_deliverable_ids=update_data.get('associated_deliverable_ids'),
     )
     return await edit_data_hub_handler(form, db_t)
+
+
+@data_hub_router.post("/embed", status_code=202)
+async def embed_data_hub_items(
+    background_tasks: BackgroundTasks,
+    user_context    : CurrentUserContext,
+    data_hub_ids    : List[int] = Query(..., description="List of MyTrialDataHub IDs to embed"),
+    trial_id        : int = Query(..., description="Trial ID"),
+    module_id       : Optional[int] = Query(None, description="Module ID"),
+    deliverable_id  : Optional[int] = Query(None),
+    section_id      : Optional[int] = Query(None),
+):
+    """
+    Queue Data Hub items for content extraction and embedding (returns 202 immediately).
+
+    Generates embeddings in MyTrialDataHubEmbedding and populates MyTrialDataHub.content.
+    Skips items whose embeddings are already up to date.
+    """
+    form = AddDataHubToKBForm(
+        data_hub_ids=data_hub_ids,
+        trial_id=trial_id,
+        module_id=module_id,
+        deliverable_id=deliverable_id,
+        section_id=section_id,
+        user_id=user_context['user_id'],
+    )
+    background_tasks.add_task(embed_bg_task, form)
+    return {
+        "status": "queued",
+        "message": f"Queued {len(data_hub_ids)} item(s) for embedding",
+        "data_hub_ids": data_hub_ids,
+    }
 
 
 @data_hub_router.delete("/delete/{id}")
