@@ -495,7 +495,7 @@ def upgrade() -> None:
         sa.Column('current_stage', agent_job_step_stage, nullable=True),
         sa.Column('total_steps', sa.Integer(), nullable=True, server_default='0'),
         sa.Column('completed_steps', sa.Integer(), nullable=True, server_default='0'),
-        sa.Column('plan', postgresql.JSONB(), server_default='[]', nullable=True),
+        sa.Column('plan', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('result', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('checkpoint_data', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('error_message', sa.Text(), nullable=True),

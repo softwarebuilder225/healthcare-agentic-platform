@@ -170,7 +170,9 @@ async def _run_planning_stage(
         step.thinking_steps = thinking_steps
         step.output_data = plan.model_dump()
         step.completed_at = datetime.now(timezone.utc)
-        await db.flush()
+        # Commit (not flush) so the step completion persists even if a
+        # later pipeline stage fails and triggers a rollback.
+        await db.commit()
 
     except Exception as exc:
         try:
@@ -260,7 +262,6 @@ async def _run_check_execution_stage(
     plan,
     documents: Dict[int, tuple[str, str]],
     db: AsyncSession,
-    kb_service,
     connection_id: str,
     user_id: int,
     org_id: int,
@@ -615,7 +616,6 @@ async def run_validation_pipeline(
             plan=plan,
             documents=documents,
             db=db,
-            kb_service=kb_service,
             connection_id=connection_id,
             user_id=user_id,
             org_id=org_id,
