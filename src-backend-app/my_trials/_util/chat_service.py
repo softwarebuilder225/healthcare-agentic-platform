@@ -440,11 +440,13 @@ class ChatService:
             # --- Specialist tool events ---
             if event_type == "SPECIALIST_TOOL_CALL":
                 raw_name = event.get("tool_name")
-                agent_parts.append(TurnPart(
+                part = TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
                     tool_name=tool_display_names.get(raw_name, raw_name),
-                ))
+                )
+                agent_parts.append(part)
+                await _flush_part_to_redis(part)
             elif event_type == "SPECIALIST_TEXT_DELTA":
                 raw_name = event.get("tool_name")
                 display_name = tool_display_names.get(raw_name, raw_name)
@@ -468,11 +470,13 @@ class ChatService:
             elif event_type == "SUBAGENT_TOOL_CALL":
                 agent_name = event.get("agent_name", "")
                 display_name = tool_display_names.get(agent_name, agent_name)
-                agent_parts.append(TurnPart(
+                part = TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
                     tool_name=display_name,
-                ))
+                )
+                agent_parts.append(part)
+                await _flush_part_to_redis(part)
             elif event_type == "SUBAGENT_TEXT_DELTA":
                 agent_name = event.get("agent_name", "")
                 display_name = tool_display_names.get(agent_name, agent_name)
@@ -700,11 +704,13 @@ class ChatService:
                                 # Inject display name AND persist to agent_parts for DB storage
                                 if tc_name:
                                     event = {**event, "toolCallDisplayName": display_name}
-                                agent_parts.append(TurnPart(
+                                part = TurnPart(
                                     message_type=MessageType.TOOL_CALL,
                                     content=event.get("toolCallName", ""),
                                     tool_name=display_name,
-                                ))
+                                )
+                                agent_parts.append(part)
+                                await _flush_part_to_redis(part)
 
                         # Tool results: persist all tool results to agent_parts for DB storage.
                         # Frontend decides how to render each tool's output based on tool name.

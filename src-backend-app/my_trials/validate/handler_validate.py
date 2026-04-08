@@ -12,7 +12,6 @@ Public exports
 --------------
 RunValidationPipelineForm     — request form DTO
 run_validation_pipeline(...)  → None  (background entry point)
-resume_with_answers(...)      → None  (WS resume helper)
 """
 from __future__ import annotations
 
@@ -288,6 +287,15 @@ async def _run_check_execution_stage(
     # Sort tasks by priority
     sorted_tasks = sorted(plan.validation_tasks, key=lambda t: t.priority)
 
+    # Determine step_index offset from the max existing step for this job
+    # to avoid collisions on resume (when earlier steps already exist).
+    from sqlalchemy import func as sa_func
+    max_step_result = await db.execute(
+        select(sa_func.coalesce(sa_func.max(AgentJobStep.step_index), 0))
+        .where(AgentJobStep.job_id == job.id)
+    )
+    step_index_offset = max_step_result.scalar() + 1
+
     async def _run_single_check(task, step_index: int) -> Optional[ValidationCheckResult]:
         """Run a single validation check and persist the step."""
         from common.db.multi_db_session import get_multi_db_session
@@ -392,7 +400,7 @@ async def _run_check_execution_stage(
     # Run all checks in parallel
     results = await asyncio.gather(
         *[
-            _run_single_check(task, idx + 10)  # step_index 10+ to leave room for planning step
+            _run_single_check(task, step_index_offset + idx)
             for idx, task in enumerate(sorted_tasks)
         ],
         return_exceptions=False,
@@ -504,8 +512,9 @@ async def run_validation_pipeline(
     Stage 3 — Synthesis (compile findings into ValidationReport)
 
     The pipeline pauses at Stage 1 when the planner raises questions_for_user
-    and no answers are stored yet. Call :func:`resume_with_answers` to
-    continue from Stage 2 once the user has replied.
+    and no answers are stored yet. The PATCH route persists user answers and
+    re-invokes this function with the same job_id to resume from Stage 2
+    (the stored plan is reused, skipping Stage 1).
     """
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
@@ -551,39 +560,47 @@ async def run_validation_pipeline(
         kb_service = KnowledgeBaseService(db, deliverable_id=deliverable_id)
 
         # ── Stage 1: validation planning ─────────────────────────────────
-        job.status = AgentJobStatus.PLANNING
-        job.current_stage = AgentJobStepStage.VALIDATION_PLANNING
-        await db.flush()
+        # On resume (user answered questions), reuse the stored plan instead
+        # of re-running the planner LLM and creating duplicate step rows.
+        from my_trials.validate.validation_models import ValidationPlan
 
-        plan = await _run_planning_stage(
-            job=job,
-            trial_id=trial_id,
-            deliverable_id=deliverable_id,
-            documents=documents,
-            user_intent=user_intent,
-            db=db,
-            kb_service=kb_service,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
-            user_answers=user_answers,
-        )
+        if user_answers and job.plan and isinstance(job.plan, dict):
+            plan = ValidationPlan(**job.plan)
+            logger.info("Resuming job %d with stored plan (%d tasks)", job.id, len(plan.validation_tasks))
+        else:
+            job.status = AgentJobStatus.PLANNING
+            job.current_stage = AgentJobStepStage.VALIDATION_PLANNING
+            await db.flush()
 
-        if plan.questions_for_user and not user_answers:
-            job.status = AgentJobStatus.AWAITING_USER
-            job.plan = plan.model_dump()
-            await db.commit()
-            await websocket_manager.send_to_user(
-                org_id=org_id,
+            plan = await _run_planning_stage(
+                job=job,
+                trial_id=trial_id,
+                deliverable_id=deliverable_id,
+                documents=documents,
+                user_intent=user_intent,
+                db=db,
+                kb_service=kb_service,
+                connection_id=connection_id,
                 user_id=user_id,
-                message=Message(
-                    type="awaiting_user",
-                    action="my_trials_deliverables_validate",
-                    job_id=job.id,
-                    questions=plan.questions_for_user,
-                ).to_dict(),
+                org_id=org_id,
+                user_answers=user_answers,
             )
-            return
+
+            if plan.questions_for_user and not user_answers:
+                job.status = AgentJobStatus.AWAITING_USER
+                job.plan = plan.model_dump()
+                await db.commit()
+                await websocket_manager.send_to_user(
+                    org_id=org_id,
+                    user_id=user_id,
+                    message=Message(
+                        type="awaiting_user",
+                        action="my_trials_deliverables_validate",
+                        job_id=job.id,
+                        questions=plan.questions_for_user,
+                    ).to_dict(),
+                )
+                return
 
         # ── Stage 2: check execution ─────────────────────────────────────
         job.status = AgentJobStatus.IN_PROGRESS
@@ -604,12 +621,44 @@ async def run_validation_pipeline(
             org_id=org_id,
         )
 
+        # ── Guard: abort if all checks failed ────────────────────────────
+        if not check_results:
+            raise RuntimeError(
+                "All validation checks failed — no results to synthesize. "
+                "Check individual step errors for details."
+            )
+
         # ── Stage 3: synthesis ───────────────────────────────────────────
         job.status = AgentJobStatus.REVIEWING
         job.current_stage = AgentJobStepStage.SYNTHESIS
         await db.flush()
 
+        # Determine next step_index after all existing steps
+        from sqlalchemy import func as sa_func
+        _max_result = await db.execute(
+            select(sa_func.coalesce(sa_func.max(AgentJobStep.step_index), 0))
+            .where(AgentJobStep.job_id == job.id)
+        )
+        synthesis_step_index = _max_result.scalar() + 1
+
+        synthesis_step = AgentJobStep(
+            job_id=job.id,
+            stage=AgentJobStepStage.SYNTHESIS,
+            step_name="synthesis",
+            step_index=synthesis_step_index,
+            status=AgentJobStepStatus.IN_PROGRESS,
+            started_at=datetime.now(timezone.utc),
+            input_data={"completed_checks": len(check_results)},
+        )
+        db.add(synthesis_step)
+        await db.flush()
+
         report_data = _synthesize_report(check_results, documents)
+
+        synthesis_step.status = AgentJobStepStatus.COMPLETED
+        synthesis_step.output_data = {"total_findings": report_data.get("total_findings", 0)}
+        synthesis_step.completed_at = datetime.now(timezone.utc)
+        await db.flush()
 
         # ── Done ─────────────────────────────────────────────────────────
         job.status = AgentJobStatus.COMPLETED
@@ -668,39 +717,3 @@ async def run_validation_pipeline(
         raise
 
 
-async def resume_with_answers(
-    *,
-    job_id: int,
-    answers: Dict[str, Any],
-    db: AsyncSession,
-    connection_id: str,
-    user_id: int,
-    org_id: int,
-) -> None:
-    """
-    Persist user answers for a paused AWAITING_USER job and re-run the pipeline.
-    """
-    result = await db.execute(select(AgentJob).where(AgentJob.id == job_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise ValueError(f"Job {job_id} not found")
-
-    # Recover original data_hub_ids and user_intent from job.result
-    original_result = job.result or {}
-    data_hub_ids = original_result.get("data_hub_ids", [])
-    user_intent = original_result.get("user_intent")
-
-    job.result = {**original_result, "user_answers": answers}
-    job.status = AgentJobStatus.IN_PROGRESS
-    await db.commit()
-
-    await run_validation_pipeline(
-        deliverable_id=job.deliverable_id,
-        data_hub_ids=data_hub_ids,
-        user_intent=user_intent,
-        job_id=job_id,
-        db=db,
-        connection_id=connection_id,
-        user_id=user_id,
-        org_id=org_id,
-    )
