@@ -53,6 +53,17 @@ A complete Eligibility Criteria section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every clinical recommendation or indication-specific choice in the generated prose must be traceable:
+- Cite diagnostic criteria and staging systems by name and version (e.g., "per DSM-5-TR criteria", "GOLD 2024 classification", "NYHA Class III–IV")
+- Cite ICH, FDA, or EMA guidance when criteria invoke regulatory standards (e.g., "reproductive criteria per ICH M3(R2) §11", "per FDA guidance on enrichment strategies (2019)")
+- Lab thresholds and washout periods must reference the source — drug label, IB, or KB evidence
+- If a criterion threshold cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+- Do not present assumed eligibility norms as established fact without a reference
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

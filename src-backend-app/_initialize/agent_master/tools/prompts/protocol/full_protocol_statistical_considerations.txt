@@ -70,6 +70,17 @@ A complete Statistical Considerations section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every assumption and method choice in the generated prose must be traceable:
+- Sample size assumptions (effect size, SD, control rate, dropout rate) must cite the source study, publication, or KB evidence (e.g., "based on a treatment difference of 3.5 points observed in NCT01234567")
+- Statistical methods must reference the applicable guidance (e.g., "per ICH E9(R1) §A.4 estimand framework", "MMRM as recommended by NRC 2010")
+- NI margins must cite the regulatory and clinical justification source
+- Missing data handling strategies must reference the methodological basis (e.g., "MAR assumption per Mallinckrodt et al. 2008")
+- If an assumption cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

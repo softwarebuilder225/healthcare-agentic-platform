@@ -71,6 +71,19 @@ The Discussion and Conclusions section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every interpretive claim must be grounded and traceable:
+- Efficacy interpretations: reference the CSR section and table (e.g., "as shown in Section 7.2, Table 7.1")
+- Safety interpretations: reference the CSR section (e.g., "as detailed in Section 8.3")
+- Clinical meaningfulness claims: cite the MCID source or regulatory guidance that defines clinically meaningful thresholds
+- Published comparator data: cite by author, journal, year, and study population — do not state "similar to other therapies in this class" without a specific reference
+- Benefit-risk assessment: ground each benefit and risk claim in a specific CSR result with section reference
+- Regulatory context: cite the specific guidance by title and year
+- If a comparative or interpretive claim cannot be cited, insert `[citation needed]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

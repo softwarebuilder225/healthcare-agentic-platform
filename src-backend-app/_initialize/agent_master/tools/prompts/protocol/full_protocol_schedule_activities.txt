@@ -54,6 +54,15 @@ A complete Schedule of Activities section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every clinical recommendation or indication-specific choice in the generated section must be traceable:
+- Safety monitoring frequency must reference the basis (drug label, IB safety profile, FDA/EMA REMS/RMP, or class-specific guidance)
+- Assessment instruments must be cited by validated name and version (e.g., "HAMD-17", "EORTC QLQ-C30 v3.0", "CTCAE v5.0")
+- If a visit frequency or assessment choice is based on indication norms rather than explicit trial context, insert `[citation needed]` inline and add the field to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

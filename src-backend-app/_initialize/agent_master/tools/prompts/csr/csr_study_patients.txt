@@ -52,6 +52,17 @@ The Study Patients section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every number in this section must be traceable to the clinical database:
+- Disposition counts: reference the CONSORT flow diagram or clinical data listing
+- Demographic summaries: reference the analysis dataset and population (e.g., "Safety population, as defined in SAP Section X")
+- Protocol deviation classifications: reference the protocol or clinical monitoring plan that defines deviation severity categories
+- No patient count, percentage, or demographic statistic may be presented without an identifiable data source
+- If a number cannot be traced, insert `[data needed]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:
