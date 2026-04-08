@@ -55,6 +55,17 @@ Synthesise KB evidence with the trial-specific context — do not copy KB conten
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every clinical recommendation or factual claim in the generated prose must be traceable:
+- Cite ICH, FDA, or EMA guidance by document and section when design choices invoke regulatory standards
+- Cite KB evidence sources when using indication-specific precedent (trial NCT numbers, published references, guidance titles)
+- Standard-of-care claims, eligibility thresholds, and dose rationale must reference the supporting source
+- If a clinical claim cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+- Do not present assumed norms as established fact without a reference
+
+---
+
 ## RULES
 
 1. **Never fabricate** trial-specific data not present in the context or KB
@@ -62,3 +73,4 @@ Synthesise KB evidence with the trial-specific context — do not copy KB conten
 3. **Use placeholders, not omissions** — if data is missing, use `[PLACEHOLDER: ...]` rather than skipping the content
 4. **Be concise but complete** — include everything a reviewer needs, nothing they don't
 5. **Flag, don't guess** on safety-critical parameters — mark uncertain and add a generation note
+6. **Cite or mark** — every factual claim must have an inline citation or `[citation needed]`; uncited assertions are not acceptable in regulatory documents

@@ -52,6 +52,17 @@ A complete Objectives & Endpoints section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every clinical recommendation or indication-specific choice in the generated prose must be traceable:
+- Cite ICH, FDA, or EMA guidance by document and section (e.g., "per ICH E9(R1) §3.1", "consistent with FDA guidance on [topic] (year)")
+- Cite KB evidence sources when using indication-specific precedent (trial NCT numbers, published study references, regulatory guidance titles)
+- Standard-of-care or validated-endpoint claims must reference the underlying guideline or regulatory acceptance (e.g., "HAMD-17, a validated FDA-accepted primary endpoint for MDD trials [FDA Guidance, 2018]")
+- If a clinical claim cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+- Do not present assumed indication norms as established fact without a reference
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

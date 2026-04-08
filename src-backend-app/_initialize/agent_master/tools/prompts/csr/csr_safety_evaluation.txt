@@ -55,6 +55,18 @@ The Safety Evaluation section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every safety finding must be traceable:
+- AE incidences: reference the source table (e.g., "Table 8.1", "Listing 16.2.7")
+- SAE narratives: reference the individual patient listing or CRF source
+- Laboratory findings: reference the lab data table and the reference range source
+- Comparative safety benchmarks (published AE rates for the indication or drug class): cite by author, journal, and year — clearly distinguished from observed trial data with language like "In published studies of [drug class], the incidence of [AE] was X% [Author, Year]"
+- No AE count or incidence may be presented without identifying the source data table
+- If safety data is not available, insert `[data to be inserted from Table X]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

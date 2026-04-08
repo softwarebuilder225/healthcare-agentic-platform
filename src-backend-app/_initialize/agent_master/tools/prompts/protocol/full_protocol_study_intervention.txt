@@ -67,6 +67,17 @@ A complete Study Intervention section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every clinical recommendation or indication-specific choice in the generated prose must be traceable:
+- Dose rationale must cite the supporting data source (Phase 1/2 study NCT number, IB section, published PK/PD study)
+- Concomitant medication restrictions must reference the pharmacological basis (drug label, DDI guidance, or FDA/EMA guidance)
+- Washout periods must cite the source — published half-life data, drug label, or IB
+- Dose modification thresholds must reference the toxicity grading system (e.g., "per CTCAE v5.0 Grade ≥3")
+- If a dosing recommendation cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

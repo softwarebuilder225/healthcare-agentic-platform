@@ -159,6 +159,76 @@
       "temperature": null,
       "sequence_order": 0,
       "tool_id": "kb_search"
+    },
+    {
+      "display_name": "Synopsis Background & Rationale Specialist",
+      "description": "Synopsis specialist focused on the Background and Rationale section. Synthesises disease context, unmet need, investigational product mechanism, and evidence base into a concise regulatory-grade rationale for conducting the trial.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 1,
+      "tool_id": "synopsis_background_rationale"
+    },
+    {
+      "display_name": "Synopsis Objectives & Endpoints Specialist",
+      "description": "Synopsis specialist focused on objectives and endpoints. Produces a concise, ICH E9(R1)-aligned objectives and endpoints table suitable for a protocol synopsis.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 2,
+      "tool_id": "synopsis_objectives_endpoints"
+    },
+    {
+      "display_name": "Synopsis Study Design Specialist",
+      "description": "Synopsis specialist focused on study design. Produces a concise design narrative and summary table covering phase, design type, randomisation, blinding, control, and overall duration.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 3,
+      "tool_id": "synopsis_study_design"
+    },
+    {
+      "display_name": "Synopsis Eligibility Criteria Specialist",
+      "description": "Synopsis specialist focused on eligibility criteria. Produces a concise, prioritised list of key inclusion and exclusion criteria for the synopsis — capturing intent without full-protocol verbosity.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 4,
+      "tool_id": "synopsis_eligibility"
+    },
+    {
+      "display_name": "Synopsis Study Treatment Specialist",
+      "description": "Synopsis specialist focused on study treatment. Describes investigational product(s), doses, routes, schedules, duration, and comparator in condensed synopsis format.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 5,
+      "tool_id": "synopsis_study_treatment"
+    },
+    {
+      "display_name": "Synopsis Assessments & Schedule Specialist",
+      "description": "Synopsis specialist focused on key assessments and study schedule. Produces a concise overview of primary and safety assessments, visit structure, and total study duration per participant.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 6,
+      "tool_id": "synopsis_assessments_schedule"
+    },
+    {
+      "display_name": "Synopsis Statistical Methods Specialist",
+      "description": "Synopsis specialist focused on statistical design. Produces a concise statistical methods section covering sample size, analysis populations, primary statistical method, and multiplicity strategy.",
+      "tool_category": "specialist",
+      "tool_scope": "synopsis",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 7,
+      "tool_id": "synopsis_statistical_methods"
     }
   ]
 }
