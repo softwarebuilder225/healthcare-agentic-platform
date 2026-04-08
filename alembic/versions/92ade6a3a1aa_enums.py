@@ -67,13 +67,13 @@ def upgrade() -> None:
     # Agent Job ENUMS
     # -----------------
 
-    create_enum_if_not_exists('agentjobtype', ['generate_new_doc', 'patch_existing_doc', 'section_generate'], schema='my_trials')
+    create_enum_if_not_exists('agentjobtype', ['generate_new_doc', 'patch_existing_doc', 'section_generate', 'validate_documents'], schema='my_trials')
 
     create_enum_if_not_exists('agentjobstatus', ['pending', 'planning', 'in_progress', 'reviewing', 'awaiting_user', 'completed', 'failed', 'cancelled'], schema='my_trials')
 
     create_enum_if_not_exists('agentjobstepstatus', ['pending', 'in_progress', 'completed', 'failed', 'skipped'], schema='my_trials')
 
-    create_enum_if_not_exists('agentjobstepstage', ['planning', 'section_generate', 'consistency_review', 'template_patch', 'finalize'], schema='my_trials')
+    create_enum_if_not_exists('agentjobstepstage', ['planning', 'section_generate', 'consistency_review', 'template_patch', 'finalize', 'validation_planning', 'check_execution', 'synthesis'], schema='my_trials')
 
 
 def downgrade() -> None:

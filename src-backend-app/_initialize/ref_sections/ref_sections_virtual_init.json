@@ -42,6 +42,26 @@
       "sequence_order": -1,
       "section_uq_id": "kscribe_generate_new_documents",
       "agent_id": "generate_new_documents"
+    },
+    {
+      "module_uq_id": "kscribe",
+      "deliverable_uq_id": "__all__",
+      "applicable_deliverables": [
+        "full_protocol",
+        "clinical_study_report",
+        "protocol_synopsis",
+        "stat_analysis_plan",
+        "informed_consent_form"
+      ],
+      "section_type": "virtual",
+      "section_number": "VAL-1",
+      "title": "Validate Documents",
+      "description": "Document validation and regulatory compliance checking workspace",
+      "is_virtual": true,
+      "auto_initialize": false,
+      "sequence_order": -3,
+      "section_uq_id": "kscribe_validator_orchestrator",
+      "agent_id": "validator_orchestrator"
     }
   ]
 }
