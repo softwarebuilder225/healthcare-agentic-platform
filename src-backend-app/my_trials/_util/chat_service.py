@@ -422,6 +422,7 @@ class ChatService:
                     "sequence_order": 0,
                 }
                 await _cache_ref.add_message(conversation_id, cache_dict)
+                part._flushed_to_redis = True
             except Exception:
                 pass  # Best-effort — don't break streaming
 
@@ -439,11 +440,13 @@ class ChatService:
             # --- Specialist tool events ---
             if event_type == "SPECIALIST_TOOL_CALL":
                 raw_name = event.get("tool_name")
-                agent_parts.append(TurnPart(
+                part = TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
                     tool_name=tool_display_names.get(raw_name, raw_name),
-                ))
+                )
+                agent_parts.append(part)
+                await _flush_part_to_redis(part)
             elif event_type == "SPECIALIST_TEXT_DELTA":
                 raw_name = event.get("tool_name")
                 display_name = tool_display_names.get(raw_name, raw_name)
@@ -467,11 +470,13 @@ class ChatService:
             elif event_type == "SUBAGENT_TOOL_CALL":
                 agent_name = event.get("agent_name", "")
                 display_name = tool_display_names.get(agent_name, agent_name)
-                agent_parts.append(TurnPart(
+                part = TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
                     tool_name=display_name,
-                ))
+                )
+                agent_parts.append(part)
+                await _flush_part_to_redis(part)
             elif event_type == "SUBAGENT_TEXT_DELTA":
                 agent_name = event.get("agent_name", "")
                 display_name = tool_display_names.get(agent_name, agent_name)
@@ -699,12 +704,15 @@ class ChatService:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
                             else:
-                                # Persist to agent_parts for DB storage
-                                agent_parts.append(TurnPart(
+                                # Persist to agent_parts for DB storage and flush immediately
+                                # so TOOL_CALL appears in Redis before its TOOL_RESULT
+                                part = TurnPart(
                                     message_type=MessageType.TOOL_CALL,
                                     content=event.get("toolCallName", ""),
                                     tool_name=display_name,
-                                ))
+                                )
+                                agent_parts.append(part)
+                                await _flush_part_to_redis(part)
 
                         # Tool results: persist all tool results to agent_parts for DB storage.
                         # Frontend decides how to render each tool's output based on tool name.
@@ -820,10 +828,19 @@ class ChatService:
 
             # Write agent turn to Redis immediately so all tabs see the
             # completed response before any DB round-trip.
+            # Skip parts already flushed during streaming (via _flush_part_to_redis)
+            # to avoid duplicate entries in the Redis sorted set.
             if _cache_ref is not None:
                 try:
-                    agent_cache_dicts = [message_to_cache_dict(m) for m in turn_messages]
-                    await _cache_ref.add_messages_bulk(conversation_id, agent_cache_dicts)
+                    # turn_messages layout: [agent_parts[0], ..., agent_parts[N-1], final_text]
+                    # Skip parts that were already flushed to Redis during streaming.
+                    unflushed_cache_dicts = []
+                    for idx, m in enumerate(turn_messages):
+                        if idx < len(agent_parts) and agent_parts[idx]._flushed_to_redis:
+                            continue  # Already in Redis from streaming flush
+                        unflushed_cache_dicts.append(message_to_cache_dict(m))
+                    if unflushed_cache_dicts:
+                        await _cache_ref.add_messages_bulk(conversation_id, unflushed_cache_dicts)
                     await _cache_ref.update_status(conversation_id, "active")
                 except Exception as _turn_cache_err:
                     logger.warning(

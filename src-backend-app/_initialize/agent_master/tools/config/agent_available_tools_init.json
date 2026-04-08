@@ -51,6 +51,18 @@
         { "tool_id": "synopsis_statistical_methods", "sequence_order": 7 },
         { "tool_id": "kb_search", "sequence_order": 8 }
       ]
+    },
+    {
+      "agent_id": "validator_orchestrator",
+      "tools": [
+        { "tool_id": "validator_planner", "sequence_order": 1 },
+        { "tool_id": "validate_structural_completeness", "sequence_order": 2 },
+        { "tool_id": "validate_content_quality", "sequence_order": 3 },
+        { "tool_id": "validate_regulatory_alignment", "sequence_order": 4 },
+        { "tool_id": "validate_internal_consistency", "sequence_order": 5 },
+        { "tool_id": "validate_cross_document_consistency", "sequence_order": 6 },
+        { "tool_id": "kb_search", "sequence_order": 7 }
+      ]
     }
   ]
 }
