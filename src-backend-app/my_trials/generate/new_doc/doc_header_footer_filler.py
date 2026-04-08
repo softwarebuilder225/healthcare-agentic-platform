@@ -123,7 +123,7 @@ def _para_to_slot(para_el, para_id: str, part: str, textbox_index: int) -> dict 
 
 def serialize_header_footer(doc: Document) -> dict:
     """
-    Reads the first section's header and footer from *doc* and returns a
+    Reads ALL sections' headers and footers from *doc* and returns a
     JSON-serialisable dict with all non-empty textbox paragraph slots.
 
     Structure:
@@ -132,34 +132,45 @@ def serialize_header_footer(doc: Document) -> dict:
           "footer": [ ... ]
         }
 
+    Sections that share the same underlying XML element (link-to-previous) are
+    deduplicated so each physical header/footer XML is only serialised once.
+    IDs are prefixed with the section index: e.g. "s0_hdr_tb0_p0".
+
     Uses mc:Choice elements so each floating textbox is only read once
     (mc:Fallback duplicates are skipped automatically).
     """
-    section = doc.sections[0]
     result: dict = {"header": [], "footer": []}
+    seen_elements: set = set()  # track element object-ids to skip linked-to-prev duplicates
 
-    for part_name in ("header", "footer"):
-        part_el    = getattr(section, part_name)._element
-        prefix     = "hdr" if part_name == "header" else "ftr"
-        choices    = part_el.findall(f".//{{{MC}}}Choice")
+    for sec_idx, section in enumerate(doc.sections):
+        for part_name in ("header", "footer"):
+            part_el = getattr(section, part_name)._element
+            el_oid  = id(part_el)
+            if el_oid in seen_elements:
+                continue
+            seen_elements.add(el_oid)
 
-        if choices:
-            # Template uses mc:Choice floating textboxes (e.g. enem.docx)
-            for tb_idx, choice in enumerate(choices):
-                p_count = 0
-                for para_el in choice.findall(f".//{{{W}}}p"):
-                    para_id = f"{prefix}_tb{tb_idx}_p{p_count}"
-                    slot = _para_to_slot(para_el, para_id, part_name, tb_idx)
+            short   = "hdr" if part_name == "header" else "ftr"
+            prefix  = f"s{sec_idx}_{short}"
+            choices = part_el.findall(f".//{{{MC}}}Choice")
+
+            if choices:
+                # Template uses mc:Choice floating textboxes (e.g. enem.docx)
+                for tb_idx, choice in enumerate(choices):
+                    p_count = 0
+                    for para_el in choice.findall(f".//{{{W}}}p"):
+                        para_id = f"{prefix}_tb{tb_idx}_p{p_count}"
+                        slot = _para_to_slot(para_el, para_id, part_name, tb_idx)
+                        if slot:
+                            result[part_name].append(slot)
+                            p_count += 1
+            else:
+                # Fallback: plain section paragraphs (simpler templates)
+                for p_idx, para in enumerate(getattr(section, part_name).paragraphs):
+                    para_id = f"{prefix}_p{p_idx}"
+                    slot = _para_to_slot(para._element, para_id, part_name, -1)
                     if slot:
                         result[part_name].append(slot)
-                        p_count += 1
-        else:
-            # Fallback: plain section paragraphs (simpler templates)
-            for p_idx, para in enumerate(getattr(section, part_name).paragraphs):
-                para_id = f"{prefix}_p{p_idx}"
-                slot = _para_to_slot(para._element, para_id, part_name, -1)
-                if slot:
-                    result[part_name].append(slot)
 
     return result
 
@@ -239,29 +250,49 @@ def apply_hf_patches(doc: Document, patches: dict) -> None:
 
     patches format:
         {
-          "header": [ { "id": "hdr_tb0_p0", "runs": [ {"text": "DEL-156"} ] } ],
-          "footer": [ { "id": "ftr_tb1_p0", "runs": [ {"text": "Version 1.0"} ] } ]
+          "header": [ { "id": "s0_hdr_tb0_p0", "runs": [ {"text": "DEL-156"} ] } ],
+          "footer": [ { "id": "s0_ftr_tb1_p0", "runs": [ {"text": "Version 1.0"} ] } ]
         }
     """
-    # Build id → (part_name, mc:Choice index, para position within choice)
-    # by re-serialising so the id map is always consistent with the live doc.
-    current_slots = serialize_header_footer(doc)
+    # Build id → (part_el, choices, tb_idx, para_pos) by re-walking all sections,
+    # same deduplication logic as serialize_header_footer.
     id_map: dict = {}
-    for part_name in ("header", "footer"):
-        tb_para_count: dict = {}
-        for slot in current_slots[part_name]:
-            tb  = slot["textbox_index"]
-            pos = tb_para_count.get(tb, 0)
-            id_map[slot["id"]] = (part_name, tb, pos)
-            tb_para_count[tb]  = pos + 1
+    seen_elements: set = set()
 
-    section = doc.sections[0]
+    for sec_idx, section in enumerate(doc.sections):
+        for part_name in ("header", "footer"):
+            part_el = getattr(section, part_name)._element
+            el_oid  = id(part_el)
+            if el_oid in seen_elements:
+                continue
+            seen_elements.add(el_oid)
+
+            short   = "hdr" if part_name == "header" else "ftr"
+            prefix  = f"s{sec_idx}_{short}"
+            choices = part_el.findall(f".//{{{MC}}}Choice")
+
+            if choices:
+                for tb_idx, choice in enumerate(choices):
+                    p_count = 0
+                    for para_el in choice.findall(f".//{{{W}}}p"):
+                        runs_text = "".join(
+                            (t.text or "")
+                            for r in para_el.findall(f".//{{{W}}}r")
+                            for t in r.findall(qn("w:t"))
+                        ).strip()
+                        if runs_text:
+                            para_id = f"{prefix}_tb{tb_idx}_p{p_count}"
+                            id_map[para_id] = (part_el, choices, tb_idx, p_count)
+                            p_count += 1
+            else:
+                for p_idx, para in enumerate(getattr(section, part_name).paragraphs):
+                    if para.text.strip():
+                        para_id = f"{prefix}_p{p_idx}"
+                        id_map[para_id] = (part_el, [], -1, p_idx)
 
     for part_name, part_patches in patches.items():
         if not part_patches:
             continue
-        part_el = getattr(section, part_name)._element
-        choices = part_el.findall(f".//{{{MC}}}Choice")
 
         for patch in part_patches:
             pid = patch.get("id")
@@ -269,7 +300,7 @@ def apply_hf_patches(doc: Document, patches: dict) -> None:
                 logger.warning("hf_filler: patch id '%s' not found — skipping", pid)
                 continue
 
-            _, tb_idx, para_pos = id_map[pid]
+            part_el, choices, tb_idx, para_pos = id_map[pid]
 
             # Resolve target paragraph element
             if choices:
@@ -288,8 +319,15 @@ def apply_hf_patches(doc: Document, patches: dict) -> None:
                     if runs_text:
                         non_empty_paras.append(para_el)
             else:
-                paras = getattr(section, part_name).paragraphs
-                non_empty_paras = [p._element for p in paras if p.text.strip()]
+                # Resolve via part_el directly for plain-paragraph templates
+                non_empty_paras = [
+                    p for p in part_el.findall(f".//{{{W}}}p")
+                    if "".join(
+                        (t.text or "")
+                        for r in p.findall(f".//{{{W}}}r")
+                        for t in r.findall(qn("w:t"))
+                    ).strip()
+                ]
 
             if para_pos >= len(non_empty_paras):
                 logger.warning("hf_filler: paragraph pos %d not found for '%s' — skipping", para_pos, pid)
