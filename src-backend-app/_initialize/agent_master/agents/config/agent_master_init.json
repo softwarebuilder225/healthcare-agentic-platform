@@ -55,6 +55,14 @@
       "agent_category": "orchestrator",
       "default_model_id": "claude_sonnet_4_6_aws",
       "default_temperature": 0.0
+    },
+    {
+      "agent_id": "validator_orchestrator",
+      "agent_name": "Document Validator",
+      "agent_description": "Validates uploaded regulatory documents against regulatory standards, industry best practices, internal consistency, and cross-document alignment. Handles conversational scoping, then triggers batch validation jobs that produce structured findings reports.",
+      "agent_category": "orchestrator",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
     }
   ]
 }
