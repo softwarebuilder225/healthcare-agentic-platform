@@ -6,10 +6,9 @@ from sqlalchemy import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations, MyTrialDataHubEmbedding
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
-from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseSource
 from common.permissions.permission_checker import PermissionChecker
 from common.utils.config_settings import get_settings
 
@@ -216,12 +215,12 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 				if a.module_id is not None:
 					assoc_module_map.setdefault(a.data_hub_id, []).append(a.module_id)
 			
-			# Query for knowledge base sources
-			kb_q = select(KnowledgeBaseSource.source_data_hub_id).where(
-				KnowledgeBaseSource.source_data_hub_id.in_(item_ids)
+			# Query which items have embeddings in MyTrialDataHubEmbedding
+			emb_q = select(MyTrialDataHubEmbedding.data_hub_id).where(
+				MyTrialDataHubEmbedding.data_hub_id.in_(item_ids)
 			).distinct()
-			kb_sources = (await db.execute(kb_q)).scalars().all()
-			kb_source_map = {kb_id: True for kb_id in kb_sources}
+			embedded_ids = (await db.execute(emb_q)).scalars().all()
+			embed_source_map = {dh_id: True for dh_id in embedded_ids}
 
 		responses: List[DataHubItemResponse] = [
 			DataHubItemResponse(
@@ -255,7 +254,7 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 						"associated_trials": assoc_trial_map.get(items[idx].id, []),
 						"associated_deliverables": assoc_deliverable_map.get(items[idx].id, []),
 						"associated_modules": assoc_module_map.get(items[idx].id, []),
-						"in_kb": kb_source_map.get(items[idx].id, False)
+						"is_searchable": embed_source_map.get(items[idx].id, False)
 					}
 					for idx, r in enumerate(responses)
 				],
@@ -278,9 +277,9 @@ async def handler(form: ListDataHubItemsForm, db: DBSession):
 if __name__ == "__main__":
 	from common.utils.utils_test import test_handler
 
-	req = ListDataHubItemsForm(user_id=1,
+	req = ListDataHubItemsForm(user_id=33,
 							org_id=1,
-							my_trials_id=1,
+							my_trials_id=8,
 							associated_deliverable_id=None,
 							pagination=PaginationRequest(page=0, limit=10))
 
