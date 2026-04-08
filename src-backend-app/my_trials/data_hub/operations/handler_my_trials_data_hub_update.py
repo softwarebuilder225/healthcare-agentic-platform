@@ -1,13 +1,14 @@
+import hashlib
 import logging
 from typing import Optional, List
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.exc import DBAPIError
 from common.media.storage import MediaBucketS3Storage
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations, MyTrialDataHubEmbedding
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
 
 logger = logging.getLogger(__name__)
@@ -110,7 +111,7 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
             # Delete the original file from S3 before uploading the new one
             try:
                 if original_s3_url:
-                    delete_s3_objects([original_s3_url])
+                    MediaBucketS3Storage().delete_objects([original_s3_url])
             except Exception as _del_err:
                 # Log and continue; deletion failure should not prevent update attempt
                 logger.warning(f"Failed to delete original S3 object '{original_s3_url}': {_del_err}")
@@ -126,6 +127,11 @@ async def handler(form: UpdateDataHubItemForm, db: DBSession):
                     message="Failed to upload updated file to storage",
                     data=None
                 )
+            # Recompute content hash for the new file
+            item.source_content_hash = hashlib.sha256(form.file_bytes).hexdigest()
+            # Invalidate stale embeddings and extracted text — will be regenerated on next KB ingestion
+            await db.execute(delete(MyTrialDataHubEmbedding).where(MyTrialDataHubEmbedding.data_hub_id == item.id))
+            item.content = None
             # Update file size if not provided
             if form.file_size_bytes is None:
                 try:
