@@ -50,9 +50,6 @@
         { "tool_id": "synopsis_assessments_schedule", "sequence_order": 6 },
         { "tool_id": "synopsis_statistical_methods", "sequence_order": 7 },
         { "tool_id": "kb_search", "sequence_order": 8 }
-      ],
-      "agents": [
-        { "target_agent_id": "protocol_orchestrator", "sequence_order": 10, "delegation_config": { "max_depth": 2 } }
       ]
     },
     {
