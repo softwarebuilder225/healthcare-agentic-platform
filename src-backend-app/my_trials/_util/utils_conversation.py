@@ -258,7 +258,7 @@ async def get_messages_paginated(
 
     tool_name stores the human-readable display name from AgentMasterTool.display_name.
     """
-    VISIBLE_TYPES = (MessageType.USER_INPUT, MessageType.AGENT_FINAL, MessageType.AGENT_ERROR)
+    VISIBLE_TYPES = (MessageType.USER_INPUT, MessageType.AGENT_FINAL, MessageType.AGENT_TEXT, MessageType.AGENT_ERROR)
 
     # Step 1 — page of visible messages (anchor for pagination)
     query = (
