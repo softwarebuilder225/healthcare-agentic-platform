@@ -50,6 +50,18 @@ An ICH E3-compliant Introduction must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every factual claim in the Introduction must be traceable:
+- Epidemiology and disease burden: cite published source (author, journal, year) or regulatory guidance
+- Prior clinical data (Phase 1/2 results): cite the study report, NCT number, or publication
+- Mechanism of action: cite the IB section or published pharmacology reference
+- Regulatory context: cite the specific FDA/EMA guidance by title and year (e.g., "FDA Guidance for Industry: [Title] (2019)")
+- Standard-of-care claims: cite the treatment guideline or drug label
+- If a factual claim cannot be traced to a specific source, insert `[citation needed]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

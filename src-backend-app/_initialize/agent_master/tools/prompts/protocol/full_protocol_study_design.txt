@@ -53,6 +53,17 @@ A complete Study Design section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every clinical recommendation or indication-specific choice in the generated prose must be traceable:
+- Cite ICH, FDA, or EMA guidance by document and section when design choices invoke regulatory standards (e.g., "per ICH E10 §2.3 on choice of control group")
+- Cite KB evidence sources for indication-specific design precedent (e.g., "consistent with the Phase 3 design in NCT01234567")
+- Stratification factors, adaptive features, and design rationale must reference the supporting evidence
+- If a design choice cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+- Do not present assumed design norms as established fact without a reference
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

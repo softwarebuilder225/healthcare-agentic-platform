@@ -59,6 +59,17 @@ An ICH E3-compliant Synopsis must include all of the following:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every factual claim in the synopsis must be traceable to the CSR body:
+- Efficacy results: reference the CSR section or table (e.g., "see Section 7.2, Table 7.1")
+- Safety findings: reference the safety section (e.g., "as detailed in Section 8.3")
+- Design and methods: must be verbatim-consistent with Sections 4–5
+- No number in the synopsis may appear without an identifiable source in the CSR body
+- If a result cannot be traced to a specific CSR section, insert `[source needed]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:
