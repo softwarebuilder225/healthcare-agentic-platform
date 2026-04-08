@@ -81,6 +81,91 @@ from common.models.my_trials.chat_models import MessageType
 from common.cache.conversation_cache import ConversationCache, message_to_cache_dict, SESS_SCORE_OFFSET
 
 
+def _format_tool_result_for_display(raw_tool_name: str, result_str: str) -> str:
+    """
+    Transform raw tool results into user-friendly display strings.
+
+    Only transforms tools that return structured JSON (get_knowledge_context,
+    read_scratchpad). All other tools already return human-readable strings
+    and pass through unchanged.
+
+    The agent still receives the raw data through pydantic-ai events —
+    this only affects what gets stored in TurnPart → Redis/DB → frontend.
+    """
+    if not result_str:
+        return result_str
+
+    if raw_tool_name == "get_knowledge_context":
+        try:
+            results = json.loads(result_str)
+            if not isinstance(results, list) or not results:
+                return "No relevant sources found."
+            lines = [f"Found {len(results)} source(s):"]
+            for item in results:
+                title = item.get("title", "Untitled")
+                # Truncate long titles
+                if len(title) > 120:
+                    title = title[:117] + "…"
+                # Add identifier — prefer NCT ID, fall back to source type
+                nct = item.get("nct_id")
+                source = item.get("source_type") or item.get("file_name")
+                tag = f" ({nct})" if nct else (f" ({source})" if source else "")
+                lines.append(f"  • {title}{tag}")
+            return "\n".join(lines)
+        except (json.JSONDecodeError, TypeError):
+            return result_str
+
+    if raw_tool_name == "read_scratchpad":
+        try:
+            data = json.loads(result_str) if isinstance(result_str, str) else result_str
+            if isinstance(data, dict) and "error" in data:
+                return data["error"]
+            if not isinstance(data, dict) or "key" not in data:
+                return result_str
+
+            key = data["key"]
+            value = data.get("value")
+
+            if value is None:
+                return f"{key}: (empty)"
+
+            # Unwrap nested {"value": ...} pattern from scratchpad storage
+            if isinstance(value, dict) and "value" in value and len(value) == 1:
+                value = value["value"]
+
+            # List values — render as bullet points
+            if isinstance(value, list):
+                if not value:
+                    return f"{key}: (empty list)"
+                lines = [f"{key}:"]
+                for item in value:
+                    text = str(item)
+                    if len(text) > 150:
+                        text = text[:147] + "…"
+                    lines.append(f"  • {text}")
+                return "\n".join(lines)
+
+            # Dict values — render as key: value pairs
+            if isinstance(value, dict):
+                if not value:
+                    return f"{key}: (empty)"
+                lines = [f"{key}:"]
+                for k, v in value.items():
+                    v_str = str(v)
+                    if len(v_str) > 120:
+                        v_str = v_str[:117] + "…"
+                    lines.append(f"  • {k}: {v_str}")
+                return "\n".join(lines)
+
+            # Scalar values
+            return f"{key}: {value}"
+        except (json.JSONDecodeError, TypeError):
+            return result_str
+
+    # All other tools — pass through unchanged
+    return result_str
+
+
 class ChatService:
     """Simplified chat service focused on conversation management"""
     
@@ -383,7 +468,8 @@ class ChatService:
         assistant_text = ""
         agent_parts: List[TurnPart] = []          # thinking + specialist tool calls/results
         _thinking_chunks: List[str] = []           # buffer for the current thinking block
-        tool_call_id_to_name: Dict[str, str] = {}
+        tool_call_id_to_name: Dict[str, str] = {}   # tc_id → display name
+        tool_call_id_to_raw: Dict[str, str] = {}    # tc_id → raw tool name
         follow_up_tool_call_id: Optional[str] = None
         follow_up_args_buffer = ""
         output_token_count: Optional[int] = None
@@ -706,6 +792,7 @@ class ChatService:
                             display_name = tool_display_names.get(tc_name, tc_name)
                             if tc_id:
                                 tool_call_id_to_name[tc_id] = display_name
+                                tool_call_id_to_raw[tc_id] = tc_name
                             # Always inject display name for all tool calls
                             if tc_name:
                                 event = {**event, "toolCallDisplayName": display_name}
@@ -739,9 +826,13 @@ class ChatService:
                                 result_str = json.dumps(tool_result, default=str)
 
                             if tool_name:
+                                raw_name = tool_call_id_to_raw.get(tc_id or "", "")
+                                display_content = _format_tool_result_for_display(
+                                    raw_name, result_str,
+                                )
                                 part = TurnPart(
                                     message_type=MessageType.TOOL_RESULT,
-                                    content=result_str,
+                                    content=display_content,
                                     tool_name=tool_name,
                                 )
                                 agent_parts.append(part)
