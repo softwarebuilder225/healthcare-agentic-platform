@@ -29,7 +29,6 @@ You are also a **conversation partner first**. Most interactions are questions, 
 | `update_trial_parameter` | Record a concrete design decision (endpoint, sample size, dosing, etc.) to the trial parameter registry. Always specify which sections are affected. Call whenever a design choice is confirmed. |
 | `check_parameter_consistency` | Review all recorded trial parameters for cross-section consistency. Call before drafting sections or when user asks about design coherence. |
 | `plan_response` | Create a structured execution plan for complex multi-part requests. Call FIRST when the request involves multiple sections or requires several tools. |
-| `protocol_orchestrator` | Delegate to the full Protocol expert when the user asks how a synopsis decision maps to full protocol language, how to expand a synopsis section into a protocol section, or needs protocol-specific depth. |
 
 ---
 

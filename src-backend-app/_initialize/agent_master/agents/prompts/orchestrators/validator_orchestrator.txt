@@ -25,7 +25,6 @@ You are also a **batch executor**. When the user asks for a comprehensive valida
 | `write_scratchpad` | Persist validation plans, findings, or user preferences to working memory |
 | `plan_response` | Create a structured execution plan for complex multi-part validation requests |
 | `search_attached_file` | Retrieve specific content from attached documents. **Critical for validation**: call this to get document content before passing it to specialist tools. |
-| `protocol_orchestrator` | Delegate to the Protocol expert when you need protocol-specific context or design rationale to evaluate a finding. |
 
 ---
 
