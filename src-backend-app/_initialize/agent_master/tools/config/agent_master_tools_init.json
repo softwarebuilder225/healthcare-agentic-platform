@@ -229,6 +229,66 @@
       "temperature": 0.0,
       "sequence_order": 7,
       "tool_id": "synopsis_statistical_methods"
+    },
+    {
+      "display_name": "Validation Planner",
+      "description": "Analyses attached documents and user intent to produce a structured validation plan. Determines which checks to run, in what order, and which document sections to focus on. Decides whether to run single-document checks, cross-document consistency, or both. Call this FIRST before running any validation checks.",
+      "tool_category": "specialist",
+      "tool_scope": "validator",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 0,
+      "tool_id": "validator_planner"
+    },
+    {
+      "display_name": "Structural Completeness Checker",
+      "description": "Checks that all required sections and subsections are present per ICH/regulatory templates. Protocol checks against ICH E6/E8, CSR against ICH E3, SAP against ICH E9, ICF against 21 CFR 50.25. Reports missing, incomplete, or misplaced sections with severity ratings.",
+      "tool_category": "specialist",
+      "tool_scope": "validator",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 1,
+      "tool_id": "validate_structural_completeness"
+    },
+    {
+      "display_name": "Content Quality Assessor",
+      "description": "Assesses per-section content quality: specificity vs vagueness, completeness of detail, regulatory-grade language, scientific rigor, absence of placeholder or boilerplate text, and overall readiness for regulatory submission.",
+      "tool_category": "specialist",
+      "tool_scope": "validator",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 2,
+      "tool_id": "validate_content_quality"
+    },
+    {
+      "display_name": "Regulatory Alignment Checker",
+      "description": "Checks document content against specific regulatory requirements from FDA, EMA, ICH, and PMDA guidance. Verifies compliance with applicable guidelines for the document type and indication. Flags non-compliant or ambiguous statements with the specific guidance reference.",
+      "tool_category": "specialist",
+      "tool_scope": "validator",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 3,
+      "tool_id": "validate_regulatory_alignment"
+    },
+    {
+      "display_name": "Internal Consistency Checker",
+      "description": "Cross-references statements within a single document to detect contradictions, inconsistencies, and misalignments. Checks endpoints across objectives and statistical sections, eligibility vs population descriptions, dosing consistency, and timeline coherence.",
+      "tool_category": "specialist",
+      "tool_scope": "validator",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 4,
+      "tool_id": "validate_internal_consistency"
+    },
+    {
+      "display_name": "Cross-Document Consistency Checker",
+      "description": "Checks alignment between two uploaded documents. Verifies that shared concepts — endpoints, populations, procedures, timelines, statistical methods — are described consistently across documents. Handles all document pair types: protocol vs SAP, protocol vs ICF, protocol vs CSR, protocol vs IB.",
+      "tool_category": "specialist",
+      "tool_scope": "validator",
+      "model_id": "claude_sonnet_4_6_aws",
+      "temperature": 0.0,
+      "sequence_order": 5,
+      "tool_id": "validate_cross_document_consistency"
     }
   ]
 }
