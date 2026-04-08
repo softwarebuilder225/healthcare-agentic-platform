@@ -53,6 +53,17 @@ The Investigational Plan section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every design and implementation detail must be traceable:
+- Design elements: cite the protocol version and section (e.g., "Protocol v2.0, Section 4.1")
+- Protocol amendments: cite by amendment number, date, and affected sections
+- Statistical methods: reference the SAP version and section number
+- Regulatory design rationale: cite the applicable ICH/FDA/EMA guidance (e.g., "per ICH E10 §2.3 on choice of control group")
+- If an implementation detail is not confirmed by source documents, insert `[source needed]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

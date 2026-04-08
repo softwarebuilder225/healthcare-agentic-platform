@@ -59,6 +59,18 @@ The Efficacy Evaluation section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every result and analytical claim must be traceable:
+- Efficacy results: reference the statistical output table or figure (e.g., "Table 7.2.1", "Figure 7.1")
+- Analysis methods: reference the SAP section where the method is pre-specified (e.g., "as pre-specified in SAP v1.2, Section 5.1")
+- Post-hoc or sensitivity analyses: explicitly label as post-hoc and state when the analysis was specified relative to database lock
+- Comparative context (published benchmarks): cite by author, journal, and year — clearly distinguished from trial data
+- No efficacy number (point estimate, CI, p-value) may be presented without identifying the source table or output
+- If a result is not available, insert `[result to be inserted from Table X]` inline and add to `uncertain_fields`
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:

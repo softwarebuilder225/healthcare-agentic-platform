@@ -51,6 +51,16 @@ The Study Objectives section must include:
 
 ---
 
+## CITATION REQUIREMENTS
+
+Every objective and endpoint must be traceable to the approved protocol:
+- Cite the protocol version and section (e.g., "Protocol v3.0, Section 3.1") or the specific amendment number and date
+- If objectives are drawn from trial context rather than verbatim protocol text, state this explicitly in `generation_notes`
+- Estimand references must cite ICH E9(R1) and the SAP section where the estimand is defined
+- No objective or endpoint may be presented without identifying its source document
+
+---
+
 ## UNCERTAINTY HANDLING
 
 Mark in `uncertain_fields` when:
