@@ -47,6 +47,14 @@
       "agent_category": "generate",
       "default_model_id": "claude_sonnet_4_6_aws",
       "default_temperature": 0.0
+    },
+    {
+      "agent_id": "synopsis_orchestrator",
+      "agent_name": "Synopsis Orchestrator",
+      "agent_description": "Orchestrates Protocol Synopsis generation. Research-forward: proactively searches KB for regulatory precedent and indication norms before drafting. Delegates to synopsis specialist tools for each section. Produces a concise, submission-ready synopsis (2–6 pages) covering background, objectives, design, eligibility, treatment, assessments, and statistical methods.",
+      "agent_category": "orchestrator",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
     }
   ]
 }

@@ -10,9 +10,6 @@
         { "tool_id": "full_protocol_schedule_activities", "sequence_order": 5 },
         { "tool_id": "full_protocol_statistical_considerations", "sequence_order": 6 },
         { "tool_id": "kb_search", "sequence_order": 7 }
-      ],
-      "agents": [
-        { "target_agent_id": "csr_orchestrator", "sequence_order": 10, "delegation_config": { "max_depth": 2 } }
       ]
     },
     {
@@ -27,9 +24,6 @@
         { "tool_id": "csr_safety_evaluation", "sequence_order": 7 },
         { "tool_id": "csr_discussion_conclusions", "sequence_order": 8 },
         { "tool_id": "kb_search", "sequence_order": 9 }
-      ],
-      "agents": [
-        { "target_agent_id": "protocol_orchestrator", "sequence_order": 10, "delegation_config": { "max_depth": 2 } }
       ]
     },
     {
@@ -43,6 +37,19 @@
       "agent_id": "generate_existing_documents",
       "tools": [
         { "tool_id": "kb_search", "sequence_order": 1 }
+      ]
+    },
+    {
+      "agent_id": "synopsis_orchestrator",
+      "tools": [
+        { "tool_id": "synopsis_background_rationale", "sequence_order": 1 },
+        { "tool_id": "synopsis_objectives_endpoints", "sequence_order": 2 },
+        { "tool_id": "synopsis_study_design", "sequence_order": 3 },
+        { "tool_id": "synopsis_eligibility", "sequence_order": 4 },
+        { "tool_id": "synopsis_study_treatment", "sequence_order": 5 },
+        { "tool_id": "synopsis_assessments_schedule", "sequence_order": 6 },
+        { "tool_id": "synopsis_statistical_methods", "sequence_order": 7 },
+        { "tool_id": "kb_search", "sequence_order": 8 }
       ]
     }
   ]
