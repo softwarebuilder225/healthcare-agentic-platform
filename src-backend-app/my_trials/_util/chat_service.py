@@ -692,13 +692,14 @@ class ChatService:
                             display_name = tool_display_names.get(tc_name, tc_name)
                             if tc_id:
                                 tool_call_id_to_name[tc_id] = display_name
+                            # Always inject display name for all tool calls
+                            if tc_name:
+                                event = {**event, "toolCallDisplayName": display_name}
                             if tc_name == TOOL_NAME_FOLLOW_UP_QUESTIONS:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
                             else:
-                                # Inject display name AND persist to agent_parts for DB storage
-                                if tc_name:
-                                    event = {**event, "toolCallDisplayName": display_name}
+                                # Persist to agent_parts for DB storage
                                 agent_parts.append(TurnPart(
                                     message_type=MessageType.TOOL_CALL,
                                     content=event.get("toolCallName", ""),
