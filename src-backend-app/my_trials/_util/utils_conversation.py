@@ -26,6 +26,7 @@ class TurnPart:
     content: str
     tool_name: Optional[str] = None
     token_count: Optional[int] = None
+    _flushed_to_redis: bool = False     # Set by _flush_part_to_redis; used to skip re-write in bulk
 
 
 async def get_conversation_by_id(
