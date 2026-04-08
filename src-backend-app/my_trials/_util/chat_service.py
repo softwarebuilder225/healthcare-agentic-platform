@@ -404,10 +404,14 @@ class ChatService:
         # Helper: flush a completed block to Redis so a mid-stream refresh
         # shows already-finished thinking blocks, tool calls, and tool results
         # — not just the raw event buffer deltas.
+        _flush_seq_counter = 0  # monotonically increasing within this turn
+
         async def _flush_part_to_redis(part: TurnPart) -> None:
+            nonlocal _flush_seq_counter
             if _cache_ref is None:
                 return
             try:
+                _flush_seq_counter += 1
                 cache_dict = {
                     "id": None,
                     "type": "message",
@@ -419,7 +423,7 @@ class ChatService:
                     "metadata": {},
                     "turn_group_id": _turn_group_id,
                     "tool_name": part.tool_name,
-                    "sequence_order": 0,
+                    "sequence_order": _flush_seq_counter,
                 }
                 await _cache_ref.add_message(conversation_id, cache_dict)
                 part._flushed_to_redis = True
@@ -432,6 +436,11 @@ class ChatService:
         # for DB storage. tool_name/agent_name is stored as the friendly
         # display name (falls back to raw id).
         _streamed_capability_tools: set = set()  # display names whose deltas were forwarded
+        # Resolve utility tool raw names → display names so the check at
+        # TOOL_CALL_RESULT time compares apples-to-apples (both display names).
+        _utility_display_names: set = {
+            tool_display_names.get(raw, raw) for raw in ORCHESTRATOR_UTILITY_TOOL_NAMES
+        }
 
         async def _ws_send(event: dict) -> None:
             nonlocal assistant_text
@@ -741,7 +750,7 @@ class ChatService:
                             # Non-streamed tool results: also emit as inline text
                             if (
                                 tool_name not in _streamed_capability_tools
-                                and tool_name not in ORCHESTRATOR_UTILITY_TOOL_NAMES
+                                and tool_name not in _utility_display_names
                                 and result_str
                             ):
                                 assistant_text += result_str
