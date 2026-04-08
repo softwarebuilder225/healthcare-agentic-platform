@@ -468,6 +468,7 @@ class ChatService:
         assistant_text = ""
         agent_parts: List[TurnPart] = []          # thinking + specialist tool calls/results
         _thinking_chunks: List[str] = []           # buffer for the current thinking block
+        _current_text_chunks: List[str] = []       # buffer for the current text segment (between tool calls)
         tool_call_id_to_name: Dict[str, str] = {}   # tc_id → display name
         tool_call_id_to_raw: Dict[str, str] = {}    # tc_id → raw tool name
         follow_up_tool_call_id: Optional[str] = None
@@ -516,6 +517,22 @@ class ChatService:
             except Exception:
                 pass  # Best-effort — don't break streaming
 
+        async def _seal_text_segment() -> None:
+            """Seal the current text buffer into a separate AGENT_TEXT row.
+
+            Called whenever the agent is about to invoke a tool so that the
+            text written before the tool call gets its own DB/Redis row with
+            the correct sequence_order — preserving the interleaved order seen
+            during streaming on a page refresh.
+            """
+            if not _current_text_chunks:
+                return
+            seg_text = "".join(_current_text_chunks)
+            _current_text_chunks.clear()
+            seg_part = TurnPart(message_type=MessageType.AGENT_TEXT, content=seg_text)
+            agent_parts.append(seg_part)
+            await _flush_part_to_redis(seg_part)
+
         # ws_send callback --------------------------------------------------
         # Specialist sub-agents and delegated sub-agents call this to stream
         # their output in real time. We accumulate each event as a TurnPart
@@ -535,6 +552,7 @@ class ChatService:
             # --- Specialist tool events ---
             if event_type == "SPECIALIST_TOOL_CALL":
                 raw_name = event.get("tool_name")
+                await _seal_text_segment()  # flush orchestrator text before specialist runs
                 part = TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
@@ -548,6 +566,7 @@ class ChatService:
                 delta = event.get("delta", "")
                 if delta:
                     assistant_text += delta
+                    _current_text_chunks.append(delta)  # specialist text flows into current segment
                     _streamed_capability_tools.add(display_name)
                     if direct_ws_send:
                         await direct_ws_send({"type": "TEXT_MESSAGE_CONTENT", "delta": delta})
@@ -565,6 +584,7 @@ class ChatService:
             elif event_type == "SUBAGENT_TOOL_CALL":
                 agent_name = event.get("agent_name", "")
                 display_name = tool_display_names.get(agent_name, agent_name)
+                await _seal_text_segment()  # flush orchestrator text before sub-agent runs
                 part = TurnPart(
                     message_type=MessageType.TOOL_CALL,
                     content=event.get("query", ""),
@@ -578,6 +598,7 @@ class ChatService:
                 delta = event.get("delta", "")
                 if delta:
                     assistant_text += delta
+                    _current_text_chunks.append(delta)  # sub-agent text flows into current segment
                     _streamed_capability_tools.add(display_name)
                     if direct_ws_send:
                         await direct_ws_send({"type": "TEXT_MESSAGE_CONTENT", "delta": delta})
@@ -784,6 +805,7 @@ class ChatService:
                             delta = event.get("delta", "") or event.get("content", "")
                             if delta:
                                 assistant_text += delta
+                                _current_text_chunks.append(delta)
 
                         # Track tool call id → display name (friendly label stored in DB)
                         elif event_type == "TOOL_CALL_START":
@@ -800,8 +822,9 @@ class ChatService:
                                 follow_up_tool_call_id = tc_id
                                 follow_up_args_buffer = ""
                             else:
-                                # Persist to agent_parts for DB storage and flush immediately
-                                # so TOOL_CALL appears in Redis before its TOOL_RESULT
+                                # Seal any accumulated text so it gets its own row BEFORE
+                                # the tool call — preserving interleaved order on refresh.
+                                await _seal_text_segment()
                                 part = TurnPart(
                                     message_type=MessageType.TOOL_CALL,
                                     content=event.get("toolCallName", ""),
@@ -837,6 +860,10 @@ class ChatService:
                                 )
                                 agent_parts.append(part)
                                 await _flush_part_to_redis(part)
+                                # Also rewrite the forwarded event so the frontend sees
+                                # formatted content during streaming (not just in DB).
+                                if display_content != result_str:
+                                    event = {**event, "content": display_content}
 
                             # Non-streamed tool results: also emit as inline text
                             if (
@@ -902,12 +929,19 @@ class ChatService:
                 except json.JSONDecodeError as exc:
                     logger.error("Failed to parse follow_up_questions: %s", exc)
 
-            # Extract inline citations
-            cleaned_text, extracted_references = assistant_text, []
+            # Extract inline citations from the full accumulated text (for references metadata).
+            # Use only the last text segment (after the last tool call) as the agent_final content
+            # — all earlier text segments are already stored as AGENT_TEXT rows in agent_parts.
+            extracted_references = []
             if assistant_text:
-                cleaned_text, extracted_references = extract_inline_citations(assistant_text)
+                _, extracted_references = extract_inline_citations(assistant_text)
 
-            final_message = cleaned_text.strip() or "I apologize, but I encountered an error generating a response."
+            last_segment = "".join(_current_text_chunks)
+            _current_text_chunks.clear()
+            if last_segment:
+                last_segment, _ = extract_inline_citations(last_segment)
+
+            final_message = last_segment.strip() or "I apologize, but I encountered an error generating a response."
             metadata_dict = {
                 "references_list": extracted_references,
                 "follow_up_questions": follow_up_questions,
