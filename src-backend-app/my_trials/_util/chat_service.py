@@ -422,6 +422,7 @@ class ChatService:
                     "sequence_order": 0,
                 }
                 await _cache_ref.add_message(conversation_id, cache_dict)
+                part._flushed_to_redis = True
             except Exception:
                 pass  # Best-effort — don't break streaming
 
@@ -819,10 +820,19 @@ class ChatService:
 
             # Write agent turn to Redis immediately so all tabs see the
             # completed response before any DB round-trip.
+            # Skip parts already flushed during streaming (via _flush_part_to_redis)
+            # to avoid duplicate entries in the Redis sorted set.
             if _cache_ref is not None:
                 try:
-                    agent_cache_dicts = [message_to_cache_dict(m) for m in turn_messages]
-                    await _cache_ref.add_messages_bulk(conversation_id, agent_cache_dicts)
+                    # turn_messages layout: [agent_parts[0], ..., agent_parts[N-1], final_text]
+                    # Skip parts that were already flushed to Redis during streaming.
+                    unflushed_cache_dicts = []
+                    for idx, m in enumerate(turn_messages):
+                        if idx < len(agent_parts) and agent_parts[idx]._flushed_to_redis:
+                            continue  # Already in Redis from streaming flush
+                        unflushed_cache_dicts.append(message_to_cache_dict(m))
+                    if unflushed_cache_dicts:
+                        await _cache_ref.add_messages_bulk(conversation_id, unflushed_cache_dicts)
                     await _cache_ref.update_status(conversation_id, "active")
                 except Exception as _turn_cache_err:
                     logger.warning(
