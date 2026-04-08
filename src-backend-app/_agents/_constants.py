@@ -14,9 +14,17 @@ TOOL_NAME_FOLLOW_UP_QUESTIONS = "display_follow_up_questions"
 
 # Tool names whose results should NOT be stored as message content
 # (they are utility/metadata tools, not content-producing tools).
+# Uses raw tool names — must be resolved to display names before comparing
+# against tool_call_id_to_name lookups (which store display names).
 ORCHESTRATOR_UTILITY_TOOL_NAMES: frozenset[str] = frozenset({
     TOOL_NAME_KNOWLEDGE_CONTEXT,
     TOOL_NAME_FOLLOW_UP_QUESTIONS,
+    "read_scratchpad",
+    "write_scratchpad",
+    "update_trial_parameter",
+    "check_parameter_consistency",
+    "plan_response",
+    "search_attached_file",
 })
 
 # Display names for code-registered tools (not in DB).
