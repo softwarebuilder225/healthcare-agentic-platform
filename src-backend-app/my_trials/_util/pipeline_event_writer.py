@@ -107,11 +107,13 @@ class PipelineEventWriter:
                      ``Message`` and the Redis ``metadata`` dict.
         """
         # 1. WebSocket broadcast (always — real-time delivery to live tabs)
+        # Strip keys the writer owns to avoid duplicate-keyword TypeError
+        clean = {k: v for k, v in extra.items() if k not in ("action", "job_id")}
         ws_msg = Message(
             type=event_type,
             action=self._action,
             job_id=self._job_id,
-            **extra,
+            **clean,
         )
         try:
             await websocket_manager.send_to_user(

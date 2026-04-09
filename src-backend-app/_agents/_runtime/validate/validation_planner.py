@@ -229,7 +229,9 @@ async def _broadcast(deps: ValidationPlannerDeps, msg_type: str, **kwargs) -> No
     else fall back to WS-only broadcast."""
     try:
         if deps.event_writer:
-            await deps.event_writer.emit(event_type=msg_type, **kwargs)
+            # Drop keys the event_writer already owns (action, job_id)
+            extra = {k: v for k, v in kwargs.items() if k not in ("action", "job_id")}
+            await deps.event_writer.emit(event_type=msg_type, **extra)
         else:
             await websocket_manager.send_to_user(
                 org_id=deps.org_id,
