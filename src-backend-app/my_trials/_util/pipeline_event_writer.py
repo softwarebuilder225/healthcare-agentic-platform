@@ -84,6 +84,8 @@ class PipelineEventWriter:
         self._action = action
         self._conversation_id = conversation_id
         self._seq = 0
+        self._buffer = None  # PipelineEventBuffer — initialized lazily on first emit
+        self._meta_tagged = False  # Whether conv meta has been tagged with job_id
 
     # ------------------------------------------------------------------
     # Public API
@@ -124,10 +126,20 @@ class PipelineEventWriter:
         except Exception as exc:
             logger.warning("Pipeline WS broadcast failed (non-fatal): %s", exc)
 
-        # 2. Redis ConversationCache (only if conversation context exists)
+        # 2. Redis (only if conversation context exists)
         if self._conversation_id:
             display = content or self._default_content(event_type, extra)
+
+            # 2a. ConversationCache sorted set (durable — survives refresh)
             await self._write_to_cache(event_type, display, extra)
+
+            # 2b. PipelineEventBuffer list (in-flight — for reconnect mid-stage)
+            await self._push_to_buffer(ws_msg.to_dict())
+
+            # 2c. Tag conversation metadata with active job_id (once, on first emit)
+            if not self._meta_tagged:
+                await self._tag_conversation_meta()
+                self._meta_tagged = True
 
     # ------------------------------------------------------------------
     # Internals
@@ -173,6 +185,62 @@ class PipelineEventWriter:
                 "Pipeline event Redis write failed (non-fatal) for job %d: %s",
                 self._job_id, exc,
             )
+
+    async def _push_to_buffer(self, event_dict: dict) -> None:
+        """Push event to the in-flight PipelineEventBuffer (Redis List)."""
+        try:
+            from common.cache.redis_config import get_redis_client
+            from my_trials._util.pipeline_event_buffer import PipelineEventBuffer
+
+            if self._buffer is None:
+                redis = await get_redis_client()
+                if not redis:
+                    return
+                self._buffer = PipelineEventBuffer(redis, self._job_id)
+
+            await self._buffer.push(event_dict)
+        except Exception as exc:
+            logger.warning("Pipeline buffer push failed (non-fatal): %s", exc)
+
+    async def _tag_conversation_meta(self) -> None:
+        """Store active_pipeline_job_id in ConversationCache metadata.
+
+        The reconnect handler reads this to know which PipelineEventBuffer
+        to replay alongside the conversation history.
+        """
+        try:
+            from common.cache.redis_config import get_redis_client
+            from common.cache.conversation_cache import ConversationCache
+
+            redis = await get_redis_client()
+            if not redis:
+                return
+            cache = ConversationCache(redis)
+            await cache.set_meta(
+                self._conversation_id,
+                active_pipeline_job_id=str(self._job_id),
+            )
+        except Exception as exc:
+            logger.warning("Pipeline meta tag failed (non-fatal): %s", exc)
+
+    async def clear_buffer(self) -> None:
+        """Clear the in-flight buffer. Call after pipeline completes or fails."""
+        try:
+            if self._buffer:
+                await self._buffer.clear()
+            # Also clear the active_pipeline_job_id from conversation meta
+            if self._conversation_id:
+                from common.cache.redis_config import get_redis_client
+                from common.cache.conversation_cache import ConversationCache
+                redis = await get_redis_client()
+                if redis:
+                    cache = ConversationCache(redis)
+                    await cache.set_meta(
+                        self._conversation_id,
+                        active_pipeline_job_id="",
+                    )
+        except Exception as exc:
+            logger.warning("Pipeline buffer clear failed (non-fatal): %s", exc)
 
     @staticmethod
     def _default_content(event_type: str, extra: dict) -> str:

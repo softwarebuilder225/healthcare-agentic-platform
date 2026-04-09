@@ -313,6 +313,12 @@ async def run_existing_doc_pipeline(
 
             await db_t.commit()
 
+        await event_writer.clear_buffer()
+
+        if conversation_id:
+            from my_trials._util.utils_conversation_summary import trigger_background_summarization
+            trigger_background_summarization(deliverable_id, conversation_id, section_id=None)
+
     except Exception as exc:
         logger.error("Existing-doc pipeline failed: %s", exc, exc_info=True)
         if job is not None:
@@ -327,6 +333,7 @@ async def run_existing_doc_pipeline(
             content=f"Generation failed: {exc}",
             error=str(exc),
         )
+        await event_writer.clear_buffer()
 
 
 # ============================================================================
