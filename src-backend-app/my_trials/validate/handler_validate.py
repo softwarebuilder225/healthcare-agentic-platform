@@ -655,6 +655,11 @@ async def run_validation_pipeline(
             major_count=report_data.get("major_count", 0),
             overall_assessment=report_data.get("overall_assessment", ""),
         )
+        await event_writer.clear_buffer()
+
+        if conversation_id:
+            from my_trials._util.utils_conversation_summary import trigger_background_summarization
+            trigger_background_summarization(deliverable_id, conversation_id, section_id=None)
 
     except Exception as exc:
         logger.error(
@@ -687,6 +692,7 @@ async def run_validation_pipeline(
                 event_type="validation_error",
                 error=str(exc),
             )
+            await event_writer.clear_buffer()
         except Exception:
             pass
         raise

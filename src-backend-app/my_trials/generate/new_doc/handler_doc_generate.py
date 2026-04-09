@@ -554,6 +554,13 @@ async def run_new_doc_pipeline(
             s3_key=output_key,
             file_path=settings.s3_key_to_medialibrary_url(output_key) if output_key else None,
         )
+        await event_writer.clear_buffer()
+
+        # Trigger background summarization for the conversation (non-blocking)
+        if conversation_id:
+            from my_trials._util.utils_conversation_summary import trigger_background_summarization
+            trigger_background_summarization(deliverable_id, conversation_id, section_id=None)
+
     except Exception as exc:
         logger.error(
             "New-doc pipeline failed for deliverable %s: %s",
@@ -574,6 +581,7 @@ async def run_new_doc_pipeline(
                 )
         try:
             await event_writer.emit(event_type="generation_error", error=str(exc))
+            await event_writer.clear_buffer()
         except Exception:
             pass
         raise
