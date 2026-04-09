@@ -108,11 +108,13 @@ def register_generate_tools(agent: Agent) -> None:
                 active_job.status = AgentJobStatus.CANCELLED
                 active_job.completed_at = datetime.now(timezone.utc)
 
-            # Create the job
+            # Create the job (linked to this conversation for Redis event persistence)
+            conversation_id = ctx.deps.conversation_id
             job = AgentJob(
                 deliverable_id=deliverable_id,
                 job_type=AgentJobType.GENERATE_NEW_DOC,
                 status=AgentJobStatus.PENDING,
+                conversation_id=conversation_id,
                 result={"data_hub_id": data_hub_id, "template_s3_key": template_s3_key},
                 started_at=datetime.now(timezone.utc),
             )
@@ -137,6 +139,7 @@ def register_generate_tools(agent: Agent) -> None:
                 job_id=job_id,
                 user_id=user_id,
                 org_id=org_id,
+                conversation_id=conversation_id,
             ))
 
             return (
@@ -208,11 +211,13 @@ def register_generate_tools(agent: Agent) -> None:
                 active_job.status = AgentJobStatus.CANCELLED
                 active_job.completed_at = datetime.now(timezone.utc)
 
-            # Create the job
+            # Create the job (linked to this conversation for Redis event persistence)
+            conversation_id = ctx.deps.conversation_id
             job = AgentJob(
                 deliverable_id=deliverable_id,
                 job_type=AgentJobType.PATCH_EXISTING_DOC,
                 status=AgentJobStatus.PENDING,
+                conversation_id=conversation_id,
                 result={"uploaded_s3_key": uploaded_s3_key, "data_hub_id": data_hub_id},
                 started_at=datetime.now(timezone.utc),
             )
@@ -239,6 +244,7 @@ def register_generate_tools(agent: Agent) -> None:
                 user_id=user_id,
                 org_id=org_id,
                 data_hub_id=data_hub_id,
+                conversation_id=conversation_id,
             ))
 
             return (
@@ -401,9 +407,10 @@ def register_generate_tools(agent: Agent) -> None:
             if job.status != AgentJobStatus.AWAITING_USER:
                 return f"Job {job_id} is not waiting for input (current status: {job.status.value})."
 
-            # Capture values from job.result BEFORE any commit — avoids stale
+            # Capture values from job BEFORE any commit — avoids stale
             # reads if expire_on_commit is True.
             deliverable_id = job.deliverable_id
+            conversation_id = job.conversation_id
             uploaded_s3_key = (job.result or {}).get("uploaded_s3_key", "")
             data_hub_id_val = (job.result or {}).get("data_hub_id")
 
@@ -424,6 +431,7 @@ def register_generate_tools(agent: Agent) -> None:
                     org_id=org_id,
                     pipeline='resume_new_doc',
                     answers=answers,
+                    conversation_id=conversation_id,
                 ))
 
             elif job.job_type == AgentJobType.PATCH_EXISTING_DOC:
@@ -439,6 +447,7 @@ def register_generate_tools(agent: Agent) -> None:
                     org_id=org_id,
                     data_hub_id=data_hub_id_val,
                     pipeline='existing_doc',
+                    conversation_id=conversation_id,
                 ))
             else:
                 return f"Unknown job type: {job.job_type}"
@@ -468,6 +477,7 @@ async def _run_pipeline_bg(
     uploaded_s3_key: str = "",
     data_hub_id: int | None = None,
     answers: dict | None = None,
+    conversation_id: int | None = None,
 ) -> None:
     """
     Unified background task for all generation pipelines.
@@ -476,6 +486,10 @@ async def _run_pipeline_bg(
       - ``"new_doc"``: fresh new-document generation
       - ``"existing_doc"``: fresh or resumed existing-document update
       - ``"resume_new_doc"``: resume a paused new-doc job with user answers
+
+    ``conversation_id`` is threaded through to the pipeline handler so it
+    can instantiate a ``PipelineEventWriter`` that dual-writes events to
+    the Redis conversation cache (for browser-refresh persistence).
     """
     try:
         async with get_multi_db_session("website") as db_m, get_multi_db_session("portal") as db_t:
@@ -489,6 +503,7 @@ async def _run_pipeline_bg(
                     connection_id="",
                     user_id=user_id,
                     org_id=org_id,
+                    conversation_id=conversation_id,
                 )
 
             elif pipeline == "existing_doc":
@@ -503,6 +518,7 @@ async def _run_pipeline_bg(
                     user_id=user_id,
                     org_id=org_id,
                     data_hub_id=data_hub_id,
+                    conversation_id=conversation_id,
                 )
 
             elif pipeline == "resume_new_doc":
@@ -515,6 +531,7 @@ async def _run_pipeline_bg(
                     user_id=user_id,
                     org_id=org_id,
                     connection_id="",
+                    conversation_id=conversation_id,
                 )
 
             else:

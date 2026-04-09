@@ -25,10 +25,10 @@ from _agents._runtime.generate.generate_doc_agent import GenerateDocAgent
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
 from common.utils.util_ml import build_model_settings
-from common.utils.utils_websocket import websocket_manager, Message
 
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+    from my_trials._util.pipeline_event_writer import PipelineEventWriter
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
     from my_trials.generate.new_doc.handler_doc_generate import (
         TrialInfo, SectionContext
@@ -48,9 +48,7 @@ async def run_planning_stage(
     section_contexts: List["SectionContext"],
     db: AsyncSession,
     kb_service: "KnowledgeBaseService",
-    connection_id: str,
-    user_id: int,
-    org_id: int,
+    event_writer: "PipelineEventWriter",
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> GenerationPlan:
     """
@@ -60,16 +58,7 @@ async def run_planning_stage(
     - Creates / updates an ``AgentJobStep`` row.
     - Broadcasts ``generation_stage_start`` / ``generation_stage_complete``.
     """
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_start",
-            action="my_trials_deliverables_generate_doc",
-            job_id=job.id,
-            stage="planning",
-        ).to_dict(),
-    )
+    await event_writer.emit(event_type="generation_stage_start", stage="planning")
 
     # ── Create step row ───────────────────────────────────────────────────────
     step = AgentJobStep(
@@ -143,17 +132,12 @@ async def run_planning_stage(
             )
         raise
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_complete",
-            action="my_trials_deliverables_generate_doc",
-            job_id=job.id,
-            stage="planning",
-            questions_count=len(plan.questions_for_user),
-            overall_confidence=plan.overall_confidence,
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_complete",
+        content=f"Planning complete — {len(plan.questions_for_user)} question(s), confidence {plan.overall_confidence:.0%}",
+        stage="planning",
+        questions_count=len(plan.questions_for_user),
+        overall_confidence=plan.overall_confidence,
     )
 
     return plan

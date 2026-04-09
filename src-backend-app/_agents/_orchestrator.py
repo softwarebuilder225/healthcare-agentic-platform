@@ -518,10 +518,14 @@ async def create_orchestrator_with_config(
         sub_agents = []
         logger.info("Skipped specialist/sub-agent tools (simple query)")
 
-    # --- Generate orchestrator tools (pipeline triggers) ---
+    # --- Pipeline trigger tools (generate + validate orchestrators) ---
     if config.agent_type == 'generate_document_orchestrator':
         from _agents._runtime.generate.generate_orchestrator_tools import register_generate_tools
         register_generate_tools(agent)
+
+    if config.agent_type == 'validator_orchestrator':
+        from _agents._runtime.validate.validate_orchestrator_tools import register_validate_tools
+        register_validate_tools(agent)
 
     # --- Conversational planner tool (registered on complex queries) ---
     # Gives the orchestrator a structured Plan → Execute loop for multi-part

@@ -36,8 +36,8 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
-from common.utils.utils_websocket import websocket_manager, Message
 from common.utils.config_settings import get_settings
+from my_trials._util.pipeline_event_writer import PipelineEventWriter
 from my_trials._util.utils_knowledge_base import KnowledgeBaseService
 from my_trials.generate.new_doc.handler_doc_generate import (
     TrialInfo,
@@ -112,6 +112,7 @@ async def run_existing_doc_pipeline(
     user_id: int,
     org_id: int,
     data_hub_id: Optional[int] = None,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """
     Orchestrate the existing-document surgical-replacement pipeline.
@@ -131,6 +132,21 @@ async def run_existing_doc_pipeline(
             org_id=org_id,
         )
         await db_t.commit()
+
+        event_writer = PipelineEventWriter(
+            org_id=org_id, user_id=user_id, job_id=job.id,
+            action="my_trials_deliverables_generate_existing_doc",
+            conversation_id=conversation_id,
+        )
+
+        await event_writer.emit(
+            event_type="generation_job_status",
+            content="Initialising existing document pipeline",
+            status=job.status.value,
+            stage="initialising",
+            progress_pct=0,
+            can_resume=True,
+        )
 
         result = await get_trial_information(db_t, deliverable_id, org_id)
         if not result:
@@ -173,24 +189,17 @@ async def run_existing_doc_pipeline(
                 uploaded_s3_key=ctx_s3_key,
                 db=db_t,
                 kb_service=kb_service,
-                connection_id=connection_id,
-                user_id=user_id,
-                org_id=org_id,
+                event_writer=event_writer,
             )
             job.plan = plan.model_dump()
             job.result = {**(job.result or {}), "uploaded_s3_key": ctx_s3_key}
             job.status = AgentJobStatus.AWAITING_USER
             await db_t.commit()
 
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="generation_question",
-                    action="my_trials_deliverables_generate_existing_doc",
-                    job_id=job.id,
-                    questions=plan.questions_for_user,
-                ).to_dict(),
+            await event_writer.emit(
+                event_type="generation_question",
+                content="Proposed replacements ready for review",
+                questions=plan.questions_for_user,
             )
             return  # always pause — user must confirm replacements
 
@@ -206,17 +215,12 @@ async def run_existing_doc_pipeline(
             job.status = AgentJobStatus.COMPLETED
             job.completed_at = datetime.now(timezone.utc)
             await db_t.commit()
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="generation_complete",
-                    action="my_trials_deliverables_generate_existing_doc",
-                    job_id=job.id,
-                    s3_key=None,
-                    sections_patched=0,
-                    message="No replacements confirmed by user.",
-                ).to_dict(),
+            await event_writer.emit(
+                event_type="generation_complete",
+                content="No replacements confirmed by user",
+                s3_key=None,
+                sections_patched=0,
+                message="No replacements confirmed by user.",
             )
             return
 
@@ -263,8 +267,7 @@ async def run_existing_doc_pipeline(
                 module_id=module_id,
                 deliverable_id=deliverable_id,
                 db=db_t,
-                user_id=user_id,
-                org_id=org_id,
+                event_writer=event_writer,
             )
 
             # ── Save output document to the data hub ──────────────────────────
@@ -319,15 +322,10 @@ async def run_existing_doc_pipeline(
                 await db_t.commit()
             except Exception:
                 pass
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_error",
-                action="my_trials_deliverables_generate_existing_doc",
-                job_id=job.id if job else None,
-                error=str(exc),
-            ).to_dict(),
+        await event_writer.emit(
+            event_type="generation_error",
+            content=f"Generation failed: {exc}",
+            error=str(exc),
         )
 
 
@@ -362,19 +360,6 @@ async def _init_or_resume_job(
         await db.flush()
         logger.info("Created existing-doc job %s for deliverable %s", job.id, deliverable_id)
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_job_status",
-            action="my_trials_deliverables_generate_existing_doc",
-            job_id=job.id,
-            status=job.status.value,
-            stage="initialising",
-            progress_pct=0,
-            can_resume=True,
-        ).to_dict(),
-    )
     return job
 
 
@@ -435,8 +420,7 @@ async def _run_selective_patch_stage(
     module_id: int,
     deliverable_id: int,
     db: AsyncSession,
-    user_id: int,
-    org_id: int,
+    event_writer: PipelineEventWriter,
 ) -> None:
     """
     Download the uploaded doc, apply patches only for confirmed sections,
@@ -453,10 +437,10 @@ async def _run_selective_patch_stage(
     db.add(step)
     await db.commit()  # flush + commit: release FK KEY SHARE lock on agent_jobs before S3/DOCX operations
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(type="generation_stage_start", action="my_trials_deliverables_generate_existing_doc", job_id=job.id, stage="template_patching").to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_start",
+        content="Template patching stage started",
+        stage="template_patching",
     )
 
     try:
@@ -580,17 +564,12 @@ async def _run_selective_patch_stage(
         step.completed_at = datetime.now(timezone.utc)
         await db.flush()
 
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_complete",
-                action="my_trials_deliverables_generate_existing_doc",
-                job_id=job.id,
-                s3_key=output_s3_key,
-                file_path=settings.s3_key_to_medialibrary_url(output_s3_key),
-                sections_patched=len(ordered_sections),
-            ).to_dict(),
+        await event_writer.emit(
+            event_type="generation_complete",
+            content=f"Document patched — {len(ordered_sections)} section(s) updated",
+            s3_key=output_s3_key,
+            file_path=settings.s3_key_to_medialibrary_url(output_s3_key),
+            sections_patched=len(ordered_sections),
         )
 
     except Exception as exc:

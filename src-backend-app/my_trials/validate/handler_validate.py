@@ -109,6 +109,7 @@ async def _run_planning_stage(
     user_intent: Optional[str],
     db: AsyncSession,
     kb_service,
+    event_writer,
     connection_id: str,
     user_id: int,
     org_id: int,
@@ -121,15 +122,10 @@ async def _run_planning_stage(
     )
     from my_trials.validate.validation_models import ValidationPlan
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="validation_stage_start",
-            action="my_trials_deliverables_validate",
-            job_id=job.id,
-            stage="validation_planning",
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="validation_stage_start",
+        content="Validation planning started",
+        stage="validation_planning",
     )
 
     # Create step row
@@ -185,17 +181,12 @@ async def _run_planning_stage(
             logger.error("Failed to mark planning step as FAILED: %s", step_exc, exc_info=True)
         raise
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="validation_stage_complete",
-            action="my_trials_deliverables_validate",
-            job_id=job.id,
-            stage="validation_planning",
-            tasks_count=len(plan.validation_tasks),
-            questions_count=len(plan.questions_for_user),
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="validation_stage_complete",
+        content=f"Planning complete — {len(plan.validation_tasks)} check(s) planned",
+        stage="validation_planning",
+        tasks_count=len(plan.validation_tasks),
+        questions_count=len(plan.questions_for_user),
     )
 
     return plan
@@ -262,6 +253,7 @@ async def _run_check_execution_stage(
     plan,
     documents: Dict[int, tuple[str, str]],
     db: AsyncSession,
+    event_writer,
     connection_id: str,
     user_id: int,
     org_id: int,
@@ -273,16 +265,11 @@ async def _run_check_execution_stage(
     )
     from my_trials.validate.validation_models import ValidationCheckResult
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="validation_stage_start",
-            action="my_trials_deliverables_validate",
-            job_id=job.id,
-            stage="check_execution",
-            total_checks=len(plan.validation_tasks),
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="validation_stage_start",
+        content=f"Running {len(plan.validation_tasks)} validation check(s)",
+        stage="check_execution",
+        total_checks=len(plan.validation_tasks),
     )
 
     # Sort tasks by priority
@@ -370,16 +357,11 @@ async def _run_check_execution_stage(
                 step.completed_at = datetime.now(timezone.utc)
                 await check_db.commit()
 
-                await websocket_manager.send_to_user(
-                    org_id=org_id,
-                    user_id=user_id,
-                    message=Message(
-                        type="validation_check_complete",
-                        action="my_trials_deliverables_validate",
-                        job_id=job.id,
-                        check_type=task.check_type,
-                        findings_count=len(check_result.findings),
-                    ).to_dict(),
+                await event_writer.emit(
+                    event_type="validation_check_complete",
+                    content=f"Check '{task.check_type}' complete — {len(check_result.findings)} finding(s)",
+                    check_type=task.check_type,
+                    findings_count=len(check_result.findings),
                 )
 
                 return check_result
@@ -407,16 +389,11 @@ async def _run_check_execution_stage(
         return_exceptions=False,
     )
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="validation_stage_complete",
-            action="my_trials_deliverables_validate",
-            job_id=job.id,
-            stage="check_execution",
-            completed_checks=sum(1 for r in results if r is not None),
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="validation_stage_complete",
+        content=f"All checks complete — {sum(1 for r in results if r is not None)} succeeded",
+        stage="check_execution",
+        completed_checks=sum(1 for r in results if r is not None),
     )
 
     return [r for r in results if r is not None]
@@ -504,6 +481,7 @@ async def run_validation_pipeline(
     connection_id: str,
     user_id: int,
     org_id: int,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """
     Orchestrate the document validation pipeline.
@@ -546,16 +524,18 @@ async def run_validation_pipeline(
 
         user_answers = (job.result or {}).get("user_answers")
 
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="validation_started",
-                action="my_trials_deliverables_validate",
-                job_id=job.id,
-                deliverable_id=deliverable_id,
-                document_count=len(documents),
-            ).to_dict(),
+        from my_trials._util.pipeline_event_writer import PipelineEventWriter
+        event_writer = PipelineEventWriter(
+            org_id=org_id, user_id=user_id, job_id=job.id,
+            action="my_trials_deliverables_validate",
+            conversation_id=conversation_id,
+        )
+
+        await event_writer.emit(
+            event_type="validation_started",
+            content=f"Validation pipeline started — {len(documents)} document(s)",
+            deliverable_id=deliverable_id,
+            document_count=len(documents),
         )
 
         kb_service = KnowledgeBaseService(db, deliverable_id=deliverable_id)
@@ -581,6 +561,7 @@ async def run_validation_pipeline(
                 user_intent=user_intent,
                 db=db,
                 kb_service=kb_service,
+                event_writer=event_writer,
                 connection_id=connection_id,
                 user_id=user_id,
                 org_id=org_id,
@@ -591,15 +572,10 @@ async def run_validation_pipeline(
                 job.status = AgentJobStatus.AWAITING_USER
                 job.plan = plan.model_dump()
                 await db.commit()
-                await websocket_manager.send_to_user(
-                    org_id=org_id,
-                    user_id=user_id,
-                    message=Message(
-                        type="awaiting_user",
-                        action="my_trials_deliverables_validate",
-                        job_id=job.id,
-                        questions=plan.questions_for_user,
-                    ).to_dict(),
+                await event_writer.emit(
+                    event_type="awaiting_user",
+                    content="Waiting for your input on validation questions",
+                    questions=plan.questions_for_user,
                 )
                 return
 
@@ -616,6 +592,7 @@ async def run_validation_pipeline(
             plan=plan,
             documents=documents,
             db=db,
+            event_writer=event_writer,
             connection_id=connection_id,
             user_id=user_id,
             org_id=org_id,
@@ -668,19 +645,14 @@ async def run_validation_pipeline(
         job.plan = plan.model_dump()
         await db.commit()
 
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="validation_complete",
-                action="my_trials_deliverables_validate",
-                job_id=job.id,
-                deliverable_id=deliverable_id,
-                total_findings=report_data.get("total_findings", 0),
-                critical_count=report_data.get("critical_count", 0),
-                major_count=report_data.get("major_count", 0),
-                overall_assessment=report_data.get("overall_assessment", ""),
-            ).to_dict(),
+        await event_writer.emit(
+            event_type="validation_complete",
+            content=f"Validation complete — {report_data.get('total_findings', 0)} findings ({report_data.get('critical_count', 0)} critical)",
+            deliverable_id=deliverable_id,
+            total_findings=report_data.get("total_findings", 0),
+            critical_count=report_data.get("critical_count", 0),
+            major_count=report_data.get("major_count", 0),
+            overall_assessment=report_data.get("overall_assessment", ""),
         )
 
     except Exception as exc:
@@ -702,15 +674,16 @@ async def run_validation_pipeline(
                     _job_id, recovery_exc, exc_info=True,
                 )
         try:
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="validation_error",
-                    action="my_trials_deliverables_validate",
-                    job_id=getattr(job, "id", None),
-                    error=str(exc),
-                ).to_dict(),
+            # event_writer may not be initialized if the error occurred very early
+            _err_writer = PipelineEventWriter(
+                org_id=org_id, user_id=user_id,
+                job_id=getattr(job, "id", 0) or 0,
+                action="my_trials_deliverables_validate",
+                conversation_id=conversation_id,
+            )
+            await _err_writer.emit(
+                event_type="validation_error",
+                error=str(exc),
             )
         except Exception:
             pass
