@@ -68,6 +68,9 @@ class OrchestratorDeps(BaseModel):
     section_id: int
     section_uq_id: Optional[str] = None
 
+    user_id: Optional[int] = None
+    org_id: Optional[int] = None
+
     conversation_id: Optional[int] = None
     conversation_history: Optional[str] = None
 
@@ -161,6 +164,8 @@ async def create_orchestrator_with_config(
     user_message: Optional[str] = None,
     data_hub_ids: Optional[list[int]] = None,
     kb_ids: Optional[list[int]] = None,
+    user_id: Optional[int] = None,
+    org_id: Optional[int] = None,
 ) -> tuple[Agent, OrchestratorDeps, Any]:
     """
     Build a pydantic-ai Agent from a CachedAgentConfig with dynamic context.
@@ -225,6 +230,8 @@ async def create_orchestrator_with_config(
         deliverable_id=deliverable_id,
         section_id=section_id,
         section_uq_id=section_uq_id,
+        user_id=user_id,
+        org_id=org_id,
         conversation_id=conversation_id,
         conversation_history=conversation_history,
         ws_send=ws_send,
@@ -324,7 +331,7 @@ async def create_orchestrator_with_config(
         """
         if not ctx.deps.scratchpad:
             return "Scratchpad not available"
-        agent_id = ctx.deps.config.agent_type if hasattr(ctx.deps.config, 'agent_type') else 'unknown'
+        agent_id = ctx.deps.config.agent_type
         await ctx.deps.scratchpad.set(key, value, written_by=agent_id)
         return f"Saved '{key}' to working memory"
 
@@ -378,7 +385,7 @@ async def create_orchestrator_with_config(
             'affected_sections': affected_sections,
         }
 
-        agent_id = ctx.deps.config.agent_type if hasattr(ctx.deps.config, 'agent_type') else 'orchestrator'
+        agent_id = ctx.deps.config.agent_type
         await ctx.deps.scratchpad.set('trial_parameters', registry, written_by=agent_id)
 
         if is_update:
@@ -511,6 +518,15 @@ async def create_orchestrator_with_config(
         sub_agents = []
         logger.info("Skipped specialist/sub-agent tools (simple query)")
 
+    # --- Pipeline trigger tools (generate + validate orchestrators) ---
+    if config.agent_type == 'generate_document_orchestrator':
+        from _agents._runtime.generate.generate_orchestrator_tools import register_generate_tools
+        register_generate_tools(agent)
+
+    if config.agent_type == 'validator_orchestrator':
+        from _agents._runtime.validate.validate_orchestrator_tools import register_validate_tools
+        register_validate_tools(agent)
+
     # --- Conversational planner tool (registered on complex queries) ---
     # Gives the orchestrator a structured Plan → Execute loop for multi-part
     # requests. The plan is written to scratchpad so it persists across tool calls.
@@ -543,7 +559,7 @@ async def create_orchestrator_with_config(
             Do NOT call this for simple questions or single-section requests.
             """
             plan = await create_response_plan(query, _available_tool_names, MODEL_PLANNING_PATH)
-            agent_id = ctx.deps.config.agent_type if hasattr(ctx.deps.config, 'agent_type') else 'orchestrator'
+            agent_id = ctx.deps.config.agent_type
             if ctx.deps.scratchpad:
                 await ctx.deps.scratchpad.set(
                     'current_plan',

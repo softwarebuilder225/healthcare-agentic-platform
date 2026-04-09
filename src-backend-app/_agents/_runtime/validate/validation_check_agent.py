@@ -56,6 +56,7 @@ class ValidationCheckAgentDeps(BaseModel):
     connection_id: str
 
     config: AgentRuntimeConfig
+    event_writer: Any = None  # Optional PipelineEventWriter
 
     # Document content retrieved from DataHub, passed in the prompt
     document_content: str = ""
@@ -205,13 +206,18 @@ class ValidationCheckAgent:
 # ============================================================================
 
 async def _broadcast(deps: ValidationCheckAgentDeps, msg_type: str, **kwargs) -> None:
-    """Fire-and-forget: send a live progress message to all of the user's connections."""
+    """Fire-and-forget: dual-write via event_writer (Redis + WS) when available,
+    else fall back to WS-only broadcast."""
     try:
-        await websocket_manager.send_to_user(
-            org_id=deps.org_id,
-            user_id=deps.user_id,
-            message=Message(type=msg_type, job_id=deps.job_id, **kwargs).to_dict(),
-        )
+        if deps.event_writer:
+            extra = {k: v for k, v in kwargs.items() if k not in ("action", "job_id")}
+            await deps.event_writer.emit(event_type=msg_type, **extra)
+        else:
+            await websocket_manager.send_to_user(
+                org_id=deps.org_id,
+                user_id=deps.user_id,
+                message=Message(type=msg_type, job_id=deps.job_id, **kwargs).to_dict(),
+            )
     except Exception as exc:
         logger.debug("Broadcast failed (%s): %s", msg_type, exc)
 
@@ -233,6 +239,7 @@ async def make_validation_check_deps(
     connection_id: str,
     agent_type: str,
     document_content: str = "",
+    event_writer=None,
 ) -> ValidationCheckAgentDeps:
     """
     Resolve agent config from DB and build deps.
@@ -269,4 +276,5 @@ async def make_validation_check_deps(
         connection_id=connection_id,
         config=config,
         document_content=document_content,
+        event_writer=event_writer,
     )

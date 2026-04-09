@@ -66,7 +66,7 @@ README/                       # Architecture documentation
 
 DB-driven, declarative. Agents and tools defined in JSON + prompt files, seeded into DB at startup. No code changes needed to add new agents/tools.
 
-- **Orchestrators** (protocol_orchestrator, csr_orchestrator): user-facing conversational agents
+- **Orchestrators** (protocol_orchestrator, csr_orchestrator, generate_document_orchestrator, validator_orchestrator): user-facing conversational agents. generate_document_orchestrator and validator_orchestrator are hybrid agents that combine chat with long-running pipeline execution.
 - **Intent classification**: Haiku pre-classifies each message to decide tool loading + output budget
 - **Specialist tools**: LLM-backed sub-agents. Get focused context (scratchpad + task query only)
 - **Sub-agent delegations**: agent-to-agent via `AgentAvailableTools`. Depth-limited, scratchpad-inherited

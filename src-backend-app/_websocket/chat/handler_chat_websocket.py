@@ -196,8 +196,9 @@ async def handler(
         logger.info(f"Creating ChatService with user_id={user_id}, deliverable_id={form.deliverable_id}")
         chat_service = ChatService(
             db_session=db_t,  # Use portal database
-            user_id=user_id, 
-            deliverable_id=form.deliverable_id
+            user_id=user_id,
+            deliverable_id=form.deliverable_id,
+            org_id=org_id,
         )
             
         logger.info(

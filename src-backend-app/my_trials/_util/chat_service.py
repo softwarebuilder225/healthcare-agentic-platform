@@ -169,18 +169,20 @@ def _format_tool_result_for_display(raw_tool_name: str, result_str: str) -> str:
 class ChatService:
     """Simplified chat service focused on conversation management"""
     
-    def __init__(self, db_session: AsyncSession, user_id: int, deliverable_id: int):
+    def __init__(self, db_session: AsyncSession, user_id: int, deliverable_id: int, org_id: Optional[int] = None):
         """
         Initialize ChatService
-        
+
         Args:
             db_session: Database session
             user_id: User ID for authorization
             deliverable_id: Deliverable ID for scope
+            org_id: Organization ID (needed for generate orchestrator pipeline tools)
         """
         self.db_session = db_session
         self.user_id = user_id
         self.deliverable_id = deliverable_id
+        self.org_id = org_id
 
     async def get_or_create_conversation(
         self,
@@ -628,6 +630,8 @@ class ChatService:
             user_message=message,
             data_hub_ids=data_hub_ids,
             kb_ids=kb_ids,
+            user_id=self.user_id,
+            org_id=self.org_id,
         )
 
         # Dynamic output token budgeting based on intent classification
@@ -1331,6 +1335,8 @@ class ChatService:
             section_uq_id=section_uq_id,
             conversation_id=None,
             knowledge_base_service=kb_service,
+            user_id=self.user_id,
+            org_id=self.org_id,
         )
 
         greeting_prompt = (
