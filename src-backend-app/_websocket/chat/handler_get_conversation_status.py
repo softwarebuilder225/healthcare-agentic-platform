@@ -140,19 +140,32 @@ async def handler(
                     buffer = ChatEventBuffer(redis, form.conversation_id)
                     buffered_events = await buffer.get_all()
 
+                    # Also check for an active pipeline buffer (generate/validate)
+                    pipeline_events: list = []
+                    try:
+                        meta = await cache.get_meta(form.conversation_id)
+                        active_job_id = (meta or {}).get("active_pipeline_job_id", "")
+                        if active_job_id:
+                            from my_trials._util.pipeline_event_buffer import PipelineEventBuffer
+                            pipeline_buffer = PipelineEventBuffer(redis, int(active_job_id))
+                            pipeline_events = await pipeline_buffer.get_all()
+                    except Exception as _pe:
+                        logger.debug("Pipeline buffer replay skipped: %s", _pe)
+
                     await websocket_manager.send_message(connection_id, Message(
                         type="conversation_history",
                         action="my_trials_deliverables_get_chat_status",
                         conversation_id=form.conversation_id,
                         messages=cached_history.get("messages", []),
                         has_more=cached_history.get("has_more", False),
-                        stream_events=buffered_events,  # in-flight deltas (may be [])
+                        stream_events=buffered_events + pipeline_events,  # chat + pipeline in-flight
                     ))
                     logger.info(
-                        "Sent conversation_history for %d: %d msgs, %d stream events",
+                        "Sent conversation_history for %d: %d msgs, %d stream events, %d pipeline events",
                         form.conversation_id,
                         len(cached_history.get("messages", [])),
                         len(buffered_events),
+                        len(pipeline_events),
                     )
                 else:
                     # Redis miss — fall back to replaying just the stream buffer;
