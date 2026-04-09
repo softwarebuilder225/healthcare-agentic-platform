@@ -9,7 +9,7 @@ Routes:
   GET    /status/{trial_id}/{deliverable_id}/{job_id}    → status by explicit job_id
   PATCH  /answer/{trial_id}/{deliverable_id}/{job_id}    → submit user answers to paused job
 
-Background tasks open their own DB sessions via ``get_multi_db_session``.
+Pipeline handlers open their own short-lived DB sessions per stage.
 Request-scoped sessions must NOT be passed to BackgroundTasks.
 """
 from __future__ import annotations
@@ -25,7 +25,6 @@ from sqlalchemy.orm import selectinload
 
 from common.auth.dependencies import CurrentUserContext
 from common.db.multi_db_dependencies import PortalDB, WebsiteDB
-from common.db.multi_db_session import get_multi_db_session
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
 from common.sqlalchemy_models.my_trials._agent.enum import (
@@ -63,20 +62,18 @@ async def _run_validation_bg(
     org_id: int,
     conversation_id: Optional[int] = None,
 ) -> None:
-    """Background task: opens a fresh DB session and runs the validation pipeline."""
+    """Background task: pipeline handler opens its own short-lived sessions per stage."""
     from my_trials.validate.handler_validate import run_validation_pipeline
-    async with get_multi_db_session("portal") as db:
-        await run_validation_pipeline(
-            deliverable_id=deliverable_id,
-            data_hub_ids=data_hub_ids,
-            user_intent=user_intent,
-            job_id=job_id,
-            db=db,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
-            conversation_id=conversation_id,
-        )
+    await run_validation_pipeline(
+        deliverable_id=deliverable_id,
+        data_hub_ids=data_hub_ids,
+        user_intent=user_intent,
+        job_id=job_id,
+        connection_id=connection_id,
+        user_id=user_id,
+        org_id=org_id,
+        conversation_id=conversation_id,
+    )
 
 
 # ============================================================================
