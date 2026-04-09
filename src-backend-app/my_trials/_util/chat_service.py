@@ -162,6 +162,19 @@ def _format_tool_result_for_display(raw_tool_name: str, result_str: str) -> str:
         except (json.JSONDecodeError, TypeError):
             return result_str
 
+    if raw_tool_name == "display_follow_up_questions":
+        try:
+            data = json.loads(result_str) if isinstance(result_str, str) else result_str
+            questions = data.get("questions", []) if isinstance(data, dict) else []
+            if not questions:
+                return "Follow-up questions generated."
+            lines = ["Suggested follow-up questions:"]
+            for q in questions:
+                lines.append(f"  • {q}")
+            return "\n".join(lines)
+        except (json.JSONDecodeError, TypeError):
+            return result_str
+
     # All other tools — pass through unchanged
     return result_str
 
@@ -514,6 +527,7 @@ class ChatService:
                 }
                 await _cache_ref.add_message(conversation_id, cache_dict)
                 part._flushed_to_redis = True
+                part._flushed_cache_dict = cache_dict
             except Exception:
                 pass  # Best-effort — don't break streaming
 
@@ -880,6 +894,11 @@ class ChatService:
                             if follow_up_tool_call_id and event.get("toolCallId") == follow_up_tool_call_id:
                                 follow_up_args_buffer += event.get("delta", "")
 
+                        # Seal completed text message into its own Redis row so a
+                        # mid-stream refresh shows in-progress text, not a blank screen.
+                        elif event_type == "TEXT_MESSAGE_END":
+                            await _seal_text_segment()
+
                         # Accumulate thinking deltas
                         elif event_type == "THINKING_TEXT_MESSAGE_CONTENT":
                             delta = event.get("delta", "")
@@ -941,7 +960,10 @@ class ChatService:
             if last_segment:
                 last_segment, _ = extract_inline_citations(last_segment)
 
-            final_message = last_segment.strip() or "I apologize, but I encountered an error generating a response."
+            # Empty last_segment is valid when TEXT_MESSAGE_END already sealed all
+            # text into AGENT_TEXT parts during streaming. build_turn_messages
+            # handles the empty case by promoting the last AGENT_TEXT to AGENT_FINAL.
+            final_message = last_segment.strip()
             metadata_dict = {
                 "references_list": extracted_references,
                 "follow_up_questions": follow_up_questions,
@@ -966,13 +988,26 @@ class ChatService:
             # to avoid duplicate entries in the Redis sorted set.
             if _cache_ref is not None:
                 try:
-                    # turn_messages layout: [agent_parts[0], ..., agent_parts[N-1], final_text]
-                    # Skip parts that were already flushed to Redis during streaming.
-                    unflushed_cache_dicts = []
-                    for idx, m in enumerate(turn_messages):
-                        if idx < len(agent_parts) and agent_parts[idx]._flushed_to_redis:
-                            continue  # Already in Redis from streaming flush
-                        unflushed_cache_dicts.append(message_to_cache_dict(m))
+                    # Fix up promoted parts: build_turn_messages changes the
+                    # ConversationMessage type (e.g. AGENT_TEXT → AGENT_FINAL) but
+                    # not the original TurnPart. At most one part is ever promoted,
+                    # so break immediately after finding it.
+                    for part, msg in zip(agent_parts, turn_messages):
+                        if (part._flushed_to_redis
+                                and part._flushed_cache_dict
+                                and part.message_type != msg.message_type):
+                            await _cache_ref.replace_message(
+                                conversation_id, part._flushed_cache_dict, message_to_cache_dict(msg),
+                            )
+                            break
+
+                    # Write parts not yet in Redis. Parts already flushed during
+                    # streaming are skipped to avoid duplicates.
+                    unflushed_cache_dicts = [
+                        message_to_cache_dict(m)
+                        for idx, m in enumerate(turn_messages)
+                        if not (idx < len(agent_parts) and agent_parts[idx]._flushed_to_redis)
+                    ]
                     if unflushed_cache_dicts:
                         await _cache_ref.add_messages_bulk(conversation_id, unflushed_cache_dicts)
                     await _cache_ref.update_status(conversation_id, "active")
