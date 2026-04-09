@@ -32,6 +32,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobType,
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+from common.db.multi_db_session import get_multi_db_session
 from common.sqlalchemy_models.my_trials._main.workflow import StageContent, StageContentAssociation, DirectContentBlock
 from common.sqlalchemy_models.my_trials._main.enum import SectionType, WorkflowType
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubAssociations
@@ -43,7 +44,7 @@ from common.sqlalchemy_models.my_trials._main.my_trial import (
 )
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.config_settings import get_settings
-from common.utils.utils_websocket import websocket_manager, Message
+from my_trials._util.pipeline_event_writer import PipelineEventWriter
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -385,12 +386,13 @@ async def run_new_doc_pipeline(
     *,
     deliverable_id: int,
     job_id: Optional[int] = None,
-    db_m: AsyncSession,
-    db_t: AsyncSession,
-    connection_id: str,
+    db_m: Optional[AsyncSession] = None,
+    db_t: Optional[AsyncSession] = None,
+    connection_id: str = "",
     user_id: int,
     org_id: int,
     template_s3_key: Optional[str] = None,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """
     Orchestrate the new-document generation pipeline.
@@ -410,203 +412,184 @@ async def run_new_doc_pipeline(
     from my_trials.generate.new_doc.stage_section_generator import run_section_generation_stage
     from my_trials.generate.new_doc.stage_consistency_review import run_consistency_review
 
-    job: Optional[AgentJob] = None
-    _job_id: Optional[int] = None   # saved separately — job attrs expire after rollback
+    _job_id: Optional[int] = None
+    event_writer: Optional[PipelineEventWriter] = None
     try:
-        # ── Stage 0: data fetch ───────────────────────────────────────────────
-        result = await get_trial_information(db_t, deliverable_id, org_id)
-        if not result:
-            raise ValueError(f"Trial not found for deliverable {deliverable_id}")
-        trial_info, module_id = result
+        # ── Stage 0: data fetch + job init (short session) ───────────────────
+        async with get_multi_db_session("portal") as db:
+            result = await get_trial_information(db, deliverable_id, org_id)
+            if not result:
+                raise ValueError(f"Trial not found for deliverable {deliverable_id}")
+            trial_info, module_id = result
 
-        trial_id = int(trial_info.trial_id)
-        section_contexts = await get_section_contexts(db_t, deliverable_id)
-        direct_contexts = await get_direct_section_contexts(db_t, deliverable_id)
-        section_contexts = section_contexts + direct_contexts
+            trial_id = int(trial_info.trial_id)
+            section_contexts = await get_section_contexts(db, deliverable_id)
+            direct_contexts = await get_direct_section_contexts(db, deliverable_id)
+            section_contexts = section_contexts + direct_contexts
 
-
-        job = await _init_or_resume_job(
-            db=db_t,
-            deliverable_id=deliverable_id,
-            job_id=job_id,
-            job_type=AgentJobType.GENERATE_NEW_DOC,
-        )
-        await db_t.commit()
-        _job_id = job.id
-
-        user_answers = (job.result or {}).get("user_answers")
-
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_started",
-                action="my_trials_deliverables_generate_doc",
-                job_id=job.id,
+            job = await _init_or_resume_job(
+                db=db,
                 deliverable_id=deliverable_id,
-            ).to_dict(),
-        )
-
-        kb_service = KnowledgeBaseService(db_t, deliverable_id=deliverable_id)
-
-        # ── Stage 1: planning ──────────────────────────────────────────────────
-        job.status = AgentJobStatus.PLANNING
-        job.current_stage = AgentJobStepStage.PLANNING
-        await db_t.flush()
-
-        plan = await run_planning_stage(
-            job=job,
-            trial_id=trial_id,
-            trial_info=trial_info,
-            section_contexts=section_contexts,
-            db=db_t,
-            kb_service=kb_service,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
-            user_answers=user_answers,
-        )
-
-        if plan.questions_for_user and not user_answers:
-            job.status = AgentJobStatus.AWAITING_USER
-            job.plan = plan.model_dump()
-            await db_t.commit()
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="awaiting_user",
-                    action="my_trials_deliverables_generate_doc",
-                    job_id=job.id,
-                    questions=plan.questions_for_user,
-                ).to_dict(),
+                job_id=job_id,
+                job_type=AgentJobType.GENERATE_NEW_DOC,
             )
-            return
+            await db.commit()
+            _job_id = job.id
+            user_answers = (job.result or {}).get("user_answers")
+            saved_template_key = (job.result or {}).get("template_s3_key")
 
-        # ── Stage 2: section generation ────────────────────────────────────────
-        job.status = AgentJobStatus.IN_PROGRESS
-        job.current_stage = AgentJobStepStage.SECTION_GENERATE
-        await db_t.flush()
-
-        sections = await run_section_generation_stage(
-            job=job,
-            trial_id=trial_id,
-            plan=plan,
-            trial_info=trial_info,
-            section_contexts=section_contexts,
-            db=db_t,
-            kb_service=kb_service,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
-            user_answers=user_answers,
+        event_writer = PipelineEventWriter(
+            org_id=org_id, user_id=user_id, job_id=_job_id,
+            action="my_trials_deliverables_generate_doc",
+            conversation_id=conversation_id,
         )
+        await event_writer.emit(event_type="generation_started", deliverable_id=deliverable_id)
 
-        # ── Stage 3: consistency review ────────────────────────────────────────
-        job.status = AgentJobStatus.REVIEWING
-        job.current_stage = AgentJobStepStage.CONSISTENCY_REVIEW
-        await db_t.flush()
+        # ── Stage 1: planning (short session) ────────────────────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await db.get(AgentJob, _job_id)
+            job.status = AgentJobStatus.PLANNING
+            job.current_stage = AgentJobStepStage.PLANNING
+            await db.commit()
 
-        reviewed_sections = await run_consistency_review(
-            job=job,
-            sections=sections,
-            db=db_t,
-            connection_id=connection_id,
-            deliverable_id=deliverable_id,
-            org_id=org_id,
-            user_id=user_id,
-        )
+            kb_service = KnowledgeBaseService(db, deliverable_id=deliverable_id)
+            plan = await run_planning_stage(
+                job=job,
+                trial_id=trial_id,
+                trial_info=trial_info,
+                section_contexts=section_contexts,
+                db=db,
+                kb_service=kb_service,
+                event_writer=event_writer,
+                user_answers=user_answers,
+            )
 
-        # ── Stage 4: template patch ────────────────────────────────────────────
-        job.current_stage = AgentJobStepStage.TEMPLATE_PATCH
-        await db_t.flush()
+            if plan.questions_for_user and not user_answers:
+                job.status = AgentJobStatus.AWAITING_USER
+                job.plan = plan.model_dump()
+                await db.commit()
+                await event_writer.emit(event_type="awaiting_user", questions=plan.questions_for_user)
+                return
 
-        # Use explicit key passed in, or fall back to snapshot in job.result (WebSocket resume path).
-        resolved_template_key: Optional[str] = template_s3_key or (job.result or {}).get("template_s3_key")
+        # ── Stage 2: section generation (short session for orchestration;
+        #    each section opens its own session internally) ────────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await db.get(AgentJob, _job_id)
+            job.status = AgentJobStatus.IN_PROGRESS
+            job.current_stage = AgentJobStepStage.SECTION_GENERATE
+            await db.commit()
 
-        output_key = await _run_template_patch_stage(
-            job=job,
-            sections=reviewed_sections,
-            trial_info=trial_info,
-            trial_id=trial_id,
-            module_id=module_id,
-            deliverable_id=deliverable_id,
-            db=db_t,
-            connection_id=connection_id,
-            data_hub_template_key=resolved_template_key,
-        )
+            kb_service = KnowledgeBaseService(db, deliverable_id=deliverable_id)
+            sections = await run_section_generation_stage(
+                job=job,
+                trial_id=trial_id,
+                plan=plan,
+                trial_info=trial_info,
+                section_contexts=section_contexts,
+                db=db,
+                kb_service=kb_service,
+                event_writer=event_writer,
+                user_answers=user_answers,
+            )
 
-        # ── Done ───────────────────────────────────────────────────────────────
-        job.status = AgentJobStatus.COMPLETED
-        job.completed_at = datetime.now(timezone.utc)
-        job.result = {**(job.result or {}), "output_s3_key": output_key}
+        # ── Stage 3: consistency review (short session) ──────────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await db.get(AgentJob, _job_id)
+            job.status = AgentJobStatus.REVIEWING
+            job.current_stage = AgentJobStepStage.CONSISTENCY_REVIEW
+            await db.commit()
 
-        # ── Save generated document to the data hub ────────────────────────────
-        output_filename = output_key.rsplit("/", 1)[-1]
-        content_hash = hashlib.sha256(output_key.encode()).hexdigest()
-        data_hub_entry = MyTrialDataHub(
-            trial_id=trial_id,
-            source_id_hash=hashlib.sha256(f"generated:{deliverable_id}:{output_key}".encode()).hexdigest(),
-            s3_url=output_key,
-            source_content_hash=content_hash,
-            title=f"Generated document — {trial_info.protocol_version_name}",
-            file_name=output_filename,
-            file_type="docx",
-            category="Regulatory Document",
-            source="System",
-        )
-        db_t.add(data_hub_entry)
-        await db_t.flush()  # populate data_hub_entry.id
-
-        db_t.add(MyTrialDataHubAssociations(
-            data_hub_id=data_hub_entry.id,
-            trial_id=trial_id,
-            module_id=module_id,
-            deliverable_id=deliverable_id,
-        ))
-
-        await db_t.commit()
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_complete",
-                action="my_trials_deliverables_generate_doc",
-                job_id=job.id,
+            reviewed_sections = await run_consistency_review(
+                job=job,
+                sections=sections,
+                db=db,
+                event_writer=event_writer,
                 deliverable_id=deliverable_id,
-                s3_key=output_key,
-                file_path=settings.s3_key_to_medialibrary_url(output_key),
-            ).to_dict(),
+            )
+
+        # ── Stage 4: template patch + done (short session) ───────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await db.get(AgentJob, _job_id)
+            job.current_stage = AgentJobStepStage.TEMPLATE_PATCH
+            await db.commit()
+
+            resolved_template_key: Optional[str] = template_s3_key or saved_template_key
+
+            output_key = await _run_template_patch_stage(
+                job=job,
+                sections=reviewed_sections,
+                trial_info=trial_info,
+                trial_id=trial_id,
+                module_id=module_id,
+                deliverable_id=deliverable_id,
+                db=db,
+                connection_id=connection_id,
+                data_hub_template_key=resolved_template_key,
+            )
+
+            # ── Done ─────────────────────────────────────────────────────────
+            job.status = AgentJobStatus.COMPLETED
+            job.completed_at = datetime.now(timezone.utc)
+            job.result = {**(job.result or {}), "output_s3_key": output_key}
+
+            # Save generated document to the data hub
+            output_filename = output_key.rsplit("/", 1)[-1]
+            content_hash = hashlib.sha256(output_key.encode()).hexdigest()
+            data_hub_entry = MyTrialDataHub(
+                trial_id=trial_id,
+                source_id_hash=hashlib.sha256(f"generated:{deliverable_id}:{output_key}".encode()).hexdigest(),
+                s3_url=output_key,
+                source_content_hash=content_hash,
+                title=f"Generated document — {trial_info.protocol_version_name}",
+                file_name=output_filename,
+                file_type="docx",
+                category="Regulatory Document",
+                source="System",
+            )
+            db.add(data_hub_entry)
+            await db.flush()
+            db.add(MyTrialDataHubAssociations(
+                data_hub_id=data_hub_entry.id,
+                trial_id=trial_id,
+                module_id=module_id,
+                deliverable_id=deliverable_id,
+            ))
+            await db.commit()
+
+        await event_writer.emit(
+            event_type="generation_complete", deliverable_id=deliverable_id,
+            s3_key=output_key,
+            file_path=settings.s3_key_to_medialibrary_url(output_key) if output_key else None,
         )
+        await event_writer.clear_buffer()
+
+        if conversation_id:
+            from my_trials._util.utils_conversation_summary import trigger_background_summarization
+            trigger_background_summarization(deliverable_id, conversation_id, section_id=None)
+
     except Exception as exc:
         logger.error(
             "New-doc pipeline failed for deliverable %s: %s",
             deliverable_id, exc, exc_info=True,
         )
-        if job is not None:
+        if _job_id is not None:
             try:
-                await db_t.rollback()
-                await db_t.refresh(job)   # reload all expired attrs from DB after rollback
-                job.status = AgentJobStatus.FAILED
-                job.completed_at = datetime.now(timezone.utc)
-                job.result = {**(job.result or {}), "error": str(exc)}
-                await db_t.commit()
+                async with get_multi_db_session("portal") as db:
+                    job = await db.get(AgentJob, _job_id)
+                    if job:
+                        job.status = AgentJobStatus.FAILED
+                        job.completed_at = datetime.now(timezone.utc)
+                        job.result = {**(job.result or {}), "error": str(exc)}
+                        await db.commit()
             except Exception as recovery_exc:
                 logger.error(
                     "Failed to mark job %s as FAILED: %s",
                     _job_id, recovery_exc, exc_info=True,
                 )
         try:
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="generation_error",
-                    action="my_trials_deliverables_generate_doc",
-                    job_id=getattr(job, "id", None),
-                    error=str(exc),
-                ).to_dict(),
-            )
+            if event_writer:
+                await event_writer.emit(event_type="generation_error", error=str(exc))
+                await event_writer.clear_buffer()
         except Exception:
             pass
         raise
@@ -616,36 +599,38 @@ async def resume_with_answers(
     *,
     job_id: int,
     answers: Dict[str, Any],
-    db_m: AsyncSession,
-    db_t: AsyncSession,
-    connection_id: str,
+    db_m: Optional[AsyncSession] = None,
+    db_t: Optional[AsyncSession] = None,
+    connection_id: str = "",
     user_id: int,
     org_id: int,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """
     Persist user answers for a paused AWAITING_USER job and re-run the pipeline
     from Stage 2.
 
-    Called by the WebSocket handler when the user submits answers to the
+    Called by the orchestrator tool when the user submits answers to the
     questions_for_user prompt raised by the planning stage.
     """
-    result = await db_t.execute(select(AgentJob).where(AgentJob.id == job_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise ValueError(f"Job {job_id} not found")
+    async with get_multi_db_session("portal") as db:
+        result = await db.execute(select(AgentJob).where(AgentJob.id == job_id))
+        job = result.scalar_one_or_none()
+        if not job:
+            raise ValueError(f"Job {job_id} not found")
 
-    job.result = {**(job.result or {}), "user_answers": answers}
-    job.status = AgentJobStatus.IN_PROGRESS
-    await db_t.commit()
+        job.result = {**(job.result or {}), "user_answers": answers}
+        job.status = AgentJobStatus.IN_PROGRESS
+        _deliverable_id = job.deliverable_id
+        await db.commit()
 
     await run_new_doc_pipeline(
-        deliverable_id=job.deliverable_id,
+        deliverable_id=_deliverable_id,
         job_id=job_id,
-        db_m=db_m,
-        db_t=db_t,
         connection_id=connection_id,
         user_id=user_id,
         org_id=org_id,
+        conversation_id=conversation_id,
     )
 
 

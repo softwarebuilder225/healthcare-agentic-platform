@@ -34,17 +34,25 @@
     },
     {
       "agent_id": "generate_new_documents",
-      "agent_name": "Generate New Documents",
-      "agent_description": "Generates a full new clinical document (protocol or CSR) by running the document generation planner and then delegating per-section generation to the appropriate section-writer tools.",
+      "agent_name": "Generate New Documents (Pipeline)",
+      "agent_description": "Pipeline-internal agent for new document generation. System prompt used by GenerateDocAgent and GenerateDocPlannerAgent at runtime. Not user-facing — invoked by generate_document_orchestrator.",
       "agent_category": "generate",
       "default_model_id": "claude_sonnet_4_6_aws",
       "default_temperature": 0.0
     },
     {
       "agent_id": "generate_existing_documents",
-      "agent_name": "Generate Existing Documents",
-      "agent_description": "Compares an uploaded clinical trial document against approved DB section drafts and produces per-section replacement proposals. Raises questions_for_user before patching any content.",
+      "agent_name": "Generate Existing Documents (Pipeline)",
+      "agent_description": "Pipeline-internal agent for existing document patching. System prompt used by GenerateExistingDocAgent at runtime. Not user-facing — invoked by generate_document_orchestrator.",
       "agent_category": "generate",
+      "default_model_id": "claude_sonnet_4_6_aws",
+      "default_temperature": 0.0
+    },
+    {
+      "agent_id": "generate_document_orchestrator",
+      "agent_name": "KScribe Generator",
+      "agent_description": "Unified document generation orchestrator. Guides users through generating new documents from templates or updating existing documents with approved section drafts. Handles conversational scoping, then triggers long-running generation pipelines that produce DOCX output.",
+      "agent_category": "orchestrator",
       "default_model_id": "claude_sonnet_4_6_aws",
       "default_temperature": 0.0
     },

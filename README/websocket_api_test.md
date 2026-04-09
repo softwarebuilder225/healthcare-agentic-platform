@@ -54,65 +54,37 @@ if the agent was mid-stream when you disconnected.
 
 ---
 
-### 3. Replay New-Doc Generation
+### 3. Chat-Driven Document Generation (Primary Flow)
 
-Catch up on a document generation job after reconnecting.
-The job must have been started via the REST API first.
+Send a chat message to the generate document orchestrator. The orchestrator
+will guide you through the flow (new doc or existing doc update) and trigger
+the pipeline via its internal tools.
 
 ```json
 {
-    "action": "my_trials_deliverables_generate_doc",
+    "action": "my_trials_deliverables_send_chat",
+    "conversation_id": 45,
     "deliverable_id": 15,
-    "job_id": 42
+    "section_id": 99,
+    "message": "Generate New Document"
 }
 ```
 
----
-
-### 4. Replay Existing-Doc Generation
+The `section_id` is the virtual section for `generate_document_orchestrator`.
+To attach files from the Data Hub, include `data_hub_ids`:
 
 ```json
 {
-    "action": "my_trials_deliverables_generate_existing_doc",
+    "action": "my_trials_deliverables_send_chat",
+    "conversation_id": 45,
     "deliverable_id": 15,
-    "job_id": 42
+    "section_id": 99,
+    "message": "Ready to generate",
+    "data_hub_ids": [8]
 }
 ```
 
 ---
-
-### 5. Submit Answers — New-Doc Job
-
-Submit user answers when a new-doc job is paused waiting for input.
-
-```json
-{
-    "action": "my_trials_deliverables_generate_answer",
-    "job_id": 42,
-    "answers": {
-        "0": "confirmed",
-        "1": "skip",
-        "full_protocol_objectives_endpoints": "replace"
-    }
-}
-```
-
----
-
-### 6. Submit Answers — Existing-Doc Job
-
-Confirm or reject each section when an existing-doc job is paused.
-
-```json
-{
-    "action": "my_trials_deliverables_generate_existing_doc_answer",
-    "job_id": 42,
-    "answers": {
-        "full_protocol_objectives_endpoints": "confirm",
-        "full_protocol_study_design": "reject"
-    }
-}
-```
 
 ---
 
@@ -172,7 +144,7 @@ Conversations stuck in `initializing` or `in_progress` for > 10 minutes are auto
 
 ---
 
-### Document generation events (action: `my_trials_deliverables_generate_doc`)
+### Document generation pipeline events (broadcast by background pipelines)
 
 | `type` | Meaning |
 |---|---|

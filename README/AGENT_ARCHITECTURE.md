@@ -49,9 +49,9 @@ The platform uses a **DB-driven, declarative agent architecture**. Agents and to
 
 | Concept | What it is | Example |
 |---------|-----------|---------|
-| **Orchestrator** | User-facing conversational agent. Routes to tools/sub-agents. | `protocol_orchestrator`, `csr_orchestrator` |
+| **Orchestrator** | User-facing conversational agent. Routes to tools/sub-agents. | `protocol_orchestrator`, `csr_orchestrator`, `generate_document_orchestrator`, `validator_orchestrator` |
 | **Specialist Tool** | LLM-backed sub-agent registered as a tool on an orchestrator. Has its own system prompt and model. | `full_protocol_objectives_endpoints`, `csr_synopsis` |
-| **Function Tool** | Code-backed tool (no LLM). Deterministic. | `kb_search`, `generate_new_documents_planner` |
+| **Function Tool** | Code-backed tool (no LLM). Deterministic. | `kb_search`, `trigger_new_document_generation`, `check_generation_status` |
 | **Sub-Agent** | Another orchestrator that can be called by an orchestrator. Full delegation with depth limiting. | `protocol_orchestrator` calling `csr_orchestrator` |
 | **Scratchpad** | Shared key-value working memory scoped to a conversation or job. Persists across turns. | `design_decisions`, `current_plan`, `gathered_evidence` |
 
@@ -157,8 +157,10 @@ _initialize/agent_master/
 |       |   +-- protocol_orchestrator.txt    # System prompts
 |       |   +-- csr_orchestrator.txt
 |       +-- generate/
-|       |   +-- generate_new_documents.txt
-|       |   +-- generate_existing_documents.txt
+|       |   +-- generate_new_documents.txt         (used by pipeline agents)
+|       |   +-- generate_existing_documents.txt   (used by pipeline agents)
+|       +-- orchestrators/
+|       |   +-- generate_document_orchestrator.txt (unified generate orchestrator)
 |       +-- utility/
 |           +-- conversation_summary.txt
 |           +-- kb_research_agent.txt
@@ -213,6 +215,7 @@ _agents/
     |   +-- generate_doc_agent.py           # GenerateDocAgent (section generation)
     |   +-- generation_planner.py           # GenerateDocPlannerAgent (planning)
     |   +-- generate_existing_doc_agent.py  # GenerateExistingDocAgent (patching)
+    |   +-- generate_orchestrator_tools.py  # Pipeline trigger tools for generate_document_orchestrator
     +-- conversation_summary/
     |   +-- agent_conversation_summary.py   # ConversationSummaryAgent
     +-- planning/
@@ -413,7 +416,7 @@ src-backend-app/
 +-- _websocket/chat/
     +-- handler_chat_websocket.py               #   WebSocket entry point
     +-- handler_get_conversation_status.py       #   Status checks + event replay
-    +-- handler_doc_generation_websocket.py      #   Doc generation WS actions
+    +-- handler_get_conversation_status.py        #   Conversation status + replay
 ```
 
 ### DB Tables (Agent System)
