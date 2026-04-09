@@ -142,7 +142,7 @@
     },
     {
       "display_name": "Document Generation Planner",
-      "description": "Analyses trial context and existing approved section drafts, then produces a structured GenerationPlan that drives parallel section-generation tools. Decides per-section strategy (generate_fresh, copy_from_db, skip, flag_for_review), sets KB search hints, and raises blocking questions when critical information is missing.",
+      "description": "Pipeline-internal tool. Analyses trial context and existing approved section drafts, then produces a structured GenerationPlan that drives parallel section-generation tools. Not user-facing — invoked by the generation pipeline.",
       "tool_category": "function",
       "tool_scope": "common",
       "model_id": "claude_sonnet_4_6_aws",

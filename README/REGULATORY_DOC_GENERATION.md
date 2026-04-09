@@ -35,87 +35,29 @@ STAGE=dev alembic upgrade head
 
 ## 2. How to Trigger the Pipeline
 
-### Option A — WebSocket (real-time)
+### Option A — Chat Orchestrator (primary, recommended)
 
-Connect to the WebSocket and send an action message. Live progress events stream back in real time.
+The `generate_document_orchestrator` is a hybrid conversational agent that guides users through document generation via a chat interface. It uses internal tools to trigger pipelines:
 
-**New document from template:**
-```json
-{
-  "action": "my_trials_deliverables_generate_doc",
-  "deliverable_id": 42
-}
-```
+- `trigger_new_document_generation(data_hub_id)` — starts a new-doc pipeline
+- `trigger_existing_document_update(data_hub_id)` — starts an existing-doc pipeline
+- `check_generation_status(job_id)` — checks pipeline progress
+- `submit_generation_answers(job_id, answers)` — submits user answers to paused jobs
 
-**Patch an existing uploaded DOCX:**
-```json
-{
-  "action": "my_trials_deliverables_generate_existing_doc",
-  "deliverable_id": 42,
-  "uploaded_s3_key": "uploads/42/my_protocol_draft.docx"
-}
-```
+The orchestrator is registered as a virtual section (`kscribe_generate_document_orchestrator`) and runs through the standard chat WebSocket flow (`my_trials_deliverables_send_chat`).
 
-**Submit answers when job is paused:**
-```json
-{
-  "action": "my_trials_deliverables_generate_answer",
-  "job_id": 7,
-  "answers": {
-    "0": "<answer to question 0>",
-    "1": "<answer to question 1>"
-  }
-}
-```
+**Flow:** User opens generate page → chat loads → orchestrator presents options → user picks flow → attaches files from Data Hub → orchestrator triggers pipeline → progress reported in chat.
 
-> ⚠ Answer keys are **string zero-based indices** (`"0"`, `"1"`, …) matching the position in the `questions[]` array from the `awaiting_user` / `generation_question` event.
-> For new-doc questions: values are free-text answers.
-> For existing-doc replacement confirmations: values are `"confirm"` or `"reject"`.
+See `DOC_GENERATION_UX_GUIDE.md` for the full frontend implementation guide.
 
-### Option B — REST (polling)
-
-**Start new-doc job:**
-```
-POST /my-trials/{trial_id}/deliverables/{deliverable_id}/generate
-Body: {}
-Response: { "data": { "job_id": 7, "deliverable_id": 42 } }
-```
-
-**Start existing-doc job:**
-```
-POST /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/existing
-Body: { "uploaded_s3_key": "uploads/42/draft.docx" }
-Response: { "data": { "job_id": 8, "deliverable_id": 42 } }
-```
-
-**Poll job status (when job_id is known):**
-```
-GET /my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}
-```
-
-**Get latest job on page load (when job_id is not known):**
-```
-GET /my-trials/generate/latest/{trial_id}/{deliverable_id}
-```
-Returns the most recent `AgentJob` for the deliverable including all `AgentJobStep` records with `thinking_steps`.  Returns `data: null` if no job exists yet.
-
-**Submit answers when paused:**
-```
-PATCH /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}/answer
-Body: { "answers": { "0": "confirm", "1": "reject" } }
-```
+There are no separate REST or WebSocket entry points for generation. The orchestrator's tools handle job creation, status checks, and answer submission internally.
 
 ---
 
 ## 3. New Document Pipeline — Full Sequence
 
 ```
-WebSocket message / REST POST
-        │
-        ▼
-handler_doc_generation_websocket.handler_generate_new_doc()
-    OR
-generate_routes.start_new_doc_generation()
+generate_orchestrator_tools.trigger_new_document_generation()
         │
         │  creates AgentJob (status=PENDING) immediately
         │
@@ -353,11 +295,7 @@ Every generation message carries **`type`**, **`action`**, and **`job_id`** on e
 ```
 src-backend-app/
 │
-├── _websocket/chat/
-│   └── handler_doc_generation_websocket.py   ← WS entry point, 3 actions
-│
 ├── my_trials/generate/
-│   ├── generate_docs_routes.py               ← REST entry point, 4 routes
 │   │
 │   ├── new_doc/
 │   │   ├── handler_doc_generate.py           ← DTOs, DB helpers, run_new_doc_pipeline
@@ -380,7 +318,8 @@ src-backend-app/
 └── _agents/_runtime/generate/
     ├── generate_doc_agent.py                 ← GenerateDocAgent (generic, all sections)
     ├── generation_planner.py                 ← GenerationPlannerAgent
-    └── generate_existing_doc_agent.py        ← GenerateExistingDocAgent
+    ├── generate_existing_doc_agent.py        ← GenerateExistingDocAgent
+    └── generate_orchestrator_tools.py        ← Pipeline trigger tools for chat orchestrator
 ```
 
 ### DB Tables Written

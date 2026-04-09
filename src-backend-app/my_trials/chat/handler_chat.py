@@ -218,11 +218,12 @@ async def handler_enter_chat(
                     )
         
         chat_service = ChatService(
-            db_session=db, 
-            user_id=form.user_id, 
-            deliverable_id=form.deliverable_id
+            db_session=db,
+            user_id=form.user_id,
+            deliverable_id=form.deliverable_id,
+            org_id=form.active_org_id,
         )
-        
+
         # Get or create conversation
         conversation_data = await chat_service.get_or_create_conversation(
             section_id=form.section_id,
