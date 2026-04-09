@@ -19,12 +19,6 @@ from common.db.multi_db_session import get_multi_db_session
 # Import WebSocket action forms and handlers (similar to REST API pattern)
 from _websocket.chat.handler_chat_websocket import handler as send_chat_message_handler, SendChatMessageForm
 from _websocket.chat.handler_get_conversation_status import handler as get_conversation_status_handler, GetConversationStatusForm
-from _websocket.chat.handler_doc_generation_websocket import (
-    handler_generate_new_doc, GenerateNewDocForm,
-    handler_generate_existing_doc, GenerateExistingDocForm,
-    handler_generate_answer, GenerateAnswerForm,
-    handler_generate_existing_doc_answer, GenerateExistingDocAnswerForm,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -135,22 +129,6 @@ async def unified_websocket(
             elif action == 'my_trials_deliverables_get_chat_status':
                 asyncio.create_task(
                     handle_get_conversation_status(client_message, connection_id, user_id, org_id)
-                )
-            elif action == 'my_trials_deliverables_generate_doc':
-                asyncio.create_task(
-                    handle_generate_new_doc(client_message, connection_id, user_id, org_id)
-                )
-            elif action == 'my_trials_deliverables_generate_existing_doc':
-                asyncio.create_task(
-                    handle_generate_existing_doc(client_message, connection_id, user_id, org_id)
-                )
-            elif action == 'my_trials_deliverables_generate_answer':
-                asyncio.create_task(
-                    handle_generate_answer(client_message, connection_id, user_id, org_id)
-                )
-            elif action == 'my_trials_deliverables_generate_existing_doc_answer':
-                asyncio.create_task(
-                    handle_generate_existing_doc_answer(client_message, connection_id, user_id, org_id)
                 )
             else:
                 await websocket_manager.send_message(
@@ -297,147 +275,4 @@ async def handle_get_conversation_status(
         )
 
 
-async def handle_generate_new_doc(
-    message: dict,
-    connection_id: str,
-    user_id: int,
-    org_id: Optional[int]
-):
-    """
-    Handle my_trials_deliverables_generate_doc action.
-    Starts or resumes the new-document generation pipeline.
-
-    Expected action:
-    {
-        "action": "my_trials_deliverables_generate_doc",
-        "deliverable_id": 15,
-        "job_id": 42  // optional — omit to start a new job
-    }
-    """
-    try:
-        async with get_multi_db_session("website") as db_m:
-            async with get_multi_db_session("portal") as db_t:
-                form = GenerateNewDocForm(**message)
-                await handler_generate_new_doc(form, db_m, db_t, connection_id, user_id, org_id)
-    except ValidationError as e:
-        logger.warning(f"Validation error for generate_new_doc: {e}")
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Invalid request: {str(e)}')
-        )
-    except Exception as e:
-        logger.error(f"Error handling generate_new_doc: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Document generation failed: {str(e)}')
-        )
-
-
-async def handle_generate_existing_doc(
-    message: dict,
-    connection_id: str,
-    user_id: int,
-    org_id: Optional[int]
-):
-    """
-    Handle my_trials_deliverables_generate_existing_doc action.
-    Starts or resumes the existing-doc surgical replacement pipeline.
-
-    Expected action:
-    {
-        "action": "my_trials_deliverables_generate_existing_doc",
-        "deliverable_id": 15,
-        "uploaded_s3_key": "uploads/trial_123/doc.docx",
-        "job_id": 42  // optional
-    }
-    """
-    try:
-        async with get_multi_db_session("website") as db_m:
-            async with get_multi_db_session("portal") as db_t:
-                form = GenerateExistingDocForm(**message)
-                await handler_generate_existing_doc(form, db_m, db_t, connection_id, user_id, org_id)
-    except ValidationError as e:
-        logger.warning(f"Validation error for generate_existing_doc: {e}")
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Invalid request: {str(e)}')
-        )
-    except Exception as e:
-        logger.error(f"Error handling generate_existing_doc: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Existing-doc generation failed: {str(e)}')
-        )
-
-
-async def handle_generate_answer(
-    message: dict,
-    connection_id: str,
-    user_id: int,
-    org_id: Optional[int]
-):
-    """
-    Handle my_trials_deliverables_generate_answer action.
-    Submits user answers to a paused job and resumes the pipeline.
-
-    Expected action:
-    {
-        "action": "my_trials_deliverables_generate_answer",
-        "job_id": 42,
-        "answers": {"0": "confirmed", "1": "skip", "full_protocol_objectives_endpoints": "replace"}
-    }
-    """
-    try:
-        async with get_multi_db_session("website") as db_m:
-            async with get_multi_db_session("portal") as db_t:
-                form = GenerateAnswerForm(**message)
-                await handler_generate_answer(form, db_m, db_t, connection_id, user_id, org_id)
-    except ValidationError as e:
-        logger.warning(f"Validation error for generate_answer: {e}")
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Invalid request: {str(e)}')
-        )
-    except Exception as e:
-        logger.error(f"Error handling generate_answer: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Submitting answers failed: {str(e)}')
-        )
-
-
-async def handle_generate_existing_doc_answer(
-    message: dict,
-    connection_id: str,
-    user_id: int,
-    org_id: Optional[int]
-):
-    """
-    Handle my_trials_deliverables_generate_existing_doc_answer action.
-    Submits user confirm/reject answers to a paused existing-doc job and resumes the pipeline.
-
-    Expected action:
-    {
-        "action": "my_trials_deliverables_generate_existing_doc_answer",
-        "job_id": 42,
-        "answers": {"full_protocol_objectives_endpoints": "confirm", "full_protocol_study_design": "reject"}
-    }
-    """
-    try:
-        async with get_multi_db_session("website") as db_m:
-            async with get_multi_db_session("portal") as db_t:
-                form = GenerateExistingDocAnswerForm(**message)
-                await handler_generate_existing_doc_answer(form, db_m, db_t, connection_id, user_id, org_id)
-    except ValidationError as e:
-        logger.warning(f"Validation error for generate_existing_doc_answer: {e}")
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Invalid request: {str(e)}')
-        )
-    except Exception as e:
-        logger.error(f"Error handling generate_existing_doc_answer: {e}", exc_info=True)
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f'Submitting existing-doc answers failed: {str(e)}')
-        )
 
