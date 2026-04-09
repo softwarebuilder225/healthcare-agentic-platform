@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from common.db.multi_db_session import get_multi_db_session
 
 from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStatus,
@@ -106,9 +107,9 @@ async def run_existing_doc_pipeline(
     deliverable_id: int,
     uploaded_s3_key: str,
     job_id: Optional[int] = None,
-    db_m: AsyncSession,
-    db_t: AsyncSession,
-    connection_id: str,
+    db_m: Optional[AsyncSession] = None,
+    db_t: Optional[AsyncSession] = None,
+    connection_id: str = "",
     user_id: int,
     org_id: int,
     data_hub_id: Optional[int] = None,
@@ -121,80 +122,84 @@ async def run_existing_doc_pipeline(
     On resume (job_id provided, status=AWAITING_USER with answers set):
       stages 3 + 4 run.
     """
-    job: Optional[AgentJob] = None
+    _job_id: Optional[int] = None
+    event_writer: Optional[PipelineEventWriter] = None
     try:
-        job = await _init_or_resume_job(
-            deliverable_id=deliverable_id,
-            job_id=job_id,
-            uploaded_s3_key=uploaded_s3_key,
-            db=db_t,
-            user_id=user_id,
-            org_id=org_id,
-        )
-        await db_t.commit()
+        # ── Stage 0: init + data fetch (short session) ───────────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await _init_or_resume_job(
+                deliverable_id=deliverable_id,
+                job_id=job_id,
+                uploaded_s3_key=uploaded_s3_key,
+                db=db,
+                user_id=user_id,
+                org_id=org_id,
+            )
+            await db.commit()
+            _job_id = job.id
+            _job_status = job.status.value
+            _job_plan = job.plan if isinstance(job.plan, dict) else {}
+            _job_result = dict(job.result or {})
+
+            result = await get_trial_information(db, deliverable_id, org_id)
+            if not result:
+                raise ValueError(f"Trial not found for deliverable {deliverable_id}")
+            trial_info, module_id = result
+            section_contexts = await get_section_contexts(db, deliverable_id)
+            direct_contexts = await get_direct_section_contexts(db, deliverable_id)
+            section_contexts = section_contexts + direct_contexts
+
+            _steps_result = await db.execute(
+                select(AgentJobStep).where(AgentJobStep.job_id == _job_id)
+            )
+            completed_stages = {
+                step.stage
+                for step in _steps_result.scalars().all()
+                if step.status == AgentJobStepStatus.COMPLETED
+            }
 
         event_writer = PipelineEventWriter(
-            org_id=org_id, user_id=user_id, job_id=job.id,
+            org_id=org_id, user_id=user_id, job_id=_job_id,
             action="my_trials_deliverables_generate_existing_doc",
             conversation_id=conversation_id,
         )
-
         await event_writer.emit(
             event_type="generation_job_status",
             content="Initialising existing document pipeline",
-            status=job.status.value,
+            status=_job_status,
             stage="initialising",
             progress_pct=0,
             can_resume=True,
         )
 
-        result = await get_trial_information(db_t, deliverable_id, org_id)
-        if not result:
-            raise ValueError(f"Trial not found for deliverable {deliverable_id}")
-        trial_info, module_id = result
-        section_contexts = await get_section_contexts(db_t, deliverable_id)
-        direct_contexts = await get_direct_section_contexts(db_t, deliverable_id)
-        section_contexts = section_contexts + direct_contexts
-        kb_service = KnowledgeBaseService(db_t, deliverable_id)
-
-        _steps_result = await db_t.execute(
-            select(AgentJobStep).where(AgentJobStep.job_id == job.id)
-        )
-        completed_stages = {
-            step.stage
-            for step in _steps_result.scalars().all()
-            if step.status == AgentJobStepStatus.COMPLETED
-        }
-
-        # ── Stage 1: Planning ────────────────────────────────────────────────
+        # ── Stage 1: Planning (short session) ────────────────────────────────
         if AgentJobStepStage.PLANNING not in completed_stages:
-            from my_trials.generate.existing_doc.agent_existing_doc_planner import (
-                run_existing_doc_planning_stage,
-            )
+            async with get_multi_db_session("portal") as db:
+                from my_trials.generate.existing_doc.agent_existing_doc_planner import (
+                    run_existing_doc_planning_stage,
+                )
+                job = await db.get(AgentJob, _job_id)
+                job.status = AgentJobStatus.PLANNING
+                job.current_stage = AgentJobStepStage.PLANNING
+                await db.commit()
 
-            job.status = AgentJobStatus.PLANNING
-            job.current_stage = AgentJobStepStage.PLANNING
-            await db_t.flush()
+                ctx_s3_key = uploaded_s3_key or _job_result.get("uploaded_s3_key", "")
+                kb_service = KnowledgeBaseService(db, deliverable_id)
 
-            ctx_s3_key = (
-                uploaded_s3_key
-                or (job.result or {}).get("uploaded_s3_key", "")
-            )
-
-            plan = await run_existing_doc_planning_stage(
-                job=job,
-                trial_id=trial_info.trial_id,
-                trial_info=trial_info,
-                section_contexts=section_contexts,
-                uploaded_s3_key=ctx_s3_key,
-                db=db_t,
-                kb_service=kb_service,
-                event_writer=event_writer,
-            )
-            job.plan = plan.model_dump()
-            job.result = {**(job.result or {}), "uploaded_s3_key": ctx_s3_key}
-            job.status = AgentJobStatus.AWAITING_USER
-            await db_t.commit()
+                plan = await run_existing_doc_planning_stage(
+                    job=job,
+                    trial_id=trial_info.trial_id,
+                    trial_info=trial_info,
+                    section_contexts=section_contexts,
+                    uploaded_s3_key=ctx_s3_key,
+                    db=db,
+                    kb_service=kb_service,
+                    event_writer=event_writer,
+                )
+                job.plan = plan.model_dump()
+                job.result = {**(job.result or {}), "uploaded_s3_key": ctx_s3_key}
+                job.status = AgentJobStatus.AWAITING_USER
+                await db.commit()
 
             await event_writer.emit(
                 event_type="generation_question",
@@ -203,18 +208,19 @@ async def run_existing_doc_pipeline(
             )
             return  # always pause — user must confirm replacements
 
-        # ── Stage 2: User has answered — load confirmed replacements ─────────
+        # ── Stage 2: Load confirmed replacements (no DB needed) ──────────────
         from _agents._runtime.generate.generate_existing_doc_agent import ExistingDocPlan
 
-        plan = ExistingDocPlan(**(job.plan if isinstance(job.plan, dict) else {}))
-        user_answers: Dict[str, Any] = job.result.get("user_answers", {}) if job.result else {}
+        plan = ExistingDocPlan(**_job_plan)
+        user_answers: Dict[str, Any] = _job_result.get("user_answers", {})
         confirmed = _apply_user_answers(plan, user_answers)
 
         if not confirmed:
-            # Nothing to replace — mark complete
-            job.status = AgentJobStatus.COMPLETED
-            job.completed_at = datetime.now(timezone.utc)
-            await db_t.commit()
+            async with get_multi_db_session("portal") as db:
+                job = await db.get(AgentJob, _job_id)
+                job.status = AgentJobStatus.COMPLETED
+                job.completed_at = datetime.now(timezone.utc)
+                await db.commit()
             await event_writer.emit(
                 event_type="generation_complete",
                 content="No replacements confirmed by user",
@@ -224,11 +230,11 @@ async def run_existing_doc_pipeline(
             )
             return
 
-        # ── Stage 3: Conflict detection ──────────────────────────────────────
+        # ── Stage 3: Conflict detection (short session) ─────────────────────
+        uploaded_s3_key_for_patch = _job_result.get("uploaded_s3_key", uploaded_s3_key)
         if AgentJobStepStage.CONSISTENCY_REVIEW not in completed_stages:
             from my_trials.generate.existing_doc.conflict_detector import detect_conflicts
 
-            uploaded_s3_key_for_patch = (job.result or {}).get("uploaded_s3_key", uploaded_s3_key)
             existing_text_map = await _extract_section_texts_from_doc(uploaded_s3_key_for_patch)
             new_text_map = {sc.section_type.value: sc.content for sc in section_contexts}
 
@@ -237,81 +243,82 @@ async def run_existing_doc_pipeline(
                 existing_text_by_section=existing_text_map,
                 new_text_by_section=new_text_map,
             )
-            job.result = {**(job.result or {}), "uncertain_by_section": uncertain_by_section}
 
-            step = AgentJobStep(
-                job_id=job.id,
-                stage=AgentJobStepStage.CONSISTENCY_REVIEW,
-                step_name="conflict_detection",
-                step_index=10,
-                status=AgentJobStepStatus.COMPLETED,
-                started_at=datetime.now(timezone.utc),
-                completed_at=datetime.now(timezone.utc),
-                output_data=uncertain_by_section,
-            )
-            db_t.add(step)
-            await db_t.commit()
-        else:
-            uncertain_by_section = (job.result or {}).get("uncertain_by_section", {})
-            uploaded_s3_key_for_patch = (job.result or {}).get("uploaded_s3_key", uploaded_s3_key)
-
-        # ── Stage 4: Selective patching ──────────────────────────────────────
-        if AgentJobStepStage.TEMPLATE_PATCH not in completed_stages:
-            await _run_selective_patch_stage(
-                job=job,
-                confirmed_replacements=confirmed,
-                uncertain_by_section=uncertain_by_section,
-                uploaded_s3_key=uploaded_s3_key_for_patch,
-                section_contexts=section_contexts,
-                trial_info=trial_info,
-                module_id=module_id,
-                deliverable_id=deliverable_id,
-                db=db_t,
-                event_writer=event_writer,
-            )
-
-            # ── Save output document to the data hub ──────────────────────────
-            output_s3_key: Optional[str] = (job.result or {}).get("output_s3_key")
-            if output_s3_key:
-                trial_id = int(trial_info.trial_id)
-                output_filename = output_s3_key.rsplit("/", 1)[-1]
-                source_doc_name = uploaded_s3_key_for_patch.rsplit("/", 1)[-1]
-
-                # Hash the actual document bytes for dedup and content integrity.
-                from common.media.storage import MediaBucketS3Storage
-                def _hash_doc() -> str:
-                    doc_bytes = MediaBucketS3Storage().download(output_s3_key)
-                    return hashlib.sha256(doc_bytes or b"").hexdigest()
-                content_hash = await asyncio.get_event_loop().run_in_executor(None, _hash_doc)
-
-                existing_dh = await db_t.execute(
-                    select(MyTrialDataHub).where(
-                        MyTrialDataHub.trial_id == trial_id,
-                        MyTrialDataHub.source_content_hash == content_hash,
-                    )
+            async with get_multi_db_session("portal") as db:
+                job = await db.get(AgentJob, _job_id)
+                job.result = {**(job.result or {}), "uncertain_by_section": uncertain_by_section}
+                step = AgentJobStep(
+                    job_id=_job_id,
+                    stage=AgentJobStepStage.CONSISTENCY_REVIEW,
+                    step_name="conflict_detection",
+                    step_index=10,
+                    status=AgentJobStepStatus.COMPLETED,
+                    started_at=datetime.now(timezone.utc),
+                    completed_at=datetime.now(timezone.utc),
+                    output_data=uncertain_by_section,
                 )
-                if existing_dh.scalar_one_or_none() is None:
-                    data_hub_entry = MyTrialDataHub(
-                        trial_id=trial_id,
-                        source_id_hash=hashlib.sha256(f"patched:{deliverable_id}:{output_s3_key}".encode()).hexdigest(),
-                        s3_url=output_s3_key,
-                        source_content_hash=content_hash,
-                        title=f"Patched document — {source_doc_name}",
-                        file_name=output_filename,
-                        file_type="docx",
-                        category="Regulatory Document",
-                        source="System",
-                    )
-                    db_t.add(data_hub_entry)
-                    await db_t.flush()
-                    db_t.add(MyTrialDataHubAssociations(
-                        data_hub_id=data_hub_entry.id,
-                        trial_id=trial_id,
-                        module_id=module_id,
-                        deliverable_id=deliverable_id,
-                    ))
+                db.add(step)
+                await db.commit()
+        else:
+            uncertain_by_section = _job_result.get("uncertain_by_section", {})
 
-            await db_t.commit()
+        # ── Stage 4: Selective patching (short session) ─────────────────────
+        if AgentJobStepStage.TEMPLATE_PATCH not in completed_stages:
+            async with get_multi_db_session("portal") as db:
+                job = await db.get(AgentJob, _job_id)
+                await _run_selective_patch_stage(
+                    job=job,
+                    confirmed_replacements=confirmed,
+                    uncertain_by_section=uncertain_by_section,
+                    uploaded_s3_key=uploaded_s3_key_for_patch,
+                    section_contexts=section_contexts,
+                    trial_info=trial_info,
+                    module_id=module_id,
+                    deliverable_id=deliverable_id,
+                    db=db,
+                    event_writer=event_writer,
+                )
+
+                # Save output to data hub
+                output_s3_key: Optional[str] = (job.result or {}).get("output_s3_key")
+                if output_s3_key:
+                    trial_id = int(trial_info.trial_id)
+                    output_filename = output_s3_key.rsplit("/", 1)[-1]
+                    source_doc_name = uploaded_s3_key_for_patch.rsplit("/", 1)[-1]
+
+                    from common.media.storage import MediaBucketS3Storage
+                    def _hash_doc() -> str:
+                        doc_bytes = MediaBucketS3Storage().download(output_s3_key)
+                        return hashlib.sha256(doc_bytes or b"").hexdigest()
+                    content_hash = await asyncio.get_event_loop().run_in_executor(None, _hash_doc)
+
+                    existing_dh = await db.execute(
+                        select(MyTrialDataHub).where(
+                            MyTrialDataHub.trial_id == trial_id,
+                            MyTrialDataHub.source_content_hash == content_hash,
+                        )
+                    )
+                    if existing_dh.scalar_one_or_none() is None:
+                        data_hub_entry = MyTrialDataHub(
+                            trial_id=trial_id,
+                            source_id_hash=hashlib.sha256(f"patched:{deliverable_id}:{output_s3_key}".encode()).hexdigest(),
+                            s3_url=output_s3_key,
+                            source_content_hash=content_hash,
+                            title=f"Patched document — {source_doc_name}",
+                            file_name=output_filename,
+                            file_type="docx",
+                            category="Regulatory Document",
+                            source="System",
+                        )
+                        db.add(data_hub_entry)
+                        await db.flush()
+                        db.add(MyTrialDataHubAssociations(
+                            data_hub_id=data_hub_entry.id,
+                            trial_id=trial_id,
+                            module_id=module_id,
+                            deliverable_id=deliverable_id,
+                        ))
+                await db.commit()
 
         await event_writer.clear_buffer()
 
@@ -321,19 +328,23 @@ async def run_existing_doc_pipeline(
 
     except Exception as exc:
         logger.error("Existing-doc pipeline failed: %s", exc, exc_info=True)
-        if job is not None:
+        if _job_id is not None:
             try:
-                job.status = AgentJobStatus.FAILED
-                job.result = {**(job.result or {}), "error": str(exc)}
-                await db_t.commit()
+                async with get_multi_db_session("portal") as db:
+                    job = await db.get(AgentJob, _job_id)
+                    if job:
+                        job.status = AgentJobStatus.FAILED
+                        job.result = {**(job.result or {}), "error": str(exc)}
+                        await db.commit()
             except Exception:
                 pass
-        await event_writer.emit(
-            event_type="generation_error",
-            content=f"Generation failed: {exc}",
-            error=str(exc),
-        )
-        await event_writer.clear_buffer()
+        if event_writer:
+            await event_writer.emit(
+                event_type="generation_error",
+                content=f"Generation failed: {exc}",
+                error=str(exc),
+            )
+            await event_writer.clear_buffer()
 
 
 # ============================================================================
