@@ -26,7 +26,6 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
-from common.db.multi_db_session import get_multi_db_session
 
 logger = logging.getLogger(__name__)
 
@@ -306,20 +305,17 @@ async def _run_validation_bg(
     org_id: int,
     conversation_id: int | None = None,
 ) -> None:
-    """Background task: opens a fresh DB session and runs the validation pipeline."""
+    """Background task: pipeline handler opens its own short-lived sessions per stage."""
     from my_trials.validate.handler_validate import run_validation_pipeline
     try:
-        async with get_multi_db_session("portal") as db:
-            await run_validation_pipeline(
-                deliverable_id=deliverable_id,
-                data_hub_ids=data_hub_ids,
-                user_intent=user_intent,
-                job_id=job_id,
-                db=db,
-                connection_id="",
-                user_id=user_id,
-                org_id=org_id,
-                conversation_id=conversation_id,
-            )
+        await run_validation_pipeline(
+            deliverable_id=deliverable_id,
+            data_hub_ids=data_hub_ids,
+            user_intent=user_intent,
+            job_id=job_id,
+            user_id=user_id,
+            org_id=org_id,
+            conversation_id=conversation_id,
+        )
     except Exception as exc:
         logger.error("_run_validation_bg failed for job %d: %s", job_id, exc, exc_info=True)

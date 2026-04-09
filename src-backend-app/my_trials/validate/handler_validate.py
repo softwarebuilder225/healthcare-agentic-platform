@@ -33,6 +33,8 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
+from common.db.multi_db_session import get_multi_db_session
+
 logger = logging.getLogger(__name__)
 
 
@@ -477,8 +479,8 @@ async def run_validation_pipeline(
     data_hub_ids: List[int],
     user_intent: Optional[str] = None,
     job_id: Optional[int] = None,
-    db: AsyncSession,
-    connection_id: str,
+    db: Optional[AsyncSession] = None,
+    connection_id: str = "",
     user_id: int,
     org_id: int,
     conversation_id: Optional[int] = None,
@@ -503,35 +505,33 @@ async def run_validation_pipeline(
     event_writer: Optional[PipelineEventWriter] = None
 
     try:
-        # ── Stage 0: data fetch ──────────────────────────────────────────
-        # Resolve trial_id from deliverable
-        del_result = await db.execute(
-            select(MyTrialDeliverable).where(MyTrialDeliverable.id == deliverable_id)
-        )
-        deliverable = del_result.scalar_one_or_none()
-        if not deliverable:
-            raise ValueError(f"Deliverable {deliverable_id} not found")
-        trial_id = int(deliverable.trial_id)
+        # ── Stage 0: data fetch + job init (short session) ──────────────
+        async with get_multi_db_session("portal") as db:
+            del_result = await db.execute(
+                select(MyTrialDeliverable).where(MyTrialDeliverable.id == deliverable_id)
+            )
+            deliverable = del_result.scalar_one_or_none()
+            if not deliverable:
+                raise ValueError(f"Deliverable {deliverable_id} not found")
+            trial_id = int(deliverable.trial_id)
 
-        # Fetch all document content
-        documents: Dict[int, tuple[str, str]] = {}
-        for dh_id in data_hub_ids:
-            title, content = await _get_document_content(db, dh_id)
-            documents[dh_id] = (title, content)
+            documents: Dict[int, tuple[str, str]] = {}
+            for dh_id in data_hub_ids:
+                title, content = await _get_document_content(db, dh_id)
+                documents[dh_id] = (title, content)
 
-        job = await _init_or_resume_job(db=db, deliverable_id=deliverable_id, job_id=job_id)
-        await db.commit()
-        _job_id = job.id
-
-        user_answers = (job.result or {}).get("user_answers")
+            job = await _init_or_resume_job(db=db, deliverable_id=deliverable_id, job_id=job_id)
+            await db.commit()
+            _job_id = job.id
+            user_answers = (job.result or {}).get("user_answers")
+            _job_plan = job.plan if isinstance(job.plan, dict) else {}
 
         from my_trials._util.pipeline_event_writer import PipelineEventWriter
         event_writer = PipelineEventWriter(
-            org_id=org_id, user_id=user_id, job_id=job.id,
+            org_id=org_id, user_id=user_id, job_id=_job_id,
             action="my_trials_deliverables_validate",
             conversation_id=conversation_id,
         )
-
         await event_writer.emit(
             event_type="validation_started",
             content=f"Validation pipeline started — {len(documents)} document(s)",
@@ -539,112 +539,113 @@ async def run_validation_pipeline(
             document_count=len(documents),
         )
 
-        kb_service = KnowledgeBaseService(db, deliverable_id=deliverable_id)
-
-        # ── Stage 1: validation planning ─────────────────────────────────
-        # On resume (user answered questions), reuse the stored plan instead
-        # of re-running the planner LLM and creating duplicate step rows.
+        # ── Stage 1: validation planning (short session) ────────────────
         from my_trials.validate.validation_models import ValidationPlan
 
-        if user_answers and job.plan and isinstance(job.plan, dict):
-            plan = ValidationPlan(**job.plan)
-            logger.info("Resuming job %d with stored plan (%d tasks)", job.id, len(plan.validation_tasks))
+        if user_answers and _job_plan:
+            plan = ValidationPlan(**_job_plan)
+            logger.info("Resuming job %d with stored plan (%d tasks)", _job_id, len(plan.validation_tasks))
         else:
-            job.status = AgentJobStatus.PLANNING
-            job.current_stage = AgentJobStepStage.VALIDATION_PLANNING
+            async with get_multi_db_session("portal") as db:
+                job = await db.get(AgentJob, _job_id)
+                job.status = AgentJobStatus.PLANNING
+                job.current_stage = AgentJobStepStage.VALIDATION_PLANNING
+                await db.commit()
+
+                kb_service = KnowledgeBaseService(db, deliverable_id=deliverable_id)
+                plan = await _run_planning_stage(
+                    job=job,
+                    trial_id=trial_id,
+                    deliverable_id=deliverable_id,
+                    documents=documents,
+                    user_intent=user_intent,
+                    db=db,
+                    kb_service=kb_service,
+                    event_writer=event_writer,
+                    connection_id=connection_id,
+                    user_id=user_id,
+                    org_id=org_id,
+                    user_answers=user_answers,
+                )
+
+                if plan.questions_for_user and not user_answers:
+                    job.status = AgentJobStatus.AWAITING_USER
+                    job.plan = plan.model_dump()
+                    await db.commit()
+                    await event_writer.emit(
+                        event_type="awaiting_user",
+                        content="Waiting for your input on validation questions",
+                        questions=plan.questions_for_user,
+                    )
+                    return
+
+        # ── Stage 2: check execution (short session for orchestration;
+        #    each check opens its own session) ───────────────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await db.get(AgentJob, _job_id)
+            job.status = AgentJobStatus.IN_PROGRESS
+            job.current_stage = AgentJobStepStage.CHECK_EXECUTION
+            job.total_steps = len(plan.validation_tasks)
             await db.commit()
 
-            plan = await _run_planning_stage(
+            check_results = await _run_check_execution_stage(
                 job=job,
                 trial_id=trial_id,
                 deliverable_id=deliverable_id,
+                plan=plan,
                 documents=documents,
-                user_intent=user_intent,
                 db=db,
-                kb_service=kb_service,
                 event_writer=event_writer,
                 connection_id=connection_id,
                 user_id=user_id,
                 org_id=org_id,
-                user_answers=user_answers,
             )
 
-            if plan.questions_for_user and not user_answers:
-                job.status = AgentJobStatus.AWAITING_USER
-                job.plan = plan.model_dump()
-                await db.commit()
-                await event_writer.emit(
-                    event_type="awaiting_user",
-                    content="Waiting for your input on validation questions",
-                    questions=plan.questions_for_user,
-                )
-                return
-
-        # ── Stage 2: check execution ─────────────────────────────────────
-        job.status = AgentJobStatus.IN_PROGRESS
-        job.current_stage = AgentJobStepStage.CHECK_EXECUTION
-        job.total_steps = len(plan.validation_tasks)
-        await db.commit()
-
-        check_results = await _run_check_execution_stage(
-            job=job,
-            trial_id=trial_id,
-            deliverable_id=deliverable_id,
-            plan=plan,
-            documents=documents,
-            db=db,
-            event_writer=event_writer,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
-        )
-
-        # ── Guard: abort if all checks failed ────────────────────────────
         if not check_results:
             raise RuntimeError(
                 "All validation checks failed — no results to synthesize. "
                 "Check individual step errors for details."
             )
 
-        # ── Stage 3: synthesis ───────────────────────────────────────────
-        job.status = AgentJobStatus.REVIEWING
-        job.current_stage = AgentJobStepStage.SYNTHESIS
-        await db.commit()
+        # ── Stage 3: synthesis + done (short session) ───────────────────
+        async with get_multi_db_session("portal") as db:
+            job = await db.get(AgentJob, _job_id)
+            job.status = AgentJobStatus.REVIEWING
+            job.current_stage = AgentJobStepStage.SYNTHESIS
+            await db.commit()
 
-        # Determine next step_index after all existing steps
-        from sqlalchemy import func as sa_func
-        _max_result = await db.execute(
-            select(sa_func.coalesce(sa_func.max(AgentJobStep.step_index), 0))
-            .where(AgentJobStep.job_id == job.id)
-        )
-        synthesis_step_index = _max_result.scalar() + 1
+            from sqlalchemy import func as sa_func
+            _max_result = await db.execute(
+                select(sa_func.coalesce(sa_func.max(AgentJobStep.step_index), 0))
+                .where(AgentJobStep.job_id == _job_id)
+            )
+            synthesis_step_index = _max_result.scalar() + 1
 
-        synthesis_step = AgentJobStep(
-            job_id=job.id,
-            stage=AgentJobStepStage.SYNTHESIS,
-            step_name="synthesis",
-            step_index=synthesis_step_index,
-            status=AgentJobStepStatus.IN_PROGRESS,
-            started_at=datetime.now(timezone.utc),
-            input_data={"completed_checks": len(check_results)},
-        )
-        db.add(synthesis_step)
-        await db.commit()
+            synthesis_step = AgentJobStep(
+                job_id=_job_id,
+                stage=AgentJobStepStage.SYNTHESIS,
+                step_name="synthesis",
+                step_index=synthesis_step_index,
+                status=AgentJobStepStatus.IN_PROGRESS,
+                started_at=datetime.now(timezone.utc),
+                input_data={"completed_checks": len(check_results)},
+            )
+            db.add(synthesis_step)
+            await db.commit()
 
-        report_data = _synthesize_report(check_results, documents)
+            report_data = _synthesize_report(check_results, documents)
 
-        synthesis_step.status = AgentJobStepStatus.COMPLETED
-        synthesis_step.output_data = {"total_findings": report_data.get("total_findings", 0)}
-        synthesis_step.completed_at = datetime.now(timezone.utc)
-        await db.commit()
+            synthesis_step.status = AgentJobStepStatus.COMPLETED
+            synthesis_step.output_data = {"total_findings": report_data.get("total_findings", 0)}
+            synthesis_step.completed_at = datetime.now(timezone.utc)
+            await db.commit()
 
-        # ── Done ─────────────────────────────────────────────────────────
-        job.status = AgentJobStatus.COMPLETED
-        job.completed_at = datetime.now(timezone.utc)
-        job.completed_steps = len(check_results)
-        job.result = {**(job.result or {}), "report": report_data}
-        job.plan = plan.model_dump()
-        await db.commit()
+            job.status = AgentJobStatus.COMPLETED
+            job.completed_at = datetime.now(timezone.utc)
+            job.completed_steps = len(check_results)
+            job.result = {**(job.result or {}), "report": report_data}
+            job.plan = plan.model_dump()
+            await db.commit()
 
         await event_writer.emit(
             event_type="validation_complete",
@@ -666,14 +667,15 @@ async def run_validation_pipeline(
             "Validation pipeline failed for deliverable %s: %s",
             deliverable_id, exc, exc_info=True,
         )
-        if job is not None:
+        if _job_id is not None:
             try:
-                await db.rollback()
-                await db.refresh(job)
-                job.status = AgentJobStatus.FAILED
-                job.completed_at = datetime.now(timezone.utc)
-                job.result = {**(job.result or {}), "error": str(exc)}
-                await db.commit()
+                async with get_multi_db_session("portal") as db:
+                    job = await db.get(AgentJob, _job_id)
+                    if job:
+                        job.status = AgentJobStatus.FAILED
+                        job.completed_at = datetime.now(timezone.utc)
+                        job.result = {**(job.result or {}), "error": str(exc)}
+                        await db.commit()
             except Exception as recovery_exc:
                 logger.error(
                     "Failed to mark job %s as FAILED: %s",
@@ -684,7 +686,7 @@ async def run_validation_pipeline(
                 from my_trials._util.pipeline_event_writer import PipelineEventWriter
                 event_writer = PipelineEventWriter(
                     org_id=org_id, user_id=user_id,
-                    job_id=getattr(job, "id", 0) or 0,
+                    job_id=_job_id or 0,
                     action="my_trials_deliverables_validate",
                     conversation_id=conversation_id,
                 )

@@ -25,7 +25,6 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
-from common.db.multi_db_session import get_multi_db_session
 
 logger = logging.getLogger(__name__)
 
@@ -492,50 +491,40 @@ async def _run_pipeline_bg(
     the Redis conversation cache (for browser-refresh persistence).
     """
     try:
-        async with get_multi_db_session("website") as db_m, get_multi_db_session("portal") as db_t:
-            if pipeline == "new_doc":
-                from my_trials.generate.new_doc.handler_doc_generate import run_new_doc_pipeline
-                await run_new_doc_pipeline(
-                    deliverable_id=deliverable_id,
-                    job_id=job_id,
-                    db_m=db_m,
-                    db_t=db_t,
-                    connection_id="",
-                    user_id=user_id,
-                    org_id=org_id,
-                    conversation_id=conversation_id,
-                )
+        if pipeline == "new_doc":
+            from my_trials.generate.new_doc.handler_doc_generate import run_new_doc_pipeline
+            await run_new_doc_pipeline(
+                deliverable_id=deliverable_id,
+                job_id=job_id,
+                user_id=user_id,
+                org_id=org_id,
+                conversation_id=conversation_id,
+            )
 
-            elif pipeline == "existing_doc":
-                from my_trials.generate.existing_doc.handler_existing_doc_generate import run_existing_doc_pipeline
-                await run_existing_doc_pipeline(
-                    deliverable_id=deliverable_id,
-                    uploaded_s3_key=uploaded_s3_key,
-                    job_id=job_id,
-                    db_m=db_m,
-                    db_t=db_t,
-                    connection_id="",
-                    user_id=user_id,
-                    org_id=org_id,
-                    data_hub_id=data_hub_id,
-                    conversation_id=conversation_id,
-                )
+        elif pipeline == "existing_doc":
+            from my_trials.generate.existing_doc.handler_existing_doc_generate import run_existing_doc_pipeline
+            await run_existing_doc_pipeline(
+                deliverable_id=deliverable_id,
+                uploaded_s3_key=uploaded_s3_key,
+                job_id=job_id,
+                user_id=user_id,
+                org_id=org_id,
+                data_hub_id=data_hub_id,
+                conversation_id=conversation_id,
+            )
 
-            elif pipeline == "resume_new_doc":
-                from my_trials.generate.new_doc.handler_doc_generate import resume_with_answers
-                await resume_with_answers(
-                    job_id=job_id,
-                    answers=answers or {},
-                    db_m=db_m,
-                    db_t=db_t,
-                    user_id=user_id,
-                    org_id=org_id,
-                    connection_id="",
-                    conversation_id=conversation_id,
-                )
+        elif pipeline == "resume_new_doc":
+            from my_trials.generate.new_doc.handler_doc_generate import resume_with_answers
+            await resume_with_answers(
+                job_id=job_id,
+                answers=answers or {},
+                user_id=user_id,
+                org_id=org_id,
+                conversation_id=conversation_id,
+            )
 
-            else:
-                logger.error("_run_pipeline_bg: unknown pipeline %r for job %d", pipeline, job_id)
+        else:
+            logger.error("_run_pipeline_bg: unknown pipeline %r for job %d", pipeline, job_id)
 
     except Exception as exc:
         logger.error("_run_pipeline_bg(%s) failed for job %d: %s", pipeline, job_id, exc, exc_info=True)
