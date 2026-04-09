@@ -10,10 +10,10 @@ Stages
 4: Selective template patching → S3 key
 
 Entry point: ``run_existing_doc_pipeline()``
-Called by: ``_websocket/chat/handler_doc_generation_websocket.handler_generate_existing_doc``
+Called by: ``_agents/_runtime/generate/generate_orchestrator_tools._run_existing_doc_bg``
 
 Resume: ``run_existing_doc_pipeline(job_id=existing_id, ...)``
-        Called after the user submits answers via the REST PATCH route.
+        Called after the user submits answers via the orchestrator tool.
 """
 from __future__ import annotations
 

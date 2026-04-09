@@ -44,9 +44,6 @@ from my_trials.workflow.workflow_routes import workflow_router
 # Import the knowledge base router
 from my_trials.knowledge_base.knowledge_base_routes import knowledge_base_router
 
-# Import the generate router
-from my_trials.generate.generate_docs_routes import generate_router
-
 # Import the validate router
 from my_trials.validate.validate_routes import validate_router
 
@@ -66,9 +63,6 @@ my_trials_router.include_router(access_router, prefix="/access")
 
 # Include the knowledge base router
 my_trials_router.include_router(knowledge_base_router, prefix="/kb")
-
-# Include the generate router
-my_trials_router.include_router(generate_router, prefix="/generate")
 
 # Include the validate router
 my_trials_router.include_router(validate_router, prefix="/validate")

@@ -40,6 +40,12 @@
       ]
     },
     {
+      "agent_id": "generate_document_orchestrator",
+      "tools": [
+        { "tool_id": "kb_search", "sequence_order": 1 }
+      ]
+    },
+    {
       "agent_id": "synopsis_orchestrator",
       "tools": [
         { "tool_id": "synopsis_background_rationale", "sequence_order": 1 },

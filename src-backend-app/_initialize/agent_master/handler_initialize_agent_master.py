@@ -10,7 +10,7 @@ from common.sqlalchemy_models.my_trials._agent.agent import (
     AgentMaster, AgentMasterTool, AgentAvailableTools,
     AgentModelList,
 )
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.dialects.postgresql import insert
 
 logger = logging.getLogger(__name__)
@@ -218,6 +218,48 @@ async def handler(form: InitializeAgentMasterForm, db: DBSession):
         agent_results = await initialize_agent_masters(db, agents_config, model_lookup, base_dir)
         tool_results = await initialize_agent_master_tools(db, tools_config, model_lookup, base_dir)
         assignment_results = await initialize_agent_available_tools(db, available_tools_config)
+
+        # --- Prune stale rows not in the current config ---
+        config_agent_ids = {e["agent_id"] for e in agents_config}
+        config_tool_ids = {e["tool_id"] for e in tools_config}
+
+        # Delete AgentAvailableTools referencing agents/tools no longer in config
+        await db.execute(
+            delete(AgentAvailableTools).where(
+                AgentAvailableTools.agent_id.notin_(config_agent_ids)
+            )
+        )
+        await db.execute(
+            delete(AgentAvailableTools).where(
+                AgentAvailableTools.target_type == 'tool',
+                AgentAvailableTools.tool_id.notin_(config_tool_ids),
+            )
+        )
+
+        # Delete stale agent and tool rows
+        stale_agents = await db.execute(
+            select(AgentMaster.agent_id).where(
+                AgentMaster.agent_id.notin_(config_agent_ids)
+            )
+        )
+        pruned_agents = [row[0] for row in stale_agents.all()]
+        if pruned_agents:
+            await db.execute(
+                delete(AgentMaster).where(AgentMaster.agent_id.in_(pruned_agents))
+            )
+            logger.info(f"Pruned {len(pruned_agents)} stale agent(s): {pruned_agents}")
+
+        stale_tools = await db.execute(
+            select(AgentMasterTool.tool_id).where(
+                AgentMasterTool.tool_id.notin_(config_tool_ids)
+            )
+        )
+        pruned_tools = [row[0] for row in stale_tools.all()]
+        if pruned_tools:
+            await db.execute(
+                delete(AgentMasterTool).where(AgentMasterTool.tool_id.in_(pruned_tools))
+            )
+            logger.info(f"Pruned {len(pruned_tools)} stale tool(s): {pruned_tools}")
 
         await db.commit()
 

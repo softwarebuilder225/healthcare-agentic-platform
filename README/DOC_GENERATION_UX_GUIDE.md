@@ -23,16 +23,43 @@
 
 ## 1. Overview
 
-There are two generation flows:
+Document generation uses a **unified chat-based orchestrator** (`generate_document_orchestrator`) that combines conversational guidance with long-running pipeline execution — the same hybrid pattern as the validator orchestrator.
 
-| Flow | How pipeline starts | WebSocket action role | Pauses for input? |
-|------|--------------------|-----------------------|-------------------|
-| **New document** | REST API call | Replay state for reconnecting clients | Sometimes — if the AI needs clarifying info |
-| **Patch existing document** | REST API call | Replay state for reconnecting clients | Always — user must confirm each proposed replacement |
+### Primary flow (chat-driven)
 
-> **Important:** Both flows are **started via REST**. The WebSocket actions (`my_trials_deliverables_generate_doc` and `my_trials_deliverables_generate_existing_doc`) are only for state restoration — they replay past events to a reconnecting client so the frontend can reconstruct the full UI state. They do not start a pipeline.
+The user opens the Generate Document page, which loads a **chat interface**. The orchestrator:
 
-Live progress for both flows arrives as WebSocket push messages. There is no polling.
+1. **Welcomes the user** with two options: "Generate New Document" or "Update Existing Document"
+2. **Guides setup** — asks the user to attach files (template or existing doc) from the Data Hub via drag & drop
+3. **Confirms intent** — summarizes what will happen and asks for confirmation
+4. **Triggers the pipeline** — calls internal tools that start the generation pipeline as a background task
+5. **Reports progress** — the user can ask for status updates; the orchestrator checks job state and reports back
+6. **Handles questions** — if the pipeline pauses for user input, the orchestrator presents questions in chat and collects answers
+7. **Delivers results** — reports completion with download links
+
+### Chat entry point
+
+| API | Purpose |
+|-----|---------|
+| `GET /my-trials/chat/enter/{deliverable_id}/{section_id}` | Page load — gets or creates conversation for the generate orchestrator section |
+| `my_trials_deliverables_send_chat` (WebSocket) | Send chat messages to the orchestrator |
+
+The `section_id` is the virtual section `kscribe_generate_document_orchestrator` (section_type: `virtual`, agent: `generate_document_orchestrator`).
+
+### Pipeline execution (background)
+
+Once the orchestrator triggers a pipeline, it runs as a background task. The two pipeline types are unchanged:
+
+| Pipeline | What it does | Pauses for input? |
+|----------|-------------|-------------------|
+| **New document** | Plan → parallel section generation → consistency review → template patch | Sometimes — if the AI needs clarifying info |
+| **Existing document update** | Diff planning → user confirmation → conflict detection → selective patching | Always — user must confirm each proposed replacement |
+
+Pipeline progress is broadcast via WebSocket push messages (same `generation_*` events as before). These events arrive in parallel with chat messages.
+
+### No separate REST or WebSocket entry points
+
+The old generation REST routes (`/my-trials/generate/...`) and WebSocket replay actions (`my_trials_deliverables_generate_doc`, etc.) have been removed. The orchestrator's internal tools handle job creation, status checking, and answer submission. Pipeline progress events (`generation_*`) are still broadcast to the user via `websocket_manager.send_to_user()` — see section 5 for the event reference.
 
 ---
 
@@ -62,65 +89,7 @@ All messages you send over the WebSocket are JSON with an `"action"` field.
 
 ---
 
-### 3.1 Generation actions
-
-#### Reconnect / replay new-doc state *(call after connecting or reconnecting to WebSocket)*
-```json
-{
-  "action": "my_trials_deliverables_generate_doc",
-  "deliverable_id": 42
-}
-```
-This action does **not** start a pipeline. It instructs the backend to replay all past events for the latest job on this deliverable — in the correct order — so the frontend can reconstruct the full UI state.
-
-Send this immediately after connecting (or reconnecting) to the WebSocket whenever the user is on the generation page. The backend finds the latest job automatically; `job_id` is not needed.
-
-> **To start the pipeline**, use the REST API: `POST /my-trials/generate/new/{trial_id}/{deliverable_id}` (enter) or `POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}` (force new job).
-
-#### Start an existing-document patch
-```json
-{
-  "action": "my_trials_deliverables_generate_existing_doc",
-  "deliverable_id": 42,
-  "data_hub_id": 8
-}
-```
-`data_hub_id` — the ID of the Data Hub record whose S3 document will be used as the existing DOCX to patch. The backend resolves the S3 key internally.
-
-#### Submit answers to a paused new-doc job (`awaiting_user`)
-```json
-{
-  "action": "my_trials_deliverables_generate_answer",
-  "job_id": 7,
-  "answers": {
-    "0": "value for question at index 0",
-    "1": "value for question at index 1",
-    "2": "value for question at index 2"
-  }
-}
-```
-Keys are **string indices** (`"0"`, `"1"`, …) matching the position of each question in the `questions` array that arrived in the `awaiting_user` event.
-Values are **free-text answers** from the user.
-
-#### Submit confirm/reject answers to a paused existing-doc job (`generation_question`)
-```json
-{
-  "action": "my_trials_deliverables_generate_existing_doc_answer",
-  "job_id": 8,
-  "answers": {
-    "Section 11.1 DOSING": "confirm",
-    "Section 7.0 OBJECTIVES": "reject"
-  }
-}
-```
-Keys are the **section labels from the question text** (i.e. the identifiers the AI uses in each question string).
-Values are **`"confirm"`** or **`"reject"`** only.
-
-> **Note:** These are two **separate** WebSocket actions — use `my_trials_deliverables_generate_answer` for new-doc and `my_trials_deliverables_generate_existing_doc_answer` for existing-doc.
-
----
-
-### 3.2 Chat actions
+### 3.1 Chat actions
 
 #### Send a chat message (streaming)
 ```json
@@ -182,234 +151,16 @@ If no turn was in progress, only the `conversation_status` is sent:
 
 ## 4. REST API Reference
 
-Use REST APIs to:
-- Start a generation job without a live WebSocket (fire-and-forget, then poll or reconnect later)
-- Load a previous job's status and steps when the page loads
-- Manage chat conversations and message history
+Use REST APIs to manage chat conversations and message history.
 
 Base URL: `http://[host]`  Authentication: `kitsa_access_token` cookie (same as WebSocket).
 
 ---
 
-### 4.1 Document Generation APIs
 
-The generation API mirrors the chat API pattern: each flow has three operations — **enter** (page-load), **start** (force new job), and **detail** (load full history).
+### 4.1 Chat REST APIs
 
----
-
-#### New-doc: Enter *(primary page-load call)*
-```
-POST /my-trials/generate/new/{trial_id}/{deliverable_id}
-```
-- If an active or completed job exists → returns it immediately (full `JobStatusResponse`)  
-- If no job exists → creates a `PENDING` job, starts the pipeline, returns the new job state  
-
-You never need to store `job_id` across sessions — this endpoint always returns the current job.
-
-Response — **job exists (or just created):**
-```json
-{
-  "status": "success",
-  "data": {
-    "job_id": 7,
-    "job_type": "generate_new_doc",
-    "status": "awaiting_user",
-    "current_stage": "planning",
-    "output_s3_key": null,
-    "uploaded_s3_key": null,
-    "questions_for_user": [
-      "What is Drug X and its mechanism of action?",
-      "What is the primary endpoint?"
-    ],
-    "error": null,
-    "started_at": "2026-03-10T12:00:00+00:00",
-    "completed_at": null,
-    "steps": [
-      {
-        "id": 1,
-        "stage": "planning",
-        "step_name": "generation_planning",
-        "step_index": 0,
-        "status": "completed",
-        "started_at": "2026-03-10T12:00:01+00:00",
-        "completed_at": "2026-03-10T12:00:45+00:00",
-        "uncertain_fields": [],
-        "thinking_steps": [
-          { "type": "thinking", "content": "The user wants to generate a Phase III protocol..." }
-        ]
-      },
-      {
-        "id": 2,
-        "stage": "section_generate",
-        "step_name": "objectives_endpoints",
-        "step_index": 1,
-        "status": "completed",
-        "uncertain_fields": ["primary_endpoint", "sample_size_rationale"],
-        "thinking_steps": [
-          { "type": "thinking", "content": "For the Objectives section I need to..." }
-        ]
-      }
-    ]
-  }
-}
-```
-
-**Page-load decision tree:**
-```
-POST /new/enter  →  data: null (never happens — auto-creates job)
-                 →  status: "completed"     → show download button (output_s3_key set)
-                 →  status: "awaiting_user" → show answer modal (questions_for_user)
-                 →  status: "in_progress"   → open progress panel + connect WebSocket
-                 →  status: "failed"        → show error state + "Regenerate" button
-                 →  status: "cancelled"     → show "Regenerate" button
-                 →  status: "pending"       → connect WebSocket (pipeline starting soon)
-```
-
-For active jobs (`pending`, `planning`, `in_progress`, `reviewing`): after this call, connect to WebSocket. The `steps[]` from REST give you history; WebSocket events stream live progress going forward.
-
----
-
-#### New-doc: Force start *(regenerate — user explicitly clicking "Regenerate")*
-```
-POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}
-Content-Type: application/json
-
-{ "data_hub_id": 8 }
-```
-`data_hub_id` — the Data Hub record whose S3 document is used as the DOCX template for the new generation.
-
-Cancels any active job (marks it `"cancelled"`) and immediately creates a new `PENDING` job and fires the pipeline.
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "New generation job started",
-  "data": { "job_id": 9, "deliverable_id": 42, "data_hub_id": 8 }
-}
-```
-After this call, connect to WebSocket using the returned `job_id`, or call the enter endpoint on next page load.
-
----
-
-#### New-doc: Detail *(load full history without triggering pipeline)*
-```
-GET /my-trials/generate/new/detail/{trial_id}/{deliverable_id}
-```
-Returns the latest new-doc job + full step history (including `thinking_steps`).  
-Returns `data: null` if no job exists.
-
-Use this when you want a read-only snapshot without risking auto-creation (e.g. summary panels, analytics views).
-
----
-
-#### Existing-doc: Enter *(primary page-load call)*
-```
-POST /my-trials/generate/existing/{trial_id}/{deliverable_id}
-```
-- If a job exists → returns it (active or completed)  
-- If no job exists → returns `data: null` (user needs to upload a file first)  
-
-Unlike new-doc, no job is auto-created here because a Data Hub record (`data_hub_id`) pointing to the file to patch is required before the pipeline can start.
-
-Response — **no job yet:**
-```json
-{
-  "status": "success",
-  "message": "No existing-doc job found for this deliverable",
-  "data": null
-}
-```
-Show the file-upload screen. Once the user uploads, call `POST /existing/start`.
-
-Response — **job exists:** same `JobStatusResponse` shape as new-doc above, with `job_type: "patch_existing_doc"`.
-
----
-
-#### Existing-doc: Force start *(upload + start)*
-```
-POST /my-trials/generate/existing/start/{trial_id}/{deliverable_id}
-Content-Type: application/json
-
-{ "data_hub_id": 8 }
-```
-`data_hub_id` — the Data Hub record whose S3 document is the existing DOCX to patch. The backend resolves the S3 key internally.
-
-Cancels any active patch job, creates a new one with the uploaded file, and fires the pipeline.
-
-Response:
-```json
-{
-  "status": "success",
-  "message": "Existing-doc patch pipeline started",
-  "data": { "job_id": 8, "deliverable_id": 42, "data_hub_id": 8 }
-}
-```
-
----
-
-#### Existing-doc: Detail *(load full history)*
-```
-GET /my-trials/generate/existing/detail/{trial_id}/{deliverable_id}
-```
-Same as new-doc detail — read-only snapshot of the latest patch job.
-
----
-
-#### Get job status by ID *(when `job_id` is already known)*
-```
-GET /my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}
-```
-Same `JobStatusResponse` shape as the enter/detail endpoints above. Use this to poll a specific job (e.g. after submitting answers).
-
-**`status` field values:**
-
-| `status` | UI state |
-|---|---|
-| `"pending"` | Spinner — job created but not started yet |
-| `"planning"` | Progress panel open, planning step ⏳ |
-| `"in_progress"` | Progress panel open, sections being generated |
-| `"reviewing"` | Progress panel open, consistency review ⏳ |
-| `"awaiting_user"` | Show blocking modal — `questions_for_user` contains the questions |
-| `"completed"` | Success state — `output_s3_key` is ready for download |
-| `"failed"` | Error state — `error` contains the message |
-| `"cancelled"` | Job was cancelled (e.g. by a force-start) — show "Regenerate" button |
-
-**`steps[]` fields:**
-
-| Field | Description |
-|---|---|
-| `stage` | `"planning"` / `"section_generate"` / `"consistency_review"` / `"template_patch"` |
-| `step_name` | Section type name (e.g. `"objectives_endpoints"`) or `"generation_planning"` |
-| `status` | `"pending"` / `"in_progress"` / `"completed"` / `"failed"` |
-| `uncertain_fields` | List of field names that will be yellow-highlighted in the DOCX |
-| `thinking_steps` | Array of `{type: "thinking", content: "..."}` objects — the AI's reasoning for this step |
-
-`thinking_steps` is what lets you reconstruct the "what the AI did" history panel after a page refresh.
-
----
-
-#### Submit answers to a paused job
-```
-PATCH /my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}
-Content-Type: application/json
-
-{
-  "answers": {
-    "0": "Drug X is a HER2-targeted monoclonal antibody...",
-    "1": "The primary endpoint is progression-free survival at 12 months."
-  }
-}
-```
-Response:
-```json
-{ "status": "success", "message": "Answers submitted; pipeline resuming", "data": { "job_id": 7 } }
-```
-The pipeline resumes as a background task. Connect (or re-connect) to the WebSocket to receive live progress events from that point.
-
----
-
-### 4.2 Chat REST APIs
+> Generation is triggered exclusively through the chat orchestrator. There are no separate generation REST endpoints.
 
 All endpoints are under `/my-trials`. `section_id` comes from the `section_list` table — every section (Objectives, Statistical Analysis, Knowledge Base, General Chat, etc.) has a row.
 
@@ -769,7 +520,7 @@ Every generation message has these fields present on every event:
 }
 ```
 
-The pipeline will not move forward until you send back `my_trials_deliverables_generate_answer` with answers for all questions.
+The pipeline will not move forward until the orchestrator calls `submit_generation_answers` with the user's answers (collected via chat conversation).
 
 ---
 
@@ -788,7 +539,7 @@ The pipeline will not move forward until you send back `my_trials_deliverables_g
 }
 ```
 
-Send back answers using **`my_trials_deliverables_generate_existing_doc_answer`** (not `my_trials_deliverables_generate_answer`) with `"confirm"` or `"reject"` as values, keyed by the section label from each question string.
+The orchestrator collects confirm/reject decisions via chat, then calls `submit_generation_answers` with answers keyed by `section_type` and values `"confirm"` or `"reject"`.
 
 ---
 
@@ -1288,21 +1039,9 @@ This is a **blocking modal** (not dismissible via backdrop click or Escape). Gen
 └──────────────────────────────────────────────────────┘
 ```
 
-**On submit**, send:
-```json
-{
-  "action": "my_trials_deliverables_generate_answer",
-  "job_id": 7,
-  "answers": {
-    "0": "<user's answer to question 0>",
-    "1": "<user's answer to question 1>",
-    "2": "<user's answer to question 2>"
-  }
-}
-```
-Keys are the zero-based string index of each question.
+**On submit:** In the chat-driven flow, the user answers questions in chat. The orchestrator collects answers and calls `submit_generation_answers(job_id, answers)` with keys as zero-based string indices (`"0"`, `"1"`, ...).
 
-**On Cancel:** Do not send anything. The job stays paused in the database. The user can resume later by re-opening the generation panel (reconnect logic in section 7 handles this).
+**On Cancel:** The user can ignore the questions. The job stays paused in the database. The user can resume later by answering in a future chat message.
 
 ---
 
@@ -1343,18 +1082,7 @@ A **full-screen side panel or modal** showing each proposed section replacement 
 
 Default state for each card: **Replace** (pre-selected).
 
-**On submit**, send:
-```json
-{
-  "action": "my_trials_deliverables_generate_existing_doc_answer",
-  "job_id": 8,
-  "answers": {
-    "Section 11.1 DOSING": "confirm",
-    "Section 7.0 OBJECTIVES": "reject"
-  }
-}
-```
-Keys are the section labels extracted from each question string; values are `"confirm"` or `"reject"`.
+**On submit:** In the chat-driven flow, the user confirms/rejects each section in chat. The orchestrator collects decisions and calls `submit_generation_answers(job_id, answers)` with keys as `section_type` values and values as `"confirm"` or `"reject"`.
 
 ---
 
@@ -1411,7 +1139,7 @@ Re-enable all document-edit controls after this event.
 └──────────────────────────────────────────┘
 ```
 
-**Try Again** calls `POST /my-trials/generate/new/start/{trial_id}/{deliverable_id}` (or the `/existing/start` variant), which cancels the failed job and immediately starts a fresh one.
+**Try Again** tells the user to ask the orchestrator to re-run generation in the chat. The orchestrator's `trigger_new_document_generation` / `trigger_existing_document_update` tools cancel the failed job automatically before starting a new one.
 
 Mark the currently active stage step as ✗ failed.
 Re-enable the "Generate" button so the user is not stuck.
@@ -1522,13 +1250,81 @@ Prepend returned messages above the existing ones. Preserve scroll position.
 
 ## 9. Full event sequences
 
-### New-doc — happy path (no questions)
+### Chat-driven new-doc generation (primary flow)
 
 ```
-You call:   REST POST /my-trials/generate/new/{trial_id}/{deliverable_id}
+PAGE LOAD:
+  Call:     GET /my-trials/chat/enter/{deliverable_id}/{section_id}
+            (returns conversation with welcome message presenting two options)
+
+USER PICKS "Generate New Document":
+  Send:     my_trials_deliverables_send_chat { conversation_id, message: "Generate New Document", ... }
+  Receive:  status (processing) → THINKING → TEXT_DELTA (orchestrator asks to attach template) → done
+
+USER ATTACHES TEMPLATE (drag & drop from Data Hub):
+  Send:     my_trials_deliverables_send_chat { ..., message: "Ready to generate", data_hub_ids: [8] }
+  Receive:  status (processing)
+  Receive:  THINKING → orchestrator confirms files and calls trigger_new_document_generation tool
+  Receive:  TOOL_CALL_START (trigger_new_document_generation) → TOOL_CALL_RESULT (job started)
+  Receive:  TEXT_DELTA ("Generation started! Job #7...") → done
+
+  Meanwhile, generation_* events stream in parallel:
+  Receive:  generation_started → generation_stage_start (planning) → ...
+  Receive:  generation_stage_complete (planning) → generation_stage_start (section) → ...
+  Receive:  generation_complete (s3_key, file_path)
+
+USER ASKS FOR STATUS (optional, at any point):
+  Send:     my_trials_deliverables_send_chat { ..., message: "What's the status?" }
+  Receive:  TOOL_CALL_START (check_generation_status) → TOOL_CALL_RESULT (status report)
+  Receive:  TEXT_DELTA ("Job #7 is 60% complete...") → done
+```
+
+### Chat-driven existing-doc update (primary flow)
+
+```
+PAGE LOAD:
+  Call:     GET /my-trials/chat/enter/{deliverable_id}/{section_id}
+            (returns conversation with welcome message)
+
+USER PICKS "Update Existing Document":
+  Send:     my_trials_deliverables_send_chat { ..., message: "Update Existing Document" }
+  Receive:  TEXT_DELTA (orchestrator asks to attach document) → done
+
+USER ATTACHES DOCUMENT:
+  Send:     my_trials_deliverables_send_chat { ..., message: "Ready", data_hub_ids: [12] }
+  Receive:  TOOL_CALL_START (trigger_existing_document_update) → TOOL_CALL_RESULT (job started)
+  Receive:  TEXT_DELTA ("Update pipeline started...") → done
+
+  Pipeline pauses for user confirmation:
+  Receive:  generation_question (questions=[...])
+
+USER CHECKS STATUS:
+  Send:     my_trials_deliverables_send_chat { ..., message: "What's the status?" }
+  Receive:  TOOL_CALL_START (check_generation_status) → TOOL_CALL_RESULT (AWAITING_USER + questions)
+  Receive:  TEXT_DELTA (orchestrator presents questions and collects answers in chat)
+
+USER ANSWERS QUESTIONS IN CHAT:
+  Send:     my_trials_deliverables_send_chat { ..., message: "Confirm all replacements" }
+  Receive:  TOOL_CALL_START (submit_generation_answers) → TOOL_CALL_RESULT (pipeline resumed)
+  Receive:  TEXT_DELTA ("Answers submitted, pipeline resuming...") → done
+
+  Receive:  generation_complete (s3_key, file_path)
+```
+
+---
+
+### Pipeline event sequences (internal reference)
+
+> These sequences show the raw pipeline events. In the chat-driven flow, these events arrive in parallel with chat messages. They are used by the frontend to drive the progress panel.
+
+#### New-doc — happy path (no questions)
+
+```
+Pipeline starts (triggered by orchestrator tool or REST):
+Orchestrator tool: trigger_new_document_generation(data_hub_id)
             (pipeline starts in background)
 
-You send:   my_trials_deliverables_generate_doc { deliverable_id }
+(Pipeline broadcasts events to all user connections)
             (triggers replay of all events so far + live events going forward)
 
 Receive:    generation_started                 → Open progress panel
@@ -1555,8 +1351,8 @@ Receive:    generation_complete                → Success state, download butto
 ### New-doc — with questions (pipeline pauses)
 
 ```
-You call:   REST POST /my-trials/generate/new/{trial_id}/{deliverable_id}
-You send:   my_trials_deliverables_generate_doc { deliverable_id }
+Orchestrator tool: trigger_new_document_generation(data_hub_id)
+(Pipeline broadcasts events to all user connections)
 
 Receive:    generation_started
 Receive:    generation_stage_start (planning)
@@ -1567,10 +1363,10 @@ Receive:    awaiting_user (questions=[...])    → SHOW BLOCKING MODAL
 
 User fills in answers and clicks "Continue Generation"
 
-You call:   REST PATCH /my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}
+Orchestrator tool: submit_generation_answers(job_id, answers)
             { "answers": {"0": "...", "1": "..."} }
 
-You send:   my_trials_deliverables_generate_doc { deliverable_id }
+(Pipeline broadcasts events to all user connections)
             (reconnect replay to receive remaining live events)
 
 Receive:    generation_started                 → Progress panel resets
@@ -1581,7 +1377,7 @@ Receive:    generation_complete                → Success ✅
 ### Existing-doc — always pauses
 
 ```
-You send:   my_trials_deliverables_generate_existing_doc
+Orchestrator tool: trigger_existing_document_update(data_hub_id)
 
 Receive:    generation_job_status  (stage="initialising", pct=0)
 Receive:    generation_stage_start (planning)
@@ -1593,7 +1389,7 @@ Receive:    generation_question (questions=[...])   → SHOW REPLACEMENT PANEL
 
 User confirms / rejects each replacement and submits
 
-You send:   my_trials_deliverables_generate_existing_doc_answer (job_id=8, answers={"Section 11.1 DOSING":"confirm","Section 7.0 OBJECTIVES":"reject",...})
+Orchestrator tool: submit_generation_answers(job_id=8, answers={"objectives":"confirm","design":"reject",...})
 
 Receive:    generation_complete (s3_key="...", sections_patched=[...])  → Success ✅
 ```
@@ -1619,33 +1415,9 @@ The Redis buffer is automatically cleared after:
 
 ### Document generation reconnect
 
-The WebSocket is closed on navigation. If the user refreshes mid-generation:
+If the user refreshes mid-generation, the chat conversation is restored normally via `GET /my-trials/chat/enter/{deliverable_id}/{section_id}`. The conversation history includes the orchestrator's messages about job status. The user can ask "What's the status?" and the orchestrator will call `check_generation_status` to report current pipeline state.
 
-1. On mount, call the **enter** endpoint — no stored `job_id` required:
-   ```
-   POST /my-trials/generate/new/{trial_id}/{deliverable_id}
-   ```
-   (or `POST /existing/{...}` for the patch flow)
-2. Act based on `status` in the response:
-   *(See table below)*
-3. For active new-doc jobs (`in_progress`, `planning`, `reviewing`, `pending`, `awaiting_user`) — after connecting to the WebSocket, send the replay action:
-   ```json
-   { "action": "my_trials_deliverables_generate_doc", "deliverable_id": 42 }
-   ```
-   The backend reads the DB and re-emits every past event in sequence (`generation_started` → planning → sections → review → current state). This reconstructs the full progress panel UI without any stored local state.
-
-
-
-| `status` from REST | Action |
-|---|---|
-| `data: null` | No job yet — show initial screen (only possible for existing-doc enter). |
-| `"awaiting_user"` | Re-show the questions modal. Questions are in `questions_for_user`. |
-| `"in_progress"` or `"planning"` | Show "Generation is still running…" — reconnect to the WebSocket and continue listening. |
-| `"reviewing"` | Same as above. |
-| `"completed"` | Skip to success state. Show the download button with `output_s3_key`. |
-| `"failed"` | Show the error state + "Try Again" button. |
-| `"cancelled"` | Show "Regenerate" button. |
-| `"pending"` | Connect to WebSocket — pipeline starting soon. |
+Pipeline progress events (`generation_*`) continue to broadcast via WebSocket as long as the pipeline is running — the user will see new events arrive after reconnecting.
 
 ---
 
@@ -1688,14 +1460,6 @@ The WebSocket is closed on navigation. If the user refreshes mid-generation:
 
 | Method | URL | Purpose |
 |---|---|---|
-| `POST` | `/my-trials/generate/new/{trial_id}/{deliverable_id}` | Enter new-doc flow (page-load; auto-creates + starts if no job) |
-| `POST` | `/my-trials/generate/new/start/{trial_id}/{deliverable_id}` | Force-start new-doc (cancel active → create new; body: `{"data_hub_id": int}`) |
-| `GET` | `/my-trials/generate/new/detail/{trial_id}/{deliverable_id}` | Load latest new-doc job + full history (read-only) |
-| `POST` | `/my-trials/generate/existing/{trial_id}/{deliverable_id}` | Enter existing-doc flow (returns job or null) |
-| `POST` | `/my-trials/generate/existing/start/{trial_id}/{deliverable_id}` | Force-start existing-doc (body: `{"data_hub_id": int}`) |
-| `GET` | `/my-trials/generate/existing/detail/{trial_id}/{deliverable_id}` | Load latest existing-doc job + full history (read-only) |
-| `GET` | `/my-trials/generate/status/{trial_id}/{deliverable_id}/{job_id}` | Poll a specific job by ID |
-| `PATCH` | `/my-trials/generate/answer/{trial_id}/{deliverable_id}/{job_id}` | Submit answers to paused job |
 | `GET` | `/my-trials/chat/enter/{deliverable_id}/{section_id}` | Open chat (get/create conversation + messages) |
 | `GET` | `/my-trials/chat/history/{deliverable_id}/{section_id}` | List all conversations for section |
 | `POST` | `/my-trials/chat/start/{deliverable_id}/{section_id}` | Force-start a new conversation |
