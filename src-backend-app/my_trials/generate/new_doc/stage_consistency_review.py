@@ -33,11 +33,11 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
     AgentJobStepStatus,
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
-from common.utils.utils_websocket import websocket_manager, Message
 from my_trials.generate.new_doc.doc_models import DocumentSectionContent
 
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
+    from my_trials._util.pipeline_event_writer import PipelineEventWriter
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +102,8 @@ async def run_consistency_review(
     job: "AgentJob",
     sections: Dict[str, DocumentSectionContent],
     db: AsyncSession,
-    connection_id: str,
+    event_writer: "PipelineEventWriter",
     deliverable_id: int,
-    org_id: int,
-    user_id: int,
 ) -> Dict[str, Any]:
     """
     Run the full map-reduce consistency review.
@@ -117,15 +115,10 @@ async def run_consistency_review(
 
     Returns the (mutated) ``sections`` dict for use in the next pipeline stage.
     """
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_start",
-            action="my_trials_deliverables_generate_doc",
-            job_id=job.id,
-            stage="consistency_review",
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_start",
+        content="Cross-section consistency review started",
+        stage="consistency_review",
     )
 
     # ── Phase A: extract commitments per section (parallel) ──────────────────
@@ -144,7 +137,6 @@ async def run_consistency_review(
         db=db,
         job=job,
         deliverable_id=deliverable_id,
-        connection_id=connection_id,
     )
 
     # ── Phase C: adjacency deep-dives if errors found ─────────────────────────
@@ -160,7 +152,6 @@ async def run_consistency_review(
                 name_a=a, sec_a=sections[a],
                 name_b=b, sec_b=sections[b],
                 db=db, job=job, deliverable_id=deliverable_id,
-                connection_id=connection_id,
             )
             for a, b in pairs_to_check
             if a in sections and b in sections
@@ -179,17 +170,12 @@ async def run_consistency_review(
 
     report.overall_consistent = not any(i.severity == "error" for i in report.issues)
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_complete",
-            action="my_trials_deliverables_generate_doc",
-            job_id=job.id,
-            stage="consistency_review",
-            issues_count=len(report.issues),
-            has_errors=has_errors,
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_complete",
+        content=f"Consistency review complete — {len(report.issues)} issue(s) found",
+        stage="consistency_review",
+        issues_count=len(report.issues),
+        has_errors=has_errors,
     )
     return sections
 
@@ -241,7 +227,6 @@ async def _reduce_consistency_check(
     db: AsyncSession,
     job: "AgentJob",
     deliverable_id: int,
-    connection_id: str,
 ) -> ConsistencyReport:
     """Run a single consistency-check LLM call over all section commitments."""
     step = AgentJobStep(
@@ -365,7 +350,6 @@ async def _adjacency_deepdive(
     db: AsyncSession,
     job: "AgentJob",
     deliverable_id: int,
-    connection_id: str,
 ) -> List[ConsistencyIssue]:
     """Run a focused consistency check between two named sections."""
     try:

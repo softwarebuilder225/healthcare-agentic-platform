@@ -32,12 +32,12 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from common.utils.utils_websocket import websocket_manager, Message
 from my_trials.generate.new_doc.doc_models import DocumentSectionContent
 
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
     from my_trials._util.utils_knowledge_base import KnowledgeBaseService
+    from my_trials._util.pipeline_event_writer import PipelineEventWriter
     from my_trials.generate.new_doc.handler_doc_generate import TrialInfo, SectionContext
 
 logger = logging.getLogger(__name__)
@@ -57,9 +57,7 @@ async def run_section_generation_stage(
     db: AsyncSession,
     db_type: str = "portal",
     kb_service: "KnowledgeBaseService",
-    connection_id: str,
-    user_id: int,
-    org_id: int,
+    event_writer: "PipelineEventWriter",
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, DocumentSectionContent]:
     """
@@ -110,9 +108,7 @@ async def run_section_generation_stage(
                 trial_info=trial_info,
                 db_type=db_type,
                 kb_service=kb_service,
-                connection_id=connection_id,
-                user_id=user_id,
-                org_id=org_id,
+                event_writer=event_writer,
                 step_index=step_index,
                 user_answers=user_answers,
             )
@@ -174,9 +170,7 @@ async def _run_one_section(
     trial_info: "TrialInfo",
     db_type: str,
     kb_service: "KnowledgeBaseService",
-    connection_id: str,
-    user_id: int,
-    org_id: int,
+    event_writer: "PipelineEventWriter",
     step_index: int,
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> Optional[tuple[str, DocumentSectionContent]]:
@@ -188,16 +182,11 @@ async def _run_one_section(
     """
     section_name = section_ctx.section_name
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_start",
-            action="my_trials_deliverables_generate_doc",
-            job_id=job.id,
-            stage="section_generation",
-            section_name=section_name,
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_start",
+        content=f"Generating section: {section_name}",
+        stage="section_generation",
+        section_name=section_name,
     )
 
     # Each concurrent task uses its own session to avoid "Session is already
@@ -233,18 +222,13 @@ async def _run_one_section(
                 step.output_data = section.model_dump()
                 step.completed_at = datetime.now(timezone.utc)
                 await db.flush()
-                await websocket_manager.send_to_user(
-                    org_id=org_id,
-                    user_id=user_id,
-                    message=Message(
-                        type="generation_stage_complete",
-                        action="my_trials_deliverables_generate_doc",
-                        job_id=job.id,
-                        stage="section_generation",
-                        section_name=section_name,
-                        uncertain_fields=[],
-                        confidence=1.0,
-                    ).to_dict(),
+                await event_writer.emit(
+                    event_type="generation_stage_complete",
+                    content=f"Section '{section_name}' copied from approved draft",
+                    stage="section_generation",
+                    section_name=section_name,
+                    uncertain_fields=[],
+                    confidence=1.0,
                 )
                 return section_name, section
 
@@ -299,34 +283,24 @@ async def _run_one_section(
                 section_name=section_name,
                 uncertain_fields=["subsections"],
             )
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="generation_stage_complete",
-                    action="my_trials_deliverables_generate_doc",
-                    job_id=job.id,
-                    stage="section_generation",
-                    section_name=section_name,
-                    uncertain_fields=section.uncertain_fields,
-                    confidence=0.0,
-                    error=str(exc)[:200],
-                ).to_dict(),
+            await event_writer.emit(
+                event_type="generation_stage_complete",
+                content=f"Section '{section_name}' failed: {str(exc)[:100]}",
+                stage="section_generation",
+                section_name=section_name,
+                uncertain_fields=section.uncertain_fields,
+                confidence=0.0,
+                error=str(exc)[:200],
             )
             return section_name, section
 
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_stage_complete",
-                action="my_trials_deliverables_generate_doc",
-                job_id=job.id,
-                stage="section_generation",
-                section_name=section_name,
-                uncertain_fields=section.uncertain_fields if section else [],
-                confidence=strategy.estimated_confidence,
-            ).to_dict(),
+        await event_writer.emit(
+            event_type="generation_stage_complete",
+            content=f"Section '{section_name}' generated",
+            stage="section_generation",
+            section_name=section_name,
+            uncertain_fields=section.uncertain_fields if section else [],
+            confidence=strategy.estimated_confidence,
         )
         return section_name, section
 

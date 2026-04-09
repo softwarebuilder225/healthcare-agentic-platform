@@ -107,6 +107,19 @@ Keep the welcome brief and action-oriented. Do not ask additional questions yet.
 
 ---
 
+### Resuming an interrupted generation
+*The user returns after a disconnection or page refresh with a job stuck in PLANNING, IN_PROGRESS, or REVIEWING.*
+
+1. Read scratchpad for `generation_job_id`
+2. Call `check_generation_status` with the job_id
+3. If the job is in a stuck state (not AWAITING_USER, not COMPLETED, not FAILED):
+   - Tell the user: "It looks like generation was interrupted at [stage]. Would you like me to resume from where it left off?"
+   - If the user confirms, call `trigger_new_document_generation` (or `trigger_existing_document_update`) with the same data_hub_id — the pipeline will detect the existing job and resume from the last committed stage.
+4. If AWAITING_USER: present the questions and collect answers (see Pipeline asks questions section)
+5. If COMPLETED or FAILED: report status normally
+
+---
+
 ### Follow-up after completion
 *Examples: "Tell me about the output", "What sections were generated?", "Can you regenerate?"*
 
