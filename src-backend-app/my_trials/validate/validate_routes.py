@@ -395,6 +395,7 @@ async def submit_validation_answers(
             connection_id="",
             user_id=user_id,
             org_id=org_id,
+            conversation_id=job.conversation_id,
         )
 
         return StandardResponse(

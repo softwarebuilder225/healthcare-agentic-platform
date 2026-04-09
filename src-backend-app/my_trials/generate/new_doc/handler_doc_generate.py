@@ -490,7 +490,7 @@ async def run_new_doc_pipeline(
         # ── Stage 3: consistency review ────────────────────────────────────────
         job.status = AgentJobStatus.REVIEWING
         job.current_stage = AgentJobStepStage.CONSISTENCY_REVIEW
-        await db_t.flush()
+        await db_t.commit()
 
         reviewed_sections = await run_consistency_review(
             job=job,
@@ -502,7 +502,7 @@ async def run_new_doc_pipeline(
 
         # ── Stage 4: template patch ────────────────────────────────────────────
         job.current_stage = AgentJobStepStage.TEMPLATE_PATCH
-        await db_t.flush()
+        await db_t.commit()
 
         # Use explicit key passed in, or fall back to snapshot in job.result (WebSocket resume path).
         resolved_template_key: Optional[str] = template_s3_key or (job.result or {}).get("template_s3_key")
