@@ -20,28 +20,15 @@
     {
       "module_uq_id": "kscribe",
       "deliverable_uq_id": "__all__",
-      "section_type": "generate",
-      "section_number": "GEN-2",
-      "title": "Generate Existing Documents",
-      "description": "Existing document replacement planner workspace",
-      "is_virtual": true,
-      "auto_initialize": false,
-      "sequence_order": -2,
-      "section_uq_id": "kscribe_generate_existing_documents",
-      "agent_id": "generate_existing_documents"
-    },
-    {
-      "module_uq_id": "kscribe",
-      "deliverable_uq_id": "__all__",
-      "section_type": "generate",
-      "section_number": "GEN-3",
-      "title": "Generate New Documents",
-      "description": "New document generation agent workspace",
+      "section_type": "virtual",
+      "section_number": "GEN-1",
+      "title": "Generate Document",
+      "description": "Document generation orchestrator workspace",
       "is_virtual": true,
       "auto_initialize": false,
       "sequence_order": -1,
-      "section_uq_id": "kscribe_generate_new_documents",
-      "agent_id": "generate_new_documents"
+      "section_uq_id": "kscribe_generate_document_orchestrator",
+      "agent_id": "generate_document_orchestrator"
     },
     {
       "module_uq_id": "kscribe",
