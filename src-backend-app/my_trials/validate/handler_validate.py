@@ -500,6 +500,7 @@ async def run_validation_pipeline(
 
     job: Optional[AgentJob] = None
     _job_id: Optional[int] = None
+    event_writer: Optional[PipelineEventWriter] = None
 
     try:
         # ── Stage 0: data fetch ──────────────────────────────────────────
@@ -551,7 +552,7 @@ async def run_validation_pipeline(
         else:
             job.status = AgentJobStatus.PLANNING
             job.current_stage = AgentJobStepStage.VALIDATION_PLANNING
-            await db.flush()
+            await db.commit()
 
             plan = await _run_planning_stage(
                 job=job,
@@ -583,7 +584,7 @@ async def run_validation_pipeline(
         job.status = AgentJobStatus.IN_PROGRESS
         job.current_stage = AgentJobStepStage.CHECK_EXECUTION
         job.total_steps = len(plan.validation_tasks)
-        await db.flush()
+        await db.commit()
 
         check_results = await _run_check_execution_stage(
             job=job,
@@ -608,7 +609,7 @@ async def run_validation_pipeline(
         # ── Stage 3: synthesis ───────────────────────────────────────────
         job.status = AgentJobStatus.REVIEWING
         job.current_stage = AgentJobStepStage.SYNTHESIS
-        await db.flush()
+        await db.commit()
 
         # Determine next step_index after all existing steps
         from sqlalchemy import func as sa_func
@@ -628,14 +629,14 @@ async def run_validation_pipeline(
             input_data={"completed_checks": len(check_results)},
         )
         db.add(synthesis_step)
-        await db.flush()
+        await db.commit()
 
         report_data = _synthesize_report(check_results, documents)
 
         synthesis_step.status = AgentJobStepStatus.COMPLETED
         synthesis_step.output_data = {"total_findings": report_data.get("total_findings", 0)}
         synthesis_step.completed_at = datetime.now(timezone.utc)
-        await db.flush()
+        await db.commit()
 
         # ── Done ─────────────────────────────────────────────────────────
         job.status = AgentJobStatus.COMPLETED
@@ -674,14 +675,15 @@ async def run_validation_pipeline(
                     _job_id, recovery_exc, exc_info=True,
                 )
         try:
-            # event_writer may not be initialized if the error occurred very early
-            _err_writer = PipelineEventWriter(
-                org_id=org_id, user_id=user_id,
-                job_id=getattr(job, "id", 0) or 0,
-                action="my_trials_deliverables_validate",
-                conversation_id=conversation_id,
-            )
-            await _err_writer.emit(
+            if not event_writer:
+                from my_trials._util.pipeline_event_writer import PipelineEventWriter
+                event_writer = PipelineEventWriter(
+                    org_id=org_id, user_id=user_id,
+                    job_id=getattr(job, "id", 0) or 0,
+                    action="my_trials_deliverables_validate",
+                    conversation_id=conversation_id,
+                )
+            await event_writer.emit(
                 event_type="validation_error",
                 error=str(exc),
             )
