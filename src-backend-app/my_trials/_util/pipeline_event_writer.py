@@ -148,9 +148,9 @@ class PipelineEventWriter:
 
             cache = ConversationCache(redis)
             cache_dict = {
-                "id": None,
+                "id": f"pipeline-{self._job_id}-{self._seq}",
                 "type": "message",
-                "role": "agent",
+                "role": "assistant",
                 "content": content,
                 "message_type": MessageType.PIPELINE_EVENT,
                 "created_at": datetime.now(timezone.utc).isoformat(),

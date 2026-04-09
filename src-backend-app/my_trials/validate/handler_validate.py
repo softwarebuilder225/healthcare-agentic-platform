@@ -33,8 +33,6 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJob, AgentJobStep
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
-from common.utils.utils_websocket import websocket_manager, Message
-
 logger = logging.getLogger(__name__)
 
 
@@ -157,6 +155,7 @@ async def _run_planning_stage(
             step_id=step.id,
             kb_service=kb_service,
             connection_id=connection_id,
+            event_writer=event_writer,
         )
 
         planner = ValidatorPlannerAgent()
@@ -345,6 +344,7 @@ async def _run_check_execution_stage(
                     kb_service=check_kb,
                     connection_id=connection_id,
                     agent_type=task.agent_type,
+                    event_writer=event_writer,
                     document_content=combined_content,
                 )
 
