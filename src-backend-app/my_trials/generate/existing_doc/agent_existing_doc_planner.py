@@ -25,7 +25,6 @@ from _agents._runtime.generate.generate_existing_doc_agent import (
 )
 from common.sqlalchemy_models.my_trials._agent.enum import AgentJobStepStage, AgentJobStepStatus
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
-from common.utils.utils_websocket import websocket_manager, Message
 
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
@@ -50,9 +49,7 @@ async def run_existing_doc_planning_stage(
     uploaded_s3_key: str,
     db: AsyncSession,
     kb_service: "KnowledgeBaseService",
-    connection_id: str,
-    user_id: int,
-    org_id: int,
+    event_writer,
 ) -> ExistingDocPlan:
     """
     Extract uploaded-doc section text, compare with DB drafts, produce plan.
@@ -61,15 +58,10 @@ async def run_existing_doc_planning_stage(
     - Creates an ``AgentJobStep`` row.
     - Broadcasts stage events.
     """
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_start",
-            action="my_trials_deliverables_generate_existing_doc",
-            job_id=job.id,
-            stage="planning",
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_start",
+        content="Existing document planning started",
+        stage="planning",
     )
 
     step = AgentJobStep(
@@ -121,17 +113,12 @@ async def run_existing_doc_planning_stage(
         await db.flush()
         raise
 
-    await websocket_manager.send_to_user(
-        org_id=org_id,
-        user_id=user_id,
-        message=Message(
-            type="generation_stage_complete",
-            action="my_trials_deliverables_generate_existing_doc",
-            job_id=job.id,
-            stage="planning",
-            replacements_proposed=len(plan.proposed_replacements),
-            questions_count=len(plan.questions_for_user),
-        ).to_dict(),
+    await event_writer.emit(
+        event_type="generation_stage_complete",
+        content=f"Planning complete — {len(plan.proposed_replacements)} replacement(s) proposed",
+        stage="planning",
+        replacements_proposed=len(plan.proposed_replacements),
+        questions_count=len(plan.questions_for_user),
     )
     return plan
 

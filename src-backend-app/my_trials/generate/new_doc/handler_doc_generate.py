@@ -43,7 +43,7 @@ from common.sqlalchemy_models.my_trials._main.my_trial import (
 )
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.config_settings import get_settings
-from common.utils.utils_websocket import websocket_manager, Message
+from my_trials._util.pipeline_event_writer import PipelineEventWriter
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -391,6 +391,7 @@ async def run_new_doc_pipeline(
     user_id: int,
     org_id: int,
     template_s3_key: Optional[str] = None,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """
     Orchestrate the new-document generation pipeline.
@@ -434,25 +435,22 @@ async def run_new_doc_pipeline(
         await db_t.commit()
         _job_id = job.id
 
+        event_writer = PipelineEventWriter(
+            org_id=org_id, user_id=user_id, job_id=job.id,
+            action="my_trials_deliverables_generate_doc",
+            conversation_id=conversation_id,
+        )
+
         user_answers = (job.result or {}).get("user_answers")
 
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_started",
-                action="my_trials_deliverables_generate_doc",
-                job_id=job.id,
-                deliverable_id=deliverable_id,
-            ).to_dict(),
-        )
+        await event_writer.emit(event_type="generation_started", deliverable_id=deliverable_id)
 
         kb_service = KnowledgeBaseService(db_t, deliverable_id=deliverable_id)
 
         # ── Stage 1: planning ──────────────────────────────────────────────────
         job.status = AgentJobStatus.PLANNING
         job.current_stage = AgentJobStepStage.PLANNING
-        await db_t.flush()
+        await db_t.commit()
 
         plan = await run_planning_stage(
             job=job,
@@ -461,9 +459,7 @@ async def run_new_doc_pipeline(
             section_contexts=section_contexts,
             db=db_t,
             kb_service=kb_service,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
+            event_writer=event_writer,
             user_answers=user_answers,
         )
 
@@ -471,22 +467,13 @@ async def run_new_doc_pipeline(
             job.status = AgentJobStatus.AWAITING_USER
             job.plan = plan.model_dump()
             await db_t.commit()
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="awaiting_user",
-                    action="my_trials_deliverables_generate_doc",
-                    job_id=job.id,
-                    questions=plan.questions_for_user,
-                ).to_dict(),
-            )
+            await event_writer.emit(event_type="awaiting_user", questions=plan.questions_for_user)
             return
 
         # ── Stage 2: section generation ────────────────────────────────────────
         job.status = AgentJobStatus.IN_PROGRESS
         job.current_stage = AgentJobStepStage.SECTION_GENERATE
-        await db_t.flush()
+        await db_t.commit()
 
         sections = await run_section_generation_stage(
             job=job,
@@ -496,9 +483,7 @@ async def run_new_doc_pipeline(
             section_contexts=section_contexts,
             db=db_t,
             kb_service=kb_service,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id,
+            event_writer=event_writer,
             user_answers=user_answers,
         )
 
@@ -511,10 +496,8 @@ async def run_new_doc_pipeline(
             job=job,
             sections=sections,
             db=db_t,
-            connection_id=connection_id,
+            event_writer=event_writer,
             deliverable_id=deliverable_id,
-            org_id=org_id,
-            user_id=user_id,
         )
 
         # ── Stage 4: template patch ────────────────────────────────────────────
@@ -566,17 +549,10 @@ async def run_new_doc_pipeline(
         ))
 
         await db_t.commit()
-        await websocket_manager.send_to_user(
-            org_id=org_id,
-            user_id=user_id,
-            message=Message(
-                type="generation_complete",
-                action="my_trials_deliverables_generate_doc",
-                job_id=job.id,
-                deliverable_id=deliverable_id,
-                s3_key=output_key,
-                file_path=settings.s3_key_to_medialibrary_url(output_key),
-            ).to_dict(),
+        await event_writer.emit(
+            event_type="generation_complete", deliverable_id=deliverable_id,
+            s3_key=output_key,
+            file_path=settings.s3_key_to_medialibrary_url(output_key) if output_key else None,
         )
     except Exception as exc:
         logger.error(
@@ -597,16 +573,7 @@ async def run_new_doc_pipeline(
                     _job_id, recovery_exc, exc_info=True,
                 )
         try:
-            await websocket_manager.send_to_user(
-                org_id=org_id,
-                user_id=user_id,
-                message=Message(
-                    type="generation_error",
-                    action="my_trials_deliverables_generate_doc",
-                    job_id=getattr(job, "id", None),
-                    error=str(exc),
-                ).to_dict(),
-            )
+            await event_writer.emit(event_type="generation_error", error=str(exc))
         except Exception:
             pass
         raise
@@ -621,6 +588,7 @@ async def resume_with_answers(
     connection_id: str,
     user_id: int,
     org_id: int,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """
     Persist user answers for a paused AWAITING_USER job and re-run the pipeline
@@ -646,6 +614,7 @@ async def resume_with_answers(
         connection_id=connection_id,
         user_id=user_id,
         org_id=org_id,
+        conversation_id=conversation_id,
     )
 
 

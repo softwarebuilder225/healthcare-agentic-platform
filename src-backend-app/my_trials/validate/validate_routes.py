@@ -61,6 +61,7 @@ async def _run_validation_bg(
     connection_id: str,
     user_id: int,
     org_id: int,
+    conversation_id: Optional[int] = None,
 ) -> None:
     """Background task: opens a fresh DB session and runs the validation pipeline."""
     from my_trials.validate.handler_validate import run_validation_pipeline
@@ -74,6 +75,7 @@ async def _run_validation_bg(
             connection_id=connection_id,
             user_id=user_id,
             org_id=org_id,
+            conversation_id=conversation_id,
         )
 
 
