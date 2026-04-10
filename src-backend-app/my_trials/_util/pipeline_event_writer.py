@@ -27,11 +27,25 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from _agents._constants import MODEL_GENERATION_ID
 from common.models.my_trials.chat_models import MessageType
 from common.utils.utils_websocket import websocket_manager, Message
 
 logger = logging.getLogger(__name__)
 
+
+# Event types worth persisting to conversation_messages for long-term history.
+# Per-stage / per-check events are live progress only — no historical value.
+_PERSIST_EVENT_TYPES: frozenset = frozenset({
+    "generation_started",
+    "validation_started",
+    "awaiting_user",           # new-doc pause
+    "generation_question",     # existing-doc pause
+    "generation_complete",
+    "generation_error",
+    "validation_complete",
+    "validation_error",
+})
 
 # Human-readable defaults for common event types.
 _DEFAULT_CONTENT = {
@@ -77,12 +91,14 @@ class PipelineEventWriter:
         job_id: int,
         action: str,
         conversation_id: Optional[int] = None,
+        model_id: str = MODEL_GENERATION_ID,
     ) -> None:
         self._org_id = org_id
         self._user_id = user_id
         self._job_id = job_id
         self._action = action
         self._conversation_id = conversation_id
+        self._model_id = model_id
         self._seq = 0
         self._buffer = None  # PipelineEventBuffer — initialized lazily on first emit
         self._meta_tagged = False  # Whether conv meta has been tagged with job_id
@@ -141,6 +157,10 @@ class PipelineEventWriter:
                 await self._tag_conversation_meta()
                 self._meta_tagged = True
 
+            # 2d. Persist milestone events to DB for long-term history (>7-day TTL)
+            if event_type in _PERSIST_EVENT_TYPES:
+                await self._persist_to_db(event_type, display, extra)
+
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
@@ -184,6 +204,46 @@ class PipelineEventWriter:
             logger.warning(
                 "Pipeline event Redis write failed (non-fatal) for job %d: %s",
                 self._job_id, exc,
+            )
+
+    async def _persist_to_db(
+        self,
+        event_type: str,
+        content: str,
+        extra: dict,
+    ) -> None:
+        """Best-effort persist a milestone event to the conversation_messages DB table.
+
+        Uses model_id='system' (a sentinel row in agent_model_list) to satisfy
+        the non-nullable FK without tying the record to any specific LLM model.
+        """
+        try:
+            from common.db.multi_db_session import get_multi_db_session
+            from common.sqlalchemy_models.my_trials._agent.chat import ConversationMessage
+
+            async with get_multi_db_session("portal") as db:
+                row = ConversationMessage(
+                    conversation_id=self._conversation_id,
+                    role="assistant",
+                    content=content,
+                    token_count=0,
+                    model_id=self._model_id,
+                    message_type=MessageType.PIPELINE_EVENT,
+                    sequence_order=self._seq,
+                    turn_group_id=f"pipeline-job-{self._job_id}",
+                    tool_name=None,
+                    additional_metadata={
+                        "event_type": event_type,
+                        "job_id": self._job_id,
+                        **extra,
+                    },
+                )
+                db.add(row)
+                await db.commit()
+        except Exception as exc:
+            logger.warning(
+                "Pipeline event DB persist failed (non-fatal) for job %d event %s: %s",
+                self._job_id, event_type, exc,
             )
 
     async def _push_to_buffer(self, event_dict: dict) -> None:
