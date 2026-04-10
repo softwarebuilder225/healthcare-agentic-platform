@@ -253,6 +253,7 @@ Each user message creates a **fresh, stateless orchestrator** via `create_orches
 6. **Dynamic instructions**: Trial context, deliverable context, section context, conversation history, scratchpad summary
 7. **Tool registration** (adaptive based on intent):
    - Always: `get_knowledge_context`, `display_follow_up_questions`, `read_scratchpad`, `write_scratchpad`, `update_trial_parameter`, `check_parameter_consistency`
+   - When attached files exist in scratchpad: `search_attached_file` (semantic search within a specific attached file using pgvector; triggers on-demand embedding if not yet indexed)
    - When `needs_specialist=True`: specialist tools (from DB) + sub-agents (from DB)
    - When `complexity='complex'`: `plan_response` (conversational planner)
    - For `generate_document_orchestrator`: pipeline generation tools via `register_generate_tools()` (`_runtime/generate/generate_orchestrator_tools.py`)
@@ -322,6 +323,28 @@ Redis-first working memory scoped to a conversation or job. Same pattern as conv
 | `current_plan` | Active execution plan for complex queries (typed PlanStep objects with status tracking) |
 | `section_dependencies` | Cross-section references |
 | `trial_parameters` | Canonical trial parameter registry (endpoints, sample_size, randomization, dosing, etc.) with affected_sections per parameter. Used by `update_trial_parameter` and `check_parameter_consistency` tools for cross-section coherence. |
+| `attached_files` | **System-managed.** List of file/trial metadata objects attached by the user in chat. Written by `AttachedFilesService`, never by LLM tools directly. Persisted across turns; survives Redis TTL via DB fallback. |
+
+### System-managed scratchpad keys
+
+The keys `attached_files`, `generation_job_id`, `generation_job_type`, `validation_job_id`, and `trial_parameters` are **protected**. The `write_scratchpad` LLM tool rejects writes to these keys. They are maintained by system code only, preventing LLMs from accidentally corrupting critical state.
+
+### Storage wrapping
+
+`ScratchpadService.set(key, value)` wraps non-dict values as `{"value": data}` before storing in Redis. This means readers must unwrap: check `if isinstance(v, dict) and "value" in v` before using the value. The `read_scratchpad` tool does this transparently. **Code that reads the scratchpad directly** (e.g., `_orchestrator.py` reading `attached_files`) must apply the same unwrap.
+
+### Attached files — persistence flow
+
+When a user drags & drops files into the chat:
+1. `data_hub_ids` / `kb_ids` arrive in the WebSocket action
+2. `AttachedFilesService.load_from_db()` fetches metadata (title, summary, type) from DB
+3. Merged with any previously attached files already in the scratchpad
+4. Written back to scratchpad key `attached_files` (persists across all future turns)
+5. Written to conversation meta field `attached_files` (JSON string) for reconnect replay
+6. After turn: `_bg_persist_turn` merges IDs into `Conversation.chat_metadata` (`attached_data_hub_ids`, `attached_kb_ids`) — durable DB backup
+7. On Redis TTL expiry: `handler_get_conversation_status` reads IDs from DB, calls `AttachedFilesService.load_from_db()` to restore, re-warms Redis meta
+
+Maximum 10 files per conversation. On overflow, oldest files are evicted FIFO (`AttachedFilesService`, `MAX_ATTACHED_FILES = 10`).
 
 ### Integration
 - Auto-created for every conversation in `create_orchestrator_with_config()`
@@ -423,6 +446,7 @@ src-backend-app/
 |   +-- chat_service.py                         #   Main chat orchestration + streaming
 |   +-- cached_agent_service.py                 #   Redis-backed config cache
 |   +-- scratchpad_service.py                   #   Shared working memory service
+|   +-- attached_files_service.py               #   Attached file metadata, on-demand embed, context injection
 |   +-- utils_conversation_summary.py           #   Background summarization
 |   +-- utils_knowledge_base.py                 #   KB search service
 |   +-- pipeline_event_writer.py                #   Dual-write: WS + ConversationCache + PipelineEventBuffer
