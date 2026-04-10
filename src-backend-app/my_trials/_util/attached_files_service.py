@@ -17,9 +17,16 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
-from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub
-from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase
+import asyncio
+
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubEmbedding
+from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase, KnowledgeBaseEmbedding
 from common.llm.util_bedrock_embed import BedrockEmbedder, BedrockEmbedderConfig
+from common.llm.util_document_embed import process_file, embed_parallel
+from common.media.storage import MediaBucketS3Storage
+from common.db.multi_db_session import get_multi_db_session
 
 logger = logging.getLogger(__name__)
 
@@ -185,63 +192,99 @@ class AttachedFilesService:
 
     async def _ensure_embeddings_exist(self, source_type: str, file_id: int) -> bool:
         """
-        Check if embeddings exist for a file. If not, generate them.
+        Check if embeddings exist for a file. If not, extract content from S3 and generate them
+        using the same pipeline as the embed endpoint (process_file + embed_parallel).
+
+        Uses a fresh DB session for all writes so the parent agent session (which is
+        mid-transaction) is never committed or interfered with.
 
         Returns True if embeddings are available (existed or just created).
         """
         try:
             if source_type == "dh":
-                from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHubEmbedding
-                count_stmt = select(func.count()).where(MyTrialDataHubEmbedding.data_hub_id == file_id)
-                count = (await self.db_session.execute(count_stmt)).scalar()
+                # Check using the parent session (read-only, safe)
+                count = (await self.db_session.execute(
+                    select(func.count()).where(MyTrialDataHubEmbedding.data_hub_id == file_id)
+                )).scalar()
                 if count > 0:
                     return True
 
-                # No embeddings — generate from content
-                content_stmt = select(MyTrialDataHub.content).where(MyTrialDataHub.id == file_id)
-                content = (await self.db_session.execute(content_stmt)).scalar_one_or_none()
-                if not content:
+                # Fetch s3_url + file_name via parent session (read-only)
+                dh_row = (await self.db_session.execute(
+                    select(MyTrialDataHub.s3_url, MyTrialDataHub.file_name).where(MyTrialDataHub.id == file_id)
+                )).one_or_none()
+                if not dh_row or not dh_row.s3_url:
+                    logger.warning("Data hub item %d has no s3_url — cannot extract content", file_id)
                     return False
 
-                embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.INDEX_PURPOSE)
-                embedding_result = embedder.get_text_embeddings([content])
-                if content in embedding_result:
-                    emb = MyTrialDataHubEmbedding(
-                        data_hub_id=file_id,
-                        embedding_type='full_text',
-                        text_content=content[:30000],
-                        content_token_length=len(content.split()),
-                        embedding=embedding_result[content]["embedding"],
-                    )
-                    self.db_session.add(emb)
-                    await self.db_session.commit()
-                    logger.info("Generated embedding for data hub item %d", file_id)
+                logger.info("On-demand extraction for data hub item %d (%s)", file_id, dh_row.file_name)
+
+                # Download + parse outside any session (CPU/IO bound)
+                loop = asyncio.get_event_loop()
+                file_bytes = await loop.run_in_executor(None, MediaBucketS3Storage().download, dh_row.s3_url)
+                extracted_text, embedding_items = process_file(file_bytes, dh_row.file_name or f"document_{file_id}")
+                if not embedding_items:
+                    logger.warning("No embeddable content found in data hub item %d", file_id)
+                    return False
+
+                computed_vectors = await embed_parallel(embedding_items, BedrockEmbedder())
+
+                embed_rows = [
+                    {
+                        "data_hub_id": file_id,
+                        "embedding_type": item.embedding_type,
+                        "chunk_index": item.chunk_index,
+                        "text_content": item.text_content,
+                        "content_token_length": len(item.text_content) // 4 if not item.image_bytes else None,
+                        "embedding": vec,
+                    }
+                    for item, vec in zip(embedding_items, computed_vectors)
+                ]
+
+                # Write in a fresh session so we never commit the parent agent session
+                async with get_multi_db_session("portal") as db:
+                    await db.execute(pg_insert(MyTrialDataHubEmbedding).values(embed_rows))
+                    dh_write = await db.get(MyTrialDataHub, file_id)
+                    if dh_write:
+                        dh_write.content = extracted_text or dh_write.content
+                    await db.commit()
+
+                logger.info(
+                    "On-demand extraction complete for data hub item %d — %d embedding(s) generated",
+                    file_id, len(embedding_items),
+                )
                 return True
 
             elif source_type == "kb":
-                from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseEmbedding
-                count_stmt = select(func.count()).where(KnowledgeBaseEmbedding.knowledge_base_id == file_id)
-                count = (await self.db_session.execute(count_stmt)).scalar()
+                # Check using the parent session (read-only, safe)
+                count = (await self.db_session.execute(
+                    select(func.count()).where(KnowledgeBaseEmbedding.knowledge_base_id == file_id)
+                )).scalar()
                 if count > 0:
                     return True
 
-                content_stmt = select(KnowledgeBase.content).where(KnowledgeBase.id == file_id)
-                content = (await self.db_session.execute(content_stmt)).scalar_one_or_none()
-                if not content:
+                # Fetch content via parent session (read-only, safe)
+                kb_row = (await self.db_session.execute(
+                    select(KnowledgeBase.content).where(KnowledgeBase.id == file_id)
+                )).one_or_none()
+                if not kb_row or not kb_row.content:
+                    logger.warning("KB item %d has no content to embed", file_id)
                     return False
 
+                content = kb_row.content
                 embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.INDEX_PURPOSE)
                 embedding_result = embedder.get_text_embeddings([content])
                 if content in embedding_result:
-                    emb = KnowledgeBaseEmbedding(
-                        knowledge_base_id=file_id,
-                        embedding_type='full_text',
-                        text_content=content[:30000],
-                        content_token_length=len(content.split()),
-                        embedding=embedding_result[content]["embedding"],
-                    )
-                    self.db_session.add(emb)
-                    await self.db_session.commit()
+                    # Write in a fresh session so we never commit the parent agent session
+                    async with get_multi_db_session("portal") as db:
+                        db.add(KnowledgeBaseEmbedding(
+                            knowledge_base_id=file_id,
+                            embedding_type='full_text',
+                            text_content=content[:30000],
+                            content_token_length=len(content.split()),
+                            embedding=embedding_result[content]["embedding"],
+                        ))
+                        await db.commit()
                     logger.info("Generated embedding for KB item %d", file_id)
                 return True
 
@@ -302,7 +345,6 @@ class AttachedFilesService:
                     .limit(max_chunks)
                 )
             elif source_type == "kb":
-                from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBaseEmbedding
                 similarity_expr = func.coalesce(
                     literal(1) - KnowledgeBaseEmbedding.embedding.cosine_distance(embedding), 0
                 )
