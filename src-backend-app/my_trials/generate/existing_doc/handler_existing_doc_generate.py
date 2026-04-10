@@ -62,7 +62,6 @@ class RunExistingDocPipelineForm(BaseModel):
     deliverable_id: int = Field(..., description="Deliverable to patch")
     data_hub_id: int = Field(..., description="Data hub record ID whose S3 document is used as the existing DOCX to patch")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
-    connection_id: Optional[str] = Field("", description="Kept for backwards compat — events now go to all user connections via send_to_user")
     user_id: int
     org_id: int
 
@@ -77,7 +76,6 @@ async def handler(
 ) -> None:
     """
     Testable entry point.  Called with ``db='t'`` via ``test_handler``.
-    Uses the portal session for both ``db_t`` and ``db_m``.
     """
     from sqlalchemy import select as sa_select
     dh_result = await db_t.execute(sa_select(MyTrialDataHub).where(MyTrialDataHub.id == form.data_hub_id))
@@ -89,9 +87,6 @@ async def handler(
         deliverable_id=form.deliverable_id,
         uploaded_s3_key=dh_record.s3_url,
         job_id=form.job_id,
-        db_m=db_t,
-        db_t=db_t,
-        connection_id=form.connection_id,
         user_id=form.user_id,
         org_id=form.org_id,
         data_hub_id=form.data_hub_id,
@@ -107,9 +102,6 @@ async def run_existing_doc_pipeline(
     deliverable_id: int,
     uploaded_s3_key: str,
     job_id: Optional[int] = None,
-    db_m: Optional[AsyncSession] = None,
-    db_t: Optional[AsyncSession] = None,
-    connection_id: str = "",
     user_id: int,
     org_id: int,
     data_hub_id: Optional[int] = None,
@@ -393,12 +385,13 @@ def _apply_user_answers(
     Filter ``plan.proposed_replacements`` to only those the user confirmed.
 
     ``user_answers`` is keyed by section_type with value "confirm" / "reject".
-    If a key is absent, default to confirming (conservative: replace by default).
+    If a key is absent, default to rejecting — explicit confirmation is required
+    to replace content in an existing document.
     """
     confirmed = []
     for r in plan.proposed_replacements:
-        answer = user_answers.get(r.section_type, "confirm")
-        if str(answer).lower() not in ("reject", "no", "false", "0"):
+        answer = user_answers.get(r.section_type, "reject")
+        if str(answer).lower() in ("confirm", "yes", "true", "1"):
             confirmed.append(r.model_dump() if hasattr(r, "model_dump") else r)
     return confirmed
 

@@ -126,6 +126,8 @@ All chat events also carry: `action`, `conversation_id`, `deliverable_id`, `sect
 
 ### Conversation status (action: `my_trials_deliverables_get_chat_status`)
 
+If the conversation is idle, you'll receive a `conversation_status` message:
+
 ```json
 {
     "type": "conversation_status",
@@ -142,6 +144,21 @@ All chat events also carry: `action`, `conversation_id`, `deliverable_id`, `sect
 
 Conversations stuck in `initializing` or `in_progress` for > 10 minutes are auto-reset to `active`.
 
+If Redis has a cached history, you'll instead receive a `conversation_history` message (reconnect replay):
+
+```json
+{
+    "type": "conversation_history",
+    "action": "my_trials_deliverables_get_chat_status",
+    "conversation_id": 123,
+    "messages": [ /* last 50 conversation messages */ ],
+    "has_more": false,
+    "stream_events": [ /* in-flight chat events + active pipeline events, in order */ ]
+}
+```
+
+`stream_events` combines the `ChatEventBuffer` (WS events from the current/last chat turn) and the `PipelineEventBuffer` (pipeline progress events for the active job, if any). This gives the reconnecting client a single ordered snapshot of everything that happened since it disconnected.
+
 ---
 
 ### Document generation pipeline events (broadcast by background pipelines)
@@ -152,9 +169,23 @@ Conversations stuck in `initializing` or `in_progress` for > 10 minutes are auto
 | `generation_stage_start` | A pipeline stage began (`stage`: `planning`, `section_generation`, etc.) |
 | `generation_stage_complete` | Stage finished |
 | `generation_job_status` | Progress update (`progress_pct`, `status`) |
-| `awaiting_user` | Job paused — waiting for answers |
+| `awaiting_user` | Job paused — waiting for answers (new-doc planning) |
+| `generation_question` | Job paused — proposed replacements for review (existing-doc planning) |
 | `generation_complete` | Entire job done |
-| `error` | Something failed |
+| `generation_error` | Something failed |
+
+---
+
+### Validation pipeline events (broadcast by background pipelines)
+
+| `type` | Meaning |
+|---|---|
+| `validation_started` | Validation job kicked off |
+| `validation_stage_start` | A pipeline stage began (`stage`: `planning`, `check_execution`, etc.) |
+| `validation_stage_complete` | Stage finished |
+| `validation_check_complete` | A single check finished (`check_type`, `section_type`, `passed`, `severity`) |
+| `validation_complete` | Entire validation done (`total_checks`, `passed`, `failed`) |
+| `validation_error` | Something failed |
 
 ---
 
