@@ -48,7 +48,6 @@ class RunValidationPipelineForm(BaseModel):
     data_hub_ids: List[int] = Field(..., description="Data hub record IDs of documents to validate")
     user_intent: Optional[str] = Field(None, description="User's description of what to validate")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
-    connection_id: Optional[str] = Field("", description="WebSocket connection ID")
     user_id: int
     org_id: int
 
@@ -110,7 +109,6 @@ async def _run_planning_stage(
     db: AsyncSession,
     kb_service,
     event_writer,
-    connection_id: str,
     user_id: int,
     org_id: int,
     user_answers: Optional[Dict[str, Any]] = None,
@@ -156,7 +154,7 @@ async def _run_planning_stage(
             job_id=job.id,
             step_id=step.id,
             kb_service=kb_service,
-            connection_id=connection_id,
+            connection_id="",
             event_writer=event_writer,
         )
 
@@ -255,7 +253,6 @@ async def _run_check_execution_stage(
     documents: Dict[int, tuple[str, str]],
     db: AsyncSession,
     event_writer,
-    connection_id: str,
     user_id: int,
     org_id: int,
 ):
@@ -344,7 +341,7 @@ async def _run_check_execution_stage(
                     job_id=job.id,
                     step_id=step.id,
                     kb_service=check_kb,
-                    connection_id=connection_id,
+                    connection_id="",
                     agent_type=task.agent_type,
                     event_writer=event_writer,
                     document_content=combined_content,
@@ -479,8 +476,6 @@ async def run_validation_pipeline(
     data_hub_ids: List[int],
     user_intent: Optional[str] = None,
     job_id: Optional[int] = None,
-    db: Optional[AsyncSession] = None,
-    connection_id: str = "",
     user_id: int,
     org_id: int,
     conversation_id: Optional[int] = None,
@@ -562,7 +557,6 @@ async def run_validation_pipeline(
                     db=db,
                     kb_service=kb_service,
                     event_writer=event_writer,
-                    connection_id=connection_id,
                     user_id=user_id,
                     org_id=org_id,
                     user_answers=user_answers,
@@ -596,7 +590,6 @@ async def run_validation_pipeline(
                 documents=documents,
                 db=db,
                 event_writer=event_writer,
-                connection_id=connection_id,
                 user_id=user_id,
                 org_id=org_id,
             )

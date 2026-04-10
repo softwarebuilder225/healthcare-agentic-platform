@@ -18,6 +18,7 @@
 11. [Caching Layer](#11-caching-layer)
 12. [Adding a New Agent or Tool](#12-adding-a-new-agent-or-tool)
 13. [File Map](#13-file-map)
+14. [Pipeline Architecture](#14-pipeline-architecture)
 
 ---
 
@@ -51,7 +52,8 @@ The platform uses a **DB-driven, declarative agent architecture**. Agents and to
 |---------|-----------|---------|
 | **Orchestrator** | User-facing conversational agent. Routes to tools/sub-agents. | `protocol_orchestrator`, `csr_orchestrator`, `generate_document_orchestrator`, `validator_orchestrator` |
 | **Specialist Tool** | LLM-backed sub-agent registered as a tool on an orchestrator. Has its own system prompt and model. | `full_protocol_objectives_endpoints`, `csr_synopsis` |
-| **Function Tool** | Code-backed tool (no LLM). Deterministic. | `kb_search`, `trigger_new_document_generation`, `check_generation_status` |
+| **Function Tool** | Code-backed tool (no LLM). Deterministic. | `kb_search`, `trigger_new_document_generation`, `trigger_validation`, `check_generation_status` |
+| **Pipeline Tool** | Python-backed tool registered at runtime (not via DB). Combines DB writes + background tasks. | `trigger_new_document_generation`, `trigger_validation`, `submit_generation_answers` |
 | **Sub-Agent** | Another orchestrator that can be called by an orchestrator. Full delegation with depth limiting. | `protocol_orchestrator` calling `csr_orchestrator` |
 | **Scratchpad** | Shared key-value working memory scoped to a conversation or job. Persists across turns. | `design_decisions`, `current_plan`, `gathered_evidence` |
 
@@ -219,7 +221,11 @@ _agents/
     +-- conversation_summary/
     |   +-- agent_conversation_summary.py   # ConversationSummaryAgent
     +-- planning/
-        +-- conversational_planner.py       # ResponsePlan for conversational agents
+    |   +-- conversational_planner.py       # ResponsePlan for conversational agents
+    +-- validate/
+        +-- validate_orchestrator_tools.py  # Pipeline trigger tools for validator_orchestrator
+        +-- validation_planner.py           # Validation planning agent
+        +-- validation_check_agent.py       # Parallel validation check agent
 ```
 
 ### Why `_runtime/` exists separately from `_initialize/agent_master/`
@@ -249,6 +255,8 @@ Each user message creates a **fresh, stateless orchestrator** via `create_orches
    - Always: `get_knowledge_context`, `display_follow_up_questions`, `read_scratchpad`, `write_scratchpad`, `update_trial_parameter`, `check_parameter_consistency`
    - When `needs_specialist=True`: specialist tools (from DB) + sub-agents (from DB)
    - When `complexity='complex'`: `plan_response` (conversational planner)
+   - For `generate_document_orchestrator`: pipeline generation tools via `register_generate_tools()` (`_runtime/generate/generate_orchestrator_tools.py`)
+   - For `validator_orchestrator`: pipeline validation tools via `register_validate_tools()` (`_runtime/validate/validate_orchestrator_tools.py`)
 8. **Output budgeting**: Dynamic `max_output_tokens` based on complexity (2K short / 4K medium / 6K long / full for specialist drafting)
 9. **Execution**: `agent.run_stream()` with AG-UI adapter, streamed via WebSocket
 10. **Post-turn**: Background DB persist + auto-insights extraction (Haiku)
@@ -394,6 +402,11 @@ src-backend-app/
 |       |   +-- generate_doc_agent.py           #   Section generation agent
 |       |   +-- generation_planner.py           #   Generation planner agent
 |       |   +-- generate_existing_doc_agent.py  #   Existing doc patcher agent
+|       |   +-- generate_orchestrator_tools.py  #   Pipeline trigger tools for generate_document_orchestrator
+|       +-- validate/
+|       |   +-- validate_orchestrator_tools.py  #   Pipeline trigger tools for validator_orchestrator
+|       |   +-- validation_planner.py           #   Validation planning agent
+|       |   +-- validation_check_agent.py       #   Parallel validation check agent
 |       +-- conversation_summary/
 |       |   +-- agent_conversation_summary.py   #   Conversation summary agent
 |       +-- planning/
@@ -412,11 +425,13 @@ src-backend-app/
 |   +-- scratchpad_service.py                   #   Shared working memory service
 |   +-- utils_conversation_summary.py           #   Background summarization
 |   +-- utils_knowledge_base.py                 #   KB search service
+|   +-- pipeline_event_writer.py                #   Dual-write: WS + ConversationCache + PipelineEventBuffer
+|   +-- pipeline_event_buffer.py                #   Redis List buffer for pipeline event replay (TTL 1h)
+|   +-- chat_event_buffer.py                    #   Redis List buffer for chat event replay
 |
 +-- _websocket/chat/
     +-- handler_chat_websocket.py               #   WebSocket entry point
-    +-- handler_get_conversation_status.py       #   Status checks + event replay
-    +-- handler_get_conversation_status.py        #   Conversation status + replay
+    +-- handler_get_conversation_status.py      #   Conversation status + pipeline event replay
 ```
 
 ### DB Tables (Agent System)
@@ -433,3 +448,44 @@ src-backend-app/
 | `conversation_summaries` | Periodic conversation summaries |
 | `agent_jobs` | Document generation job tracking |
 | `agent_job_steps` | Per-step trace with thinking + tool calls |
+
+---
+
+## 14. Pipeline Architecture
+
+Both `generate_document_orchestrator` and `validator_orchestrator` run full document pipelines as **background tasks** triggered by orchestrator tool calls. They share the same session, event, and error patterns.
+
+### Entry Point
+Orchestrator pipeline tools (`trigger_new_document_generation`, `trigger_validation`, etc.) create an `AgentJob` in the DB and then `asyncio.create_task(_run_pipeline_bg(...))` to spawn the background coroutine. The tool returns immediately with a job ID — the conversation LLM output streams normally while the pipeline runs in the background.
+
+### Session Pattern
+Each pipeline **stage** opens a short-lived `async with get_multi_db_session("portal") as db:` session and closes it before the next stage begins. No session spans multiple stages. `flush()` is used only to acquire PKs within a stage; `commit()` marks all stage transitions and the final status update.
+
+### Event Delivery — `PipelineEventWriter`
+Every stage broadcasts progress via `PipelineEventWriter` (`my_trials/_util/pipeline_event_writer.py`), which simultaneously writes to three destinations:
+1. **WebSocket** — direct broadcast to all connected clients in the conversation
+2. **ConversationCache** — sorted-set entry for durable 7-day history
+3. **PipelineEventBuffer** — Redis List at key `pipeline:stream:{job_id}`, TTL 1h (for reconnect replay)
+
+### Reconnect Replay
+`handler_get_conversation_status` reads `active_pipeline_job_id` from conversation meta, then replays events from `PipelineEventBuffer` alongside `ChatEventBuffer` so reconnecting clients see a consistent combined stream.
+
+### AWAITING_USER Flow
+When a pipeline stage needs user input (e.g., conflict resolution in the existing-doc pipeline):
+1. Stage commits job status to `AWAITING_USER`, writes structured questions into `job.plan` (JSONB)
+2. Background task completes — no thread is held
+3. Resumed when the orchestrator calls `submit_generation_answers` (a pipeline tool)
+
+### Error Path
+On any exception, a **fresh session** opens to mark the job `FAILED` (preventing rollback cascade from the failed stage's session). `event_writer.clear_buffer()` is always called in the `finally` block — this also clears `active_pipeline_job_id` from conversation meta.
+
+### Existing-Doc Replacement Policy
+`_apply_user_answers()` is **reject-by-default**: a section's AI-generated replacement is only written when the user explicitly provides `"confirm"` / `"yes"` / `"true"` / `"1"` for that section type. Missing keys preserve the existing document content, preventing silent content destruction.
+
+### Pipeline Stage Summary
+
+| Pipeline | Stage 0 | Stage 1 | Stage 2 | Stage 3 | Stage 4 | Pauses? |
+|----------|---------|---------|---------|---------|---------|----------|
+| **New-doc generate** | Data fetch | Planning | Section generation | Consistency check | Template patch | No |
+| **Existing-doc generate** | Init / resume | Planning → `AWAITING_USER` | Apply answers | Conflict detection | Selective patch | After Stage 1 |
+| **Validation** | Init | Planning | Parallel checks | Synthesis | — | No |

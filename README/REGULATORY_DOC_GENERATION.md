@@ -7,14 +7,13 @@
 ## Table of Contents
 1. [Prerequisites](#1-prerequisites)
 2. [How to Trigger the Pipeline](#2-how-to-trigger-the-pipeline)
-   - [Option A — WebSocket (real-time)](#option-a--websocket-real-time)
-   - [Option B — REST (polling)](#option-b--rest-polling)
 3. [New Document Pipeline — Full Sequence](#3-new-document-pipeline--full-sequence)
 4. [Existing Document Pipeline — Full Sequence](#4-existing-document-pipeline--full-sequence)
 5. [Pausing & Resuming (user input)](#5-pausing--resuming-user-input)
 6. [Job Status Polling](#6-job-status-polling)
 7. [WebSocket Event Reference](#7-websocket-event-reference)
 8. [File Map](#8-file-map)
+9. [Validation Pipeline — Full Sequence](#9-validation-pipeline--full-sequence)
 
 ---
 
@@ -140,12 +139,8 @@ handler_doc_generate.run_new_doc_pipeline()
 ## 4. Existing Document Pipeline — Full Sequence
 
 ```
-WebSocket message / REST POST
-        │
-        ▼
-handler_doc_generation_websocket.handler_generate_existing_doc()
-    OR
-generate_routes.start_existing_doc_generation()
+generate_orchestrator_tools.trigger_existing_document_update()
+    (registered via register_generate_tools() on generate_document_orchestrator)
         │
         ▼
 handler_existing_doc_generate.run_existing_doc_pipeline()
@@ -193,31 +188,17 @@ handler_existing_doc_generate.run_existing_doc_pipeline()
 
 ## 5. Pausing & Resuming (user input)
 
-Both pipelines pause when they need user confirmation.  The job `status` becomes `awaiting_user`.
+Both pipelines (new-doc and existing-doc) pause when they need user confirmation. The job `status` becomes `awaiting_user` and a `generation_question` (or `awaiting_user`) WebSocket event is sent with the proposed replacements / questions.
 
-### Via WebSocket
-```json
-{
-  "action": "my_trials_deliverables_generate_answer",
-  "job_id": 7,
-  "answers": {
-    "0": "confirm",
-    "1": "reject",
-    "2": "confirm"
-  }
-}
+### Via Orchestrator Chat (the only mechanism)
+The user's response arrives as a normal chat message. The `generate_document_orchestrator` interprets the answer and calls the `submit_generation_answers` pipeline tool:
+```python
+submit_generation_answers(job_id=7, answers={"0": "confirm", "1": "reject", "2": "confirm"})
 ```
-→ calls `handler_doc_generation_websocket.handler_generate_answer()`
-→ calls `handler_doc_generate.resume_with_answers()`
-→ re-runs `handler_doc_generate.run_new_doc_pipeline(job_id=7, ...)` from Stage 2
+→ calls `handler_doc_generate.resume_with_answers()` (new-doc) or re-enters `handler_existing_doc_generate.run_existing_doc_pipeline(job_id=7, ...)` (existing-doc)  
+→ pipeline resumes from Stage 2
 
-### Via REST
-```
-PATCH /my-trials/{trial_id}/deliverables/{deliverable_id}/generate/{job_id}/answer
-Body: { "answers": { "0": "confirm", "1": "reject", ... } }
-```
-→ persists answers in `job.result["user_answers"]`
-→ fires `_run_new_doc_bg` or `_run_existing_doc_bg` as a background task (calls `handler_doc_generate.run_new_doc_pipeline`)
+**Answer semantics (existing-doc):** `_apply_user_answers()` is **reject-by-default** — only explicit `"confirm"`, `"yes"`, `"true"`, or `"1"` values cause a section to be replaced. Keys absent from the answers dict preserve the existing document content.
 
 ---
 
@@ -319,13 +300,74 @@ src-backend-app/
     ├── generate_doc_agent.py                 ← GenerateDocAgent (generic, all sections)
     ├── generation_planner.py                 ← GenerationPlannerAgent
     ├── generate_existing_doc_agent.py        ← GenerateExistingDocAgent
-    └── generate_orchestrator_tools.py        ← Pipeline trigger tools for chat orchestrator
-```
+    └── generate_orchestrator_tools.py        ← Pipeline trigger tools for generate_document_orchestrator
 
-### DB Tables Written
+my_trials/validate/
+    ├── handler_validate.py                   ← run_validation_pipeline, stage orchestration
+    ├── validate_routes.py                    ← API routes for validation trigger
+    └── validation_models.py                  ← Pydantic models (ValidationPlan, CheckResult, etc.)
+
+_agents/_runtime/validate/
+    ├── validate_orchestrator_tools.py        ← Pipeline trigger tools for validator_orchestrator
+    ├── validation_planner.py                 ← ValidationPlannerAgent (Stage 1)
+    └── validation_check_agent.py             ← Parallel check execution agent (Stage 2)
+```
 
 | Table | Written by | Purpose |
 |-------|-----------|---------|
 | `my_trials.agent_jobs` | Both pipelines | Top-level job tracking, status, plan, result |
 | `my_trials.agent_job_steps` | Stage modules | Per-step trace with `thinking_steps` (JSONB) |
 | `my_trials.conversation_messages` | Chat service | Thinking steps from interactive chat turns |
+
+---
+
+## 9. Validation Pipeline — Full Sequence
+
+The validation pipeline checks a deliverable's section content against a set of configurable rules. It is triggered exclusively via the `validator_orchestrator` chat agent.
+
+```
+validate_orchestrator_tools.trigger_validation()
+    (registered via register_validate_tools() on validator_orchestrator)
+        │
+        ▼
+handler_validate.run_validation_pipeline()
+        │
+        ├── STAGE 0: Init   (status → PENDING → RUNNING)
+        │       Creates AgentJob (type=VALIDATE)
+        │       Loads deliverable info, builds document list
+        │
+        ├── STAGE 1: Planning   (status → PLANNING)
+        │       validation_planner.run_validation_planning_stage()
+        │           └── ValidationPlannerAgent.run()   ← _agents/_runtime/validate/validation_planner.py
+        │               ├── Claude 3.5 Sonnet (extended thinking)
+        │               ├── Reviews deliverable context + section content
+        │               └── returns ValidationPlan
+        │                     .checks[]  — list of checks to run (check_type, section_type, criteria)
+        │       AgentJobStep persisted (stage=PLANNING)
+        │
+        ├── STAGE 2: Parallel checks   (status → IN_PROGRESS)
+        │       All checks in ValidationPlan run concurrently via asyncio.gather()
+        │           ValidationCheckAgent.run()   ← _agents/_runtime/validate/validation_check_agent.py
+        │               ├── Claude Haiku 3.5 (fast/cheap per check)
+        │               ├── Evaluates section content against check criteria
+        │               └── returns CheckResult (passed/failed, finding, severity)
+        │       AgentJobStep persisted per check (stage=CHECK_EXECUTION)
+        │
+        └── STAGE 3: Synthesis   (status → COMPLETED)
+                Aggregates CheckResults into ValidationReport
+                    .total_checks, .passed, .failed
+                    .findings[]  — failed checks with severity + recommendation
+                WebSocket event: "validation_complete" with summary
+                job.result["validation_report"] = <ValidationReport JSON>
+```
+
+### Validation WebSocket Events
+
+| Event type | When fired | Additional key fields |
+|------------|-----------|----------------------|
+| `validation_started` | Pipeline begins | `deliverable_id`, `job_id` |
+| `validation_stage_start` | Each stage begins | `stage` |
+| `validation_stage_complete` | Each stage ends | `stage` |
+| `validation_check_complete` | Each check finishes | `check_type`, `section_type`, `passed`, `severity` |
+| `validation_complete` | Pipeline finished successfully | `total_checks`, `passed`, `failed` |
+| `validation_error` | Any unhandled exception | `error` |
