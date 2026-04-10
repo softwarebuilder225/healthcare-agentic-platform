@@ -6,7 +6,7 @@ Core DTOs, DB helpers, and the new-document generation pipeline orchestrator.
 Public exports
 --------------
 RunNewDocPipelineForm             — request form DTO
-handler(form, db_t, db_m)         — testable entry point (use db='mt' with test_handler)
+handler(form, db_t)               — testable entry point (use db='mt' with test_handler)
 TrialInfo                         — trial metadata DTO
 SectionContext                    — per-section content DTO (from DB)
 get_trial_information(...)        → Optional[Tuple[TrialInfo, int]]
@@ -58,7 +58,6 @@ class RunNewDocPipelineForm(BaseModel):
     """Request form for the new-document generation pipeline."""
     deliverable_id: int = Field(..., description="Deliverable to generate a document for")
     job_id: Optional[int] = Field(None, description="Existing job ID to resume (None = start fresh)")
-    connection_id: Optional[str] = Field("", description="Kept for backwards compat — events now go to all user connections via send_to_user")
     user_id: int
     org_id: int
     data_hub_id: Optional[int] = Field(None, description="Data hub record ID whose S3 document is used as the DOCX template")
@@ -74,7 +73,6 @@ async def handler(
 ) -> None:
     """
     Testable entry point.  Called with ``db='t'`` via ``test_handler``.
-    Uses the portal session for both ``db_t`` and ``db_m``.
     """
     template_s3_key: Optional[str] = None
     if form.data_hub_id is not None:
@@ -82,9 +80,6 @@ async def handler(
     await run_new_doc_pipeline(
         deliverable_id=form.deliverable_id,
         job_id=form.job_id,
-        db_m=db_t,
-        db_t=db_t,
-        connection_id=form.connection_id,
         user_id=form.user_id,
         org_id=form.org_id,
         template_s3_key=template_s3_key,
@@ -337,7 +332,6 @@ async def _run_template_patch_stage(
     module_id: int,
     deliverable_id: int,
     db: AsyncSession,
-    connection_id: str,
     data_hub_template_key: Optional[str] = None,
 ) -> str:
     """
@@ -386,9 +380,6 @@ async def run_new_doc_pipeline(
     *,
     deliverable_id: int,
     job_id: Optional[int] = None,
-    db_m: Optional[AsyncSession] = None,
-    db_t: Optional[AsyncSession] = None,
-    connection_id: str = "",
     user_id: int,
     org_id: int,
     template_s3_key: Optional[str] = None,
@@ -523,7 +514,6 @@ async def run_new_doc_pipeline(
                 module_id=module_id,
                 deliverable_id=deliverable_id,
                 db=db,
-                connection_id=connection_id,
                 data_hub_template_key=resolved_template_key,
             )
 
@@ -599,9 +589,6 @@ async def resume_with_answers(
     *,
     job_id: int,
     answers: Dict[str, Any],
-    db_m: Optional[AsyncSession] = None,
-    db_t: Optional[AsyncSession] = None,
-    connection_id: str = "",
     user_id: int,
     org_id: int,
     conversation_id: Optional[int] = None,
@@ -627,7 +614,6 @@ async def resume_with_answers(
     await run_new_doc_pipeline(
         deliverable_id=_deliverable_id,
         job_id=job_id,
-        connection_id=connection_id,
         user_id=user_id,
         org_id=org_id,
         conversation_id=conversation_id,
