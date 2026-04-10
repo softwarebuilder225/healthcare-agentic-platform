@@ -18,6 +18,10 @@
 9. [Full event sequences (timeline diagrams)](#9-full-event-sequences)
 10. [Handling reconnects & page refresh](#10-handling-reconnects--page-refresh)
 11. [Summary table](#11-summary-table)
+12. [Validate Page — How it works](#12-validate-page--how-it-works)
+13. [WebSocket Messages — Validation (what you receive)](#13-websocket-messages--validation-what-you-receive)
+14. [UX Component Spec — Validation](#14-ux-component-spec--validation)
+15. [Validate — Full event sequences](#15-validate--full-event-sequences)
 
 ---
 
@@ -192,6 +196,7 @@ Every `messages` array returned by the REST endpoints uses the same flat message
 | `tool_call` | `agent` | Tool invocation indicator — use `tool_name` as the label |
 | `tool_result` | `agent` | Tool result (can be hidden or shown as inline context) |
 | `agent_final` | `agent` | Main assistant reply bubble — use `metadata.follow_up_questions` and `metadata.references_list` |
+| `pipeline_event` | `agent` | **Pipeline milestone** — a durable status row from the generate or validate pipeline. Render as a small inline status chip (e.g. "⚙ Generation started", "✅ Validation complete"). Use `metadata.event_type` to distinguish milestones and `metadata.job_id` to correlate with progress panels. These appear in conversation history when a pipeline was triggered in this conversation. |
 
 **`turn_group_id`** — all rows belonging to one request/response turn share the same UUID. Use this to visually group `agent_thinking` → `tool_call` → `tool_result` → `agent_final` under one "agent reply" block in the UI.
 
@@ -353,6 +358,123 @@ Content-Type: application/json
 ```
 DELETE /my-trials/chat/delete/{deliverable_id}/{conversation_id}
 ```
+
+---
+
+### 4.2 Validate REST Routes
+
+Unlike generation (chat-only), the validate pipeline also has dedicated REST routes. These are useful if you want to show a standalone validate dashboard without going through chat.
+
+#### Start validation
+```
+POST /my-trials/validate/start/{trial_id}/{deliverable_id}
+Content-Type: application/json
+
+{
+  "data_hub_ids": [15, 16],
+  "user_intent": "Check regulatory alignment against ICH E6(R2)"
+}
+```
+Response:
+```json
+{
+  "status": "success",
+  "data": {
+    "job_id": 12,
+    "deliverable_id": 42,
+    "data_hub_ids": [15, 16]
+  }
+}
+```
+Cancels any existing active validation job for this deliverable, creates a new `AgentJob`, starts the pipeline in the background. Store `job_id` — you need it to submit answers and fetch status.
+
+---
+
+#### Get latest validation job + findings
+```
+GET /my-trials/validate/detail/{trial_id}/{deliverable_id}
+```
+Returns the most recent validation job with its full `ValidationReport`. Call this after receiving `validation_complete` over WebSocket to get the full findings.
+
+Response:
+```json
+{
+  "status": "success",
+  "data": {
+    "job_id": 12,
+    "job_type": "validate_documents",
+    "status": "completed",
+    "current_stage": "synthesis",
+    "report": {
+      "overall_assessment": "Needs revision",
+      "total_findings": 7,
+      "critical_count": 1,
+      "major_count": 3,
+      "minor_count": 2,
+      "informational_count": 1,
+      "documents_validated": ["Protocol v1.0 Final.docx"],
+      "synthesis_notes": "Validated 1 document(s) across 4 check(s).",
+      "findings": [
+        {
+          "finding_id": "C-1",
+          "severity": "critical",
+          "check_type": "regulatory_alignment",
+          "document_title": "Protocol v1.0 Final.docx",
+          "section": "Statistical Analysis Plan",
+          "finding": "Section 9.2 references ICH E9(R1) but the alpha-spending approach is non-compliant.",
+          "citation": "ICH E9(R1) §2.1",
+          "recommendation": "Update the alpha-spending description with explicit function and parameters."
+        }
+      ]
+    },
+    "questions_for_user": [],
+    "steps": [
+      {
+        "id": 1,
+        "stage": "validation_planning",
+        "step_name": "validation_planning",
+        "step_index": 1,
+        "status": "completed",
+        "findings_count": 0
+      }
+    ],
+    "started_at": "2026-04-10T12:00:00",
+    "completed_at": "2026-04-10T12:03:45"
+  }
+}
+```
+Returns `data: null` if no validation job exists for this deliverable.
+
+`status` progression:
+```
+pending → planning → in_progress → reviewing → completed
+                  ↘                           ↗
+                   awaiting_user ────────────
+```
+
+---
+
+#### Get specific validation job status
+```
+GET /my-trials/validate/status/{trial_id}/{deliverable_id}/{job_id}
+```
+Same response shape as `detail` but targets a specific `job_id`.
+
+---
+
+#### Submit answers to paused validation job
+```
+PATCH /my-trials/validate/answer/{trial_id}/{deliverable_id}/{job_id}
+Content-Type: application/json
+
+{
+  "answers": {
+    "0": "ICH E6(R2)",
+    "1": "Phase III"
+  }
+}
+```
+Only valid when job `status = "awaiting_user"`. Returns `409` if the job is already running. Immediately resumes the pipeline in the background.
 
 ---
 
@@ -1396,6 +1518,58 @@ Receive:    generation_complete (s3_key="...", sections_patched=[...])  → Succ
 
 ---
 
+### Chat-driven validation (primary flow)
+
+```
+PAGE LOAD:
+  Call:     GET /my-trials/chat/enter/{deliverable_id}/{section_id}
+            (section_id = kscribe_validator_orchestrator virtual section)
+
+USER INITIATES VALIDATION:
+  Send:     my_trials_deliverables_send_chat { conversation_id, message: "Validate this protocol" }
+  Receive:  THINKING → TEXT_DELTA (orchestrator asks user to attach documents from Data Hub) → done
+
+USER ATTACHES DOCUMENT:
+  Send:     my_trials_deliverables_send_chat { ..., message: "Validate this", data_hub_ids: [15] }
+  Receive:  TOOL_CALL_START (trigger_validation) → TOOL_CALL_RESULT (job #12 started)
+  Receive:  TEXT_DELTA ("Validation started! Job #12...") → done
+
+  Meanwhile, validation_* events stream in parallel:
+  Receive:  validation_started                   → Open validation progress panel
+  Receive:  validation_stage_start (planning)    → Planning row = ⏳
+  Receive:  validation_stage_complete (planning, tasks_count=4) → Planning = ✅
+  Receive:  validation_stage_start (check_execution, total_checks=4) → Show 4 pending rows
+  Receive:  validation_check_complete (structural_completeness, 3) → row ⚠ 3
+  Receive:  validation_check_complete (content_quality, 0)          → row ✅
+  Receive:  validation_check_complete (regulatory_alignment, 2)     → row ⚠ 2
+  Receive:  validation_check_complete (internal_consistency, 0)     → row ✅
+  Receive:  validation_stage_complete (check_execution, completed_checks=4)
+  Receive:  validation_complete (total_findings=5, critical_count=1, overall_assessment="Needs revision")
+              → Call GET /my-trials/validate/detail/{trial_id}/{deliverable_id}
+              → Render findings report + findings table
+```
+
+### Validation — with questions (pipeline pauses)
+
+```
+Receive:  validation_started
+Receive:  validation_stage_start (stage="validation_planning")
+Receive:  validation_stage_complete (stage="validation_planning",
+                                    tasks_count=3, questions_count=2)
+Receive:  awaiting_user (questions=["Which ICH version?", "Phase II or III?"])
+                                                 → SHOW BLOCKING MODAL
+
+User answers in chat (or via PATCH /validate/answer/...)
+
+Orchestrator tool: submit_validation_answers(job_id, answers)
+
+Receive:  validation_started                     → Progress panel resets
+Receive:  ... continues from check_execution ...
+Receive:  validation_complete
+```
+
+---
+
 ## 10. Handling reconnects & page refresh
 
 ### Chat reconnect
@@ -1458,6 +1632,8 @@ Pipeline progress events (`generation_*`) continue to broadcast via WebSocket as
 
 ### REST API quick reference
 
+**Chat (used by both generate and validate pages)**
+
 | Method | URL | Purpose |
 |---|---|---|
 | `GET` | `/my-trials/chat/enter/{deliverable_id}/{section_id}` | Open chat (get/create conversation + messages) |
@@ -1466,3 +1642,529 @@ Pipeline progress events (`generation_*`) continue to broadcast via WebSocket as
 | `GET` | `/my-trials/chat/detail/{deliverable_id}/{conversation_id}` | Load conversation history (paginated) |
 | `POST` | `/my-trials/chat/messages/load-more` | Load earlier messages (scroll-up pagination) |
 | `DELETE` | `/my-trials/chat/delete/{deliverable_id}/{conversation_id}` | Delete a conversation |
+
+**Validate (REST-only routes — also available besides chat)**
+
+| Method | URL | Purpose |
+|---|---|---|
+| `POST` | `/my-trials/validate/start/{trial_id}/{deliverable_id}` | Start validation (cancels any active job first) |
+| `GET` | `/my-trials/validate/detail/{trial_id}/{deliverable_id}` | Get latest job with full `ValidationReport` |
+| `GET` | `/my-trials/validate/status/{trial_id}/{deliverable_id}/{job_id}` | Get specific job status |
+| `PATCH` | `/my-trials/validate/answer/{trial_id}/{deliverable_id}/{job_id}` | Submit answers to paused validation job |
+
+---
+
+## 12. Validate Page — How it works
+
+The Validate page follows the same chat-first pattern as the Generate page. The `validator_orchestrator` drives the conversation and calls internal tools to trigger the pipeline.
+
+### Chat entry point
+
+| API | Purpose |
+|-----|---------|
+| `GET /my-trials/chat/enter/{deliverable_id}/{section_id}` | Page load — gets or creates conversation for the validate orchestrator |
+| `my_trials_deliverables_send_chat` (WebSocket) | Send chat messages to the orchestrator |
+
+The `section_id` corresponds to the virtual section with `section_uq_id = "kscribe_validator_orchestrator"` (section_type: `virtual`, agent: `validator_orchestrator`). Look up the integer `id` from the sections list for the deliverable and use that as `section_id`.
+
+### Dual trigger modes
+
+Unlike generation (chat-only), validation has **two ways to trigger**:
+
+1. **Chat-driven (primary):** The user chats with `validator_orchestrator`. The orchestrator calls `trigger_validation` internally, then `validation_*` events stream via WebSocket.
+2. **REST-direct (alternative):** Call `POST /my-trials/validate/start/{trial_id}/{deliverable_id}` directly. Useful for one-click validate buttons that bypass the chat preamble. Same `validation_*` events still arrive via WebSocket.
+
+Both modes produce identical WebSocket events — the UX components are the same either way.
+
+### Validation UX lifecycle
+
+```
+Page load
+  → GET /chat/enter (validator orchestrator section)
+  → Render chat history (Component I) — includes pipeline_event chips from prior validations
+  → User chats / clicks "Validate" button
+
+Validation running
+  → validation_* WebSocket events stream in
+  → Render Component P (progress panel) alongside chat
+
+Validation done
+  → validation_complete arrives
+  → Call GET /validate/detail to fetch full findings report
+  → Render Component Q (report banner) + Component R (findings table)
+  → User can click any row to open Component S (detail drawer)
+```
+
+---
+
+## 13. WebSocket Messages — Validation (what you receive)
+
+Every validation event has these fields present on **every** message:
+
+| Field | Type | Always present? | Description |
+|-------|------|----------------|-------------|
+| `type` | string | ✅ | Identifies the event |
+| `action` | string | ✅ | Always `"my_trials_deliverables_validate"` |
+| `job_id` | int | ✅ | The validation job being run |
+
+Use `action === "my_trials_deliverables_validate"` to route these events to validation UX components and distinguish them from generation events.
+
+---
+
+### `validation_started`
+
+Signals that a new validation job has begun.
+
+```json
+{
+  "type": "validation_started",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "deliverable_id": 42,
+  "document_count": 2
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `deliverable_id` | The deliverable being validated |
+| `document_count` | How many documents will be checked |
+
+**UX:** Open the validation progress panel (Component P).
+
+---
+
+### `validation_stage_start`
+
+Signals the start of a pipeline stage.
+
+```json
+{
+  "type": "validation_stage_start",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "stage": "check_execution",
+  "total_checks": 4
+}
+```
+
+| `stage` value | What's happening | Extra fields |
+|---|---|---|
+| `"validation_planning"` | Planner is deciding which checks to run | — |
+| `"check_execution"` | All check agents starting in parallel | `total_checks` (int) |
+
+**UX:** Mark the relevant stage row as ⏳. When `stage="check_execution"`, render `total_checks` pending check rows.
+
+---
+
+### `validation_stage_complete`
+
+Signals that a pipeline stage finished.
+
+**Planning complete:**
+```json
+{
+  "type": "validation_stage_complete",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "stage": "validation_planning",
+  "tasks_count": 4,
+  "questions_count": 0
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `tasks_count` | Number of validation checks that will run |
+| `questions_count` | If > 0, `awaiting_user` arrives immediately after (pipeline paused, must answer before checks run) |
+
+**Check execution complete:**
+```json
+{
+  "type": "validation_stage_complete",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "stage": "check_execution",
+  "completed_checks": 4
+}
+```
+
+**UX:** Mark the stage row ✅.
+
+---
+
+### `validation_check_complete`
+
+Fired for each individual check that finishes. **Checks run in parallel — order is not guaranteed.**
+
+```json
+{
+  "type": "validation_check_complete",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "check_type": "structural_completeness",
+  "findings_count": 3
+}
+```
+
+| `check_type` | What it checks |
+|---|---|
+| `"structural_completeness"` | Are all required sections present? |
+| `"content_quality"` | Are sections adequately detailed? |
+| `"regulatory_alignment"` | Do contents match ICH / FDA guidelines? |
+| `"internal_consistency"` | Do sections contradict each other? |
+| `"cross_document_consistency"` | Does this document match others in the deliverable? |
+
+**UX:** Update the matching check row in Component P — show ✅ (0 findings) or ⚠ N (N findings).
+
+---
+
+### `awaiting_user` (validation context)
+
+The same event type as generation, but with `action = "my_trials_deliverables_validate"`. Signals that the planner needs answers before checks can run.
+
+```json
+{
+  "type": "awaiting_user",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "questions": [
+    "Which version of ICH E6 should be used as the reference?",
+    "Is this a Phase II or Phase III study?"
+  ]
+}
+```
+
+The pipeline will **not proceed** until answers are submitted. In chat-driven flow the user answers in chat. For REST-direct flow (or a dedicated modal), call `PATCH /my-trials/validate/answer/{trial_id}/{deliverable_id}/{job_id}` (see Component T).
+
+**UX:** Open Component T (questions modal).
+
+---
+
+### `validation_complete`
+
+All checks finished and the findings report has been synthesised.
+
+```json
+{
+  "type": "validation_complete",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "deliverable_id": 42,
+  "total_findings": 7,
+  "critical_count": 1,
+  "major_count": 3,
+  "minor_count": 2,
+  "informational_count": 1,
+  "overall_assessment": "Needs revision"
+}
+```
+
+| `overall_assessment` | Meaning |
+|---|---|
+| `"Ready for submission"` | No blocking issues found |
+| `"Needs revision"` | Some issues require attention before submission |
+| `"Major gaps — not submission-ready"` | Critical structural or regulatory gaps found |
+
+**UX:** Close Component P. Call `GET /my-trials/validate/detail/{trial_id}/{deliverable_id}` to fetch the full `ValidationReport`. Render Component Q (report banner) + Component R (findings table).
+
+---
+
+### `validation_error`
+
+The pipeline failed before completing.
+
+```json
+{
+  "type": "validation_error",
+  "action": "my_trials_deliverables_validate",
+  "job_id": 12,
+  "error": "All validation checks failed — no results to synthesize"
+}
+```
+
+**UX:** Show an error banner. Allow the user to retry via chat or REST.
+
+---
+
+## 14. UX Component Spec — Validation
+
+---
+
+### Component P — Validation Progress Panel
+
+**Opens on:** `validation_started`
+**Updates on:** each `validation_stage_start`, `validation_stage_complete`, `validation_check_complete`
+**Closes on:** `validation_complete` or `validation_error`
+
+```
+┌─────────────────────────────────────────────┐
+│  Validating: Protocol v1 — Trial XYZ        │
+│  ─────────────────────────────────────────  │
+│  STAGES                                     │
+│  ✅ Planning               4 checks planned │
+│  ⏳ Running Checks                          │
+│     ✅ Structural completeness   [ ⚠ 3 ]   │
+│     ✅ Content quality           [   0 ]   │
+│     ⏳ Regulatory alignment                 │
+│     ○  Cross-document consistency           │
+│  ○  Synthesis                               │
+└─────────────────────────────────────────────┘
+```
+
+**Check row states:**
+
+| Icon | State | Triggered by |
+|------|-------|-------------|
+| `○` | Not started | Initial render when `check_execution` stage starts |
+| `⏳` | Running | Default state until `validation_check_complete` for this type |
+| `✅` | Complete — no findings | `validation_check_complete` with `findings_count = 0` |
+| `⚠ N` | Complete — N findings | `validation_check_complete` with `findings_count > 0` |
+
+**Stage row states:**
+
+| State | Triggered by |
+|-------|-------------|
+| `⏳` | `validation_stage_start` with matching `stage` |
+| `✅` | `validation_stage_complete` with matching `stage` |
+
+---
+
+### Component Q — Findings Report Panel
+
+**Triggered by:** `validation_complete`
+**Data source:** `GET /my-trials/validate/detail/{trial_id}/{deliverable_id}` → `data.report`
+
+Render the `overall_assessment` banner at the top, then the counts row, then Component R below it.
+
+**Overall assessment banner:**
+
+| `overall_assessment` | Banner color | Icon |
+|---|---|---|
+| `"Ready for submission"` | Green | ✅ |
+| `"Needs revision"` | Amber | ⚠ |
+| `"Major gaps — not submission-ready"` | Red | ✗ |
+
+**Counts row:**
+
+```
+[ ✗ 1 Critical ]  [ ⚠ 3 Major ]  [ ○ 2 Minor ]  [ ℹ 1 Info ]
+```
+
+Source fields: `report.critical_count`, `report.major_count`, `report.minor_count`, `report.informational_count`.
+
+**Full `data.report` shape (from REST response):**
+
+```json
+{
+  "overall_assessment": "Needs revision",
+  "total_findings": 7,
+  "critical_count": 1,
+  "major_count": 3,
+  "minor_count": 2,
+  "informational_count": 1,
+  "documents_validated": ["Protocol v1.0 - Final.docx"],
+  "synthesis_notes": "Validated 1 document(s) across 4 check(s).",
+  "findings": [
+    {
+      "finding_id": "C-1",
+      "severity": "critical",
+      "check_type": "regulatory_alignment",
+      "document_title": "Protocol v1.0 - Final.docx",
+      "section": "Statistical Analysis Plan",
+      "finding": "Section 9.2 references ICH E9(R1) but the alpha-spending approach described is not compliant with the addendum requirements.",
+      "citation": "ICH E9(R1) §2.1",
+      "recommendation": "Update the alpha-spending description to explicitly state the chosen function and its parameters per ICH E9(R1)."
+    }
+  ]
+}
+```
+
+---
+
+### Component R — Findings Table
+
+A filterable, sortable table of all findings from `report.findings[]`.
+
+**Columns:**
+
+| Column | Source field | Rendering notes |
+|--------|-------------|-----------------|
+| ID | `finding_id` | e.g. `"C-1"`, `"M-2"` — prefix indicates severity |
+| Severity | `severity` | Color-coded pill (see below) |
+| Section | `section` | Plain text |
+| Finding | `finding` | Truncated to 2 lines; expand icon |
+| Check | `check_type` | Friendly label (see check_type table in §13) |
+| Citation | `citation` | |
+
+**Severity pill colors:**
+
+| `severity` | Color |
+|---|---|
+| `"critical"` | Red |
+| `"major"` | Amber |
+| `"minor"` | Yellow |
+| `"informational"` | Blue |
+
+**Filters (multi-select):** Severity, Check type.
+
+**On row click:** Open Component S (Finding Detail Drawer).
+
+---
+
+### Component S — Finding Detail Drawer
+
+Opens on findings table row click. Slide-in drawer showing full detail for one finding.
+
+```
+┌─────────── C-1 — Critical ──────────────────┐
+│                                             │
+│  Check: Regulatory Alignment                │
+│  Document: Protocol v1.0 - Final.docx       │
+│  Section: Statistical Analysis Plan         │
+│  Citation: ICH E9(R1) §2.1                  │
+│                                             │
+│  FINDING                                    │
+│  Section 9.2 references ICH E9(R1) but the │
+│  alpha-spending approach described is not   │
+│  compliant with the addendum requirements.  │
+│                                             │
+│  RECOMMENDATION                             │
+│  Update the alpha-spending description to   │
+│  explicitly state the chosen function and   │
+│  its parameters per ICH E9(R1).             │
+│                                             │
+│                               [ Close ]     │
+└─────────────────────────────────────────────┘
+```
+
+**Fields to render:**
+
+| Label | Source field |
+|-------|-------------|
+| ID — Severity | `finding_id` + `severity` |
+| Check | `check_type` (friendly label) |
+| Document | `document_title` |
+| Section | `section` |
+| Citation | `citation` |
+| Finding | `finding` (full text) |
+| Recommendation | `recommendation` |
+
+---
+
+### Component T — Questions Modal (validate)
+
+Identical to Component E (generation questions modal), but triggered by `awaiting_user` with `action = "my_trials_deliverables_validate"`.
+
+**Show modal when:** `awaiting_user` arrives and `action === "my_trials_deliverables_validate"`.
+
+Render one labeled textarea per item in `questions[]`. Do not allow the user to dismiss without answering (validate pipeline cannot proceed otherwise).
+
+**On submit (REST-direct flow):** Call `PATCH /my-trials/validate/answer/{trial_id}/{deliverable_id}/{job_id}`:
+
+```json
+{
+  "answers": {
+    "0": "ICH E6(R2)",
+    "1": "Phase III"
+  }
+}
+```
+
+Keys are string-encoded indices matching the `questions[]` array order.
+
+**On submit (chat-driven flow):** The user types answers in the chat input instead. The orchestrator collects answers and calls `submit_validation_answers` internally.
+
+---
+
+## 15. Validate — Full event sequences
+
+### Chat-driven validation (primary flow)
+
+```
+PAGE LOAD
+  ↓ GET /my-trials/chat/enter/{deliverable_id}/{section_id}
+      section_id = kscribe_validator_orchestrator
+  ↓ Render chat history (Component I)
+      pipeline_event chips from prior runs appear inline
+
+USER SENDS: "Validate this document" (attaches file from Data Hub)
+  ↓ my_trials_deliverables_send_chat
+  ← status (processing) → show typing indicator
+  ← TOOL_CALL_START (trigger_validation)
+  ← TOOL_CALL_RESULT (job started, job_id=12)
+  ← TEXT_DELTA ("Validation started! I'll keep you updated…")
+  ← done
+
+  Meanwhile (streaming in parallel with chat):
+  ← validation_started          → Open Component P
+  ← validation_stage_start      (stage="validation_planning")   → Planning = ⏳
+  ← validation_stage_complete   (stage="validation_planning",
+                                  tasks_count=4, questions_count=0)  → Planning = ✅
+  ← validation_stage_start      (stage="check_execution", total_checks=4)
+                                 → Show 4 pending check rows
+  ← validation_check_complete   (structural_completeness, 3)    → row ⚠ 3
+  ← validation_check_complete   (content_quality, 0)            → row ✅
+  ← validation_check_complete   (regulatory_alignment, 2)       → row ⚠ 2
+  ← validation_check_complete   (internal_consistency, 0)       → row ✅
+  ← validation_stage_complete   (stage="check_execution")       → Checks stage ✅
+  ← validation_complete         (total_findings=5, critical_count=1, …)
+      → Close Component P
+      → GET /validate/detail → render Component Q + Component R
+```
+
+---
+
+### Full pipeline event sequence (no questions)
+
+```
+validation_started
+validation_stage_start        (stage="validation_planning")
+validation_stage_complete     (stage="validation_planning",
+                               tasks_count=4, questions_count=0)
+
+validation_stage_start        (stage="check_execution", total_checks=4)
+
+   [these arrive in parallel — order is not guaranteed]
+   validation_check_complete  (check_type="structural_completeness",  findings_count=3)
+   validation_check_complete  (check_type="content_quality",          findings_count=0)
+   validation_check_complete  (check_type="regulatory_alignment",     findings_count=2)
+   validation_check_complete  (check_type="internal_consistency",     findings_count=0)
+
+validation_stage_complete     (stage="check_execution", completed_checks=4)
+validation_complete           (total_findings=5, critical_count=1, overall_assessment="Needs revision")
+```
+
+---
+
+### Validation with questions (pipeline pauses after planning)
+
+```
+validation_started
+validation_stage_start        (stage="validation_planning")
+validation_stage_complete     (stage="validation_planning",
+                               tasks_count=3, questions_count=2)
+awaiting_user                 (questions=["Which ICH version?", "Phase II or III?"])
+    → SHOW Component T (blocking modal)
+
+User answers (chat or PATCH /validate/answer/…)
+
+validation_started            → Progress panel resets for new job
+validation_stage_start        (stage="check_execution", total_checks=3)
+   …check events…
+validation_complete
+```
+
+---
+
+### REST-direct validation (no chat preamble)
+
+```
+User clicks "Validate" button
+
+  POST /my-trials/validate/start/{trial_id}/{deliverable_id}
+  ← { job_id: 12, status: "queued" }
+
+  WebSocket events stream exactly as above — validation_started through validation_complete
+  Client handles events the same way regardless of trigger mode
+```
