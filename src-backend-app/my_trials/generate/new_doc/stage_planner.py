@@ -44,11 +44,14 @@ async def run_planning_stage(
     *,
     job: "AgentJob",
     trial_id: int,
+    org_id: int,
+    user_id: int,
     trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     db: AsyncSession,
     kb_service: "KnowledgeBaseService",
     event_writer: "PipelineEventWriter",
+    connection_id: str = "",
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> GenerationPlan:
     """
