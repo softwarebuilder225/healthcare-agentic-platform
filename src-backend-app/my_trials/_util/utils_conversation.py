@@ -27,6 +27,7 @@ class TurnPart:
     tool_name: Optional[str] = None
     token_count: Optional[int] = None
     _flushed_to_redis: bool = False     # Set by _flush_part_to_redis; used to skip re-write in bulk
+    _flushed_cache_dict: Optional[dict] = None  # Original dict written to Redis; used for replace on promotion
 
 
 async def get_conversation_by_id(
@@ -190,11 +191,30 @@ def build_turn_messages(
         ))
         seq += 1
 
-    # Agent final answer
+    # Agent final answer.
+    # When final_text is empty (all text was sealed into AGENT_TEXT parts during
+    # streaming), promote the last AGENT_TEXT message to AGENT_FINAL so metadata
+    # (follow-up questions, references, token count) is attached without creating
+    # a blank content row.
+    if not final_text:
+        last_agent_text = next(
+            (m for m in reversed(messages)
+             if m.role == "agent" and m.message_type == MessageType.AGENT_TEXT),
+            None,
+        )
+        if last_agent_text is not None:
+            last_agent_text.message_type = MessageType.AGENT_FINAL
+            last_agent_text.additional_metadata = final_metadata or {}
+            if final_token_count is not None:
+                last_agent_text.token_count = final_token_count
+            return messages
+        # No AGENT_TEXT parts at all — fall through and write AGENT_FINAL with
+        # the error fallback so the turn is never left without a final row.
+
     messages.append(ConversationMessage(
         conversation_id=conversation_id,
         role='agent',
-        content=final_text,
+        content=final_text or "I apologize, but I encountered an error generating a response.",
         model_id=model_id,
         message_type=MessageType.AGENT_FINAL,
         sequence_order=seq,
