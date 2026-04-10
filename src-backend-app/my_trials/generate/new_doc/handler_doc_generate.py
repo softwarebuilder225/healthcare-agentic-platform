@@ -447,6 +447,8 @@ async def run_new_doc_pipeline(
             plan = await run_planning_stage(
                 job=job,
                 trial_id=trial_id,
+                org_id=org_id,
+                user_id=user_id,
                 trial_info=trial_info,
                 section_contexts=section_contexts,
                 db=db,
@@ -474,6 +476,8 @@ async def run_new_doc_pipeline(
             sections = await run_section_generation_stage(
                 job=job,
                 trial_id=trial_id,
+                org_id=org_id,
+                user_id=user_id,
                 plan=plan,
                 trial_info=trial_info,
                 section_contexts=section_contexts,
