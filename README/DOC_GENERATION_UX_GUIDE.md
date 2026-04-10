@@ -22,6 +22,7 @@
 13. [WebSocket Messages — Validation (what you receive)](#13-websocket-messages--validation-what-you-receive)
 14. [UX Component Spec — Validation](#14-ux-component-spec--validation)
 15. [Validate — Full event sequences](#15-validate--full-event-sequences)
+16. [Attached Files — Drag & Drop Context](#16-attached-files--drag--drop-context)
 
 ---
 
@@ -104,12 +105,18 @@ All messages you send over the WebSocket are JSON with an `"action"` field.
   "deliverable_id": 15,
   "section_id": 27,
   "request_id": "req-abc-123",
+  "data_hub_ids": [42, 50],
+  "kb_ids": [15, 23],
   "metadata": {}
 }
 ```
 `conversation_id` — obtained from the REST `enter` or `start` API calls (see section 4.2).
 `section_id` — the section the chat belongs to (from `section_list` table).
 `request_id` — optional. If supplied, it is echoed on every streamed response chunk — useful for in-flight deduplication.
+`data_hub_ids` — optional. Array of `MyTrialDataHub` row IDs to attach as context files for this and all future turns. Omit when not attaching files.
+`kb_ids` — optional. Array of `KnowledgeBase` row IDs to attach as context (can be documents or clinical trials). Omit when not attaching files.
+
+**When `data_hub_ids` or `kb_ids` are provided:** The backend fetches metadata for each ID (title, summary, file type), merges them with any previously attached files in the conversation scratchpad, and registers a `search_attached_file` tool on the orchestrator. The agent can then semantically search within a specific file using pgvector — embeddings are generated on-demand if not yet indexed. Attached files persist across all future turns in this conversation (up to 10 files; oldest evicted FIFO).
 
 The backend streams multiple messages back in real time (see section 6).
 
@@ -120,8 +127,20 @@ The backend streams multiple messages back in real time (see section 6).
   "conversation_id": 123
 }
 ```
-Send this on page load / reconnect. The backend **always** responds with a `conversation_status` message as the final reply. If a streaming turn was in progress when you disconnected, the buffered AG-UI events are sent first (as normal `my_trials_deliverables_send_chat` events), then `conversation_status` follows:
+Send this on page load / reconnect. When Redis has cached history, the backend sends a **`conversation_history`** message first, then a **`conversation_status`** message:
 
+```
+← { "type": "conversation_history", "action": "my_trials_deliverables_get_chat_status",
+    "conversation_id": 123, "messages": [...], "has_more": false,
+    "stream_events": [...],        ← buffered in-flight + pipeline events (may be empty)
+    "attached_files": [...]        ← list of AttachedFileInfo objects (may be empty)
+  }
+
+← { "type": "conversation_status", "action": "my_trials_deliverables_get_chat_status",
+    "conversation_id": 123, "status": "in_progress", "can_send_message": false, ... }
+```
+
+If Redis has expired (cold load), only chat buffer events are sent individually (tagged `action: "my_trials_deliverables_send_chat"`), then `conversation_status` follows:
 ```
 ← { "type": "status",  "action": "my_trials_deliverables_send_chat", "message": "processing", ... }
 ← { "type": "THINKING_TEXT_MESSAGE_CONTENT", "action": "my_trials_deliverables_send_chat", ... }
@@ -144,7 +163,8 @@ If no turn was in progress, only the `conversation_status` is sent:
 ```
 
 **How to handle this on the frontend:**
-- Process any events with `action: "my_trials_deliverables_send_chat"` exactly as live stream events (append to bubble, etc.).
+- On `conversation_history`: render `messages[]` as history; process `stream_events[]` exactly as live stream events (append to bubble, etc.); restore the attached files panel from `attached_files[]` (see section 16).
+- Process any events with `action: "my_trials_deliverables_send_chat"` exactly as live stream events.
 - When `conversation_status` arrives, use `can_send_message` and `status` to set the UI state (show/hide spinner, enable/disable input).
 
 `status`: `"active"` | `"in_progress"` | `"initializing"`.  
@@ -1578,8 +1598,13 @@ If the user refreshes or navigates away **while the AI is streaming a response**
 
 1. Connect to WebSocket.
 2. Send `my_trials_deliverables_get_chat_status` with the `conversation_id`.
-3. The backend sends any buffered events first (tagged `action: "my_trials_deliverables_send_chat"`), then always sends `conversation_status` last.
-4. Process the buffered events exactly as live stream events. Use `conversation_status.can_send_message` to decide final UI state.
+3. When Redis has cached history, the backend sends a single **`conversation_history`** message containing:
+   - `messages[]` — full conversation history
+   - `stream_events[]` — any buffered in-flight events; process these exactly as live stream events
+   - `attached_files[]` — full file metadata for all currently attached files; use this to restore the attached files panel in the UI (see section 16)
+4. The backend then always sends `conversation_status` as the final message. Use `can_send_message` and `status` to set the final UI state.
+
+When Redis has expired (cold load), only any in-flight stream buffer events are sent individually, followed by `conversation_status`. Attached files are restored from the DB: `handler_get_conversation_status` reads `attached_data_hub_ids`/`attached_kb_ids` from `Conversation.chat_metadata`, rebuilds full metadata via `AttachedFilesService`, and re-warms the Redis meta cache — all transparently before the `conversation_history` message is sent.
 
 The Redis buffer is automatically cleared after:
 - The `commit_turn()` DB write completes (normal end-of-turn).
@@ -2168,3 +2193,128 @@ User clicks "Validate" button
   WebSocket events stream exactly as above — validation_started through validation_complete
   Client handles events the same way regardless of trigger mode
 ```
+
+---
+
+## 16. Attached Files — Drag & Drop Context
+
+Users can drag files (from the Data Hub or Knowledge Base) into the chat input to give the AI direct access to specific documents or clinical trials. Attached files persist across **all future turns** in that conversation — the user attaches once, the AI remembers.
+
+---
+
+### What can be attached
+
+| Source | ID field | What it contains |
+|--------|----------|-----------------|
+| **Data Hub** (`MyTrialDataHub`) | `data_hub_ids` | Protocol drafts, CSRs, lab reports, any uploaded DOCX/PDF |
+| **Knowledge Base** (`KnowledgeBase`) | `kb_ids` | Reference documents, published papers, or ClinicalTrials.gov entries |
+
+---
+
+### How to send: add `data_hub_ids` / `kb_ids` to the chat action
+
+Include the IDs alongside the normal `my_trials_deliverables_send_chat` action. You may include them on the same message as the user's text, or on a dedicated "attach" message with an empty `message` string:
+
+```json
+{
+  "action": "my_trials_deliverables_send_chat",
+  "conversation_id": 123,
+  "message": "Please use these documents as context.",
+  "deliverable_id": 15,
+  "section_id": 27,
+  "data_hub_ids": [42],
+  "kb_ids": [15, 23]
+}
+```
+
+Both fields are **optional** and **additive** — they are merged with files already attached from previous turns. You don't need to re-send previously attached IDs.
+
+---
+
+### What the backend does on attach
+
+1. Fetches title, summary, file type from DB for each ID.
+2. Merges with any files already in the conversation scratchpad (`attached_files` key).
+3. Registers a `search_attached_file(ref, query)` tool on the orchestrator for this turn.
+4. Injects a summary of all attached files into the agent's dynamic instructions (file name, type, summary excerpt).
+5. After the turn, persists IDs to `Conversation.chat_metadata` as `attached_data_hub_ids` / `attached_kb_ids` (durable DB backup).
+
+**Overflow:** Max 10 files per conversation. When the limit is exceeded, the oldest files are evicted (FIFO).
+
+---
+
+### The `search_attached_file` tool
+
+When the orchestrator wants to look for specific content in an attached file, it calls `search_attached_file`:
+
+```
+tool call:  search_attached_file("dh:42", "what is the primary endpoint?")
+→ returns the top-N most relevant text chunks from that file (pgvector cosine similarity)
+```
+
+**On-demand embedding:** If the file has not been embedded before, the backend generates embeddings automatically (chunked pipeline: `text_to_embedding_items` → `embed_parallel`) before running the search. This only happens once per file — subsequent searches are instant.
+
+---
+
+### `AttachedFileInfo` object shape
+
+This is the object shape inside the `attached_files[]` array (from `conversation_history` and from Redis / DB):
+
+```json
+{
+  "ref": "dh:42",
+  "title": "Phase 2 Dose-Finding Study Report",
+  "file_type": "PDF",
+  "summary": "A randomized, double-blind study evaluating three dose levels...",
+  "source": "Data Hub",
+  "nct_id": null,
+  "phase": null,
+  "status": null
+}
+```
+
+For Knowledge Base clinical trials:
+
+```json
+{
+  "ref": "kb:15",
+  "title": "NCT04512345 — KEYNOTE-522",
+  "file_type": "Clinical Trial",
+  "summary": "Phase III study of pembrolizumab plus chemotherapy in TNBC...",
+  "source": "Knowledge Base",
+  "nct_id": "NCT04512345",
+  "phase": "Phase 3",
+  "status": "Completed"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `ref` | Stable identifier (`"dh:<id>"` or `"kb:<id>"`). Pass this to `search_attached_file`. |
+| `title` | Human-readable file or trial name — use as the label in the attached files panel |
+| `file_type` | `"PDF"`, `"DOCX"`, `"Clinical Trial"`, etc. — use for the icon/badge |
+| `source` | `"Data Hub"` or `"Knowledge Base"` |
+| `nct_id` | Non-null for ClinicalTrials.gov entries — link to `https://clinicaltrials.gov/study/{nct_id}` |
+| `phase` | Trial phase (Clinical Trial items only) |
+| `status` | Recruitment status (Clinical Trial items only) |
+
+---
+
+### Restoring attached files on reconnect / page load
+
+When `conversation_history` arrives from `my_trials_deliverables_get_chat_status`, check `attached_files[]`:
+
+```js
+socket.on('message', (msg) => {
+  if (msg.type === 'conversation_history') {
+    renderMessages(msg.messages);
+    if (msg.attached_files && msg.attached_files.length > 0) {
+      restoreAttachedFilesPanel(msg.attached_files);   // show chips / badges
+    }
+  }
+});
+```
+
+If `attached_files` is empty on a fresh REST `enter_chat` load but the conversation is known to have had files, they will arrive via the WebSocket `conversation_history` message instead — always wait for that before assuming no files are attached.
+
+**Redis TTL expiry (after 7 days):** The backend automatically falls back to the DB (`attached_data_hub_ids` / `attached_kb_ids` from `Conversation.chat_metadata`), rebuilds full metadata, and re-warms Redis before sending the `conversation_history` message. The frontend receives the same `attached_files[]` either way.

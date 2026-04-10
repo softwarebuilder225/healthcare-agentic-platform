@@ -141,16 +141,52 @@ async def handler(
                     buffered_events = await buffer.get_all()
 
                     # Also check for an active pipeline buffer (generate/validate)
+                    # and attached files rendering data
                     pipeline_events: list = []
+                    attached_files: list = []
                     try:
+                        import json as _json
                         meta = await cache.get_meta(form.conversation_id)
                         active_job_id = (meta or {}).get("active_pipeline_job_id", "")
                         if active_job_id:
                             from my_trials._util.pipeline_event_buffer import PipelineEventBuffer
                             pipeline_buffer = PipelineEventBuffer(redis, int(active_job_id))
                             pipeline_events = await pipeline_buffer.get_all()
+                        # Load attached files rendering data from Redis meta
+                        _af_raw = (meta or {}).get("attached_files", "[]")
+                        try:
+                            attached_files = _json.loads(_af_raw) if isinstance(_af_raw, str) else (_af_raw or [])
+                        except (_json.JSONDecodeError, TypeError):
+                            attached_files = []
+
+                        # DB fallback: if Redis has no attached_files but DB has IDs,
+                        # re-fetch rendering data and warm Redis meta.
+                        if not attached_files:
+                            try:
+                                from sqlalchemy import select as _sa_select
+                                from common.sqlalchemy_models.my_trials._agent.chat import Conversation as _Conv
+                                _conv_result = await db_t.execute(
+                                    _sa_select(_Conv.chat_metadata).where(_Conv.id == form.conversation_id)
+                                )
+                                _chat_meta = (_conv_result.scalar() or {})
+                                _db_dh_ids = _chat_meta.get("attached_data_hub_ids", [])
+                                _db_kb_ids = _chat_meta.get("attached_kb_ids", [])
+                                if _db_dh_ids or _db_kb_ids:
+                                    from my_trials._util.attached_files_service import AttachedFilesService
+                                    _afs = AttachedFilesService(db_t)
+                                    await _afs.load_from_db(_db_dh_ids or None, _db_kb_ids or None)
+                                    if _afs.has_files():
+                                        attached_files = _afs.get_scratchpad_data()
+                                        # Warm Redis meta so next refresh is fast
+                                        await cache.set_meta(
+                                            form.conversation_id,
+                                            attached_files=_json.dumps(attached_files),
+                                        )
+                            except Exception as _db_fallback_err:
+                                logger.debug("DB fallback for attached_files skipped: %s", _db_fallback_err)
+
                     except Exception as _pe:
-                        logger.debug("Pipeline buffer replay skipped: %s", _pe)
+                        logger.debug("Pipeline buffer / attached files replay skipped: %s", _pe)
 
                     await websocket_manager.send_message(connection_id, Message(
                         type="conversation_history",
@@ -158,7 +194,8 @@ async def handler(
                         conversation_id=form.conversation_id,
                         messages=cached_history.get("messages", []),
                         has_more=cached_history.get("has_more", False),
-                        stream_events=buffered_events + pipeline_events,  # chat + pipeline in-flight
+                        stream_events=buffered_events + pipeline_events,
+                        attached_files=attached_files,  # full rendering data for refresh
                     ))
                     logger.info(
                         "Sent conversation_history for %d: %d msgs, %d stream events, %d pipeline events",
