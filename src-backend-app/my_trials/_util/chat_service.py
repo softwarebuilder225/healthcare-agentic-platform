@@ -225,7 +225,8 @@ class ChatService:
                     "is_new": False,
                     "title": existing.title,
                     "status": existing.status.value if hasattr(existing.status, 'value') else existing.status,
-                    "message_count": existing.message_count
+                    "message_count": existing.message_count,
+                    "chat_metadata": existing.chat_metadata or {},
                 }
 
         # Resolve section identity and agent from section row
@@ -648,6 +649,8 @@ class ChatService:
             org_id=self.org_id,
         )
 
+        _scratchpad_ref = deps.scratchpad
+
         # Dynamic output token budgeting based on intent classification
         needs_specialist = query_intent.needs_specialist if query_intent else True
         output_budget = estimate_output_budget(
@@ -1063,8 +1066,41 @@ class ChatService:
                     scratchpad=deps.scratchpad,
                     user_message=message,
                     assistant_text=assistant_text,
+                    data_hub_ids=data_hub_ids,
+                    kb_ids=kb_ids,
                 )
             )
+
+            # Write full attached-files rendering data to Redis conversation meta.
+            # DB stores IDs-only (in _bg_persist_turn); Redis stores the full rendering
+            # payload (title, file_type, summary, etc.) so the frontend can render
+            # attached files on page refresh without a DB join.
+            # Accumulative: merges new files with previously cached ones (dedup by ref).
+            if deps.attached_files and deps.attached_files.has_files():
+                try:
+                    from common.cache.redis_config import get_redis_client
+                    from common.cache.conversation_cache import ConversationCache
+                    import json as _json
+                    _redis = await get_redis_client()
+                    if _redis:
+                        _cache = ConversationCache(_redis)
+                        # Load existing cached files and merge (dedup by ref key)
+                        _meta = await _cache.get_meta(conversation_id)
+                        _existing_raw = (_meta or {}).get("attached_files", "[]")
+                        try:
+                            _existing_files = _json.loads(_existing_raw) if isinstance(_existing_raw, str) else (_existing_raw or [])
+                        except (_json.JSONDecodeError, TypeError):
+                            _existing_files = []
+                        _existing_by_ref = {f.get("ref"): f for f in _existing_files if isinstance(f, dict)}
+                        for new_file in deps.attached_files.get_scratchpad_data():
+                            _existing_by_ref[new_file.get("ref")] = new_file
+                        _merged = list(_existing_by_ref.values())
+                        await _cache.set_meta(
+                            conversation_id,
+                            attached_files=_json.dumps(_merged),
+                        )
+                except Exception as _af_cache_err:
+                    logger.debug("Failed to cache attached_files in Redis meta: %s", _af_cache_err)
 
             yield {"type": "done", "content": "", "metadata": metadata_dict}
 
@@ -1129,6 +1165,9 @@ class ChatService:
                     event_buffer_key=None,  # Already cleared above
                     deliverable_id=self.deliverable_id,
                     section_id=conversation.section_id,
+                    scratchpad=_scratchpad_ref,
+                    data_hub_ids=data_hub_ids,
+                    kb_ids=kb_ids,
                 )
             )
 
@@ -1149,6 +1188,8 @@ class ChatService:
         scratchpad: Optional[Any] = None,
         user_message: Optional[str] = None,
         assistant_text: Optional[str] = None,
+        data_hub_ids: Optional[List[int]] = None,
+        kb_ids: Optional[List[int]] = None,
     ) -> None:
         """
         Background task: persist a completed turn to DB, then clean up Redis.
@@ -1199,6 +1240,27 @@ class ChatService:
                         update_values["total_tokens"] = (
                             Conversation.__table__.c.total_tokens + total_new_tokens
                         )
+
+                    # Merge attached file IDs into chat_metadata (accumulative across turns)
+                    if data_hub_ids or kb_ids:
+                        from sqlalchemy import text as _sa_text
+                        _conv_result = await db_session.execute(
+                            Conversation.__table__.select()
+                            .where(Conversation.__table__.c.id == conversation_id)
+                        )
+                        _conv_row = _conv_result.first()
+                        _existing_meta = dict(_conv_row.chat_metadata) if _conv_row and _conv_row.chat_metadata else {}
+
+                        # Merge: accumulate unique IDs (dedup via set)
+                        _existing_dh = set(_existing_meta.get("attached_data_hub_ids", []))
+                        _existing_kb = set(_existing_meta.get("attached_kb_ids", []))
+                        if data_hub_ids:
+                            _existing_dh.update(data_hub_ids)
+                        if kb_ids:
+                            _existing_kb.update(kb_ids)
+                        _existing_meta["attached_data_hub_ids"] = sorted(_existing_dh)
+                        _existing_meta["attached_kb_ids"] = sorted(_existing_kb)
+                        update_values["chat_metadata"] = _existing_meta
 
                     await db_session.execute(
                         Conversation.__table__.update()

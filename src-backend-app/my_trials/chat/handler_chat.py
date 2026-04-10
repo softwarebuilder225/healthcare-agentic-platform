@@ -213,7 +213,8 @@ async def handler_enter_chat(
                             "chat_status": existing.status.value,  # For frontend to block UI
                             "message_count": existing.message_count,
                             "messages": messages_data.get("messages", []),
-                            "has_more": messages_data.get("has_more", False)
+                            "has_more": messages_data.get("has_more", False),
+                            "chat_metadata": existing.chat_metadata or {},
                         }
                     )
         

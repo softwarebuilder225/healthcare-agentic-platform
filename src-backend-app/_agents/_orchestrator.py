@@ -207,9 +207,13 @@ async def create_orchestrator_with_config(
     has_new_files = bool(data_hub_ids or kb_ids)
     attached_files = AttachedFilesService(db_session)
 
-    # Load previously cached metadata from scratchpad (if any)
+    # Load previously cached metadata from scratchpad (if any).
+    # ScratchpadService.set() wraps non-dict values as {"value": <data>},
+    # so get() returns {"value": [...]} — unwrap before use.
     if scratchpad:
         stored_data = await scratchpad.get('attached_files')
+        if isinstance(stored_data, dict) and "value" in stored_data:
+            stored_data = stored_data["value"]
         if stored_data and isinstance(stored_data, list):
             attached_files.load_from_scratchpad_data(stored_data)
 
@@ -315,6 +319,15 @@ async def create_orchestrator_with_config(
         value = await ctx.deps.scratchpad.get(key)
         return {"key": key, "value": value}
 
+    # System-managed scratchpad keys — LLM cannot overwrite these.
+    _SYSTEM_SCRATCHPAD_KEYS = frozenset({
+        "attached_files",
+        "generation_job_id",
+        "generation_job_type",
+        "validation_job_id",
+        "trial_parameters",
+    })
+
     @agent.tool
     async def write_scratchpad(
         ctx: RunContext[OrchestratorDeps],
@@ -328,9 +341,14 @@ async def create_orchestrator_with_config(
         across conversation turns. Values persist for the entire conversation.
         Common keys: design_decisions, user_preferences, gathered_evidence,
         open_questions, current_plan, section_dependencies.
+
+        RESERVED keys (cannot be written): attached_files, generation_job_id,
+        generation_job_type, validation_job_id, trial_parameters.
         """
         if not ctx.deps.scratchpad:
             return "Scratchpad not available"
+        if key in _SYSTEM_SCRATCHPAD_KEYS:
+            return f"Key '{key}' is system-managed and cannot be overwritten."
         agent_id = ctx.deps.config.agent_type
         await ctx.deps.scratchpad.set(key, value, written_by=agent_id)
         return f"Saved '{key}' to working memory"
