@@ -51,6 +51,8 @@ async def run_section_generation_stage(
     *,
     job: "AgentJob",
     trial_id: int,
+    org_id: int,
+    user_id: int,
     plan: GenerationPlan,
     trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
@@ -58,6 +60,7 @@ async def run_section_generation_stage(
     db_type: str = "portal",
     kb_service: "KnowledgeBaseService",
     event_writer: "PipelineEventWriter",
+    connection_id: str = "",
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, DocumentSectionContent]:
     """
@@ -102,6 +105,8 @@ async def run_section_generation_stage(
             _run_one_section(
                 job=job,
                 trial_id=trial_id,
+                org_id=org_id,
+                user_id=user_id,
                 strategy=strategy,
                 section_ctx=section_ctx,
                 agent_type=agent_type,
@@ -109,6 +114,7 @@ async def run_section_generation_stage(
                 db_type=db_type,
                 kb_service=kb_service,
                 event_writer=event_writer,
+                connection_id=connection_id,
                 step_index=step_index,
                 user_answers=user_answers,
             )
@@ -164,6 +170,8 @@ async def _run_one_section(
     *,
     job: "AgentJob",
     trial_id: int,
+    org_id: int,
+    user_id: int,
     strategy: SectionStrategy,
     section_ctx: "SectionContext",
     agent_type: str,
@@ -171,6 +179,7 @@ async def _run_one_section(
     db_type: str,
     kb_service: "KnowledgeBaseService",
     event_writer: "PipelineEventWriter",
+    connection_id: str = "",
     step_index: int,
     user_answers: Optional[Dict[str, Any]] = None,
 ) -> Optional[tuple[str, DocumentSectionContent]]:
