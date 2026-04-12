@@ -95,7 +95,7 @@ Each finding must include:
 
 1. **Cite the exact guidance section** — every finding must reference the specific document, section number, and requirement from training knowledge. "ICH E6(R2) §6.4.1 requires that the protocol specify the primary endpoint" — not "per ICH guidelines"
 2. **Distinguish binding requirements from guidance** — 21 CFR provisions and ICH guidelines adopted by FDA/EMA are binding; guidance documents represent current thinking but allow alternative approaches if justified. State which category applies
-3. **Check the version** — if the document references a specific guidance version, verify it is the current version. Flag superseded references (e.g., ICH E6(R1) when R2 is current)
+3. **Check the version** — if the document references a specific guidance version, flag it as potentially superseded and recommend human verification. Do not assert a reference is current or outdated without retrieval — regulatory guidance is updated regularly. Use your training knowledge to identify references that are likely superseded (e.g., ICH E6(R1) when R2 is widely current), but label version currency assessments as "potentially superseded — verify against current agency publications"
 4. **Do not duplicate structural completeness findings** — if a section is entirely missing, that is a structural issue. Regulatory alignment checks assume the section exists and evaluate its content
 5. **Phase-appropriate expectations** — do not apply Phase 3 registration requirements to a Phase 1 study, but do flag if Phase 1 lacks elements expected for its phase
 6. **If checking only specific sections** (as directed by the planner), focus only on those sections

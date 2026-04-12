@@ -32,7 +32,7 @@ from common.sqlalchemy_models.my_trials._agent.enum import (
 )
 from common.sqlalchemy_models.my_trials._agent.generate import AgentJobStep
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
-from my_trials.generate.new_doc.doc_models import DocumentSectionContent
+from my_trials.generate.new_doc.doc_models import DocumentSectionContent, SubSection, Para
 
 if TYPE_CHECKING:
     from common.sqlalchemy_models.my_trials._agent.generate import AgentJob
@@ -223,9 +223,27 @@ async def _run_one_section(
         try:
             # ── copy_from_db path ──────────────────────────────────────────────
             if strategy.action == "copy_from_db":
+                import re as _re
+                content = section_ctx.content or ""
+                parts = _re.split(r"(?m)^#{1,3}\s+.+\n?", content)
+                headings = _re.findall(r"(?m)^#{1,3}\s+(.+)", content)
+
+                subsections: list[SubSection] = []
+                if parts[0].strip():
+                    subsections.append(SubSection(paragraphs=[Para(content=parts[0].strip())]))
+                for title, body in zip(headings, parts[1:]):
+                    body_text = body.strip()
+                    subsections.append(SubSection(
+                        title=title.strip(),
+                        paragraphs=[Para(content=body_text)] if body_text else [],
+                    ))
+                if not subsections and content:
+                    subsections = [SubSection(paragraphs=[Para(content=content)])]
+
                 section = DocumentSectionContent(
                     section_title=section_name,
                     section_name=section_name,
+                    subsections=subsections,
                 )
                 step.status = AgentJobStepStatus.COMPLETED
                 step.output_data = section.model_dump()

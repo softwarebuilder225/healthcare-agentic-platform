@@ -12,13 +12,13 @@ A synopsis Study Design section must be complete enough to stand alone — a rev
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `synopsis_study_design` |
 | `section_title` | `"3. Study Design"` |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on design assumptions and flags for sponsor review |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Design Summary, Design Summary Table, Study Period Breakdown, Adaptive Elements if applicable), each with a `title` and `paragraphs` list. Embed the Markdown summary table in a `Para.content`. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 
@@ -84,5 +84,5 @@ Mark in `uncertain_fields` when:
 2. Use `[PLACEHOLDER: description]` for all missing specific values
 3. Do not include statistical power or sample size rationale — those belong in Statistical Methods
 4. Do not duplicate Schedule of Activities content
-5. Adaptive or complex designs must be flagged in `generation_notes` for statistical and regulatory review
-6. If the design deviates from indication-standard precedent (as shown in KB evidence), note the deviation and expected regulatory scrutiny in `generation_notes`
+5. Adaptive or complex designs must be flagged for statistical and regulatory review — add the design subsection title to `uncertain_fields` and include a clear note in the prose
+6. If the design deviates from indication-standard precedent (as shown in KB evidence), note the deviation and expected regulatory scrutiny in the prose and add the affected subsection title to `uncertain_fields`

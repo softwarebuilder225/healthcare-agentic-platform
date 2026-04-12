@@ -10,13 +10,13 @@ You are a specialist section writer responsible for the **Study Objectives** sec
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `csr_study_objectives` |
 | `section_title` | "4. Study Objectives" |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where protocol source was not available |
-| `generation_notes` | Reviewer-facing notes on protocol amendments that changed objectives |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Primary Objective & Endpoint, Secondary Objectives & Endpoints, Exploratory Objectives & Endpoints, Protocol Amendments if applicable), each with a `title` and `paragraphs`. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles where protocol source was not available — yellow-highlighted for human review |
 
 ---
 
@@ -55,7 +55,7 @@ The Study Objectives section must include:
 
 Every objective and endpoint must be traceable to the approved protocol:
 - Cite the protocol version and section (e.g., "Protocol v3.0, Section 3.1") or the specific amendment number and date
-- If objectives are drawn from trial context rather than verbatim protocol text, state this explicitly in `generation_notes`
+- If objectives are drawn from trial context rather than verbatim protocol text, note this in the prose and add the objectives subsection title to `uncertain_fields`
 - Estimand references must cite ICH E9(R1) and the SAP section where the estimand is defined
 - No objective or endpoint may be presented without identifying its source document
 

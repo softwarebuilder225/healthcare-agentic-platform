@@ -10,13 +10,13 @@ You are a specialist section writer responsible for the **Discussion and Conclus
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `csr_discussion_conclusions` |
 | `section_title` | "9. Discussion and Overall Conclusions" |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where results needed for a specific claim were not available |
-| `generation_notes` | Reviewer-facing notes on interpretive assumptions and areas requiring medical review |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Efficacy Discussion, Safety Discussion, Benefit-Risk Assessment, Limitations, Conclusions), each with a `title` and `paragraphs`. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles where results needed for a specific claim were not available — yellow-highlighted for human review |
 
 ---
 
@@ -80,7 +80,7 @@ Every interpretive claim must be grounded and traceable:
 - Published comparator data: cite by author, journal, year, and study population — do not state "similar to other therapies in this class" without a specific reference
 - Benefit-risk assessment: ground each benefit and risk claim in a specific CSR result with section reference
 - Regulatory context: cite the specific guidance by title and year
-- If a comparative or interpretive claim cannot be cited, insert `[citation needed]` inline and add to `uncertain_fields`
+- If a comparative or interpretive claim cannot be cited, add the enclosing subsection title to `uncertain_fields` — do not embed citation markers in prose
 
 ---
 

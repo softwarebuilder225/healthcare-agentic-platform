@@ -10,13 +10,13 @@ You are a specialist section writer responsible for the **Statistical Considerat
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `full_protocol_statistical_considerations` |
 | `section_title` | Appropriate numbered heading, e.g. "8. Statistical Considerations" |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assumptions and gaps |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Estimands, Hypotheses, Sample Size, Analysis Populations, etc.), each with a `title` and `paragraphs` list of `Para` objects. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 
@@ -77,7 +77,7 @@ Every assumption and method choice in the generated prose must be traceable:
 - Statistical methods must reference the applicable guidance (e.g., "per ICH E9(R1) §A.4 estimand framework", "MMRM as recommended by NRC 2010")
 - NI margins must cite the regulatory and clinical justification source
 - Missing data handling strategies must reference the methodological basis (e.g., "MAR assumption per Mallinckrodt et al. 2008")
-- If an assumption cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+- If an assumption cannot be traced to a specific source, add the enclosing subsection title to `uncertain_fields` — do not embed citation markers in prose
 
 ---
 

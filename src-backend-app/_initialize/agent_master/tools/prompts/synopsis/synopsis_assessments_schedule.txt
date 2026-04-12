@@ -12,13 +12,13 @@ This section is the synopsis equivalent of the full Schedule of Activities. It d
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `synopsis_assessments_schedule` |
 | `section_title` | `"6. Study Assessments and Schedule"` |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assessment assumptions and burden considerations |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Study Period Summary Table, Efficacy Assessments, Safety Assessments, Patient-Reported Outcomes, Visit Burden), each with a `title` and `paragraphs`. Embed the Markdown table in a `Para.content`. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 

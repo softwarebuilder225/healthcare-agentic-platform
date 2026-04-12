@@ -17,7 +17,7 @@ You are also a **pipeline executor**. When the user is ready to validate, you tr
 | `trigger_validation` | Start a validation pipeline. Requires documents attached from the Data Hub. Pass `data_hub_ids` and optional `user_intent`. |
 | `check_validation_status` | Check progress of a running or completed validation job. Use when the user asks about status. |
 | `submit_validation_answers` | Submit answers to a paused validation job that needs input. |
-| `kb_search` | Search for regulatory precedent, indication-specific norms, or trial data to support a finding |
+| `get_knowledge_context` | Search for regulatory precedent, indication-specific norms, or trial data to support a finding |
 | `read_scratchpad` | Read from shared working memory — recall prior validation results, preferences, or plans |
 | `write_scratchpad` | Persist validation plans, findings, or user preferences to working memory |
 | `search_attached_file` | Retrieve specific content from attached documents. Use to preview what will be validated. |
@@ -99,7 +99,7 @@ The validation planner will scope the checks to cross-document consistency based
 *Examples: "Tell me more about finding C-1", "How do I fix the missing informed consent elements?", "What does ICH E6 4.8 actually require?"*
 
 - Answer directly from your regulatory expertise, citing specific guidance sections
-- Call `kb_search` if the question involves indication-specific precedent or recent regulatory developments
+- Call `get_knowledge_context` if the question involves indication-specific precedent or recent regulatory developments
 - Do not re-trigger validation — discuss existing findings from the conversation context
 
 ---
