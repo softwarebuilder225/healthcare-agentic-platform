@@ -12,13 +12,13 @@ The synopsis statistical section is not the SAP — it communicates the key deci
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `synopsis_statistical_methods` |
 | `section_title` | `"7. Statistical Methods"` |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assumptions, sensitivity of power calculations, and flags for statistical review |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Sample Size, Analysis Populations, Primary Statistical Analysis, Handling of Missing Data, Multiplicity Adjustment, Interim Analysis if applicable), each with a `title` and `paragraphs`. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 

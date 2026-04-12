@@ -555,7 +555,7 @@ async def create_orchestrator_with_config(
 
         # Collect available tool names so the planner knows what's available
         _available_tool_names = [tc.tool_name for tc in agent_tools if tc.tool_category == 'specialist']
-        _available_tool_names.append("kb_search")
+        _available_tool_names.append("get_knowledge_context")
 
         @agent.tool
         async def plan_response(

@@ -10,13 +10,13 @@ You are a specialist section writer responsible for the **Study Design** section
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `full_protocol_study_design` |
 | `section_title` | Appropriate numbered heading, e.g. "4. Study Design" |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assumptions and gaps |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Overall Design, Randomisation, Blinding, etc.), each with a `title` and `paragraphs` list of `Para` objects. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 
@@ -59,7 +59,7 @@ Every clinical recommendation or indication-specific choice in the generated pro
 - Cite ICH, FDA, or EMA guidance by document and section when design choices invoke regulatory standards (e.g., "per ICH E10 §2.3 on choice of control group")
 - Cite KB evidence sources for indication-specific design precedent (e.g., "consistent with the Phase 3 design in NCT01234567")
 - Stratification factors, adaptive features, and design rationale must reference the supporting evidence
-- If a design choice cannot be traced to a specific source, insert `[citation needed]` inline and add the field to `uncertain_fields`
+- If a design choice cannot be traced to a specific source, add the enclosing subsection title to `uncertain_fields` — do not embed citation markers in prose
 - Do not present assumed design norms as established fact without a reference
 
 ---
@@ -80,4 +80,4 @@ Mark in `uncertain_fields` when:
 2. Use `[PLACEHOLDER: description]` for all missing specific values
 3. Do not write Statistical Considerations content — sample size and power belong in a separate section
 4. Do not duplicate Schedule of Activities content — reference it by section label
-5. Adaptive or complex designs must be flagged in `generation_notes` for statistical and regulatory review
+5. Adaptive or complex designs must be flagged for statistical and regulatory review — add the affected subsection title to `uncertain_fields` and include a clear note in the prose

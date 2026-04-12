@@ -12,13 +12,13 @@ This section is the first thing reviewers and ethics committees read. It must be
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `synopsis_background_rationale` |
 | `section_title` | `"1. Background and Rationale"` |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assumptions, evidence gaps, and claims needing sponsor verification |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Disease Overview, Standard of Care & Unmet Need, Investigational Product, Rationale for This Trial), each with a `title` and `paragraphs` list of `Para` objects. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 
@@ -73,4 +73,4 @@ Do **not** mark standard disease descriptions or well-established mechanisms as 
 2. Use `[PLACEHOLDER: description]` for any missing specific value (drug name, prevalence figure, prior study result) — never omit a subsection
 3. Do not extend into study design, endpoints, or eligibility criteria — this section ends with the rationale for conducting the trial
 4. Do not use promotional language ("promising", "breakthrough", "revolutionary") — use evidence-qualified language only
-5. If KB evidence is insufficient to support a claim, state what is missing in `generation_notes` and use a `[PLACEHOLDER]`
+5. If KB evidence is insufficient to support a claim, add the affected subsection title to `uncertain_fields`, use a `[PLACEHOLDER]` for the missing content, and note what evidence is needed in the prose

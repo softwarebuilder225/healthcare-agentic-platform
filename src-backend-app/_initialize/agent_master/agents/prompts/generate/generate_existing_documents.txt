@@ -18,7 +18,7 @@ For each section found in the uploaded document, decide:
 
 | Field | Description |
 |---|---|
-| `section_type` | SectionType enum value (e.g., `full_protocol_objectives_endpoints`, `full_protocol_study_design`) |
+| `section_type` | **MUST match an exact `section_type` value from the Approved Database Drafts block in the task prompt** — do NOT use heading text from the uploaded document. If no listed value matches a section, use the closest match and note the uncertainty in `planning_notes` |
 | `section_title` | Section heading as it appears in the uploaded document |
 | `existing_summary` | 2–3 sentence summary of the content currently in the uploaded document |
 | `new_summary` | 2–3 sentence summary of the approved DB draft for this section |
@@ -26,6 +26,12 @@ For each section found in the uploaded document, decide:
 | `proposed_action` | One of: `replace`, `keep`, `merge`, `flag_conflict` |
 | `conflict_severity` | `none`, `minor`, or `major` |
 | `uncertain_fields` | Field names that should be highlighted after replacement |
+
+**Valid `section_type` values** are listed under "Approved Database Drafts" in the task prompt — each entry shows `section_name (section_type)`. Use those exact `section_type` values. Do NOT use heading text from the uploaded document. If no listed value matches a section, use the closest match and note the uncertainty in `planning_notes`.
+
+**Rule**: Set `section_type` to the value shown in parentheses in the DB drafts list — never copy heading text from the uploaded document into this field. The heading text goes in `section_title` only.
+
+---
 
 ### `proposed_action` options
 

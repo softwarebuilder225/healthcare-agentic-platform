@@ -143,6 +143,12 @@ python src-backend-app/_initialize/agent_models/handler_initialize_agent_models.
 python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
 ```
 
+## Prompt Conventions
+
+- **Never hardcode dynamic values in static prompt files.** Section types, tool names, enum values, and any other data that is defined in the DB or code must be injected at runtime into the task prompt (the per-call user message), not baked into the system prompt `.txt` file. Static prompt files describe *rules and structure*; runtime prompt builders (e.g. `_build_existing_doc_prompt`) inject the actual values from live data.
+- **Section type identifiers come from `section_contexts` at call time.** The valid `section_type` values for a given document are derived from the `SectionContext` list passed to the planning function — never listed statically. This applies to `generate_existing_documents.txt` and any future planner prompts.
+- **Tool names in prompts must match registered names.** The KB search tool is registered as `get_knowledge_context` (not `kb_search`). Always verify the registered name in `_agents/_orchestrator.py` before writing it in a prompt file.
+
 ## Coding Conventions
 
 - No backward-compatibility hacks or legacy re-exports. Clean imports pointing to the defining module.
