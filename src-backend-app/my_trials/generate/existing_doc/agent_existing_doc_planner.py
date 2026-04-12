@@ -44,12 +44,15 @@ async def run_existing_doc_planning_stage(
     *,
     job: "AgentJob",
     trial_id: int,
+    org_id: int,
+    user_id: int,
     trial_info: "TrialInfo",
     section_contexts: List["SectionContext"],
     uploaded_s3_key: str,
     db: AsyncSession,
     kb_service: "KnowledgeBaseService",
     event_writer,
+    connection_id: str = "",
 ) -> ExistingDocPlan:
     """
     Extract uploaded-doc section text, compare with DB drafts, produce plan.
@@ -177,9 +180,13 @@ def _build_existing_doc_prompt(
     uploaded_doc_text: str,
 ) -> str:
     db_summaries = "\n".join(
-        f"\n### {sc.section_name} ({sc.section_type})\n{_summarise_section_content(sc.content) if sc.content else '(empty)'}"
+        f"\n### {sc.section_name} ({sc.section_type.value})\n{_summarise_section_content(sc.content) if sc.content else '(empty)'}"
         for sc in section_contexts
     ) or "(no approved sections found in database)"
+
+    valid_section_types = ", ".join(
+        f"`{sc.section_type.value}`" for sc in section_contexts
+    ) or "(none)"
 
     return f"""You are a medical-writing expert performing a surgical document review.
 
@@ -190,6 +197,11 @@ def _build_existing_doc_prompt(
 {uploaded_doc_text[:8000]}
 
 ## Approved Database Drafts
+Each entry is listed as: Section Name (section_type_value)
+Use the exact `section_type` value shown in parentheses when filling ProposedReplacement.section_type.
+
+Valid section_type values for this document: {valid_section_types}
+
 {db_summaries}
 
 ## Task
@@ -197,6 +209,8 @@ Compare each section in the uploaded document against the approved database draf
 Produce an ExistingDocPlan with:
 
 1. One ProposedReplacement per section:
+   - section_type: MUST be one of the valid values listed above — never use uploaded-doc heading text
+   - section_title: heading as it appears in the uploaded document
    - proposed_action: replace / keep / merge / flag_conflict
    - existing_summary: 2-3 sentence summary of uploaded content
    - new_summary: 2-3 sentence summary of DB draft

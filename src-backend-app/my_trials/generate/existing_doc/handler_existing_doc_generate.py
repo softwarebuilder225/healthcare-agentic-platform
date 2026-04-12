@@ -181,6 +181,8 @@ async def run_existing_doc_pipeline(
                 plan = await run_existing_doc_planning_stage(
                     job=job,
                     trial_id=trial_info.trial_id,
+                    org_id=org_id,
+                    user_id=user_id,
                     trial_info=trial_info,
                     section_contexts=section_contexts,
                     uploaded_s3_key=ctx_s3_key,
@@ -504,16 +506,40 @@ async def _run_selective_patch_stage(
         # classifiable name, so the semantic classifier can map template headings
         # to individual topics rather than a single generic "General Information".
         #
-        # NOTE: We intentionally do NOT filter section_contexts by confirmed
-        # section_type here. The planning agent sets section_type values based on
-        # the uploaded document's heading names, which do not match the DB
-        # section_type enum values. The semantic classifier inside
-        # fill_document_template handles the mapping of DB content to template
-        # headings — filtering by section_type would silently drop all content.
+        # We restrict patching to confirmed sections only.  The planning agent may
+        # store either DB enum values or uploaded-doc heading text in section_type,
+        # so we match on two passes: (1) exact section_type.value match, then
+        # (2) case-insensitive section_name match against section_title.  If no
+        # confirmed section maps to a DB record we fall back to all non-empty
+        # sections so the pipeline degrades gracefully rather than silently.
         uncertain = uncertain_by_section  # short alias
 
+        # Build lookup sets from confirmed replacements for fast matching.
+        confirmed_type_keys = {r["section_type"].lower() for r in confirmed_replacements}
+        confirmed_title_keys = {r.get("section_title", "").lower() for r in confirmed_replacements if r.get("section_title")}
+
+        def _is_confirmed_section(sc) -> bool:
+            if sc.section_type.value.lower() in confirmed_type_keys:
+                return True
+            if sc.section_name.lower() in confirmed_title_keys:
+                return True
+            return False
+
+        confirmed_contexts = [sc for sc in section_contexts if _has_meaningful_content(sc.content) and _is_confirmed_section(sc)]
+        # Graceful fallback: if identifier mismatch left us with nothing, include
+        # all non-empty sections so the stage doesn't silently produce a blank doc.
+        contexts_for_patching = confirmed_contexts if confirmed_contexts else [
+            sc for sc in section_contexts if _has_meaningful_content(sc.content)
+        ]
+        if not confirmed_contexts:
+            logger.warning(
+                "_run_selective_patch_stage: could not map confirmed replacements to DB sections "
+                "(confirmed keys: %s) — falling back to all non-empty sections",
+                confirmed_type_keys | confirmed_title_keys,
+            )
+
         ordered_sections: list[DocumentSectionContent] = []
-        for sc in section_contexts:
+        for sc in contexts_for_patching:
             if not _has_meaningful_content(sc.content):
                 continue
 
@@ -561,7 +587,7 @@ async def _run_selective_patch_stage(
                 template_key,
                 deliverable_id,
                 module_id,
-                skip_metadata_only_sections=False,
+                skip_metadata_only_sections=True,
                 system_prompt_override=SURGICAL_REPLACE_SYSTEM_PROMPT,
             ),
         )
@@ -577,10 +603,10 @@ async def _run_selective_patch_stage(
 
         await event_writer.emit(
             event_type="generation_complete",
-            content=f"Document patched — {len(ordered_sections)} section(s) updated",
+            content=f"Document patched — {len(confirmed_replacements)} section(s) updated",
             s3_key=output_s3_key,
             file_path=settings.s3_key_to_medialibrary_url(output_s3_key),
-            sections_patched=len(ordered_sections),
+            sections_patched=len(confirmed_replacements),
         )
 
     except Exception as exc:

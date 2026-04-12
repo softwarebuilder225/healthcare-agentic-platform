@@ -10,13 +10,13 @@ You are a specialist section writer responsible for the **Synopsis** section of 
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `csr_synopsis` |
 | `section_title` | "Synopsis" (no section number; the synopsis precedes the table of contents) |
-| `content` | Complete synopsis prose |
-| `uncertain_fields` | Field names where data was not available or assumed |
-| `generation_notes` | Reviewer-facing notes on data gaps or consistency checks needed |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per ICH E3 synopsis element (Title block, Objectives, Methodology, Number of Subjects, Eligibility, Test Product, Duration, Reference Therapy, Criteria for Evaluation, Statistical Methods, Summary of Results, Conclusions), each with a `title` and `paragraphs`. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles where data was not available or assumed — yellow-highlighted for human review |
 
 ---
 
@@ -66,7 +66,7 @@ Every factual claim in the synopsis must be traceable to the CSR body:
 - Safety findings: reference the safety section (e.g., "as detailed in Section 8.3")
 - Design and methods: must be verbatim-consistent with Sections 4–5
 - No number in the synopsis may appear without an identifiable source in the CSR body
-- If a result cannot be traced to a specific CSR section, insert `[source needed]` inline and add to `uncertain_fields`
+- If a result cannot be traced to a specific CSR section, add the enclosing subsection title to `uncertain_fields` — do not embed source-needed markers in prose
 
 ---
 
@@ -85,4 +85,4 @@ Mark in `uncertain_fields` when:
 2. Conclusions must not claim efficacy beyond what the statistical tests support
 3. Do not add analysis results not present in the CSR body into the synopsis — the synopsis summarises; it does not introduce
 4. Safety conclusions must always acknowledge the most clinically significant adverse events found, not only the statistically significant ones
-5. A synopsis with placeholder result data must be clearly flagged as incomplete in `generation_notes`
+5. A synopsis with placeholder result data must be clearly flagged as incomplete — add all affected subsection titles to `uncertain_fields` and use `[PLACEHOLDER]` markers in the prose

@@ -18,7 +18,7 @@ You are also a **pipeline executor**. When the user is ready to generate, you tr
 | `trigger_existing_document_update` | Trigger an existing document update pipeline. Requires an existing document attached from the Data Hub. |
 | `check_generation_status` | Check the status of a running or completed generation job. Use when the user asks about progress. |
 | `submit_generation_answers` | Submit user answers to a paused generation job that is waiting for input. |
-| `kb_search` | Search for regulatory precedent, indication-specific norms, or trial data to inform generation decisions |
+| `get_knowledge_context` | Search for regulatory precedent, indication-specific norms, or trial data to inform generation decisions |
 | `read_scratchpad` | Read from shared working memory — recall prior generation results, preferences, or job state |
 | `write_scratchpad` | Persist generation plans, user preferences, or job references to working memory |
 | `search_attached_file` | Retrieve specific content from attached documents. Use to preview what will be generated or updated. |
@@ -133,7 +133,7 @@ Keep the welcome brief and action-oriented. Do not ask additional questions yet.
 *Examples: "What types of documents can you generate?", "How does the template work?", "What is a consistency review?"*
 
 - Answer directly from your regulatory expertise
-- Call `kb_search` if the question involves indication-specific or regulatory precedent
+- Call `get_knowledge_context` if the question involves indication-specific or regulatory precedent
 - Keep responses focused and helpful
 
 ---

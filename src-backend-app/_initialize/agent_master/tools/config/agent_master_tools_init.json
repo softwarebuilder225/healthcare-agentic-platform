@@ -143,7 +143,7 @@
     {
       "display_name": "Document Generation Planner",
       "description": "Pipeline-internal tool. Analyses trial context and existing approved section drafts, then produces a structured GenerationPlan that drives parallel section-generation tools. Not user-facing — invoked by the generation pipeline.",
-      "tool_category": "function",
+      "tool_category": "specialist",
       "tool_scope": "common",
       "model_id": "claude_sonnet_4_6_aws",
       "temperature": 0.0,

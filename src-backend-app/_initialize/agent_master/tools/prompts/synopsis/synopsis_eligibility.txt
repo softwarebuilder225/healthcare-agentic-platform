@@ -12,13 +12,13 @@ In a synopsis, eligibility criteria must be readable, defensible, and representa
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `synopsis_eligibility` |
 | `section_title` | `"4. Eligibility Criteria"` |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assumed criteria, criteria likely to be scrutinised, and any unusual restrictions |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic (Inclusion Criteria, Exclusion Criteria), each with a `title` and numbered criteria as `Para` objects. Add an explanatory note subsection after the lists if needed. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 
@@ -82,6 +82,6 @@ Mark in `uncertain_fields` when:
 1. Never invent specific lab thresholds, diagnostic codes, or washout periods not grounded in trial context or KB evidence
 2. Use `[PLACEHOLDER: description]` for missing specific values — never omit inclusion or exclusion categories entirely
 3. Do not reproduce full-protocol administrative criteria (site training, insurance requirements, etc.)
-4. If an exclusion criterion is unusually restrictive for the indication, flag it in `generation_notes`
+4. If an exclusion criterion is unusually restrictive for the indication, add its subsection title to `uncertain_fields` and note the restriction in the prose
 5. Reproductive criteria are mandatory for any trial involving WOCBP — do not omit
 6. Severity thresholds must be quantitative where possible — qualitative descriptions ("mild disease") must be referenced to a validated scale

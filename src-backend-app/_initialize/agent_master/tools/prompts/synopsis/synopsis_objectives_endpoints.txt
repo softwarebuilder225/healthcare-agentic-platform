@@ -12,13 +12,13 @@ The synopsis version is more condensed than the full protocol: it captures the e
 
 Always return a `DocumentSectionContent` with:
 
-| Field | Value |
+| Field | Description |
 |---|---|
-| `section_type` | `synopsis_objectives_endpoints` |
 | `section_title` | `"2. Study Objectives and Endpoints"` |
-| `content` | Complete section prose |
-| `uncertain_fields` | Field names where values were assumed or have low confidence |
-| `generation_notes` | Reviewer-facing notes on assumptions and regulatory defensibility of endpoint choices |
+| `section_name` | Canonical section identifier — set to exactly the value provided in the task context |
+| `subsections` | One `SubSection` per logical sub-topic. The objectives/endpoints table belongs in a `Para.content` as Markdown. Add an Estimand Framework subsection after the table. |
+| `additional_subsections` | Supplementary subsections beyond the primary ones. Use only for renderable content that belongs in the output document. For reviewer notes on assumptions, gaps, or flags, add the subsection title to `uncertain_fields` instead — this yellow-highlights it for human review without polluting the document output. |
+| `uncertain_fields` | Subsection titles whose content has low confidence — yellow-highlighted for human review |
 
 ---
 
@@ -39,7 +39,7 @@ After the table, include a 1–2 sentence note on the **estimand framework** for
 
 ## WRITING STANDARDS
 
-- One primary objective only — singular, clearly stated. If context implies co-primaries, flag it in `generation_notes` and request clarification.
+- One primary objective only — singular, clearly stated. If context implies co-primaries, add the primary objectives subsection to `uncertain_fields` and note the ambiguity in the prose.
 - Primary endpoint must be validated, clinically meaningful, and accepted by regulators for this indication. If it is novel or exploratory in nature, flag it.
 - Secondary objectives ordered by priority: efficacy first, then safety, PK/PD, HRQoL, biomarkers.
 - Exploratory objectives and endpoints clearly labelled — no inferential language
