@@ -1076,29 +1076,24 @@ class ChatService:
             # payload (title, file_type, summary, etc.) so the frontend can render
             # attached files on page refresh without a DB join.
             # Accumulative: merges new files with previously cached ones (dedup by ref).
-            if deps.attached_files and deps.attached_files.has_files():
+            if deps.attached_files and deps.attached_files.has_files() and _cache_ref is not None:
                 try:
-                    from common.cache.redis_config import get_redis_client
-                    from common.cache.conversation_cache import ConversationCache
                     import json as _json
-                    _redis = await get_redis_client()
-                    if _redis:
-                        _cache = ConversationCache(_redis)
-                        # Load existing cached files and merge (dedup by ref key)
-                        _meta = await _cache.get_meta(conversation_id)
-                        _existing_raw = (_meta or {}).get("attached_files", "[]")
-                        try:
-                            _existing_files = _json.loads(_existing_raw) if isinstance(_existing_raw, str) else (_existing_raw or [])
-                        except (_json.JSONDecodeError, TypeError):
-                            _existing_files = []
-                        _existing_by_ref = {f.get("ref"): f for f in _existing_files if isinstance(f, dict)}
-                        for new_file in deps.attached_files.get_scratchpad_data():
-                            _existing_by_ref[new_file.get("ref")] = new_file
-                        _merged = list(_existing_by_ref.values())
-                        await _cache.set_meta(
-                            conversation_id,
-                            attached_files=_json.dumps(_merged),
-                        )
+                    # Load existing cached files and merge (dedup by ref key)
+                    _meta = await _cache_ref.get_meta(conversation_id)
+                    _existing_raw = (_meta or {}).get("attached_files", "[]")
+                    try:
+                        _existing_files = _json.loads(_existing_raw) if isinstance(_existing_raw, str) else (_existing_raw or [])
+                    except (_json.JSONDecodeError, TypeError):
+                        _existing_files = []
+                    _existing_by_ref = {f.get("ref"): f for f in _existing_files if isinstance(f, dict)}
+                    for new_file in deps.attached_files.get_scratchpad_data():
+                        _existing_by_ref[new_file.get("ref")] = new_file
+                    _merged = list(_existing_by_ref.values())
+                    await _cache_ref.set_meta(
+                        conversation_id,
+                        attached_files=_json.dumps(_merged),
+                    )
                 except Exception as _af_cache_err:
                     logger.debug("Failed to cache attached_files in Redis meta: %s", _af_cache_err)
 
