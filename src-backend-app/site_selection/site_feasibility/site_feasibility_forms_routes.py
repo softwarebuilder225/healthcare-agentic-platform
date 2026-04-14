@@ -325,7 +325,7 @@ async def add_feasibility_form_sent(
     form_data.user_id = user_context["user_id"]
     form_data.org_id = user_context["active_org_id"]
 
-    return await add_feasibility_form_sent_handler(form_data, db_t)
+    return await add_feasibility_form_sent_handler(form_data, db_t, db_m)
 
 
 # ------------------------------------------------
@@ -415,7 +415,7 @@ async def delete_feasibility_form_sent(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await delete_feasibility_form_sent_handler(form, db_t)
+    return await delete_feasibility_form_sent_handler(form, db_t, db_m)
 
 
 # ------------------------------------------------
@@ -463,7 +463,7 @@ async def add_feasibility_form_response(
         module_id=module_id,
         sent_id=sent_id,
     )
-    return await add_feasibility_form_response_handler(validated_form, db_t)
+    return await add_feasibility_form_response_handler(validated_form, db_t, db_m)
 
 
 @site_feasibility_forms_router.patch("/feasibility/form/response/{trial_id}/{module_id}/{sent_id}/update")
@@ -485,7 +485,7 @@ async def update_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await update_feasibility_form_response_handler(validated_form, db_t)
+    return await update_feasibility_form_response_handler(validated_form, db_t, db_m)
 
 
 @site_feasibility_forms_router.put("/feasibility/form/response/{trial_id}/{module_id}/{sent_id}/edit")
@@ -507,7 +507,7 @@ async def edit_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await edit_feasibility_form_response_handler(validated_form, db_t)
+    return await edit_feasibility_form_response_handler(validated_form, db_t, db_m)
 
 
 @site_feasibility_forms_router.delete("/feasibility/form/response/delete/{sent_id}")
@@ -523,4 +523,4 @@ async def delete_feasibility_form_response(
         user_id=user_context["user_id"],
         org_id=user_context.get("active_org_id"),
     )
-    return await delete_feasibility_form_response_handler(form, db_t)
+    return await delete_feasibility_form_response_handler(form, db_t, db_m)

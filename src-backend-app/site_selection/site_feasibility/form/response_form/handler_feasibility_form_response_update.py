@@ -2,17 +2,22 @@ import logging
 from typing import Any, Dict, List, Optional, Set
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import ResponseStatus, StandardResponse
 from common.sqlalchemy_models.my_trials._main.enum import AccessLevel
 from common.permissions.permission_checker import PermissionChecker
+from common.sqlalchemy_models.my_trials.site_selection.enum import PriorityType
 from common.sqlalchemy_models.my_trials.site_selection.feasibility import (
 	FeasibilityFormQuestion,
 	FeasibilityFormResponse,
 	FeasibilityFormSent,
+	FeasibilityFormTrial,
 )
+from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import SiteSelectionActivity
+from common.sqlalchemy_models.user.org import Organization
+from common.sqlalchemy_models.user.user import User
 from common.utils.pydantic_validators import strip_required_string, strip_optional_string
 
 
@@ -61,11 +66,11 @@ class UpdateFeasibilityFormResponseRequest(BaseModel):
 	responses: List[FeasibilityFormResponsePatchInput] = Field(..., description="Responses to upsert")
 
 
-async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
+async def handler(form: UpdateFeasibilityFormResponseForm, portal_session: DBSession, website_session: DBSession):
 	"""Upsert a subset of feasibility form responses for a sent record."""
 	try:
 		# ── Permission check ─────────────────────────────────────────────
-		checker = PermissionChecker(db)
+		checker = PermissionChecker(portal_session)
 		has_access, _ = await checker.check_module_access(
 			user_id=form.user_id,
 			org_id=form.org_id,
@@ -83,7 +88,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 			FeasibilityFormSent.id == form.sent_id,
 			FeasibilityFormSent.response_org_id == form.org_id,
 		)
-		sent_res = await db.execute(sent_stmt)
+		sent_res = await portal_session.execute(sent_stmt)
 		sent_row = sent_res.scalar_one_or_none()
 		if not sent_row:
 			return StandardResponse(
@@ -103,7 +108,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 
 		# Validate question ids exist
 		q_stmt = select(FeasibilityFormQuestion.id).where(FeasibilityFormQuestion.id.in_(question_ids))
-		q_res = await db.execute(q_stmt)
+		q_res = await portal_session.execute(q_stmt)
 		found = {str(r[0]) for r in q_res.all()}
 		missing = sorted([qid for qid in question_ids if str(qid) not in found])
 		if missing:
@@ -119,7 +124,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 			FeasibilityFormResponse.question_id.in_(question_ids),
 		)
 		existing_stmt = select(FeasibilityFormResponse).where(filters)
-		existing_res = await db.execute(existing_stmt)
+		existing_res = await portal_session.execute(existing_stmt)
 		existing_rows = existing_res.scalars().all()
 		existing_by_qid: Dict[str, FeasibilityFormResponse] = {str(r.question_id): r for r in existing_rows}
 
@@ -141,7 +146,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 					created_by=form.user_id,
 					updated_by=form.user_id,
 				)
-				db.add(row)
+				portal_session.add(row)
 				created_count += 1
 			else:
 				# PATCH semantics: only overwrite provided fields
@@ -155,7 +160,47 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 					existing.updated_by = form.user_id
 				updated_count += 1
 
-		await db.commit()
+		# ── Create activity record ────────────────────────────────────────
+		ss_id = sent_row.site_selection_site_id
+		if ss_id:
+			form_title_stmt = select(FeasibilityFormTrial.title).where(
+				FeasibilityFormTrial.form_uq_id == sent_row.form_uq_id,
+			)
+			form_title_res = await portal_session.execute(form_title_stmt)
+			form_title = form_title_res.scalar_one_or_none() or sent_row.form_uq_id
+
+			org_name_stmt = select(Organization.name).where(Organization.id == form.org_id)
+			org_name_res = await website_session.execute(org_name_stmt)
+			org_name = org_name_res.scalar_one_or_none() or f"Org {form.org_id}"
+
+			user_name_stmt = select(User.name).where(User.id == form.user_id)
+			user_name_res = await website_session.execute(user_name_stmt)
+			user_name = user_name_res.scalar_one_or_none() or f"User {form.user_id}"
+
+			activity = SiteSelectionActivity(
+				site_selection_site_id=ss_id,
+				activity_type="update_feasibility_form_response",
+				activity_detail=f"Updated feasibility form responses: {form_title} by {user_name} ({org_name})",
+				activity_info={
+					"feasibility_form_id": sent_row.form_uq_id,
+					"feasibility_form_name": form_title,
+					"site_selection_id": sent_row.module_id,
+					"response_org_id": form.org_id,
+					"response_org_name": org_name,
+					"updated_by_user_id": form.user_id,
+					"updated_by_user_name": user_name,
+					"created_count": created_count,
+					"updated_count": updated_count,
+				},
+				priority=PriorityType.MEDIUM,
+				tags=[],
+				notes=None,
+				created_by=form.user_id,
+				updated_by=form.user_id,
+			)
+			portal_session.add(activity)
+
+		await portal_session.commit()
 
 		return StandardResponse(
 			status=ResponseStatus.SUCCESS,
@@ -165,7 +210,7 @@ async def handler(form: UpdateFeasibilityFormResponseForm, db: DBSession):
 
 	except Exception as e:
 		logger.error(f"Error updating feasibility form responses: {str(e)}", exc_info=True)
-		await db.rollback()
+		await portal_session.rollback()
 		return StandardResponse(
 			status=ResponseStatus.ERROR,
 			message=f"Error updating feasibility form responses: {str(e)}",
