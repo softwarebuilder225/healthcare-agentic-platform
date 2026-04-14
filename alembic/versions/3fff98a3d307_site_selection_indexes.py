@@ -138,6 +138,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_ss_ff_sent_trial_id', 'feasibility_forms_sent', ['trial_id'], 'site_selection')
     create_index_if_not_exists('idx_ss_ff_sent_module_id', 'feasibility_forms_sent', ['module_id'], 'site_selection')
     create_index_if_not_exists('idx_ss_ff_sent_response_org_id', 'feasibility_forms_sent', ['response_org_id'], 'site_selection')
+    create_index_if_not_exists('idx_ss_ff_sent_site_selection_site_id', 'feasibility_forms_sent', ['site_selection_site_id'], 'site_selection')
     create_index_if_not_exists('idx_ss_ff_sent_status', 'feasibility_forms_sent', ['status'], 'site_selection')
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_ss_ff_sent_tags_gin
