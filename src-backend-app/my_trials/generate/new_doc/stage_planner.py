@@ -62,6 +62,7 @@ async def run_planning_stage(
     - Broadcasts ``generation_stage_start`` / ``generation_stage_complete``.
     """
     await event_writer.emit(event_type="generation_stage_start", stage="planning")
+    await event_writer.emit(event_type="generation_job_status", stage="planning", progress_pct=5)
 
     # ── Create step row ───────────────────────────────────────────────────────
     step = AgentJobStep(
@@ -142,6 +143,7 @@ async def run_planning_stage(
         questions_count=len(plan.questions_for_user),
         overall_confidence=plan.overall_confidence,
     )
+    await event_writer.emit(event_type="generation_job_status", stage="planning", progress_pct=15)
 
     return plan
 
