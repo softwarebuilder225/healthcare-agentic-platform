@@ -137,12 +137,16 @@ class PipelineEventWriter:
             self._progress_hwm = clamped
 
         # 1. WebSocket broadcast (always — real-time delivery to live tabs)
-        # Strip keys the writer owns to avoid duplicate-keyword TypeError
+        # Strip keys the writer owns to avoid duplicate-keyword TypeError.
+        # conversation_id is always injected so the frontend can correlate
+        # every generation_* event back to its conversation without extra
+        # plumbing at each call site.
         clean = {k: v for k, v in extra.items() if k not in ("action", "job_id")}
         ws_msg = Message(
             type=event_type,
             action=self._action,
             job_id=self._job_id,
+            conversation_id=self._conversation_id,
             **clean,
         )
         try:

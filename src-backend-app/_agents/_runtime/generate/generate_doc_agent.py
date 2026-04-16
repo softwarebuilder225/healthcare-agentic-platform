@@ -60,6 +60,9 @@ class GenerateDocAgentDeps(BaseModel):
     # Free-form context assembled by the orchestrator (section content, hints, …)
     section_context: str = ""
 
+    # Chat context — threaded through so _broadcast() events carry conversation_id
+    conversation_id: Optional[int] = None
+
 
 # ============================================================================
 # Agent
@@ -263,7 +266,12 @@ async def _broadcast(deps: GenerateDocAgentDeps, msg_type: str, **kwargs) -> Non
         await websocket_manager.send_to_user(
             org_id=deps.org_id,
             user_id=deps.user_id,
-            message=Message(type=msg_type, job_id=deps.job_id, **kwargs).to_dict(),
+            message=Message(
+                type=msg_type,
+                job_id=deps.job_id,
+                conversation_id=deps.conversation_id,
+                **kwargs,
+            ).to_dict(),
         )
     except Exception as exc:
         logger.debug("Broadcast failed (%s): %s", msg_type, exc)
@@ -287,6 +295,7 @@ async def make_doc_section_deps(
     agent_type: str,
     section_id: Optional[int] = None,
     section_context: str = "",
+    conversation_id: Optional[int] = None,
 ) -> GenerateDocAgentDeps:
     """
     Resolve agent config from DB and build deps.
@@ -324,4 +333,5 @@ async def make_doc_section_deps(
         connection_id=connection_id,
         config=config,
         section_context=section_context,
+        conversation_id=conversation_id,
     )
