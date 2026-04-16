@@ -62,6 +62,7 @@ async def run_section_generation_stage(
     event_writer: "PipelineEventWriter",
     connection_id: str = "",
     user_answers: Optional[Dict[str, Any]] = None,
+    conversation_id: Optional[int] = None,
 ) -> Dict[str, DocumentSectionContent]:
     """
     Run all section agents concurrently and return a
@@ -127,6 +128,7 @@ async def run_section_generation_stage(
             step_index=idx,
             user_answers=user_answers,
             progress_counter=counter,
+            conversation_id=conversation_id,
         )
         for strategy, section_ctx, agent_type, idx in pending
     ]
@@ -193,6 +195,7 @@ async def _run_one_section(
     step_index: int,
     user_answers: Optional[Dict[str, Any]] = None,
     progress_counter: Optional[List[int]] = None,
+    conversation_id: Optional[int] = None,
 ) -> Optional[tuple[str, DocumentSectionContent]]:
     """Execute one section agent run, persist the step, broadcast events.
 
@@ -289,6 +292,7 @@ async def _run_one_section(
                 agent_type=agent_type,
                 section_id=section_ctx.section_id,
                 section_context=_build_section_context(trial_info, section_ctx, strategy, user_answers=user_answers),
+                conversation_id=conversation_id,
             )
 
             prompt = _build_section_prompt(trial_info, section_ctx, strategy, user_answers=user_answers)

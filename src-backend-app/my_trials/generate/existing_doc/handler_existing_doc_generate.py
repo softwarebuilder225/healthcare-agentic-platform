@@ -201,6 +201,7 @@ async def run_existing_doc_pipeline(
                     db=db,
                     kb_service=kb_service,
                     event_writer=event_writer,
+                    conversation_id=conversation_id,
                 )
                 job.plan = plan.model_dump()
                 job.result = {**(job.result or {}), "uploaded_s3_key": ctx_s3_key}
