@@ -92,6 +92,7 @@ class PipelineEventWriter:
         action: str,
         conversation_id: Optional[int] = None,
         model_id: str = MODEL_GENERATION_ID,
+        min_progress_pct: int = 0,
     ) -> None:
         self._org_id = org_id
         self._user_id = user_id
@@ -102,6 +103,9 @@ class PipelineEventWriter:
         self._seq = 0
         self._buffer = None  # PipelineEventBuffer — initialized lazily on first emit
         self._meta_tagged = False  # Whether conv meta has been tagged with job_id
+        # High-water mark: progress_pct is clamped to max(value, hwm) so that
+        # a resume run starting at a lower stage never regresses the progress bar.
+        self._progress_hwm: int = min_progress_pct
 
     # ------------------------------------------------------------------
     # Public API
@@ -124,6 +128,14 @@ class PipelineEventWriter:
             **extra: Additional fields forwarded to both the WebSocket
                      ``Message`` and the Redis ``metadata`` dict.
         """
+        # Clamp progress_pct to the high-water mark so a resumed pipeline never
+        # regresses the progress bar (e.g. re-running planning emits 5% after
+        # the user already saw 15% before the pause).
+        if "progress_pct" in extra:
+            clamped = max(int(extra["progress_pct"]), self._progress_hwm)
+            extra = {**extra, "progress_pct": clamped}
+            self._progress_hwm = clamped
+
         # 1. WebSocket broadcast (always — real-time delivery to live tabs)
         # Strip keys the writer owns to avoid duplicate-keyword TypeError
         clean = {k: v for k, v in extra.items() if k not in ("action", "job_id")}
