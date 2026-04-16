@@ -132,6 +132,7 @@ async def run_existing_doc_pipeline(
             _job_status = job.status.value
             _job_plan = job.plan if isinstance(job.plan, dict) else {}
             _job_result = dict(job.result or {})
+            last_progress_pct = 0  # will be raised by completed_stages check below
 
             result = await get_trial_information(db, deliverable_id, org_id)
             if not result:
@@ -150,10 +151,21 @@ async def run_existing_doc_pipeline(
                 if step.status == AgentJobStepStatus.COMPLETED
             }
 
+        # Derive the resume checkpoint from completed stages — more reliable than
+        # last_progress_pct stored in job.result (which may be absent on older jobs).
+        # Take the max so the HWM only moves forward.
+        if AgentJobStepStage.TEMPLATE_PATCH in completed_stages:
+            last_progress_pct = max(last_progress_pct, 100)
+        elif AgentJobStepStage.CONSISTENCY_REVIEW in completed_stages:
+            last_progress_pct = max(last_progress_pct, 88)
+        elif AgentJobStepStage.PLANNING in completed_stages:
+            last_progress_pct = max(last_progress_pct, 20)
+
         event_writer = PipelineEventWriter(
             org_id=org_id, user_id=user_id, job_id=_job_id,
             action="my_trials_deliverables_generate_existing_doc",
             conversation_id=conversation_id,
+            min_progress_pct=last_progress_pct,
         )
         await event_writer.emit(
             event_type="generation_job_status",
@@ -238,6 +250,11 @@ async def run_existing_doc_pipeline(
                 new_text_by_section=new_text_map,
             )
 
+            await event_writer.emit(
+                event_type="generation_job_status",
+                stage="conflict_detection",
+                progress_pct=50,
+            )
             async with get_multi_db_session("portal") as db:
                 job = await db.get(AgentJob, _job_id)
                 job.result = {**(job.result or {}), "uncertain_by_section": uncertain_by_section}
@@ -257,6 +274,11 @@ async def run_existing_doc_pipeline(
             uncertain_by_section = _job_result.get("uncertain_by_section", {})
 
         # ── Stage 4: Selective patching (short session) ─────────────────────
+        await event_writer.emit(
+            event_type="generation_job_status",
+            stage="template_patching",
+            progress_pct=75,
+        )
         if AgentJobStepStage.TEMPLATE_PATCH not in completed_stages:
             async with get_multi_db_session("portal") as db:
                 job = await db.get(AgentJob, _job_id)
@@ -601,6 +623,7 @@ async def _run_selective_patch_stage(
         step.completed_at = datetime.now(timezone.utc)
         await db.flush()
 
+        await event_writer.emit(event_type="generation_job_status", stage="complete", progress_pct=100)
         await event_writer.emit(
             event_type="generation_complete",
             content=f"Document patched — {len(confirmed_replacements)} section(s) updated",

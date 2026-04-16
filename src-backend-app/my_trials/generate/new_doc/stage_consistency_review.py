@@ -120,6 +120,7 @@ async def run_consistency_review(
         content="Cross-section consistency review started",
         stage="consistency_review",
     )
+    await event_writer.emit(event_type="generation_job_status", stage="consistency_review", progress_pct=82)
 
     # ── Phase A: extract commitments per section (parallel) ──────────────────
     commit_tasks = [
@@ -177,6 +178,7 @@ async def run_consistency_review(
         issues_count=len(report.issues),
         has_errors=has_errors,
     )
+    await event_writer.emit(event_type="generation_job_status", stage="consistency_review", progress_pct=88)
     return sections
 
 
