@@ -66,6 +66,7 @@ async def run_existing_doc_planning_stage(
         content="Existing document planning started",
         stage="planning",
     )
+    await event_writer.emit(event_type="generation_job_status", stage="planning", progress_pct=5)
 
     step = AgentJobStep(
         job_id=job.id,
@@ -123,6 +124,7 @@ async def run_existing_doc_planning_stage(
         replacements_proposed=len(plan.proposed_replacements),
         questions_count=len(plan.questions_for_user),
     )
+    await event_writer.emit(event_type="generation_job_status", stage="planning", progress_pct=20)
     return plan
 
 

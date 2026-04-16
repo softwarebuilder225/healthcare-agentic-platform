@@ -428,11 +428,16 @@ async def run_new_doc_pipeline(
             _job_id = job.id
             user_answers = (job.result or {}).get("user_answers")
             saved_template_key = (job.result or {}).get("template_s3_key")
+            # If user_answers are present this is a resume — planning was already
+            # done and the frontend previously saw progress_pct=15. Use that as
+            # the HWM floor so the progress bar never regresses on resume.
+            last_progress_pct = 15 if user_answers else 0
 
         event_writer = PipelineEventWriter(
             org_id=org_id, user_id=user_id, job_id=_job_id,
             action="my_trials_deliverables_generate_doc",
             conversation_id=conversation_id,
+            min_progress_pct=last_progress_pct,
         )
         await event_writer.emit(event_type="generation_started", deliverable_id=deliverable_id)
 
@@ -503,6 +508,11 @@ async def run_new_doc_pipeline(
             )
 
         # ── Stage 4: template patch + done (short session) ───────────────────
+        await event_writer.emit(
+            event_type="generation_job_status",
+            stage="template_patching",
+            progress_pct=90,
+        )
         async with get_multi_db_session("portal") as db:
             job = await db.get(AgentJob, _job_id)
             job.current_stage = AgentJobStepStage.TEMPLATE_PATCH
@@ -550,6 +560,7 @@ async def run_new_doc_pipeline(
             ))
             await db.commit()
 
+        await event_writer.emit(event_type="generation_job_status", stage="complete", progress_pct=100)
         await event_writer.emit(
             event_type="generation_complete", deliverable_id=deliverable_id,
             s3_key=output_key,

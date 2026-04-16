@@ -1,6 +1,7 @@
 import logging
 import json
 import os
+import uuid
 from typing import Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -22,7 +23,7 @@ class InsertMessagesResponse(BaseModel):
     conversation_id: int
     messages_inserted: int
     total_tokens: int
-    model_id: int
+    model_id: str
 
 
 async def handler(form: InsertMessagesForm, db: DBSession):
@@ -34,10 +35,10 @@ async def handler(form: InsertMessagesForm, db: DBSession):
 
         if isinstance(data, list):
             messages = data
-            model_id = 1
+            model_id = "claude_sonnet_4_6_aws"
         elif isinstance(data, dict):
             messages = data['messages']
-            model_id = data.get('model_id', 1)
+            model_id = data.get('model_id', "claude_sonnet_4_6_aws")
         else:
             raise ValueError("JSON must be either an array of messages or an object with a 'messages' key")
 
@@ -54,6 +55,7 @@ async def handler(form: InsertMessagesForm, db: DBSession):
 
         inserted_count = 0
         total_tokens = 0
+        current_turn_group_id = str(uuid.uuid4())
 
         for msg_data in messages:
             if 'role' not in msg_data:
@@ -75,12 +77,17 @@ async def handler(form: InsertMessagesForm, db: DBSession):
                     "references_list": msg_data.get('references', [])
                 }
 
+            message_type = msg_data.get('message_type', 'agent_final' if msg_data['role'] == 'agent' else 'user_input')
+            # Each user message starts a new turn; agent messages share the same turn_group_id
+            if msg_data['role'] == 'user':
+                current_turn_group_id = str(uuid.uuid4())
+            turn_group_id = msg_data.get('turn_group_id', current_turn_group_id)
             await db.execute(
                 text("""
                     INSERT INTO my_trials.conversation_messages
-                        (conversation_id, role, content, token_count, model_id, additional_metadata)
+                        (conversation_id, role, content, token_count, model_id, message_type, turn_group_id, additional_metadata)
                     VALUES
-                        (:conversation_id, :role, :content, :token_count, :model_id, CAST(:additional_metadata AS jsonb))
+                        (:conversation_id, :role, :content, :token_count, :model_id, :message_type, :turn_group_id, CAST(:additional_metadata AS jsonb))
                 """),
                 {
                     "conversation_id": conversation_id,
@@ -88,6 +95,8 @@ async def handler(form: InsertMessagesForm, db: DBSession):
                     "content": message_content,
                     "token_count": token_count,
                     "model_id": model_id,
+                    "message_type": message_type,
+                    "turn_group_id": turn_group_id,
                     "additional_metadata": json.dumps(metadata),
                 }
             )
@@ -139,18 +148,35 @@ async def handler(form: InsertMessagesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
+    CONVERSATIONS = [
+        (9,  "1. synopsis.json"),
+        (10, "2. introduction.json"),
+        (11, "3. study_objectives.json"),
+        (12, "4. investigational_plan.json"),
+        (13, "5. study_patients.json"),
+        (14, "8. discussion_conclusion.json"),
+        (15, "7. safety_evaluation.json"),
+        (16, "6. efficacy_evaluation.json"),
+    ]
+
     json_dir = os.path.dirname(os.path.abspath(__file__))
-    json_file_name = "1. synopsis.json"
-    json_file_path = os.path.join(json_dir, json_file_name)
 
-    request = InsertMessagesForm(
-        conversation_id=26,
-        json_file_path=json_file_path,
-    )
+    for conversation_id, json_file_name in CONVERSATIONS:
+        json_file_path = os.path.join(json_dir, json_file_name)
+        if not os.path.exists(json_file_path):
+            print(f"⚠️  Skipping conversation {conversation_id}: file not found ({json_file_name})")
+            continue
 
-    result = test_handler(handler, request, stage='prd', db='t')
-    print("\n" + "="*60)
-    print("INSERTION RESULT")
-    print("="*60)
-    print(result)
-    print("="*60)
+        request = InsertMessagesForm(
+            conversation_id=conversation_id,
+            json_file_path=json_file_path,
+        )
+
+        result = test_handler(handler, request, stage='prd', db='t')
+        print("\n" + "="*60)
+        print(f"INSERTION RESULT — conversation {conversation_id} ({json_file_name})")
+        print("="*60)
+        print(result)
+        print("="*60)
+
+

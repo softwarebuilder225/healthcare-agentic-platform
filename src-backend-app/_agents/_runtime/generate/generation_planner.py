@@ -106,7 +106,7 @@ class GenerateDocPlannerAgent:
     ) -> tuple[GenerationPlan, list[dict]]:
         agent = await self._get_or_create_agent(deps)
 
-        await _broadcast(deps, "generation_job_status", action="my_trials_deliverables_generate_doc", status="planning", stage="planning", progress_pct=5)
+        await _broadcast(deps, "generation_job_status", action="my_trials_deliverables_generate_doc", status="planning", stage="planning")
 
         result = await agent.run(
             prompt,
@@ -117,7 +117,7 @@ class GenerateDocPlannerAgent:
         from _agents._runtime.generate.generate_doc_agent import GenerateDocAgent
         thinking_steps = GenerateDocAgent._extract_thinking(result)
 
-        await _broadcast(deps, "generation_job_status", action="my_trials_deliverables_generate_doc", status="planning_complete", stage="planning", progress_pct=15)
+        await _broadcast(deps, "generation_job_status", action="my_trials_deliverables_generate_doc", status="planning_complete", stage="planning")
         return result.output, thinking_steps
 
     # ------------------------------------------------------------------

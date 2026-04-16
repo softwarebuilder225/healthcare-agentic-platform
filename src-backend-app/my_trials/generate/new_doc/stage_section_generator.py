@@ -82,7 +82,7 @@ async def run_section_generation_stage(
         section_ids=[sc.section_id for sc in section_contexts],
     )
 
-    tasks = []
+    pending = []
     step_index = 2  # step 1 is planning
     for strategy in plan.section_strategies:
         if strategy.action == "skip":
@@ -101,25 +101,35 @@ async def run_section_generation_stage(
             )
             continue
 
-        tasks.append(
-            _run_one_section(
-                job=job,
-                trial_id=trial_id,
-                org_id=org_id,
-                user_id=user_id,
-                strategy=strategy,
-                section_ctx=section_ctx,
-                agent_type=agent_type,
-                trial_info=trial_info,
-                db_type=db_type,
-                kb_service=kb_service,
-                event_writer=event_writer,
-                connection_id=connection_id,
-                step_index=step_index,
-                user_answers=user_answers,
-            )
-        )
+        pending.append((strategy, section_ctx, agent_type, step_index))
         step_index += 1
+
+    # Shared mutable counter [done, total].
+    # asyncio is single-threaded — no lock needed; only one coroutine runs between
+    # two consecutive await points, so counter[0] += 1 is always atomic.
+    # progress_pct maps section completion linearly across 20%–80%.
+    counter = [0, len(pending)]
+
+    tasks = [
+        _run_one_section(
+            job=job,
+            trial_id=trial_id,
+            org_id=org_id,
+            user_id=user_id,
+            strategy=strategy,
+            section_ctx=section_ctx,
+            agent_type=agent_type,
+            trial_info=trial_info,
+            db_type=db_type,
+            kb_service=kb_service,
+            event_writer=event_writer,
+            connection_id=connection_id,
+            step_index=idx,
+            user_answers=user_answers,
+            progress_counter=counter,
+        )
+        for strategy, section_ctx, agent_type, idx in pending
+    ]
 
     results = await asyncio.gather(*tasks, return_exceptions=False)
 
@@ -182,6 +192,7 @@ async def _run_one_section(
     connection_id: str = "",
     step_index: int,
     user_answers: Optional[Dict[str, Any]] = None,
+    progress_counter: Optional[List[int]] = None,
 ) -> Optional[tuple[str, DocumentSectionContent]]:
     """Execute one section agent run, persist the step, broadcast events.
 
@@ -257,6 +268,7 @@ async def _run_one_section(
                     uncertain_fields=[],
                     confidence=1.0,
                 )
+                await _emit_section_progress(progress_counter, event_writer)
                 return section_name, section
 
             uncertain_all = strategy.action == "flag_for_review"
@@ -319,6 +331,7 @@ async def _run_one_section(
                 confidence=0.0,
                 error=str(exc)[:200],
             )
+            await _emit_section_progress(progress_counter, event_writer)
             return section_name, section
 
         await event_writer.emit(
@@ -329,7 +342,35 @@ async def _run_one_section(
             uncertain_fields=section.uncertain_fields if section else [],
             confidence=strategy.estimated_confidence,
         )
+        await _emit_section_progress(progress_counter, event_writer)
         return section_name, section
+
+
+# ============================================================================
+# Progress helper
+# ============================================================================
+
+async def _emit_section_progress(
+    counter: Optional[List[int]],
+    event_writer: "PipelineEventWriter",
+) -> None:
+    """Increment the shared section counter and broadcast the new progress_pct.
+
+    Maps section completion linearly across the 20%–80% pipeline budget:
+        progress_pct = 20 + int(done / total * 60)
+
+    No-op when counter is None or total is 0 (guards against division by zero
+    and the edge case where all sections were skipped before tasks were built).
+    """
+    if not counter or counter[1] == 0:
+        return
+    counter[0] += 1
+    progress_pct = 20 + int(counter[0] / counter[1] * 60)
+    await event_writer.emit(
+        event_type="generation_job_status",
+        stage="section_generation",
+        progress_pct=progress_pct,
+    )
 
 
 # ============================================================================
