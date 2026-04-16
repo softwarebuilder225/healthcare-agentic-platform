@@ -460,6 +460,7 @@ async def run_new_doc_pipeline(
                 kb_service=kb_service,
                 event_writer=event_writer,
                 user_answers=user_answers,
+                conversation_id=conversation_id,
             )
 
             if plan.questions_for_user and not user_answers:
@@ -490,6 +491,7 @@ async def run_new_doc_pipeline(
                 kb_service=kb_service,
                 event_writer=event_writer,
                 user_answers=user_answers,
+                conversation_id=conversation_id,
             )
 
         # ── Stage 3: consistency review (short session) ──────────────────────

@@ -53,6 +53,7 @@ async def run_existing_doc_planning_stage(
     kb_service: "KnowledgeBaseService",
     event_writer,
     connection_id: str = "",
+    conversation_id: Optional[int] = None,
 ) -> ExistingDocPlan:
     """
     Extract uploaded-doc section text, compare with DB drafts, produce plan.
@@ -98,6 +99,7 @@ async def run_existing_doc_planning_stage(
             step_id=step.id,
             kb_service=kb_service,
             connection_id=connection_id,
+            conversation_id=conversation_id,
         )
 
         planner = GenerateExistingDocAgent()
