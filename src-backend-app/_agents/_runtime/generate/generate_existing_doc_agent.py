@@ -114,7 +114,7 @@ class GenerateExistingDocAgent:
     ) -> tuple[ExistingDocPlan, list[dict]]:
         agent = await self._get_or_create_agent(deps)
 
-        await _broadcast(deps, "generation_job_status", status="planning", stage="planning", progress_pct=5)
+        await _broadcast(deps, "generation_job_status", status="planning", stage="planning")
 
         result = await agent.run(
             prompt,
@@ -130,7 +130,6 @@ class GenerateExistingDocAgent:
             "generation_job_status",
             status="paused_for_input",
             stage="planning",
-            progress_pct=20,
         )
         return result.output, thinking_steps
 
