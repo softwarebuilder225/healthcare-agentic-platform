@@ -181,6 +181,7 @@ async def make_planner_deps(
     kb_service,
     connection_id: str,
     section_context: str = "",
+    conversation_id: Optional[int] = None,
 ):
     """Resolve planner tool config and return ``BatchSectionAgentDeps``."""
     config_manager = AgentConfigManager(db_session)
@@ -210,6 +211,7 @@ async def make_planner_deps(
         connection_id=connection_id,
         config=config,
         section_context=section_context,
+        conversation_id=conversation_id,
     )
 
 
@@ -261,6 +263,7 @@ async def create_doc_gen_master_agent(
                         step_id=ctx.deps.step_id,
                         kb_service=ctx.deps.kb_service,
                         connection_id=ctx.deps.connection_id,
+                        conversation_id=ctx.deps.conversation_id,
                     )
                     plan, _thinking = await planner_instance.run(planner_deps, prompt)
                     return plan.model_dump()
