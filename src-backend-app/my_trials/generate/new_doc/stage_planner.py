@@ -53,6 +53,7 @@ async def run_planning_stage(
     event_writer: "PipelineEventWriter",
     connection_id: str = "",
     user_answers: Optional[Dict[str, Any]] = None,
+    conversation_id: Optional[int] = None,
 ) -> GenerationPlan:
     """
     Run the planning agent and return a ``GenerationPlan``.
@@ -98,6 +99,7 @@ async def run_planning_stage(
             step_id=step.id,
             kb_service=kb_service,
             connection_id=connection_id,
+            conversation_id=conversation_id,
         )
 
         # ── Build master agent and run ─────────────────────────────────────────

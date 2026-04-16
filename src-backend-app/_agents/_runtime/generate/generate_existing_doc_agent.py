@@ -194,6 +194,7 @@ async def make_existing_doc_planner_deps(
     kb_service,
     connection_id: str,
     section_context: str = "",
+    conversation_id: Optional[int] = None,
 ):
     """Resolve existing-doc planner config and return ``BatchSectionAgentDeps``."""
     config_manager = AgentConfigManager(db_session)
@@ -210,4 +211,5 @@ async def make_existing_doc_planner_deps(
         connection_id=connection_id,
         config=config,
         section_context=section_context,
+        conversation_id=conversation_id,
     )
