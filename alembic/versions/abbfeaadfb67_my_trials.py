@@ -619,6 +619,7 @@ def upgrade() -> None:
         sa.Column('data_hub_id', sa.BigInteger(), nullable=False),
         sa.Column('embedding_type', sa.String(50), nullable=False, server_default='summary'),
         sa.Column('chunk_index', sa.Integer(), nullable=True),
+        sa.Column('chunk_metadata', postgresql.JSONB(), nullable=True),
         sa.Column('text_content', sa.Text(), nullable=False),
         sa.Column('content_token_length', sa.Integer(), nullable=True),
         sa.Column('embedding', Vector(1024), nullable=False),
