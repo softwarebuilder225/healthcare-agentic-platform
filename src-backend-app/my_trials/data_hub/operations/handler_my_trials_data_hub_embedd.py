@@ -131,6 +131,7 @@ async def _process_data_hub_items(form: AddDataHubToKBForm, db_t) -> dict:
                     "data_hub_id": dh_id,
                     "embedding_type": item.embedding_type,
                     "chunk_index": item.chunk_index,
+                    "chunk_metadata": item.chunk_metadata,
                     "text_content": item.text_content,
                     # For text chunks: approximate tokens via 4 chars/token heuristic.
                     # For image items: text_content is just a descriptive label, so None.
@@ -226,12 +227,12 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = AddDataHubToKBForm(
-        data_hub_ids=[73],   # Replace with a valid MyTrialDataHub ID
-        trial_id=8,
+        data_hub_ids=[121],   # Replace with a valid MyTrialDataHub ID
+        trial_id=1,
         module_id=None,
         deliverable_id=None,
         section_id=None,
-        user_id=33,
+        user_id=61,
     )
 
     result = test_handler(handler, request, stage='dev', db='t')
