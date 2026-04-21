@@ -1227,9 +1227,11 @@ class ChatService:
                     for row in all_rows:
                         db_session.add(row)
 
+                    _VISIBLE_TYPES = {MessageType.USER_INPUT, MessageType.AGENT_FINAL, MessageType.AGENT_TEXT, MessageType.AGENT_ERROR}
+                    visible_count = sum(1 for r in all_rows if r.message_type in _VISIBLE_TYPES)
                     total_new_tokens = sum(r.token_count or 0 for r in all_rows)
                     update_values = {
-                        "message_count": Conversation.__table__.c.message_count + len(all_rows),
+                        "message_count": Conversation.__table__.c.message_count + visible_count,
                     }
                     if total_new_tokens:
                         update_values["total_tokens"] = (
