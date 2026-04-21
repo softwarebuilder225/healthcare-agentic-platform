@@ -243,7 +243,7 @@ async def commit_turn(
 
     total_new_tokens = sum(m.token_count or 0 for m in messages)
     update_values: Dict[str, Any] = {
-        'message_count': Conversation.__table__.c.message_count + len(messages),
+        'message_count': Conversation.__table__.c.message_count + 2,
     }
     if total_new_tokens:
         update_values['total_tokens'] = Conversation.__table__.c.total_tokens + total_new_tokens
