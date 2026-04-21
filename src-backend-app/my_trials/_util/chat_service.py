@@ -690,7 +690,10 @@ class ChatService:
             "message_type": MessageType.USER_INPUT,
             "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat(),
             "token_count": _user_token_count,
-            "metadata": {},
+            "metadata": {
+                **({"data_hub_ids": data_hub_ids} if data_hub_ids else {}),
+                **({"kb_ids": kb_ids} if kb_ids else {}),
+            },
             "turn_group_id": _turn_group_id,
             "tool_name": None,
             "sequence_order": 0,
@@ -1052,7 +1055,10 @@ class ChatService:
                         "turn_group_id": _turn_group_id,
                         "tool_name": None,
                         "token_count": _user_token_count,
-                        "additional_metadata": {},
+                        "additional_metadata": {
+                            **({"data_hub_ids": data_hub_ids} if data_hub_ids else {}),
+                            **({"kb_ids": kb_ids} if kb_ids else {}),
+                        },
                     } if _redis_write_ok else None,  # Only pass if not already in DB
                     event_buffer_key=f"chat:stream:{conversation_id}",
                     deliverable_id=self.deliverable_id,
@@ -1149,7 +1155,10 @@ class ChatService:
                         "turn_group_id": _turn_group_id,
                         "tool_name": None,
                         "token_count": _user_token_count,
-                        "additional_metadata": {},
+                        "additional_metadata": {
+                            **({"data_hub_ids": data_hub_ids} if data_hub_ids else {}),
+                            **({"kb_ids": kb_ids} if kb_ids else {}),
+                        },
                     } if _redis_write_ok else None,
                     event_buffer_key=None,  # Already cleared above
                     deliverable_id=self.deliverable_id,
