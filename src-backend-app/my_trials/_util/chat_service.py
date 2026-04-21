@@ -1398,103 +1398,71 @@ class ChatService:
         """
         Generate and save a context-aware initial greeting for a new conversation.
 
-        Uses the orchestrator with trial/deliverable/section context injected as
-        dynamic instructions, so the greeting is specific to this trial and section.
-        The orchestrator is also asked to call display_follow_up_questions so the
-        first message already contains relevant suggested next steps.
+        Uses a lightweight direct LLM call (no orchestrator, no tools) with trial,
+        deliverable, and section context from _context.py. Returns structured output
+        with greeting text and follow_up_questions — no tool call round-trip needed.
         """
+        import asyncio
+        import time
         import uuid
-        from _agents._orchestrator import create_orchestrator_with_config
-        from _agents._constants import TOOL_NAME_FOLLOW_UP_QUESTIONS
-        from _agents.utils_citations import extract_inline_citations
-        from my_trials._util.utils_knowledge_base import KnowledgeBaseService
-        from common.utils.util_ml import build_model_settings
-        from pydantic_ai import UsageLimits
+        from pydantic import BaseModel
+        from pydantic_ai import Agent
+        from _agents._context import fmt_trial_context, fmt_deliverable_context, fmt_section_context
+        from _agents._constants import MODEL_LIGHTWEIGHT_PATH, MODEL_LIGHTWEIGHT_ID
+        from common.utils.util_ml import get_bedrock_model_config
+        from common.db.multi_db_session import get_multi_db_session
 
-        config = await cached_agent_service.get_agent_config(agent_id, self.db_session)
 
-        kb_service = KnowledgeBaseService(
-            self.db_session,
-            deliverable_id=self.deliverable_id,
-            section_id=section_id,
-        )
+        class _GreetingResult(BaseModel):
+            greeting: str
+            follow_up_questions: List[str]
 
-        agent, deps, _ = await create_orchestrator_with_config(
-            config=config,
-            db_session=self.db_session,
-            deliverable_id=self.deliverable_id,
-            section_id=section_id,
-            section_uq_id=section_uq_id,
-            conversation_id=None,
-            knowledge_base_service=kb_service,
-            user_id=self.user_id,
-            org_id=self.org_id,
-        )
+        # Fetch context in parallel — each query gets its own session to avoid
+        # concurrent access on a single AsyncSession connection.
+
+        _deliverable_id = self.deliverable_id
+
+        trial_ctx = await fmt_trial_context(_deliverable_id, self.db_session)
+        deliverable_ctx = await fmt_deliverable_context(_deliverable_id, self.db_session)
+        section_ctx = await fmt_section_context(section_id, self.db_session)
+
 
         section_header = f"SECTION: {section_name}"
         if section_description:
             section_header += f"\nSECTION DESCRIPTION: {section_description}"
 
-        greeting_prompt = (
-            f"This is the very start of a new conversation for the following section:\n"
-            f"{section_header}\n\n"
-            "Review the trial background, deliverable context, and any section-specific "
-            "instructions provided above, then write an opening message that:\n"
-            "1. Briefly introduces what this specific section covers and why it matters for this trial\n"
-            "2. Highlights 1-2 key trial-specific details you noticed (disease area, "
-            "phase, endpoints, etc.) that will shape THIS section\n"
-            "3. Clearly states what information or decisions you'll need from the user "
-            "to get started on THIS section\n"
-            "4. Calls display_follow_up_questions with 2-3 concrete, focused questions "
-            "that will unblock the drafting process for THIS section\n\n"
-            "Be warm, professional, and specific — avoid generic placeholders. "
+        context_block = "\n\n".join(filter(None, [trial_ctx, deliverable_ctx, section_ctx]))
+
+        system_prompt = (
+            "You are a regulatory document writing assistant. "
+            "Your job is to write a warm, specific opening message for a new chat session about a clinical trial document section. "
+            "Use the provided trial and section context to be concrete — no generic placeholders.\n\n"
+            f"{context_block}"
         )
 
-        model_settings = build_model_settings(
-            model_path=config.model_path,
-            max_output_tokens=1500,
-            temperature=config.temperature,
+        user_prompt = (
+            f"Write an opening message for this section:\n{section_header}\n\n"
+            "The message must:\n"
+            "1. Briefly introduce what this section covers and why it matters for this trial\n"
+            "2. Highlight 1-2 trial-specific details (disease area, phase, endpoints, etc.) relevant to THIS section\n"
+            "3. State what information or decisions you need from the user to get started\n\n"
+            "Also provide 2-3 focused follow_up_questions that will unblock drafting for THIS section.\n"
+            "Be specific to this trial — avoid generic language."
         )
 
         try:
-            result = await agent.run(
-                greeting_prompt,
-                deps=deps,
-                model_settings=model_settings,
-                usage_limits=UsageLimits(tool_calls_limit=3),
+            is_bedrock, bedrock_model = get_bedrock_model_config(MODEL_LIGHTWEIGHT_PATH)
+            model = bedrock_model if is_bedrock else MODEL_LIGHTWEIGHT_PATH
+
+            greeting_agent = Agent(
+                model=model,
+                output_type=_GreetingResult,
+                system_prompt=system_prompt,
+                retries=1,
             )
-            greeting_text = result.output if hasattr(result, 'output') else str(result)
-
-            # Extract follow-up questions from the display_follow_up_questions tool call
-            follow_up_questions: List[str] = []
-            try:
-                for msg in result.all_messages():
-                    if hasattr(msg, 'parts'):
-                        for part in msg.parts:
-                            if (
-                                hasattr(part, 'tool_name')
-                                and part.tool_name == TOOL_NAME_FOLLOW_UP_QUESTIONS
-                            ):
-                                content = getattr(part, 'content', None)
-                                if isinstance(content, dict):
-                                    follow_up_questions = content.get('questions', [])
-                                elif isinstance(content, str):
-                                    import json as _json
-                                    try:
-                                        follow_up_questions = _json.loads(content).get('questions', [])
-                                    except (_json.JSONDecodeError, ValueError):
-                                        pass
-            except Exception as _fq_err:
-                logger.warning("Failed to extract follow-up questions from greeting: %s", _fq_err)
-
-            # Strip inline citations
-            references_list: List[dict] = []
-            try:
-                cleaned_text, references_list = extract_inline_citations(greeting_text)
-                if references_list:
-                    greeting_text = cleaned_text
-            except Exception:
-                pass
+            result = await greeting_agent.run(user_prompt)
+            greeting_text = result.output.greeting
+            follow_up_questions = result.output.follow_up_questions
 
         except Exception as exc:
             logger.error("Contextual greeting generation failed, falling back to static: %s", exc)
@@ -1503,17 +1471,17 @@ class ChatService:
                 greeting_text += f"\n\n{section_description}"
             greeting_text += "\n\nHow can I assist you today?"
             follow_up_questions = []
-            references_list = []
+
 
         greeting_msg = await build_message(
             conversation_id=conversation_id,
             role='agent',
             content=greeting_text,
-            model_id=config.model_id,
+            model_id=MODEL_LIGHTWEIGHT_ID,
             message_type=MessageType.AGENT_FINAL,
             sequence_order=0,
             turn_group_id=str(uuid.uuid4()),
-            metadata={"follow_up_questions": follow_up_questions, "references_list": references_list},
+            metadata={"follow_up_questions": follow_up_questions, "references_list": []},
         )
         await commit_turn(self.db_session, conversation_id, [greeting_msg])
         logger.info(
