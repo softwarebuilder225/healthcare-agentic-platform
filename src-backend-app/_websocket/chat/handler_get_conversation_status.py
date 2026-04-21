@@ -194,6 +194,7 @@ async def handler(
                         conversation_id=form.conversation_id,
                         messages=cached_history.get("messages", []),
                         has_more=cached_history.get("has_more", False),
+                        oldest_timestamp=cached_history.get("oldest_timestamp"),
                         stream_events=buffered_events + pipeline_events,
                         attached_files=attached_files,  # full rendering data for refresh
                     ))
@@ -205,11 +206,46 @@ async def handler(
                         len(pipeline_events),
                     )
                 else:
-                    # Redis miss — fall back to replaying just the stream buffer;
-                    # the client will load history via the normal REST enter_chat call.
+                    # Redis miss — load from DB, still send conversation_history
+                    # so the client doesn't have to wait for a second REST call.
+                    from my_trials._util.chat_service import ChatService
                     buffer = ChatEventBuffer(redis, form.conversation_id)
                     buffered_events = await buffer.get_all()
-                    if buffered_events:
+                    try:
+                        _fallback_data = await ChatService(
+                            db_session=db_t,
+                            user_id=user_id,
+                            deliverable_id=conversation.deliverable_id,
+                        ).get_conversation_messages(
+                            conversation_id=form.conversation_id,
+                            limit=50,
+                        )
+                    except Exception as _db_err:
+                        logger.warning(
+                            "Conversation %d Redis miss and DB fallback failed: %s",
+                            form.conversation_id, _db_err,
+                        )
+                        _fallback_data = None
+
+                    if _fallback_data and _fallback_data.get("messages"):
+                        await websocket_manager.send_message(connection_id, Message(
+                            type="conversation_history",
+                            action="my_trials_deliverables_get_chat_status",
+                            conversation_id=form.conversation_id,
+                            messages=_fallback_data.get("messages", []),
+                            has_more=_fallback_data.get("has_more", False),
+                            oldest_timestamp=_fallback_data.get("oldest_timestamp"),
+                            stream_events=buffered_events,
+                            attached_files=[],
+                        ))
+                        logger.info(
+                            "Sent DB-fallback conversation_history for %d (%d msgs, %d stream events)",
+                            form.conversation_id,
+                            len(_fallback_data.get("messages", [])),
+                            len(buffered_events),
+                        )
+                    elif buffered_events:
+                        # Absolute last resort: replay raw buffered events
                         logger.info(
                             "Redis miss — replaying %d stream events for conversation %d",
                             len(buffered_events), form.conversation_id,

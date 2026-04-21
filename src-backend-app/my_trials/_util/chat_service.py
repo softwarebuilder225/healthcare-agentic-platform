@@ -1272,21 +1272,24 @@ class ChatService:
                         except Exception as _sp_err:
                             logger.warning("_bg_persist_turn(%d): scratchpad persist failed: %s", conversation_id, _sp_err)
 
-                # DB commit succeeded — clear only the stream event buffer.
-                # Redis conversation cache (meta + messages) is kept as the
-                # primary read source. Messages stay in Redis with their
-                # session scores; the DB serves as durable backup and is
-                # only queried when Redis TTL expires or for old-message pagination.
-                # Clear the stream event buffer only. Redis conversation cache
-                # (meta + messages) is left intact from the streaming phase.
+                # DB commit succeeded — clear the stream event buffer AND the
+                # messages sorted set so the next load re-warms from DB with
+                # real primary-key IDs.  Keeping stale session messages (with
+                # id=null and synthetic scores) around causes ordering bugs and
+                # phantom missing-message issues on page refresh.
                 try:
                     from common.cache.redis_config import get_redis_client
+                    from common.cache.conversation_cache import ConversationCache
                     redis = await get_redis_client()
-                    if redis and event_buffer_key:
-                        await redis.delete(event_buffer_key)
+                    if redis:
+                        if event_buffer_key:
+                            await redis.delete(event_buffer_key)
+                        await ConversationCache(redis).delete_messages(
+                            conversation_id
+                        )
                 except Exception as _redis_post_err:
                     logger.warning(
-                        "_bg_persist_turn(%d): event buffer cleanup failed: %s",
+                        "_bg_persist_turn(%d): Redis cleanup failed: %s",
                         conversation_id, _redis_post_err,
                     )
 
