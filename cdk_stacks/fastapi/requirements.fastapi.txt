@@ -33,3 +33,5 @@ markdownify
 torch
 scikit-learn
 pydantic_settings
+docling
+docling-core
