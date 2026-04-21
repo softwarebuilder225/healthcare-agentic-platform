@@ -38,6 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     git \
     libpq5 \
+    libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy virtual environment from builder
