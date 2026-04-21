@@ -228,9 +228,13 @@ class AttachedFilesService:
                 logger.info("On-demand extraction for data hub item %d (%s)", file_id, dh_row.file_name)
 
                 # Download + parse outside any session (CPU/IO bound)
+                # process_file is CPU+blocking-IO bound (docling + Bedrock vision) —
+                # must run off the event loop.
                 loop = asyncio.get_event_loop()
                 file_bytes = await loop.run_in_executor(None, MediaBucketS3Storage().download, dh_row.s3_url)
-                extracted_text, embedding_items = process_file(file_bytes, dh_row.file_name or f"document_{file_id}")
+                extracted_text, embedding_items = await loop.run_in_executor(
+                    None, process_file, file_bytes, dh_row.file_name or f"document_{file_id}"
+                )
                 if not embedding_items:
                     logger.warning("No embeddable content found in data hub item %d", file_id)
                     return False
@@ -242,6 +246,7 @@ class AttachedFilesService:
                         "data_hub_id": file_id,
                         "embedding_type": item.embedding_type,
                         "chunk_index": item.chunk_index,
+                        "chunk_metadata": item.chunk_metadata,
                         "text_content": item.text_content,
                         "content_token_length": len(item.text_content) // 4 if not item.image_bytes else None,
                         "embedding": vec,
