@@ -742,7 +742,6 @@ class ChatService:
                 "Redis unavailable for conversation %d — falling back to eager DB commit",
                 conversation_id,
             )
-            from common.sqlalchemy_models.my_trials._agent.chat import Conversation as _Conversation
             _user_msg_obj = await build_message(
                 conversation_id=conversation_id,
                 role="user",
@@ -753,11 +752,6 @@ class ChatService:
                 turn_group_id=_turn_group_id,
             )
             self.db_session.add(_user_msg_obj)
-            await self.db_session.execute(
-                _Conversation.__table__.update()
-                .where(_Conversation.__table__.c.id == conversation_id)
-                .values(message_count=_Conversation.__table__.c.message_count + 1)
-            )
             await self.db_session.commit()
 
         # AGUIAdapter request -----------------------------------------------
@@ -1229,7 +1223,7 @@ class ChatService:
 
                     total_new_tokens = sum(r.token_count or 0 for r in all_rows)
                     update_values = {
-                        "message_count": Conversation.__table__.c.message_count + len(all_rows),
+                        "message_count": Conversation.__table__.c.message_count + 2,
                     }
                     if total_new_tokens:
                         update_values["total_tokens"] = (
