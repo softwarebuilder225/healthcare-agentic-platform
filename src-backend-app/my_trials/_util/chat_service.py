@@ -235,7 +235,7 @@ class ChatService:
         _sec_stmt = _select(MyTrialSection.section_name, MyTrialSection.section_description, MyTrialSection.section_uq_id, MyTrialSection.agent_id).where(MyTrialSection.id == section_id)
         _sec_result = await self.db_session.execute(_sec_stmt)
         _sec_row = _sec_result.first()
-        section_name = (_sec_row.section_name if _sec_row and _sec_row.section_name else "Section").replace('_', ' ').title()
+        section_name = _sec_row.section_name if _sec_row and _sec_row.section_name else "Section"
         section_description = _sec_row.section_description if _sec_row else None
         section_uq_id = _sec_row.section_uq_id if _sec_row else None
         agent_id = _sec_row.agent_id if _sec_row else None
@@ -1431,18 +1431,23 @@ class ChatService:
             org_id=self.org_id,
         )
 
+        section_header = f"SECTION: {section_name}"
+        if section_description:
+            section_header += f"\nSECTION DESCRIPTION: {section_description}"
+
         greeting_prompt = (
-            "This is the very start of a new conversation. "
-            "Review the trial background, deliverable context, and section-specific "
+            f"This is the very start of a new conversation for the following section:\n"
+            f"{section_header}\n\n"
+            "Review the trial background, deliverable context, and any section-specific "
             "instructions provided above, then write an opening message that:\n"
-            "1. Briefly introduces what this section covers and why it matters for this specific trial\n"
+            "1. Briefly introduces what this specific section covers and why it matters for this trial\n"
             "2. Highlights 1-2 key trial-specific details you noticed (disease area, "
-            "phase, endpoints, etc.) that will shape this section\n"
+            "phase, endpoints, etc.) that will shape THIS section\n"
             "3. Clearly states what information or decisions you'll need from the user "
-            "to get started\n"
+            "to get started on THIS section\n"
             "4. Calls display_follow_up_questions with 2-3 concrete, focused questions "
-            "that will unblock the drafting process\n\n"
-            "Be warm, professional, and specific — avoid generic placeholders."
+            "that will unblock the drafting process for THIS section\n\n"
+            "Be warm, professional, and specific — avoid generic placeholders. "
         )
 
         model_settings = build_model_settings(

@@ -184,7 +184,11 @@ async def _process_research_agent_results(form: AddResearchAgentToKBForm, db_t) 
                 else:
                     # No source embeddings — parse file bytes and call Bedrock
                     # file_bytes always holds the original binary (S3 or freshly downloaded)
-                    extracted_text, embedding_items = process_file(file_bytes, filename)
+                    # process_file is CPU+blocking-IO bound (docling + Bedrock vision) —
+                    # must run off the event loop.
+                    extracted_text, embedding_items = await loop.run_in_executor(
+                        None, process_file, file_bytes, filename
+                    )
 
                     logger.info(
                         f"[{result_id}] {len(embedding_items)} embedding item(s) "

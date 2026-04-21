@@ -39,3 +39,5 @@ python-docx
 requests
 websocket-client
 pymupdf
+docling
+docling-core
