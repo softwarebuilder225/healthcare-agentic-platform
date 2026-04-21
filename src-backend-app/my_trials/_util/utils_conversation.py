@@ -241,11 +241,9 @@ async def commit_turn(
     for msg in messages:
         db_session.add(msg)
 
-    _VISIBLE_TYPES = {MessageType.USER_INPUT, MessageType.AGENT_FINAL, MessageType.AGENT_TEXT, MessageType.AGENT_ERROR}
-    visible_count = sum(1 for m in messages if m.message_type in _VISIBLE_TYPES)
     total_new_tokens = sum(m.token_count or 0 for m in messages)
     update_values: Dict[str, Any] = {
-        'message_count': Conversation.__table__.c.message_count + visible_count,
+        'message_count': Conversation.__table__.c.message_count + 2,
     }
     if total_new_tokens:
         update_values['total_tokens'] = Conversation.__table__.c.total_tokens + total_new_tokens
