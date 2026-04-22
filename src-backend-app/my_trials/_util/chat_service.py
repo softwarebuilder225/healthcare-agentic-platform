@@ -815,7 +815,7 @@ class ChatService:
 
                         event_type = event.get("type")
 
-                        if event_type not in ("TEXT_MESSAGE_CONTENT", "THINKING_TEXT_MESSAGE_CONTENT"):
+                        if event_type not in ("TEXT_MESSAGE_CONTENT", "REASONING_MESSAGE_CONTENT"):
                             logger.info("Event: %s | keys: %s", event_type, list(event.keys()))
 
                         # Accumulate final response text
@@ -904,12 +904,12 @@ class ChatService:
                             await _seal_text_segment()
 
                         # Accumulate thinking deltas
-                        elif event_type == "THINKING_TEXT_MESSAGE_CONTENT":
+                        elif event_type == "REASONING_MESSAGE_CONTENT":
                             delta = event.get("delta", "")
                             if delta:
                                 _thinking_chunks.append(delta)
 
-                        elif event_type == "THINKING_END":
+                        elif event_type == "REASONING_END":
                             if _thinking_chunks:
                                 part = TurnPart(
                                     message_type=MessageType.AGENT_THINKING,
