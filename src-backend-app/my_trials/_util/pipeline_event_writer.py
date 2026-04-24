@@ -34,18 +34,6 @@ from common.utils.utils_websocket import websocket_manager, Message
 logger = logging.getLogger(__name__)
 
 
-# Event types worth persisting to conversation_messages for long-term history.
-# Per-stage / per-check events are live progress only — no historical value.
-_PERSIST_EVENT_TYPES: frozenset = frozenset({
-    "generation_started",
-    "validation_started",
-    "awaiting_user",           # new-doc pause
-    "generation_question",     # existing-doc pause
-    "generation_complete",
-    "generation_error",
-    "validation_complete",
-    "validation_error",
-})
 
 # Human-readable defaults for common event types.
 _DEFAULT_CONTENT = {
@@ -158,36 +146,46 @@ class PipelineEventWriter:
         except Exception as exc:
             logger.warning("Pipeline WS broadcast failed (non-fatal): %s", exc)
 
-        # 2. Redis (only if conversation context exists)
+        # 2. Redis / DB (only if conversation context exists)
         if self._conversation_id:
             display = content or self._default_content(event_type, extra)
 
-            # 2a. ConversationCache sorted set (durable — survives refresh)
-            await self._write_to_cache(event_type, display, extra)
-
-            # 2b. PipelineEventBuffer list (in-flight — for reconnect mid-stage)
+            # 2a. PipelineEventBuffer list (in-flight — for reconnect mid-stage)
             await self._push_to_buffer(ws_msg.to_dict())
 
-            # 2c. Tag conversation metadata with active job_id (once, on first emit)
+            # 2b. Tag conversation metadata with active job_id (once, on first emit)
             if not self._meta_tagged:
                 await self._tag_conversation_meta()
                 self._meta_tagged = True
 
-            # 2d. Persist milestone events to DB for long-term history (>7-day TTL)
-            if event_type in _PERSIST_EVENT_TYPES:
-                await self._persist_to_db(event_type, display, extra)
+            # 2c. Write to sorted set only if it is already warm (zcard > 0).
+            # This keeps refreshes current without the race condition: if
+            # _bg_persist_turn just deleted the set, zcard == 0 so we skip
+            # the write — the next cache miss re-warms from DB which already
+            # includes this event via get_messages_paginated Step 3.
+            await self._write_to_cache_if_warm(event_type, display, extra)
+
+            # 2d. Persist to DB immediately so any pod can reconstruct the
+            # sorted set from DB on refresh, and progress is visible throughout
+            # long-running pipelines (some tasks take ~10 minutes).
+            await self._persist_to_db(event_type, display, extra)
+            self._seq += 1
 
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
 
-    async def _write_to_cache(
+    async def _write_to_cache_if_warm(
         self,
         event_type: str,
         content: str,
         extra: dict,
     ) -> None:
-        """Best-effort append to the Redis conversation sorted set."""
+        """Write event to the sorted set only if the set is already warm.
+
+        Skipped when zcard == 0 (set deleted or never warmed) — the DB write
+        in step 2d ensures the event appears on the next cache-miss re-warm.
+        """
         try:
             from common.cache.redis_config import get_redis_client
             from common.cache.conversation_cache import ConversationCache
@@ -196,7 +194,6 @@ class PipelineEventWriter:
             if not redis:
                 return
 
-            cache = ConversationCache(redis)
             cache_dict = {
                 "id": f"pipeline-{self._job_id}-{self._seq}",
                 "type": "message",
@@ -214,8 +211,9 @@ class PipelineEventWriter:
                 "tool_name": None,
                 "sequence_order": self._seq,
             }
-            self._seq += 1
-            await cache.add_message(self._conversation_id, cache_dict)
+            await ConversationCache(redis).add_message_if_warm(
+                self._conversation_id, cache_dict
+            )
         except Exception as exc:
             logger.warning(
                 "Pipeline event Redis write failed (non-fatal) for job %d: %s",
@@ -228,17 +226,13 @@ class PipelineEventWriter:
         content: str,
         extra: dict,
     ) -> None:
-        """Best-effort persist a milestone event to the conversation_messages DB table.
-
-        Uses model_id='system' (a sentinel row in agent_model_list) to satisfy
-        the non-nullable FK without tying the record to any specific LLM model.
-        """
+        """Best-effort persist a single pipeline event to conversation_messages."""
         try:
             from common.db.multi_db_session import get_multi_db_session
             from common.sqlalchemy_models.my_trials._agent.chat import ConversationMessage
 
             async with get_multi_db_session("portal") as db:
-                row = ConversationMessage(
+                db.add(ConversationMessage(
                     conversation_id=self._conversation_id,
                     role="assistant",
                     content=content,
@@ -253,8 +247,7 @@ class PipelineEventWriter:
                         "job_id": self._job_id,
                         **extra,
                     },
-                )
-                db.add(row)
+                ))
                 await db.commit()
         except Exception as exc:
             logger.warning(

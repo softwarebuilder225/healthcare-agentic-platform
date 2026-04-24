@@ -330,11 +330,43 @@ async def get_messages_paginated(
     # Sort globally by id (insertion order = chronological within and across turns)
     all_rows.sort(key=lambda m: m.id)
 
-    # Step 3 — serialize as flat list; no nested "parts"
+    # Step 3 — fetch persisted pipeline events (PIPELINE_EVENT rows) within the
+    # same window.  Pipeline events use a separate turn_group_id
+    # ("pipeline-job-{id}") so they are never captured by the turn_group_id
+    # query above.  Merging them here means warm_from_db restores them into
+    # the sorted set alongside chat messages on every cache miss / re-warm.
+    if all_rows:
+        min_chat_id = all_rows[0].id
+        pipeline_query = (
+            select(ConversationMessage)
+            .where(
+                ConversationMessage.conversation_id == conversation_id,
+                ConversationMessage.message_type == MessageType.PIPELINE_EVENT,
+                ConversationMessage.id >= min_chat_id,
+            )
+            .order_by(ConversationMessage.id)
+        )
+        pipeline_result = await db_session.execute(pipeline_query)
+        pipeline_rows = pipeline_result.scalars().all()
+        if pipeline_rows:
+            all_rows = sorted(all_rows + list(pipeline_rows), key=lambda m: m.id)
+
+    # Step 4 — serialize as flat list; no nested "parts"
     formatted_messages = []
     for msg in all_rows:
+        is_pipeline = msg.message_type == MessageType.PIPELINE_EVENT
+        if is_pipeline:
+            # Reconstruct the synthetic id that PipelineEventWriter used when
+            # writing to Redis live, so the frontend receives a consistent key.
+            # The real DB PK is stored in _db_pk so warm_from_db can use it as
+            # the sorted-set score for correct chronological ordering.
+            job_id_str = (msg.turn_group_id or "").replace("pipeline-job-", "")
+            display_id = f"pipeline-{job_id_str}-{msg.sequence_order}"
+        else:
+            display_id = msg.id
+
         fmt: Dict[str, Any] = {
-            "id": msg.id,
+            "id": display_id,
             "type": "message",
             "role": msg.role,
             "content": msg.content,
@@ -344,7 +376,10 @@ async def get_messages_paginated(
             "metadata": msg.additional_metadata or {},
             "turn_group_id": msg.turn_group_id,
             "tool_name": msg.tool_name,
+            "sequence_order": msg.sequence_order,
         }
+        if is_pipeline:
+            fmt["_db_pk"] = msg.id  # scoring key for warm_from_db
         formatted_messages.append(fmt)
 
     return {
