@@ -44,7 +44,9 @@ from my_trials.admin_access.components.handler_access_components_scope_set impor
 # ── Workflow handlers ─────────────────────────────────────────────────────────
 from my_trials.admin_access.workflows.handler_workflow_stages_scope        import handler as workflow_stages_scope_handler,        WorkflowStagesScopeForm
 from my_trials.admin_access.workflows.handler_workflow_stage_member_add    import handler as workflow_stage_member_add_handler,    WorkflowStageMemberAddForm
-from my_trials.admin_access.workflows.handler_workflow_stage_member_remove import handler as workflow_stage_member_remove_handler, WorkflowStageMemberRemoveForm
+from my_trials.admin_access.workflows.handler_workflow_stage_member_remove    import handler as workflow_stage_member_remove_handler,    WorkflowStageMemberRemoveForm
+from my_trials.admin_access.workflows.handler_workflow_stage_member_bulk_add    import handler as workflow_stage_member_bulk_add_handler,    WorkflowStageMemberBulkAddForm
+from my_trials.admin_access.workflows.handler_workflow_stage_member_bulk_remove import handler as workflow_stage_member_bulk_remove_handler, WorkflowStageMemberBulkRemoveForm
 
 
 access_router = APIRouter()
@@ -403,3 +405,42 @@ async def remove_workflow_stage_member(
     member_data.user_id = user_context["user_id"]
     member_data.org_id = user_context["active_org_id"]
     return await workflow_stage_member_remove_handler(member_data, db_t)
+
+
+@access_router.post("/workflows/stages/members/bulk-add")
+async def bulk_add_workflow_stage_member(
+    member_data: WorkflowStageMemberBulkAddForm,
+    user_context: KitsaMemberContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+):
+    """
+    Assign multiple users to multiple workflow stages at once.
+    Reactivates prior assignments if a user was previously removed.
+
+    - **trial_id**: Trial ID
+    - **stage_ids**: List of stage IDs to assign members to
+    - **members**: List of `{ user_id, org_id }` objects to assign
+    """
+    member_data.user_id = user_context["user_id"]
+    member_data.org_id = user_context["active_org_id"]
+    return await workflow_stage_member_bulk_add_handler(member_data, db_t)
+
+
+@access_router.delete("/workflows/stages/members/bulk-remove")
+async def bulk_remove_workflow_stage_member(
+    member_data: WorkflowStageMemberBulkRemoveForm,
+    user_context: KitsaMemberContext,
+    db_m: WebsiteDB,
+    db_t: PortalDB,
+):
+    """
+    Remove multiple users from multiple workflow stages at once (soft delete).
+
+    - **trial_id**: Trial ID
+    - **stage_ids**: List of stage IDs to remove members from
+    - **members**: List of `{ user_id, org_id }` objects to remove
+    """
+    member_data.user_id = user_context["user_id"]
+    member_data.org_id = user_context["active_org_id"]
+    return await workflow_stage_member_bulk_remove_handler(member_data, db_t)
