@@ -345,6 +345,10 @@ async def get_workflow_stages_scope(
     db_m: WebsiteDB,
     db_t: PortalDB,
     trial_id: int = Query(..., description="Trial ID"),
+    module_ids: Optional[list[int]] = Query(None, description="Filter by module IDs"),
+    deliverable_ids: Optional[list[int]] = Query(None, description="Filter by deliverable IDs"),
+    section_ids: Optional[list[int]] = Query(None, description="Filter by section IDs"),
+    stage_ids: Optional[list[int]] = Query(None, description="Filter by stage IDs"),
 ):
     """
     List all workflow stages for a trial with their full hierarchy context
@@ -358,6 +362,10 @@ async def get_workflow_stages_scope(
         trial_id=trial_id,
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"],
+        module_ids=module_ids,
+        deliverable_ids=deliverable_ids,
+        section_ids=section_ids,
+        stage_ids=stage_ids,
     )
     return await workflow_stages_scope_handler(form, db_t)
 
