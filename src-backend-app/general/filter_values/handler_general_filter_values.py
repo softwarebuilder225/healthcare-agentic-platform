@@ -8,7 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.permissions.permission_checker import PermissionChecker
 from common.sqlalchemy_models.my_trials._main.enum import SectionStatus
 from common.sqlalchemy_models.my_trials._main.my_trial import MyTrial
-from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection
+from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialSection, MyTrialModule, MyTrialDeliverable, MyTrialStage
 from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase, KnowledgeBaseSource, KnowledgeBaseAssociations
 from common.sqlalchemy_models.my_trials.site_selection.my_site_selection import MySiteSelectionSites, SiteSelectionActivity
 from common.sqlalchemy_models.my_trials.site_selection.enum import SiteStatus, PriorityType
@@ -51,6 +51,7 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             'site_selection_dashboard',
             'site_feasibility_dashboard',
             'data_hub_dashboard',
+            'workflow_stages_dashboard',
         }
         db = db_t if module in _portal_modules else db_m
         
@@ -274,7 +275,6 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                 )
 
             # Get deliverable to determine content sections
-            from common.sqlalchemy_models.my_trials._main.my_trial import MyTrialDeliverable
             deliverable_query = select(MyTrialDeliverable).where(
                 MyTrialDeliverable.id == form.deliverable_id
             )
@@ -294,6 +294,65 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
             output = {
                 'content_section_types': [],
                 'deliverable_type': deliverable_uq_id
+            }
+
+        elif module == 'workflow_stages_dashboard':
+            if not form.trial_id:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="trial_id is required for workflow_stages_dashboard",
+                    data=None
+                )
+
+            modules_result = await db.execute(
+                select(MyTrialModule).where(
+                    MyTrialModule.trial_id == form.trial_id,
+                    MyTrialModule.is_active == True,
+                ).order_by(MyTrialModule.sequence_order)
+            )
+            modules_list = [
+                {"id": m.id, "name": m.module_name}
+                for m in modules_result.scalars().all()
+            ]
+
+            deliverables_result = await db.execute(
+                select(MyTrialDeliverable).where(
+                    MyTrialDeliverable.trial_id == form.trial_id,
+                    MyTrialDeliverable.is_active == True,
+                ).order_by(MyTrialDeliverable.sequence_order)
+            )
+            deliverables_list = [
+                {"id": d.id, "module_id": d.module_id, "name": d.deliverable_name}
+                for d in deliverables_result.scalars().all()
+            ]
+
+            sections_result = await db.execute(
+                select(MyTrialSection).where(
+                    MyTrialSection.trial_id == form.trial_id,
+                    MyTrialSection.is_active == True,
+                ).order_by(MyTrialSection.sequence_order)
+            )
+            sections_list = [
+                {"id": s.id, "deliverable_id": s.deliverable_id, "module_id": s.module_id, "name": s.section_name}
+                for s in sections_result.scalars().all()
+            ]
+
+            stages_result = await db.execute(
+                select(MyTrialStage).where(
+                    MyTrialStage.trial_id == form.trial_id,
+                    MyTrialStage.is_active == True,
+                ).order_by(MyTrialStage.sequence_order)
+            )
+            stages_list = [
+                {"id": st.id, "section_id": st.section_id, "deliverable_id": st.deliverable_id, "module_id": st.module_id, "name": st.stage_name}
+                for st in stages_result.scalars().all()
+            ]
+
+            output = {
+                "modules": modules_list,
+                "deliverables": deliverables_list,
+                "sections": sections_list,
+                "stages": stages_list,
             }
 
         elif module == 'data_hub_dashboard':
@@ -426,6 +485,17 @@ if __name__ == "__main__":
                 )
                 print("\nTesting data_hub_dashboard:")
                 result = await handler(request_data_hub_dashboard, db_m, db_t)
+                print(result)
+
+                # Test workflow_stages_dashboard
+                request_workflow_stages = GeneralFilterValuesForm(
+                    module="workflow_stages_dashboard",
+                    active_org_id=1,
+                    user_id=33,
+                    trial_id=9,
+                )
+                print("\nTesting workflow_stages_dashboard:")
+                result = await handler(request_workflow_stages, db_m, db_t)
                 print(result)
 
     asyncio.run(run())

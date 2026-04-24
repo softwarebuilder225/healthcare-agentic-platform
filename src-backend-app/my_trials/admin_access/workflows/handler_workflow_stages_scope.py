@@ -36,6 +36,10 @@ class WorkflowStagesScopeForm(BaseModel):
     trial_id: int = Field(..., description="Trial ID")
     user_id: Optional[int] = None
     org_id: Optional[int] = None
+    module_ids: Optional[list[int]] = None
+    deliverable_ids: Optional[list[int]] = None
+    section_ids: Optional[list[int]] = None
+    stage_ids: Optional[list[int]] = None
 
 
 async def handler(form: WorkflowStagesScopeForm, db: AsyncSession) -> StandardResponse:
@@ -68,7 +72,7 @@ async def handler(form: WorkflowStagesScopeForm, db: AsyncSession) -> StandardRe
         Deliverable = aliased(MyTrialDeliverable, flat=True)
         Module = aliased(MyTrialModule, flat=True)
 
-        rows = (await db.execute(
+        stmt = (
             select(
                 MyTrialStage,
                 Section.section_name,
@@ -79,13 +83,22 @@ async def handler(form: WorkflowStagesScopeForm, db: AsyncSession) -> StandardRe
             .join(Deliverable, MyTrialStage.deliverable_id == Deliverable.id, isouter=True)
             .join(Module,      MyTrialStage.module_id      == Module.id,      isouter=True)
             .where(MyTrialStage.trial_id == form.trial_id)
-            .order_by(
-                Module.sequence_order.nullslast(),      Module.module_name,
-                Deliverable.sequence_order.nullslast(), Deliverable.deliverable_name,
-                Section.sequence_order.nullslast(),     Section.section_name,
-                MyTrialStage.sequence_order.nullslast(), MyTrialStage.stage_name,
-            )
-        )).all()
+        )
+        if form.module_ids:
+            stmt = stmt.where(MyTrialStage.module_id.in_(form.module_ids))
+        if form.deliverable_ids:
+            stmt = stmt.where(MyTrialStage.deliverable_id.in_(form.deliverable_ids))
+        if form.section_ids:
+            stmt = stmt.where(MyTrialStage.section_id.in_(form.section_ids))
+        if form.stage_ids:
+            stmt = stmt.where(MyTrialStage.id.in_(form.stage_ids))
+        stmt = stmt.order_by(
+            Module.sequence_order.nullslast(),      Module.module_name,
+            Deliverable.sequence_order.nullslast(), Deliverable.deliverable_name,
+            Section.sequence_order.nullslast(),     Section.section_name,
+            MyTrialStage.sequence_order.nullslast(), MyTrialStage.stage_name,
+        )
+        rows = (await db.execute(stmt)).all()
 
         stage_ids = [row[0].id for row in rows]
 
