@@ -319,7 +319,7 @@ def upgrade() -> None:
         sa.Column('content_token_length', sa.Integer(), nullable=True),
         sa.Column('embedding_model', sa.String(100), nullable=True),
         sa.Column('embedding_dim', sa.Integer(), nullable=True),
-        sa.Column('embedding', Vector(1024), nullable=False),
+        sa.Column('embedding', Vector(1536), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
