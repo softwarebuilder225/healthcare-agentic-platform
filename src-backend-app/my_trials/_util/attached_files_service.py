@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubEmbedding
 from common.sqlalchemy_models.my_trials._main.knowledge_base import KnowledgeBase, KnowledgeBaseEmbedding
-from common.llm.util_bedrock_embed import BedrockEmbedder, BedrockEmbedderConfig
+from common.llm.util_cohere_embed import CohereEmbedder
 from common.llm.util_document_embed import process_file, embed_parallel, text_to_embedding_items
 from common.media.storage import MediaBucketS3Storage
 from common.db.multi_db_session import get_multi_db_session
@@ -239,7 +239,7 @@ class AttachedFilesService:
                     logger.warning("No embeddable content found in data hub item %d", file_id)
                     return False
 
-                computed_vectors = await embed_parallel(embedding_items, BedrockEmbedder())
+                computed_vectors = await embed_parallel(embedding_items, CohereEmbedder())
 
                 embed_rows = [
                     {
@@ -290,11 +290,11 @@ class AttachedFilesService:
 
                 # Chunk the text (same pipeline as data hub / research agent)
                 embedding_items = text_to_embedding_items(content)
-                embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.INDEX_PURPOSE)
+                embedder = CohereEmbedder()
                 computed_vectors = await embed_parallel(embedding_items, embedder)
 
                 if not computed_vectors:
-                    logger.warning("Bedrock returned no vectors for KB item %d", file_id)
+                    logger.warning("Cohere returned no vectors for KB item %d", file_id)
                     return False
 
                 embed_rows = [
@@ -358,8 +358,8 @@ class AttachedFilesService:
                 return f"No content available for {file_ref}. The file may be empty or not yet processed."
 
             # Get query embedding
-            embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.QUERY_PURPOSE)
-            embedding = embedder.get_text_embeddings([query])[query]["embedding"]
+            embedder = CohereEmbedder()
+            embedding = embedder.get_query_embedding(query)
 
             if source_type == "dh":
                 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHubEmbedding

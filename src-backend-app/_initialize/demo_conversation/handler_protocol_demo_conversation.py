@@ -149,14 +149,14 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     CONVERSATIONS = [
-        (9,  "1. synopsis.json"),
-        (10, "2. introduction.json"),
-        (11, "3. study_objectives.json"),
-        (12, "4. investigational_plan.json"),
-        (13, "5. study_patients.json"),
-        (14, "8. discussion_conclusion.json"),
-        (15, "7. safety_evaluation.json"),
-        (16, "6. efficacy_evaluation.json"),
+        (33,  "1. synopsis.json"),
+        (34, "2. introduction.json"),
+        (35, "3. study_objectives.json"),
+        (36, "4. investigational_plan.json"),
+        (37, "5. study_patients.json"),
+        (38, "6. efficacy_evaluation.json"),
+        (39, "7. safety_evaluation.json"),
+        (40, "8. discussion_conclusion.json"),
     ]
 
     json_dir = os.path.dirname(os.path.abspath(__file__))

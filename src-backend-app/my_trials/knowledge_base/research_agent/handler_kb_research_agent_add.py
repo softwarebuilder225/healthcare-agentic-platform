@@ -30,7 +30,7 @@ from sqlalchemy import select, delete, update, text
 from sqlalchemy.dialects.postgresql import insert
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.llm.util_bedrock_embed import BedrockEmbedder
+from common.llm.util_cohere_embed import CohereEmbedder
 from common.llm.util_document_embed import EmbeddingItem, process_file, embed_parallel
 from common.utils.config_settings import get_settings
 from common.utils.util_general import download_url, filename_from_url
@@ -73,7 +73,7 @@ async def _process_research_agent_results(form: AddResearchAgentToKBForm, db_t) 
     )
     from common.sqlalchemy_models.my_trials._main.enum import KnowledgeBaseType
 
-    embedder  = BedrockEmbedder()
+    embedder  = CohereEmbedder()
     processed = []
     skipped   = []
     errors    = []

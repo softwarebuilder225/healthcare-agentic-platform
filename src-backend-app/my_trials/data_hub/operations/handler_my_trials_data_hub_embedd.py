@@ -29,7 +29,7 @@ from sqlalchemy import select, delete, func
 from sqlalchemy.dialects.postgresql import insert
 
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.llm.util_bedrock_embed import BedrockEmbedder
+from common.llm.util_cohere_embed import CohereEmbedder
 from common.llm.util_document_embed import process_file, embed_parallel
 from common.media.storage import MediaBucketS3Storage
 from common.sqlalchemy_models.my_trials._main.data_hub import MyTrialDataHub, MyTrialDataHubEmbedding
@@ -62,7 +62,7 @@ async def _process_data_hub_items(form: AddDataHubToKBForm, db_t) -> dict:
     Returns a summary dict.
     """
 
-    embedder  = BedrockEmbedder()
+    embedder  = CohereEmbedder()
     processed = []
     skipped   = []
     errors    = []

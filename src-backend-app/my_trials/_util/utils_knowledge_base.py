@@ -1,5 +1,3 @@
-
-import traceback
 import logging
 import re
 import uuid
@@ -9,16 +7,15 @@ from sqlalchemy.dialects.postgresql import insert
 from typing import List, Dict, Any
 from datetime import datetime, timezone
 import traceback
+import httpx
 from fastapi import HTTPException
 from pydantic_ai import Agent
 from tqdm import tqdm
-from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
-from openai.types.responses import WebSearchToolParam
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from common.db.dependencies import DBSession
-from common.llm.util_openai_embed import OpenAIEmbedder, OpenAIConfig
-from common.llm.util_bedrock_embed import BedrockEmbedder, BedrockEmbedderConfig
+from common.llm.util_cohere_embed import CohereEmbedder
 from common.llm.prompts import RESEARCH_SUMMARY_SYSTEM_PROMPT
+from _agents._constants import MODEL_LIGHTWEIGHT_PATH
 
 from common.models.my_trials.kb_research_agent_models  import KnowledgeSearchResult
 from common.sqlalchemy_models.my_trials._main.knowledge_base import (
@@ -108,8 +105,7 @@ class KnowledgeBaseService:
         self.db_session = db_session
         self.deliverable_id = deliverable_id
         self.section_id = section_id
-        # Use TEXT_RETRIEVAL purpose for search queries against text index
-        self.embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.QUERY_PURPOSE)
+        self.embedder = CohereEmbedder()
 
     async def get_knowledge_context(self, query: str, k: int = None, min_similarity: int = None) -> List[Dict[str, Any]]:
         """
@@ -131,8 +127,7 @@ class KnowledgeBaseService:
         min_similarity = min_similarity or KnowledgeBaseConfig.DEFAULT_MIN_SIMILARITY_PERCENT
 
         try:
-            # Embed the query with TEXT_RETRIEVAL purpose (matches indexing purpose)
-            embedding = self.embedder.get_text_embeddings([query])[query]["embedding"]
+            embedding = self.embedder.get_query_embedding(query)
             min_similarity_threshold = min_similarity / 100
 
             # Raw similarity expression (used in both WHERE and SELECT)
@@ -161,9 +156,9 @@ class KnowledgeBaseService:
                 .where(*assoc_filter)
             )
 
-            # Single query across the unified embeddings table.
-            # Starting from KnowledgeBaseEmbedding guarantees one row per chunk —
-            # no UNION, no duplicates from multiple association rows.
+            # Fetch a larger candidate pool then diversify — cap 2 chunks per KB item
+            # so no single document dominates the context window.
+            candidate_k = min(k * 3, 15)
             stmt = (
                 select(
                     KnowledgeBase.id.label("kb_id"),
@@ -184,14 +179,25 @@ class KnowledgeBaseService:
                     similarity_expr >= min_similarity_threshold,
                 )
                 .order_by(desc("similarity"))
-                .limit(k)
+                .limit(candidate_k)
             )
 
             result = await self.db_session.execute(stmt)
             rows = result.fetchall()
 
-            filtered_results = []
+            # Diversify: cap at 2 chunks per KB item, return top k overall
+            seen_counts: Dict[int, int] = {}
+            diversified_rows = []
             for row in rows:
+                count = seen_counts.get(row.kb_id, 0)
+                if count < 2:
+                    diversified_rows.append(row)
+                    seen_counts[row.kb_id] = count + 1
+                if len(diversified_rows) >= k:
+                    break
+
+            filtered_results = []
+            for row in diversified_rows:
                 meta = row.additional_metadata or {}
                 filtered_results.append({
                     "id":                row.kb_id,
@@ -295,34 +301,20 @@ class KnowledgeBaseService:
 
 
 class KnowledgeBaseHelper:
-    def __init__(self, db_session: DBSession, knowledge_base_deps = None, 
-                 model: str = None, max_tokens: int = None, max_workers: int = None):
-        """
-        Initialize the KnowledgeBaseHelper with database session and dependencies.
-        
-        Args:
-            db_session: Database session
-            knowledge_base_deps: Dependencies including deliverable_id (SectionAgentDeps)
-            model: OpenAI model name (default from OpenAIConfig)
-            max_tokens: Maximum tokens for model (default from OpenAIConfig)
-            max_workers: Maximum parallel workers for batch operations (default from config)
-        """
+    def __init__(self, db_session: DBSession, knowledge_base_deps = None,
+                 max_workers: int = None):
         self.db_session = db_session
         if knowledge_base_deps is None:
-            # Lazy import to avoid circular dependency
             from _agents._base import SectionAgentDeps
             knowledge_base_deps = SectionAgentDeps()
         self.knowledge_base_deps = knowledge_base_deps
         self.max_workers = max_workers or KnowledgeBaseConfig.MAX_WORKERS
-
-        # Initialize OpenAI web search model
-        self.openai_model_settings = OpenAIResponsesModelSettings(
-            max_tokens=max_tokens or OpenAIConfig.DEFAULT_MAX_TOKENS,
-            openai_builtin_tools=[WebSearchToolParam(type='web_search_preview')]
+        self.embedder = CohereEmbedder()
+        self._summary_agent = Agent(
+            model=MODEL_LIGHTWEIGHT_PATH,
+            output_type=str,
+            system_prompt=RESEARCH_SUMMARY_SYSTEM_PROMPT,
         )
-        self.openai_model = OpenAIResponsesModel(model or OpenAIConfig.DEFAULT_CHAT_MODEL)
-        # Use TEXT_RETRIEVAL purpose for search queries against text index
-        self.embedder = BedrockEmbedder(embedding_purpose=BedrockEmbedderConfig.QUERY_PURPOSE)
 
     def batch_summary(self, urls: List[str]) -> Dict[str, str]:
         """Convert a list of URLs to summaries using parallel processing."""
@@ -338,25 +330,23 @@ class KnowledgeBaseHelper:
 
     def _generate_summary_from_url(self, url: str) -> str:
         """
-        Generate AI summary of research from web URLs using OpenAI web search.
-        
-        Args:
-            url: URL to summarize
-            
-        Returns:
-            AI-generated summary text
+        Fetch URL content and summarize with Claude Haiku.
+        Truncates content to ~12k chars to stay within a cheap inference call.
         """
-        summary_agent = Agent(
-            model=self.openai_model,
-            model_settings=self.openai_model_settings,
-            output_type=str,
-            system_prompt=RESEARCH_SUMMARY_SYSTEM_PROMPT
-        )
+        try:
+            response = httpx.get(url, timeout=15, follow_redirects=True,
+                                  headers={"User-Agent": "Mozilla/5.0"})
+            response.raise_for_status()
+            # Strip HTML tags for a clean text payload
+            text_content = re.sub(r'<[^>]+>', ' ', response.text)
+            text_content = re.sub(r'\s+', ' ', text_content).strip()[:12_000]
+        except Exception as e:
+            logger.warning("Could not fetch %s: %s", url, e)
+            text_content = f"[Could not retrieve page content: {e}]"
 
-        result = summary_agent.run_sync(
-            f"Summarize the research findings from this URL:\n{url}"
+        result = self._summary_agent.run_sync(
+            f"URL: {url}\n\nPage content:\n{text_content}"
         )
-
         return result.output
     
 

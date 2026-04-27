@@ -444,8 +444,30 @@ def upgrade() -> None:
     # ctgov_content table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_content', 'my_trials')
     create_lower_index_if_not_exists('idx_my_trials_ctgov_content_title_lower', 'ctgov_content', 'title', 'my_trials')
-    
-    # GIN index for additional_metadata JSONB
+
+    # btree indexes for filter columns
+    create_index_if_not_exists('idx_my_trials_ctgov_content_overall_status', 'ctgov_content', ['overall_status'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_study_type', 'ctgov_content', ['study_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_phase_normalized', 'ctgov_content', ['phase_normalized'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_has_results', 'ctgov_content', ['has_results'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_primary_purpose', 'ctgov_content', ['primary_purpose'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_is_pivotal', 'ctgov_content', ['is_pivotal'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_sponsor_class', 'ctgov_content', ['sponsor_class'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_completion_year', 'ctgov_content', ['completion_year'], 'my_trials')
+
+    # GIN indexes for array and JSONB filter columns
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_ctgov_content_mesh_conditions_gin 
+        ON my_trials.ctgov_content USING GIN (mesh_conditions)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_ctgov_content_intervention_types_gin 
+        ON my_trials.ctgov_content USING GIN (intervention_types)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_ctgov_content_countries_gin 
+        ON my_trials.ctgov_content USING GIN (countries)
+    """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_ctgov_content_additional_metadata_gin 
         ON my_trials.ctgov_content USING GIN (additional_metadata)
@@ -454,9 +476,10 @@ def upgrade() -> None:
     # ctgov_content_embeddings table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_content_embeddings', 'my_trials')
     create_index_if_not_exists('idx_my_trials_ctgov_content_embeddings_ctgov_content_id', 'ctgov_content_embeddings', ['ctgov_content_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_ctgov_content_embeddings_embedding_type', 'ctgov_content_embeddings', ['embedding_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_ctgov_content_embeddings_chunk_type', 'ctgov_content_embeddings', ['chunk_type'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_ctgov_content_embeddings_chunk_index', 'ctgov_content_embeddings', ['chunk_index'], 'my_trials')
-    
+    create_index_if_not_exists('idx_my_trials_ctgov_content_embeddings_embedding_model', 'ctgov_content_embeddings', ['embedding_model'], 'my_trials')
+
     # HNSW vector index for fast similarity search
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_my_trials_ctgov_content_embeddings_embedding_hnsw 

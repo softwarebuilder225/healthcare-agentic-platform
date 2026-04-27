@@ -5,7 +5,7 @@ This handler:
 1. Reads CTGov trial data from db_m database
 2. Formats trial data into structured text blocks
 3. Creates content hash for deduplication
-4. Generates embeddings using AWS Bedrock Nova
+4. Generates embeddings using AWS Bedrock Cohere Embed v4
 5. Upserts into CtgovContent, KnowledgeBase, and their embeddings tables
 """
 
@@ -24,8 +24,8 @@ from common.sqlalchemy_models.my_trials._main.knowledge_base import (
     KnowledgeBaseAssociations
 )
 from common.sqlalchemy_models.my_trials._main.enum import KnowledgeBaseType
-from common.ctgov.ctgov_embed import ctgov_embed
-from common.llm.util_bedrock_embed import BedrockEmbedder
+from common.ctgov.ctgov_embed import ctgov_embed, create_content_hash
+from common.llm.util_cohere_embed import CohereEmbedder
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -84,7 +84,7 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
         logger.info(f"Processing {len(form.nct_ids)} CTGov trials for knowledge base")
         
         # Initialize utilities
-        embedder = BedrockEmbedder()
+        embedder = CohereEmbedder()
         
         # Track results
         processed = []
@@ -100,27 +100,46 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
                 if not embed_result:
                     skipped.append({"nct_id": nct_id, "reason": "Trial data not found in database"})
                     continue
-                
+
                 trial_data = embed_result.trial_data
-                content_hash = embed_result.content_hash
-                formatted_text = embed_result.formatted_text
-                embedding_vector = embed_result.embedding_vector
-                token_length = embed_result.token_length
                 ctgov_content_id = embed_result.ctgov_content_id
+
+                # Check required chunk types are present (results_and_safety is optional)
+                REQUIRED_CHUNK_TYPES = {'design_rationale', 'endpoints', 'eligibility', 'context'}
+                if trial_data.get('has_results') and 'results_and_safety' in embed_result.chunk_results:
+                    REQUIRED_CHUNK_TYPES = REQUIRED_CHUNK_TYPES | {'results_and_safety'}
+                present_chunks = set(embed_result.chunk_results.keys())
+                if not REQUIRED_CHUNK_TYPES.issubset(present_chunks):
+                    missing = REQUIRED_CHUNK_TYPES - present_chunks
+                    logger.warning(f"{nct_id}: missing chunk types {missing} — re-embed forced")
+                    # ctgov_embed already attempted; log and continue with what we have
+
+                if not embed_result.chunk_results:
+                    skipped.append({"nct_id": nct_id, "reason": "No chunk embeddings available"})
+                    continue
+
+                # Derive canonical content and hash from chunk texts — consistent with ctgov_embed.py
+                chunk_texts = {ct: cr.text_content for ct, cr in embed_result.chunk_results.items()}
+                chunk_hashes = {ct: create_content_hash(text) for ct, text in chunk_texts.items()}
+                content_hash = create_content_hash("".join(sorted(chunk_hashes.values())))
+                canonical_content = "\n\n".join(f"[{ct}]\n{chunk_texts[ct]}" for ct in sorted(chunk_texts))
 
                 # Step 2: Check if KnowledgeBase + KB embeddings are already current
                 existing_kb = (await db_t.execute(
                     select(KnowledgeBase).where(KnowledgeBase.content_hash == content_hash)
                 )).scalar_one_or_none()
 
-                kb_embeddings_exist = (
-                    existing_kb is not None and
-                    (await db_t.execute(
-                        select(KnowledgeBaseEmbedding.id)
+                REQUIRED_KB_CHUNK_TYPES = {'design_rationale', 'endpoints', 'eligibility', 'context'}
+                if trial_data.get('has_results') and 'results_and_safety' in embed_result.chunk_results:
+                    REQUIRED_KB_CHUNK_TYPES = REQUIRED_KB_CHUNK_TYPES | {'results_and_safety'}
+                if existing_kb is not None:
+                    existing_chunk_types = set((await db_t.execute(
+                        select(KnowledgeBaseEmbedding.embedding_type)
                         .where(KnowledgeBaseEmbedding.knowledge_base_id == existing_kb.id)
-                        .limit(1)
-                    )).scalar_one_or_none() is not None
-                )
+                    )).scalars().all())
+                    kb_embeddings_exist = REQUIRED_KB_CHUNK_TYPES.issubset(existing_chunk_types)
+                else:
+                    kb_embeddings_exist = False
 
                 needs_kb_update = embed_result.needs_update or not kb_embeddings_exist
 
@@ -132,11 +151,12 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
                 if needs_kb_update:
                     kb_stmt = insert(KnowledgeBase).values(
                         content_hash=content_hash,
-                        content=formatted_text,
+                        content=canonical_content,
                         title=trial_data.get('brief_title'),
                         nct_id=nct_id,
                         url=ctgov_url,
                         additional_metadata={
+                            'source': 'ctgov',
                             'phase': trial_data.get('phase'),
                             'study_type': trial_data.get('study_type'),
                             'overall_status': trial_data.get('overall_status')
@@ -144,10 +164,16 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
                     ).on_conflict_do_update(
                         index_elements=['content_hash'],
                         set_={
-                            'content': formatted_text,
+                            'content': canonical_content,
                             'title': trial_data.get('brief_title'),
                             'nct_id': nct_id,
-                            'url': ctgov_url
+                            'url': ctgov_url,
+                            'additional_metadata': {
+                                'source': 'ctgov',
+                                'phase': trial_data.get('phase'),
+                                'study_type': trial_data.get('study_type'),
+                                'overall_status': trial_data.get('overall_status')
+                            }
                         }
                     ).returning(KnowledgeBase.id)
                     kb_result = await db_t.execute(kb_stmt)
@@ -156,22 +182,24 @@ async def handler(form: AddCtgovToKBForm, db_t: DBSession, db_m: DBSession) -> S
                     # existing_kb is guaranteed non-None when needs_kb_update is False
                     kb_id = existing_kb.id
                 
-                # Step 4: Update KB embeddings if needed
+                # Step 4: Update KB embeddings if needed — one row per chunk so the
+                # text_content and embedding are always the same semantic object.
                 if needs_kb_update:
                     await db_t.execute(
                         delete(KnowledgeBaseEmbedding).where(
                             KnowledgeBaseEmbedding.knowledge_base_id == kb_id
                         )
                     )
-                    await db_t.execute(
-                        insert(KnowledgeBaseEmbedding).values(
-                            knowledge_base_id=kb_id,
-                            embedding_type='full_text',
-                            text_content=formatted_text,
-                            content_token_length=token_length,
-                            embedding=embedding_vector
+                    for chunk_type, chunk_result in embed_result.chunk_results.items():
+                        await db_t.execute(
+                            insert(KnowledgeBaseEmbedding).values(
+                                knowledge_base_id=kb_id,
+                                embedding_type=chunk_type,
+                                text_content=chunk_result.text_content,
+                                content_token_length=chunk_result.token_length,
+                                embedding=chunk_result.embedding,
+                            )
                         )
-                    )
                 
                 # Step 5: Create KnowledgeBaseSource link (if doesn't exist)
                 existing_source = await db_t.execute(
