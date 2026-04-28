@@ -305,48 +305,36 @@ async def handler(form: GeneralFilterValuesForm, db_m: WebsiteDB, db_t: PortalDB
                 )
 
             modules_result = await db.execute(
-                select(MyTrialModule).where(
+                select(MyTrialModule.module_name).where(
                     MyTrialModule.trial_id == form.trial_id,
                     MyTrialModule.is_active == True,
-                ).order_by(MyTrialModule.sequence_order)
+                ).distinct().order_by(MyTrialModule.module_name)
             )
-            modules_list = [
-                {"id": m.id, "name": m.module_name}
-                for m in modules_result.scalars().all()
-            ]
+            modules_list = [r[0] for r in modules_result.fetchall()]
 
             deliverables_result = await db.execute(
-                select(MyTrialDeliverable).where(
+                select(MyTrialDeliverable.deliverable_name).where(
                     MyTrialDeliverable.trial_id == form.trial_id,
                     MyTrialDeliverable.is_active == True,
-                ).order_by(MyTrialDeliverable.sequence_order)
+                ).distinct().order_by(MyTrialDeliverable.deliverable_name)
             )
-            deliverables_list = [
-                {"id": d.id, "module_id": d.module_id, "name": d.deliverable_name}
-                for d in deliverables_result.scalars().all()
-            ]
+            deliverables_list = [r[0] for r in deliverables_result.fetchall()]
 
             sections_result = await db.execute(
-                select(MyTrialSection).where(
+                select(MyTrialSection.section_name).where(
                     MyTrialSection.trial_id == form.trial_id,
                     MyTrialSection.is_active == True,
-                ).order_by(MyTrialSection.sequence_order)
+                ).distinct().order_by(MyTrialSection.section_name)
             )
-            sections_list = [
-                {"id": s.id, "deliverable_id": s.deliverable_id, "module_id": s.module_id, "name": s.section_name}
-                for s in sections_result.scalars().all()
-            ]
+            sections_list = [r[0] for r in sections_result.fetchall()]
 
             stages_result = await db.execute(
-                select(MyTrialStage).where(
+                select(MyTrialStage.stage_name).where(
                     MyTrialStage.trial_id == form.trial_id,
                     MyTrialStage.is_active == True,
-                ).order_by(MyTrialStage.sequence_order)
+                ).distinct().order_by(MyTrialStage.stage_name)
             )
-            stages_list = [
-                {"id": st.id, "section_id": st.section_id, "deliverable_id": st.deliverable_id, "module_id": st.module_id, "name": st.stage_name}
-                for st in stages_result.scalars().all()
-            ]
+            stages_list = [r[0] for r in stages_result.fetchall()]
 
             output = {
                 "modules": modules_list,
