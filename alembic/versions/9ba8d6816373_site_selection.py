@@ -303,6 +303,7 @@ def upgrade() -> None:
         sa.Column('trial_id', sa.BigInteger(), nullable=True),
         sa.Column('module_id', sa.BigInteger(), nullable=True),
         sa.Column('response_org_id', sa.BigInteger(), nullable=False),
+        sa.Column('site_selection_site_id', sa.BigInteger(), nullable=False),
 
         sa.Column('status', feasibility_form_response_status, nullable=False, server_default='sent'),
 
@@ -324,7 +325,8 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['module_id'], ['my_trials.my_trial_modules.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['response_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('form_uq_id', 'response_org_id', name='uq_feasibility_form_sent'),
+        sa.ForeignKeyConstraint(['site_selection_site_id'], ['site_selection.my_site_selection_sites.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('form_uq_id', 'response_org_id', 'site_selection_site_id', name='uq_feasibility_form_sent'),
     ],
         schema='site_selection'
     )

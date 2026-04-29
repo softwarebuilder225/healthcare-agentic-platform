@@ -113,35 +113,15 @@ Both document generation and validation share the same session, event, and error
 
 No code changes or migrations required.
 
-## Alembic Migrations
+### Alembic Hard Rules
 
-Edit existing migration files **in-place** — do not create new migration files.
+1. **Never create new migration files.** Update the existing domain migration instead. Only exception: user explicitly overrides.
+2. **New columns go inside the existing `create_table_safely` block** alongside the other columns — never as `op.add_column` below it.
+3. **FK and unique constraints belong in the same `create_table_safely` constraint list** — not as separate `op.create_foreign_key` / `op.create_unique_constraint` calls.
+4. **Indexes go in the index files** (`c804f644f5c5`, `3fff98a3d307`), not in table-definition migrations.
+5. **Single definition principle:** Every element (column, constraint, enum, index) has exactly one definition in one alembic file. No overrides, no duplicates across files. Each alembic file is a standalone, complete definition of its domain — never patching or overriding another file's tables.
+6. **Model–alembic–DB reconciliation rule:** Model and alembic are the source of truth. If DB drifts from model+alembic (via manual SQL), provide manual SQL to bring DB back in line. If model and alembic disagree, fix the wrong one in-place (never create a new file). Never let model, alembic, and DB get out of sync.
 
-```
-909c7a3463d8 - Initial DB & Schema
-92ade6a3a1aa - Enums
-abbfeaadfb67 - My Trials
-f2baacb99586 - My Trial Agents (agent_master, agent_master_tool, agent_available_tools, agent_scratchpad, conversations, etc.)
-ab500bdb2700 - My Trial Access
-c804f644f5c5 - My Trial Indexes
-9ba8d6816373 - Site Selection
-3fff98a3d307 - Site Selection Indexes
-```
-
-```bash
-STAGE=dev alembic upgrade +9
-```
-
-## Environment Init (New Environment)
-
-```bash
-python src-backend-app/_initialize/ref_modules/handler_initialize_ref_modules.py
-python src-backend-app/_initialize/ref_deliverables/handler_initialize_ref_deliverables.py
-python src-backend-app/_initialize/ref_sections/handler_initialize_ref_sections.py
-python src-backend-app/_initialize/ref_stages/handler_initialize_ref_stages.py
-python src-backend-app/_initialize/agent_models/handler_initialize_agent_models.py
-python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.py
-```
 
 ## Prompt Conventions
 
@@ -152,10 +132,8 @@ python src-backend-app/_initialize/agent_master/handler_initialize_agent_master.
 ## Coding Conventions
 
 - No backward-compatibility hacks or legacy re-exports. Clean imports pointing to the defining module.
-- All schema changes in existing alembic files (in-place). Table columns in single `create_table_safely()` call. Indexes in separate index migration file.
 - `_common/` submodule changes committed separately from main repo.
 - String PKs for agent/tool tables (zero-migration additions). Surrogate BigInteger PKs for everything else.
-- System prompts read live from DB — never copied or cached in other tables.
 - All constants centralized in `_agents/_constants.py` (model roles, windowing limits, output budgets, tool names).
 - Context formatting lives in `_agents/_context.py` — single source of truth, no duplication.
 - Redis patterns: Redis-first for conversations + scratchpad (7-day TTL, DB persist in background), cache-aside with 24h TTL (agent config).
